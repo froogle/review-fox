@@ -2670,7 +2670,8 @@ ul.rules-used code {
   background: var(--code-bg);
   border: 0;
 }
-.badge.rule-project {
+.badge.rule-project,
+.badge.rule-external {
   --c: var(--accent);
 }
 .rerun-form {

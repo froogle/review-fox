@@ -1148,4 +1148,22 @@ describe('hc AgentRunner', () => {
       );
     });
   });
+
+  it('refuses confidential runs without writing task files or starting an hc terminal', async () => {
+    const { hc, runner, runsDir, spec } = setup(ok);
+    const events = await collect(
+      runner.start(spec, { ...input, prompt: 'CONFIDENTIAL-RULE', confidential: true }).events,
+    );
+    expect(events).toEqual([
+      {
+        type: 'status',
+        status: 'error',
+        error: expect.stringMatching(
+          /Confidential runs are not supported on the hc backend/i,
+        ) as unknown,
+      },
+    ]);
+    expect(hc.calls).toEqual([]);
+    expect(readdirSync(runsDir)).toEqual([]);
+  });
 });

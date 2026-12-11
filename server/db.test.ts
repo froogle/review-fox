@@ -115,14 +115,16 @@ const REVIEW_COMMENTS_BEFORE_THREADS = `
 
 // How many migrations came after a ticket's: rewinding user_version by it re-runs that ticket's
 // migration and every later one (each later one needs its table as it was, too).
-const AFTER_22 = 6; // #23: review_comments thread columns, the drafts follow-up columns; #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split
-const AFTER_23 = 4; // #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split
-// Rewinding past #42, #69, #8 and #88 re-creates node_chats and re-adds explanations.symbols, the
-// settings update columns and the agent_runs split columns, so all of them go first.
+const AFTER_22 = 7; // #23: review_comments thread columns, the drafts follow-up columns; #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split; confidential flag
+const AFTER_23 = 5; // #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split; confidential flag
+// Rewinding past #42, #69, #8, #88 and confidential re-creates node_chats and re-adds
+// explanations.symbols, the settings update columns, the agent_runs split columns and confidential,
+// so all of them go first.
 const BEFORE_LATER = `DROP TABLE node_chats; ALTER TABLE explanations DROP COLUMN symbols;
   ALTER TABLE settings DROP COLUMN check_for_updates; ALTER TABLE settings DROP COLUMN skipped_version;
   ALTER TABLE agent_runs DROP COLUMN fresh_input_tokens; ALTER TABLE agent_runs DROP COLUMN cache_read_tokens;
-  ALTER TABLE agent_runs DROP COLUMN cache_creation_tokens; ALTER TABLE agent_runs DROP COLUMN num_turns;`;
+  ALTER TABLE agent_runs DROP COLUMN cache_creation_tokens; ALTER TABLE agent_runs DROP COLUMN num_turns;
+  ALTER TABLE agent_runs DROP COLUMN confidential;`;
 
 // Comment and thread ids beyond 2^53 compared as text, so no precision is lost on the way.
 const draftRows = (d: Db) =>
@@ -394,9 +396,13 @@ describe('agent run token split (#88)', () => {
 
     // A run stored before #88 keeps its tokens; its split is NULL (no backfill).
     const version = Number(db.pragma('user_version', { simple: true }));
-    db.exec(SPLIT.map((c) => `ALTER TABLE agent_runs DROP COLUMN ${c};`).join(' ') + SEED);
+    db.exec(
+      SPLIT.map((c) => `ALTER TABLE agent_runs DROP COLUMN ${c};`).join(' ') +
+        'ALTER TABLE agent_runs DROP COLUMN confidential;' +
+        SEED,
+    );
     db.exec('UPDATE agent_runs SET input_tokens = 500 WHERE id = 1');
-    db.pragma(`user_version = ${version - 1}`);
+    db.pragma(`user_version = ${version - 2}`);
     db.close();
     const migrated = openDb(home);
     expect(
@@ -409,6 +415,35 @@ describe('agent run token split (#88)', () => {
       cache_read_tokens: null,
       cache_creation_tokens: null,
       num_turns: null,
+    });
+    migrated.close();
+  });
+});
+
+describe('confidential agent run flag', () => {
+  it('adds confidential NOT NULL DEFAULT 0 and backfills earlier runs to 0', () => {
+    const db = openDb(home);
+    const col = db
+      .prepare<[], { name: string; type: string; notnull: number; dflt_value: unknown }>(
+        'PRAGMA table_info(agent_runs)',
+      )
+      .all()
+      .find((c) => c.name === 'confidential');
+    expect(col).toMatchObject({
+      name: 'confidential',
+      type: 'INTEGER',
+      notnull: 1,
+      dflt_value: '0',
+    });
+
+    const version = Number(db.pragma('user_version', { simple: true }));
+    db.exec(`ALTER TABLE agent_runs DROP COLUMN confidential;${SEED}`);
+    db.pragma(`user_version = ${version - 1}`);
+    db.close();
+
+    const migrated = openDb(home);
+    expect(migrated.prepare(`SELECT confidential FROM agent_runs WHERE id = 1`).get()).toEqual({
+      confidential: 0,
     });
     migrated.close();
   });

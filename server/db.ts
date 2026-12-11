@@ -332,6 +332,8 @@ const migrations: string[] = [
    ALTER TABLE agent_runs ADD COLUMN cache_read_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN cache_creation_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN num_turns INTEGER;`,
+  // Confidential runs (external packs marked confidential): transcripts are withheld.
+  `ALTER TABLE agent_runs ADD COLUMN confidential INTEGER NOT NULL DEFAULT 0`,
 ];
 
 // At startup only (buildApp), before the server listens, so the synchronous mkdir blocks nothing;

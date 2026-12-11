@@ -40,6 +40,9 @@ export interface AgentInput {
   labels?: Record<string, string>;
   // The diff `prompt` carries, for a backend that hands it over as files (hc, #90). The CLI ignores it.
   diff?: PromptDiff;
+  // When true, the prompt or system prompt carries confidential rules/instructions: backends must
+  // not write the prompt to disk, expose it in an attachable terminal, or place it in process argv.
+  confidential?: boolean;
 }
 
 // The changed-files list and diff inside a prompt, as data.

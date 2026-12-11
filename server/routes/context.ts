@@ -11,6 +11,7 @@ import type { Exec } from '../exec';
 import type { GitHub } from '../github';
 import { RebaseConflict } from '../rebase';
 import type { AgentRuns } from '../review/agentRuns';
+import type { RulePackProvider } from '../review/rulePacks';
 import type { Session } from '../session';
 import { getSession, type SessionStore } from '../sessions';
 
@@ -29,6 +30,7 @@ export interface RouteContext {
   appDir: string; // the review-fox checkout this server runs from
   terminals: AgentTerminals | undefined; // only with the hc backend: "Open in terminal"
   runnerFallback: string | null; // why the CLI backend runs instead of the default hc
+  rulePacks: RulePackProvider | undefined;
   // Closers of the open SSE streams, ended before the HTTP server closes.
   openStreams: Set<() => void>;
 }

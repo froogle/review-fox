@@ -11,8 +11,11 @@ import type { Db } from '../db';
 import type { Exec } from '../exec';
 import type { GitHub } from '../github';
 import type { Session } from '../session';
+import { CONFIDENTIAL_ERROR_WITHHELD, containsConfidentialLeak } from './confidentiality';
 import { ConfigError } from './config';
 import type { Brief } from './plan';
+import { RulePackError } from './rulePacks';
+import type { Rule } from './rules';
 import { runLabel, runName } from './runNames';
 import { sentRules, type SessionEvent } from './storedRuns';
 
@@ -55,10 +58,14 @@ export const NO_USAGE: Usage = {
 // Cartographer run (cartographerRun.ts) share. It writes nothing once the server stops or the
 // run's session is closed.
 export class RunDriver {
+  private confidentialTexts: readonly string[] = [];
+  private knownRules: readonly Rule[] = [];
+
   constructor(
     private readonly control: RunControl,
     readonly id: number,
     readonly session: Session,
+    private confidential = false,
   ) {}
 
   // Reads the agent's events until it ends: working, usage on top of `prior`, transcript entries.
@@ -107,8 +114,9 @@ export class RunDriver {
   }
 
   // Stores each transcript entry and streams it. seq continues across a run's phases (the
-  // Cartographer runs two agents under one run id).
+  // Cartographer runs two agents under one run id). Confidential runs skip persistence and streaming.
   private transcriptWriter(agentKey: string): (entry: TranscriptEntry) => void {
+    if (this.confidential) return () => undefined;
     const { control, id, session } = this;
     const { db } = control.deps;
     const saveEntry = db.prepare<[number, number, string]>(
@@ -142,9 +150,13 @@ export class RunDriver {
   }
 
   fail(error: string): void {
+    const safeError =
+      this.confidential && containsConfidentialLeak(error, this.knownRules, this.confidentialTexts)
+        ? CONFIDENTIAL_ERROR_WITHHELD
+        : error;
     this.update(
       `status = 'error', error = ?, finished_at = ?`,
-      error,
+      safeError,
       this.control.deps.now().toISOString(),
     );
   }
@@ -168,8 +180,15 @@ export class RunDriver {
     let ready: B;
     try {
       const b = await brief();
+      this.confidential ||= b.confidential;
+      this.confidentialTexts = b.confidentialTexts;
+      this.knownRules = b.rules.rules;
       // Nothing to review against (Domain without domain rules): record it instead of a false pass.
-      this.update(`rules_sent = ?`, JSON.stringify(sentRules(b.rules)));
+      this.update(
+        `rules_sent = ?, confidential = ?`,
+        JSON.stringify(sentRules(b.rules)),
+        this.confidential ? 1 : 0,
+      );
       const { missing } = b.rules;
       if (missing !== null && missing !== '') {
         this.update(
@@ -182,7 +201,9 @@ export class RunDriver {
       ready = { ...b, prompt: withExtraInstructions(b.prompt, extraInstructions) };
     } catch (e) {
       const message =
-        e instanceof ConfigError ? e.message : `Could not gather PR context: ${errorMessage(e)}`;
+        e instanceof ConfigError || e instanceof RulePackError
+          ? e.message
+          : `Could not gather PR context: ${errorMessage(e)}`;
       this.fail(message);
       return undefined;
     }
@@ -213,6 +234,7 @@ export class RunDriver {
       name: runName(session, name),
       labels: { pr: runLabel(session) },
       ...(diff && { diff }),
+      ...(this.confidential && { confidential: true }),
     });
     control.addHandle(id, handle);
     const record = this.transcriptWriter(spec.key);

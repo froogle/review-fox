@@ -40,6 +40,12 @@ export function createHcRunner(
     track,
   };
   const runner = createRunner((spec, input, run) => {
+    if (input.confidential === true) {
+      run.fail(
+        'Confidential runs are not supported on the hc backend because it writes prompts to disk and opens attachable terminals; use the CLI backend (REVIEW_FOX_RUNNER=cli)',
+      );
+      return;
+    }
     track(
       new HcTerminalRun(ctx, spec, input, run)
         .start()

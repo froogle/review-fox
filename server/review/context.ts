@@ -18,6 +18,7 @@ import {
   reviewDiff,
 } from './largePr';
 import { findPushback, type Pushback } from './pushback';
+import type { ExternalRulePack } from './rulePacks';
 import { type DiscoveredRules, discoverRules, type ReviewerRules } from './rules';
 
 // What every reviewer is given up front (spec §6.3).
@@ -47,6 +48,7 @@ export async function gatherContext(
   { db, exec, github }: { db: Db; exec: Exec; github: GitHub },
   session: Session,
   config: RepoConfig,
+  externalPacks: readonly ExternalRulePack[] = [],
 ): Promise<ReviewContext> {
   const range = {
     exec,
@@ -60,7 +62,13 @@ export async function gatherContext(
   const changedPaths = (await changedPathsBothSides(exec, session)).filter((p) =>
     exclusions.every((g) => !matchesGlob(p, g)),
   );
-  const rules = await discoverRules(exec, session.worktreePath, session.baseSha, changedPaths);
+  const rules = await discoverRules(
+    exec,
+    session.worktreePath,
+    session.baseSha,
+    changedPaths,
+    externalPacks,
+  );
   const diff = await reviewDiff(range, largePrOptions(config));
   const history = listPrHistory(db, session.id);
   // A follow-up is a reply in a thread, not an issue of its own: the thread is the prior issue.
@@ -139,8 +147,12 @@ async function changedPathsBothSides(exec: Exec, session: Session): Promise<stri
 // The rules section: how to read the rules, what was cut to fit, then each rule.
 export function renderRules({ rules: list, missing, skipped }: ReviewerRules): string {
   const truncated = list.filter((r) => r.truncated).map((r) => r.name);
+  const hasMandatory = list.some((r) => r.tier === 'external-mandatory');
+  const intro = hasMandatory
+    ? 'Rules are listed highest precedence first. Mandatory external rules take highest precedence and cannot be overridden by project rules. Project rules win over the bundled defaults wherever they conflict. Cite rules in `rulesUsed` by their `name` and `source`.'
+    : 'Rules are listed highest precedence first. Project rules win over the bundled defaults wherever they conflict. Cite rules in `rulesUsed` by their `name` and `source`.';
   return [
-    'Rules are listed highest precedence first. Project rules win over the bundled defaults wherever they conflict. Cite rules in `rulesUsed` by their `name` and `source`.',
+    intro,
     ...(list.some((r) => r.tier === 'tool-config')
       ? [
           "The project's linter, formatter and compiler configs are included. Never flag anything they explicitly allow or turn off.",
@@ -149,11 +161,12 @@ export function renderRules({ rules: list, missing, skipped }: ReviewerRules): s
     ...(missing === null || missing === '' ? [] : [missing]),
     ...(truncated.length > 0 ? [`Truncated to fit the prompt: ${truncated.join(', ')}.`] : []),
     ...(skipped.length > 0 ? [`Left out to fit the prompt: ${skipped.join(', ')}.`] : []),
-    ...list.map((r) =>
-      r.scope === undefined || r.scope === ''
-        ? `<rule name="${r.name}" source="${r.source}">\n${r.content.trimEnd()}\n</rule>`
-        : `<rule name="${r.name}" source="${r.source}" scope="${r.scope}">\nApplies only to files under \`${r.scope}\`.\n\n${r.content.trimEnd()}\n</rule>`,
-    ),
+    ...list.map((r) => {
+      const mandatory = r.mandatory === true ? ' mandatory="true"' : '';
+      return r.scope === undefined || r.scope === ''
+        ? `<rule name="${r.name}" source="${r.source}"${mandatory}>\n${r.content.trimEnd()}\n</rule>`
+        : `<rule name="${r.name}" source="${r.source}"${mandatory} scope="${r.scope}">\nApplies only to files under \`${r.scope}\`.\n\n${r.content.trimEnd()}\n</rule>`;
+    }),
   ].join('\n\n');
 }
 

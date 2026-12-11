@@ -10,11 +10,12 @@ import {
   type AgentRun,
   anyRunActive,
   anyRunActiveAnywhere,
+  isConfidentialRun,
   latestRunIds,
   readRun,
   readTranscript,
   type SessionEvent,
-  type StoredEntry,
+  type TranscriptResponse,
 } from './storedRuns';
 
 export class ActiveRunError extends Error {}
@@ -125,8 +126,12 @@ export class AgentRuns {
   }
 
   // The stored transcript of one of this session's runs; undefined for an unknown run.
-  transcript(sessionId: number, runId: number): StoredEntry[] | undefined {
+  transcript(sessionId: number, runId: number): TranscriptResponse | undefined {
     return readTranscript(this.deps.db, sessionId, runId);
+  }
+
+  isConfidential(runId: number): boolean {
+    return isConfidentialRun(this.deps.db, runId);
   }
 
   // Starts one of the plan's agents on its session; runs started from one plan share its context.
@@ -151,9 +156,12 @@ export class AgentRuns {
     if (active !== undefined) throw new ActiveRunError(`${reviewer.name} is already running`);
 
     // The default model until the driver has read the repo config.
+    // Compute confidentiality from the plan before insert so queued/failed runs with confidential
+    // rules are immediately protected from terminal attach and transcript exposure.
+    const confidential = plan.isConfidential(reviewer);
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions) VALUES (?, ?, ?, ?, 'queued', ?, ?)`,
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions, confidential) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
       )
       .run(
         session.id,
@@ -162,10 +170,11 @@ export class AgentRuns {
         reviewer.model,
         now().toISOString(),
         extraInstructions,
+        confidential ? 1 : 0,
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);
-    void this.drive(new RunDriver(this.control, id, session), plan, reviewer, {
+    void this.drive(new RunDriver(this.control, id, session, confidential), plan, reviewer, {
       extraInstructions,
       regenerateBaseMap,
     });

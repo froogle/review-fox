@@ -55,6 +55,7 @@ export interface SpawnCall {
   args: string[];
   cwd: string;
   env: Record<string, string | undefined>;
+  stdin?: string;
 }
 
 // The fake `claude` runner (spec §13): a SpawnAgent that replays a recorded stream-json
@@ -69,7 +70,13 @@ export function fakeClaude(
     type CloseListener = (code: number | null, signal: NodeJS.Signals | null) => void;
     const script = scripts[Math.min(calls.length, scripts.length - 1)];
     if (!script) throw new Error('fakeClaude needs at least one script');
-    calls.push({ cmd, args, cwd: opts.cwd, env: opts.env });
+    calls.push({
+      cmd,
+      args,
+      cwd: opts.cwd,
+      env: opts.env,
+      ...(opts.stdin !== undefined && { stdin: opts.stdin }),
+    });
     const stdout = new PassThrough();
     const stderr = new PassThrough();
     const closeListeners: CloseListener[] = [];

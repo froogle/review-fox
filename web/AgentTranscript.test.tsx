@@ -60,6 +60,12 @@ beforeEach(() => {
   fetchMock = vi.fn(async (url: string) => {
     if (url === '/api/sessions/1/runs/5/transcript') return Response.json(stored);
     if (url === '/api/sessions/1/runs/6/transcript') return Response.json([]);
+    if (url === '/api/sessions/1/runs/7/transcript')
+      return Response.json({
+        redacted: true,
+        entries: [],
+        reason: 'Transcript withheld because this run used confidential rules or prompts.',
+      });
     if (url === '/api/sessions/1/agents/security/run') return rerun();
     return new Response('not found', { status: 404 });
   });
@@ -124,6 +130,23 @@ describe('agent transcript', () => {
     if (!denied) throw new Error('no denied entry');
     expect(denied.textContent).toMatch(/Denied.*Bash.*Permission to use Bash has been denied\./);
     expect(denied.className).toMatch(/status-blocker/);
+  });
+
+  it('shows a withheld notice without an error alert when the transcript is redacted', async () => {
+    const { detail } = await openDetail({
+      ...run,
+      id: 7,
+      status: 'done',
+      verdict: 'clean',
+      finishedAt: run.startedAt,
+    });
+    expect(
+      await within(detail).findByText(
+        'Transcript withheld because this run used confidential rules or prompts.',
+      ),
+    ).toBeTruthy();
+    expect(within(detail).queryByRole('alert')).toBeNull();
+    expect(detail.querySelector('details')).toBeNull();
   });
 });
 

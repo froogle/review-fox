@@ -2,6 +2,7 @@ import { errorMessage } from '../../shared/errors';
 import type { Db } from '../db';
 import { type ChangedFile, listChangedFiles } from '../diff';
 import { addDraft, isOnDiff } from '../drafts';
+import { checkConfidentialReviewResult } from './confidentiality';
 import { type DuplicateLink, matchDuplicates } from './matching';
 import type { Brief } from './plan';
 import type { Finding, ReviewResult } from './reviewers';
@@ -16,12 +17,25 @@ export async function runReviewer(run: RunDriver, brief: Brief<ReviewResult>): P
     run.fail(r.error);
     return;
   }
-  const matched = await matchDuplicates(run, brief.prior, r.output.findings, r.usage);
+  let output = r.output;
+  if (brief.confidential) {
+    const checked = checkConfidentialReviewResult(
+      output,
+      brief.rules.rules,
+      brief.confidentialTexts,
+    );
+    if (!checked.ok) {
+      run.fail(checked.reason);
+      return;
+    }
+    output = checked.result;
+  }
+  const matched = await matchDuplicates(run, brief.prior, output.findings, r.usage);
   if (!matched) return;
   // A git failure here (the repo gone, or the server stopping mid-save) must end the run, not
   // escape the detached drive as an unhandled rejection.
   try {
-    await saveResult(run, r.output, r.model, matched.links);
+    await saveResult(run, output, r.model, matched.links);
   } catch (e) {
     run.fail(`Could not save the result: ${errorMessage(e)}`);
     return;

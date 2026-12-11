@@ -1,5 +1,6 @@
 import type { Exec } from '../exec';
 import type { Reviewer } from './reviewers';
+import { REVIEWER_KEY } from './rulePacks';
 
 // Per-repo extra reviewers (spec §6.1): every `.pr-review/reviewers/<key>.md` at the BASE
 // commit (ADR 0001) is one more reviewer with the built-ins' runner, prompt contract and
@@ -14,18 +15,19 @@ export interface ExtraReviewers {
 
 const EXTRA_REVIEWER_MODEL = 'sonnet';
 const DIR = '.pr-review/reviewers/';
-const KEY = /^[a-z0-9][a-z0-9_-]*$/;
 export const MAX_CHARS = 20_000; // also the limit on a prompt override
 
 // The repo file that defines the extra reviewer `key`.
 export const extraReviewerFile = (key: string): string => `${DIR}${key}.md`;
 
-// `reserved` = keys an extra may not take (built-in reviewers, Cartographer).
+// `reserved` = built-in agent keys an extra may not take; `mandatoryReserved` = mandatory
+// external reviewer keys that a repo file may not shadow.
 export async function discoverExtraReviewers(
   exec: Exec,
   cwd: string,
   baseSha: string,
   reserved: string[],
+  mandatoryReserved: readonly string[] = [],
 ): Promise<ExtraReviewers> {
   const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
   const paths = (await git('ls-tree', '--name-only', '-z', `${baseSha}:${DIR}`).catch(() => ''))
@@ -38,6 +40,7 @@ export async function discoverExtraReviewers(
       file.slice(0, -3),
       await git('show', `${baseSha}:${DIR}${file}`),
       reserved,
+      mandatoryReserved,
     );
     if (typeof parsed === 'string') result.errors.push(`${DIR}${file}: ${parsed}`);
     else result.reviewers.push(parsed);
@@ -46,9 +49,16 @@ export async function discoverExtraReviewers(
 }
 
 // A reviewer, or why the file can't be one.
-function parseReviewerFile(key: string, text: string, reserved: string[]): Reviewer | string {
-  if (!KEY.test(key)) return 'the file name must be a lowercase key (letters, digits, "-" or "_")';
+function parseReviewerFile(
+  key: string,
+  text: string,
+  reserved: string[],
+  mandatoryReserved: readonly string[],
+): Reviewer | string {
+  if (!REVIEWER_KEY.test(key))
+    return 'the file name must be a lowercase key (letters, digits, "-" or "_")';
   if (reserved.includes(key)) return `"${key}" is a built-in agent; rename the file`;
+  if (mandatoryReserved.includes(key)) return `"${key}" is a mandatory reviewer; rename the file`;
 
   const front = readFrontMatter(text);
   if (typeof front === 'string') return front;

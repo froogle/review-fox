@@ -13,18 +13,32 @@ export interface AgentProcess {
 export type SpawnAgent = (
   cmd: string,
   args: string[],
-  opts: { cwd: string; env: Record<string, string | undefined> },
+  opts: { cwd: string; env: Record<string, string | undefined>; stdin?: string },
 ) => AgentProcess;
 
 // Real SpawnAgent: no shell, own process group (so kill reaches claude's children too),
-// stdin closed, stdout and stderr kept as separate pipes.
+// stdin closed unless `opts.stdin` is supplied, stdout and stderr kept as separate pipes.
 export const spawnAgent: SpawnAgent = (cmd, args, opts) => {
-  const child = spawn(cmd, args, {
-    cwd: opts.cwd,
-    env: opts.env,
-    detached: true,
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
+  const child =
+    opts.stdin === undefined
+      ? spawn(cmd, args, {
+          cwd: opts.cwd,
+          env: opts.env,
+          detached: true,
+          stdio: ['ignore', 'pipe', 'pipe'],
+        })
+      : spawn(cmd, args, {
+          cwd: opts.cwd,
+          env: opts.env,
+          detached: true,
+          stdio: ['pipe', 'pipe', 'pipe'],
+        });
+  if (opts.stdin !== undefined) {
+    child.stdin?.on('error', () => {
+      // Child exited before reading stdin; 'close'/'error' reports the failure.
+    });
+    child.stdin?.end(opts.stdin);
+  }
   function once(
     event: 'close',
     cb: (code: number | null, signal: NodeJS.Signals | null) => void,

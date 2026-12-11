@@ -132,6 +132,20 @@ describe('CLI AgentRunner', () => {
       },
     });
     expect(a.join(' ')).not.toMatch(/bypass|dangerously/i);
+    expect(call.stdin).toBeUndefined();
+  });
+
+  it('sends confidential prompts over stdin instead of process arguments', async () => {
+    const { spawn, runner: r } = runner();
+    const secretPrompt = 'CONFIDENTIAL-STDIN-PROMPT: Do not leak via argv.';
+    await collect(r.start(spec, { ...input, prompt: secretPrompt, confidential: true }).events);
+
+    const call = spawn.calls[0];
+    if (!call) throw new Error('claude was not spawned');
+    expect(call.args[0]).toBe('-p');
+    expect(call.args[1]).toBe('--model');
+    expect(call.args.join(' ')).not.toContain(secretPrompt);
+    expect(call.stdin).toBe(secretPrompt);
   });
 
   it('starts claude at medium effort, which the shell cannot override', async () => {

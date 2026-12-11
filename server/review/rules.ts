@@ -3,20 +3,26 @@ import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { Exec } from '../exec';
+import { type ExternalRulePack, sortPacksMandatoryFirst } from './rulePacks';
 
 // Rules discovery (spec §5). Everything is read from the BASE commit, never the PR head or
 // worktree, so a PR can't rewrite its own rules (ADR 0001).
 
 // Precedence tiers, highest first.
-export type RuleTier = 'pr-review' | 'agents' | 'adr' | 'tool-config' | 'default';
+export type RuleSource = 'project' | 'default' | 'external';
+export type RuleTier =
+  'external-mandatory' | 'pr-review' | 'agents' | 'adr' | 'tool-config' | 'external' | 'default';
 
 export interface Rule {
-  name: string; // repo path for project rules, `default/<reviewer>/<concern>.md` for bundled ones
-  source: 'project' | 'default';
+  name: string; // repo path for project rules, `default/<reviewer>/<concern>.md` for bundled ones, or opaque rule ID for external packs
+  source: RuleSource;
   tier: RuleTier;
   content: string;
   scope?: string; // nested AGENTS.md/CLAUDE.md: the directory it governs, e.g. `app/models/`
   truncated?: boolean;
+  packId?: string;
+  mandatory?: boolean;
+  confidential?: boolean;
 }
 
 export interface ReviewerRules {
@@ -134,10 +140,53 @@ function withinBudget(agentFiles: Rule[]): { scoped: Rule[]; skipped: string[] }
   return { scoped, skipped };
 }
 
+// Normalizes a rule ID or file path to a comparison key (basename without `.md`, lowercase) so
+// local `.pr-review/rules/<reviewer>/<id>.md` overrides and mandatory protections match consistently.
+const ruleMatchKey = (idOrPath: string): string =>
+  basename(idOrPath).replace(/\.md$/i, '').toLowerCase();
+
+// External pack rules for `key`, split into mandatory (highest precedence) and non-mandatory.
+// Mandatory rules take precedence over non-mandatory ones on duplicate IDs.
+function externalRulesFor(
+  key: string,
+  packs: readonly ExternalRulePack[],
+): { mandatory: Rule[]; optional: Rule[] } {
+  const mandatory: Rule[] = [];
+  const optional: Rule[] = [];
+  const seen = new Set<string>();
+  for (const pack of sortPacksMandatoryFirst(packs)) {
+    const packRules = pack.rules[key] ?? [];
+    for (const r of packRules) {
+      const k = ruleMatchKey(r.id);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const target = pack.mandatory ? mandatory : optional;
+      target.push({
+        name: r.id,
+        source: 'external',
+        tier: pack.mandatory ? 'external-mandatory' : 'external',
+        content: r.content,
+        packId: pack.id,
+        mandatory: pack.mandatory,
+        confidential: pack.confidential,
+      });
+    }
+  }
+  return { mandatory, optional };
+}
+
 // A reviewer's project rules (`.pr-review/rules/<key>/`) and the bundled defaults for it. A project
-// rule with the same concern (file name) as a bundled one replaces it.
-function ownRules(key: string, prReview: Rule[]): { own: Rule[]; defaults: Rule[] } {
-  const own = prReview.filter((r) => r.name.startsWith(`.pr-review/rules/${key}/`));
+// rule with the same concern (file name) as a bundled one replaces it. Local rules cannot override
+// mandatory external rules with a matching ID.
+function ownRules(
+  key: string,
+  prReview: Rule[],
+  mandatoryKeys: ReadonlySet<string>,
+): { own: Rule[]; defaults: Rule[] } {
+  const own = prReview.filter(
+    (r) =>
+      r.name.startsWith(`.pr-review/rules/${key}/`) && !mandatoryKeys.has(ruleMatchKey(r.name)),
+  );
   const overridden = new Set(own.map((r) => basename(r.name)));
   const defaults = (DEFAULTS[key] ?? []).filter((r) => !overridden.has(basename(r.name)));
   return { own, defaults };
@@ -148,6 +197,7 @@ export async function discoverRules(
   cwd: string,
   baseSha: string,
   changedPaths: string[] = [],
+  externalPacks: readonly ExternalRulePack[] = [],
 ): Promise<DiscoveredRules> {
   const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
   const paths = (await git('ls-tree', '-r', '--name-only', '-z', baseSha))
@@ -174,18 +224,30 @@ export async function discoverRules(
   );
   return {
     forReviewer(key) {
-      const { own, defaults } = ownRules(key, prReview);
+      const { mandatory, optional } = externalRulesFor(key, externalPacks);
+      const mandatoryKeys = new Set(mandatory.map((r) => ruleMatchKey(r.name)));
+      const { own, defaults } = ownRules(key, prReview, mandatoryKeys);
+      const localKeys = new Set(own.map((r) => ruleMatchKey(r.name)));
+      const survivingOptional = optional.filter((r) => !localKeys.has(ruleMatchKey(r.name)));
       return {
         rules: [
+          ...mandatory,
           ...own,
           ...agents,
           ...adrs,
           ...(key === 'standards' ? toolConfigs : []),
+          ...survivingOptional,
           ...defaults,
         ],
-        // Domain rules: `.pr-review/rules/domain/*.md`, or nested AGENTS.md/CLAUDE.md scoped to the change.
+        // Domain rules: mandatory/external domain rules, `.pr-review/rules/domain/*.md`, or nested AGENTS.md/CLAUDE.md scoped to the change.
         missing:
-          key === 'domain' && own.length === 0 && scoped.length === 0 ? NO_DOMAIN_RULES : null,
+          key === 'domain' &&
+          mandatory.length === 0 &&
+          own.length === 0 &&
+          scoped.length === 0 &&
+          survivingOptional.length === 0
+            ? NO_DOMAIN_RULES
+            : null,
         skipped,
       };
     },

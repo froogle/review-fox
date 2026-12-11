@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/errors';
 import type { AgentSpec, PromptDiff } from '../agents/runner';
 import type { Db } from '../db';
 import type { Draft } from '../drafts';
@@ -11,6 +12,7 @@ import {
   cartographerSpec,
   cartographerTask,
 } from './cartographer';
+import { CONFIDENTIAL_SYSTEM_NOTICE } from './confidentiality';
 import {
   applyAgentConfig,
   ConfigError,
@@ -36,9 +38,22 @@ import {
   followUpSpec,
   isFollowUpAgent,
 } from './followUp';
-import { deleteOverride, OverrideError, readOverride, saveOverride } from './promptOverrides';
+import {
+  ConfidentialPromptError,
+  deleteOverride,
+  OverrideError,
+  readOverride,
+  saveOverride,
+} from './promptOverrides';
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';
+import {
+  collectExternalReviewers,
+  type ExternalRulePack,
+  resolveRulePacks,
+  RulePackError,
+  type RulePackProvider,
+} from './rulePacks';
 import type { ReviewerRules } from './rules';
 
 export type Agent = Reviewer | Cartographer | FollowUpAgent;
@@ -50,9 +65,31 @@ export const BUILT_IN_AGENTS: Agent[] = [...REVIEWERS, CARTOGRAPHER, FOLLOW_UP];
 // a built-in key.
 const isBuiltIn = (agent: Agent): boolean => BUILT_IN_AGENTS.some((a) => a.key === agent.key);
 
+// Whether `agent` is a confidential external reviewer whose prompt must never be disclosed.
+const isConfidentialAgent = (agent: Agent): boolean =>
+  'confidential' in agent && agent.confidential;
+
+const CONFIDENTIAL_PROMPT_MESSAGE = 'Confidential reviewer prompts cannot be viewed or edited';
+
+const isConfidentialBrief = (agent: Agent, rules: ReviewerRules): boolean =>
+  isConfidentialAgent(agent) || rules.rules.some((r) => r.confidential === true);
+
+const confidentialTextsOf = (agent: Agent, rules: ReviewerRules): string[] => [
+  ...(isConfidentialAgent(agent) && 'focus' in agent ? [agent.focus] : []),
+  ...rules.rules.filter((r) => r.confidential === true).map((r) => r.content),
+];
+
+const withConfidentialNotice = <T>(spec: AgentSpec<T>, confidential: boolean): AgentSpec<T> =>
+  confidential
+    ? { ...spec, systemPrompt: `${spec.systemPrompt}\n\n${CONFIDENTIAL_SYSTEM_NOTICE}` }
+    : spec;
+
 // What one agent is started with; T is its spec's output type.
 export interface Brief<T> {
   rules: ReviewerRules; // the rules sent; `missing` = nothing to review against
+  confidential: boolean; // true when the agent or any of its rules is marked confidential
+  // Confidential rule contents and reviewer focus for output leak scanning (empty when non-confidential).
+  confidentialTexts: readonly string[];
   config: ReviewerConfig | undefined; // the agent's entry in the repo config
   spec: AgentSpec<T>; // with that entry applied
   prompt: string;
@@ -78,8 +115,11 @@ export interface ReviewPlan {
   agents: Agent[]; // started by every Run review: built-in reviewers, extra reviewers, Cartographer
   // Any of those, or the follow-up agent (#23), which a Run review starts only on pushback.
   agent(key: string): Agent | undefined;
+  // Whether `agent` is confidential itself or receives rules from a confidential external pack.
+  isConfidential(agent: Agent): boolean;
   config: ParsedConfig; // `error` is shown in the UI, and every brief fails with it
-  reviewerErrors: string[]; // .pr-review/reviewers/ files that could not become a reviewer
+  rulePackError: string | null; // set when the external rule pack provider failed; fails briefs closed
+  reviewerErrors: string[]; // .pr-review/reviewers/ or external pack reviewers that could not load
   // Throws ConfigError for an invalid config.
   brief(agent: Reviewer): Promise<Brief<ReviewResult>>;
   brief(agent: Cartographer): Promise<Brief<DiagramOutput>>;
@@ -115,24 +155,59 @@ export type PromptView =
 const EDITABLE = '\0editable\0';
 
 export async function reviewPlan(
-  deps: { db: Db; exec: Exec; github: GitHub },
+  deps: { db: Db; exec: Exec; github: GitHub; rulePacks?: RulePackProvider | undefined },
   session: Session,
 ): Promise<ReviewPlan> {
+  let packs: readonly ExternalRulePack[] = [];
+  let rulePackError: string | null = null;
+  try {
+    packs = await resolveRulePacks(deps.rulePacks, {
+      repo: session.repo,
+      baseSha: session.baseSha,
+    });
+  } catch (e) {
+    if (e instanceof RulePackError) {
+      rulePackError = e.message;
+    } else {
+      console.error(`Could not load external rule packs: ${errorMessage(e)}`);
+      rulePackError = 'Could not load external rule packs';
+    }
+  }
+  const builtInKeys = BUILT_IN_AGENTS.map((a) => a.key);
+  const external = collectExternalReviewers(packs, builtInKeys);
+  const externalReviewers = external.reviewers;
+  const mandatoryExternalKeys = externalReviewers
+    .filter((r) => r.mandatory === true)
+    .map((r) => r.key);
   // Read from the main repo, which holds the fetched commits and outlives the worktree.
   const extras = await discoverExtraReviewers(
     deps.exec,
     session.repo,
     session.baseSha,
-    BUILT_IN_AGENTS.map((a) => a.key),
+    builtInKeys,
+    mandatoryExternalKeys,
   );
-  const agents: Agent[] = [...REVIEWERS, ...extras.reviewers, CARTOGRAPHER];
+  const repoExtraKeys = new Set(extras.reviewers.map((r) => r.key));
+  const activeExternalReviewers = externalReviewers.filter(
+    (r) => r.mandatory === true || !repoExtraKeys.has(r.key),
+  );
+  const agents: Agent[] = [
+    ...REVIEWERS,
+    ...activeExternalReviewers,
+    ...extras.reviewers,
+    CARTOGRAPHER,
+  ];
   const config = parseRepoConfig(
     await readRepoConfig(deps.exec, session.repo, session.baseSha),
     agents.map((a) => a.key),
   );
   const agentOf = (key: string) => [...agents, FOLLOW_UP].find((a) => a.key === key);
+  const isConfidential = (agent: Agent): boolean =>
+    isConfidentialAgent(agent) ||
+    packs.some((p) => p.confidential && (p.rules[agent.key]?.length ?? 0) > 0);
   // An agent's spec with its repo config entry applied: what its runs are started with.
   const specOf = (agent: Agent): AgentSpec<ReviewResult | DiagramOutput | FollowUpOutput> => {
+    if (rulePackError !== null) throw new RulePackError(rulePackError);
     if (!config.ok) throw new ConfigError(config.error);
     if (isFollowUpAgent(agent)) return followUpSpec(agent); // not in the repo config
     const spec = 'focus' in agent ? reviewerSpec(agent) : cartographerSpec(agent);
@@ -149,8 +224,9 @@ export async function reviewPlan(
   };
   let context: Promise<ReviewContext> | undefined;
   const gathered = () => {
+    if (rulePackError !== null) throw new RulePackError(rulePackError);
     if (!config.ok) throw new ConfigError(config.error);
-    context ??= gatherContext(deps, session, config.config);
+    context ??= gatherContext(deps, session, config.config, packs);
     return context;
   };
   // A head file's contents, or null when it isn't there (read in the main repo, as diffs are).
@@ -168,14 +244,20 @@ export async function reviewPlan(
   ): Promise<Brief<ReviewResult | DiagramOutput | FollowUpOutput> | FollowUpBrief> {
     const ctx = await gathered();
     if (!config.ok) throw new ConfigError(config.error); // (gathered() has checked it)
+    const rules = ctx.rules.forReviewer(agent.key);
+    const confidential = isConfidentialBrief(agent, rules);
+    const confidentialTexts = confidential ? confidentialTextsOf(agent, rules) : [];
     if (isFollowUpAgent(agent)) {
       if ('error' in ctx.pushback)
         throw new Error(`Could not check review threads for pushback: ${ctx.pushback.error}`);
       const pushback = ctx.pushback.threads;
+      const spec = followUpSpec({ ...agent, guidance: editablePart(started(agent).agent).text });
       return {
-        rules: ctx.rules.forReviewer(agent.key),
+        rules,
+        confidential,
+        confidentialTexts,
         config: undefined,
-        spec: followUpSpec({ ...agent, guidance: editablePart(started(agent).agent).text }),
+        spec: withConfidentialNotice(spec, confidential),
         prompt: await followUpPrompt(ctx, session, pushback, readHead),
         diff: promptDiff(ctx.diff, session),
         prior: { drafts: [], threads: [], restored: [] },
@@ -186,17 +268,21 @@ export async function reviewPlan(
     const task =
       agent.key === CARTOGRAPHER.key ? cartographerTask(reviewSubject(session)) : undefined;
     return {
-      rules: ctx.rules.forReviewer(agent.key),
+      rules,
+      confidential,
+      confidentialTexts,
       config: config.config.reviewers[agent.key],
-      spec: specOf(started(agent).agent),
+      spec: withConfidentialNotice(specOf(started(agent).agent), confidential),
       prompt: buildPrompt(ctx, session, agent.key, task),
       diff: promptDiff(ctx.diff, session),
       prior: { drafts: ctx.priorDrafts, threads: ctx.threads, restored: ctx.restoredDrafts },
     };
   }
   function promptView(key: string): PromptView | undefined {
+    if (rulePackError !== null) throw new RulePackError(rulePackError);
     const agent = agentOf(key);
     if (!agent) return undefined;
+    if (isConfidentialAgent(agent)) throw new ConfidentialPromptError(CONFIDENTIAL_PROMPT_MESSAGE);
     const shown = started(agent);
     const { text, replaced } = editablePart(shown.agent);
     const [before = '', after = ''] = specOf(replaced(EDITABLE)).systemPrompt.split(EDITABLE);
@@ -206,8 +292,10 @@ export async function reviewPlan(
   }
   // Applies `change` to a built-in agent's prompt override, then views its prompt.
   function changePrompt(key: string, change: () => void): PromptView | undefined {
+    if (rulePackError !== null) throw new RulePackError(rulePackError);
     const agent = agentOf(key);
     if (!agent) return undefined;
+    if (isConfidentialAgent(agent)) throw new ConfidentialPromptError(CONFIDENTIAL_PROMPT_MESSAGE);
     if (!isBuiltIn(agent)) throw new OverrideError(`${agent.name}'s prompt can't be edited here`);
     change();
     return promptView(key);
@@ -216,8 +304,10 @@ export async function reviewPlan(
     session,
     agents,
     agent: agentOf,
+    isConfidential,
     config,
-    reviewerErrors: extras.errors,
+    rulePackError,
+    reviewerErrors: [...external.errors, ...extras.errors],
     brief,
     pushback: async () => (await gathered()).pushback,
     promptView,

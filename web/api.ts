@@ -31,6 +31,7 @@ export type {
   StoredFinding as Finding,
   SessionEvent,
   StoredEntry,
+  TranscriptResponse,
 } from '../server/review/storedRuns';
 export type { ReviewThread, ReviewThreadList, ThreadReplyResult } from '../server/reviewThreads';
 export type { SessionConfig } from '../server/routes/agents';

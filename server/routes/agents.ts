@@ -5,11 +5,18 @@ import { terminalName } from '../agents/hcTerminal';
 import { ActiveRunError } from '../review/agentRuns';
 import { ConfigError } from '../review/config';
 import { type PromptView, type ReviewPlan, reviewPlan } from '../review/plan';
-import { overriddenAgents, OverrideError } from '../review/promptOverrides';
+import {
+  ConfidentialPromptError,
+  overriddenAgents,
+  OverrideError,
+} from '../review/promptOverrides';
+import { RulePackError } from '../review/rulePacks';
 import { runName } from '../review/runNames';
 import type { SessionEvent } from '../review/storedRuns';
 import { getSession, hasSession } from '../sessions';
 import { idParam, openSession, type RouteContext } from './context';
+
+const CONFIDENTIAL_TERMINAL_MESSAGE = 'Cannot attach a terminal to a confidential agent';
 
 // GET /api/sessions/:id/config.
 export interface SessionConfig {
@@ -116,12 +123,18 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
     async (req, reply) => {
       const session = await openSession(db, req.params.id);
-      const known = session && (await reviewPlan(ctx, session)).agent(req.params.key);
-      if (!terminals || !session || !known)
+      const p = session && (await reviewPlan(ctx, session));
+      if (p && p.rulePackError !== null) return reply.code(409).send({ error: p.rulePackError });
+      const known = p?.agent(req.params.key);
+      if (!terminals || !session || !p || !known)
         return reply.code(404).send({ error: 'No such open session or agent, or no hc terminals' });
+      if (p.isConfidential(known))
+        return reply.code(403).send({ error: CONFIDENTIAL_TERMINAL_MESSAGE });
       const run = agentRuns.latest(session.id).find((r) => r.agentKey === req.params.key);
       if (run?.status !== 'working')
         return reply.code(409).send({ error: 'The agent is not running' });
+      if (agentRuns.isConfidential(run.id))
+        return reply.code(403).send({ error: CONFIDENTIAL_TERMINAL_MESSAGE });
       const name = terminalName(
         runName(session, run.step === 'base-map' ? 'base-map' : req.params.key),
       );
@@ -204,7 +217,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     try {
       shown = p && view(p, req.params.key);
     } catch (e) {
-      if (e instanceof ConfigError) return reply.code(409).send({ error: e.message });
+      if (e instanceof ConfidentialPromptError) return reply.code(403).send({ error: e.message });
+      if (e instanceof ConfigError || e instanceof RulePackError)
+        return reply.code(409).send({ error: e.message });
       if (e instanceof OverrideError) return reply.code(400).send({ error: e.message });
       throw e;
     }
@@ -251,9 +266,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     async (req, reply): Promise<SessionConfig | FastifyReply> => {
       const session = await getSession(db, req.params.id);
       if (!session) return reply.code(404).send({ error: 'No such session' });
-      const { config, reviewerErrors } = await reviewPlan(ctx, session);
+      const { config, rulePackError, reviewerErrors } = await reviewPlan(ctx, session);
       return {
-        error: config.ok ? null : config.error,
+        error: rulePackError ?? (config.ok ? null : config.error),
         reviewerErrors,
         customised: overriddenAgents(db, session.repo),
       };

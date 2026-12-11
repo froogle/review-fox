@@ -33,6 +33,7 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
   const child = opts.spawn('claude', buildArgs(spec, input, opts), {
     cwd,
     env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+    ...(input.confidential === true && { stdin: input.prompt }),
   });
   let exited = false;
   run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
@@ -179,7 +180,8 @@ function buildArgs(spec: AgentSpec, input: AgentInput, opts: CliRunnerOptions): 
   const settings = reviewerSettings(input.cwd, opts.userHome, opts.env?.['CLAUDE_CONFIG_DIR']);
   return [
     '-p',
-    input.prompt,
+    // Confidential prompts go over stdin so confidential rule prose stays out of process argv.
+    ...(input.confidential === true ? [] : [input.prompt]),
     '--model',
     spec.model,
     '--effort',

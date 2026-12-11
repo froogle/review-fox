@@ -9,6 +9,9 @@ import { MAX_CHARS } from './extraReviewers'; // the same limit as an extra revi
 // for the user.
 export class OverrideError extends Error {}
 
+// Viewing or editing a confidential reviewer's prompt is forbidden.
+export class ConfidentialPromptError extends Error {}
+
 export function readOverride(db: Db, repo: string, agentKey: string): string | undefined {
   return db
     .prepare<[string, string], { text: string }>(

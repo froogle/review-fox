@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useState } from 'react';
 
 import { errorMessage } from '../shared/errors';
-import { getJson, type StoredEntry, type TranscriptEntry } from './api';
+import { getJson, type StoredEntry, type TranscriptEntry, type TranscriptResponse } from './api';
 import { Spinner } from './Spinner';
 
 // Collapsible transcript of one run (spec §4): the stored copy, plus `live` entries from SSE.
@@ -17,16 +17,18 @@ export function AgentTranscript({
   live: StoredEntry[];
   finished?: boolean;
 }): JSX.Element {
-  const [stored, setStored] = useState<StoredEntry[] | null>(null);
+  const [stored, setStored] = useState<TranscriptResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     setStored(null);
     setError(null);
-    getJson<StoredEntry[]>(`/api/sessions/${sessionId}/runs/${runId}/transcript`)
+    getJson<TranscriptResponse>(`/api/sessions/${sessionId}/runs/${runId}/transcript`)
       .then(setStored)
       .catch((e: unknown) => setError(errorMessage(e)));
   }, [sessionId, runId]);
+
+  if (stored !== null && !Array.isArray(stored)) return <p className="faint">{stored.reason}</p>;
 
   const bySeq = new Map<number, TranscriptEntry>();
   for (const e of [...(stored ?? []), ...live]) bySeq.set(e.seq, e.entry);

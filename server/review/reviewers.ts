@@ -3,7 +3,7 @@ import type { AgentSpec } from '../agents/runner';
 import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../json';
 
 const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const;
-const RULE_SOURCES = ['project', 'default'] as const;
+const RULE_SOURCES = ['project', 'default', 'external'] as const;
 
 // The §6.4 output contract every reviewer returns (enforced by --json-schema and
 // re-validated by the runner).
@@ -87,6 +87,9 @@ export interface Reviewer {
   name: string;
   model: string; // spec §6.2 default; .pr-review/config.json can override it per repo
   focus: string; // reviewer-specific part of the system prompt
+  packId?: string; // external rule pack that defines this reviewer, if any
+  mandatory?: boolean;
+  confidential?: boolean;
 }
 
 // Built-in reviewers (spec §6.1), in sidebar order. Data only: extra per-repo reviewers (#19)
@@ -127,7 +130,7 @@ Issues listed under "Prior issues" have already been raised or ruled out. Don't 
 
 Write \`summary\`, \`body\` and \`suggestedFix\` in GitHub Markdown. \`summary\`: one short lead sentence, then the main points as a bulleted list, one "- " item per line with real newlines (no inline " - " bullets). Put code, identifiers and file paths in backticks and multi-line code in fenced blocks. Keep \`title\` to one plain line.
 
-Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default".`;
+Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", any external rules with source "external", and any general checklist you applied with source "default".`;
 
 export function reviewerSpec(r: Reviewer): AgentSpec<ReviewResult> {
   return {
