@@ -246,7 +246,7 @@ that local runs on Node 26 could not:
 The follow-up in [#47](https://github.com/froogle/review-fox/issues/47) is done: what is listed
 below stays on purpose.
 
-**Suppressions (17, each one line or one declaration, each with a reason):**
+**Suppressions (18, each one line or one declaration, each with a reason):**
 
 The 6 casts of validated agent output are gone (#47; the issue counted 7, but `agentRuns.ts`
 had three, not four): `AgentSpec<T>` carries its output type, and its `readOutput` reads output
@@ -267,8 +267,8 @@ regexes whose exact matching defines what is shown.
 - **Stored or server JSON** (2 blocks): `readStoredJson` (`server/json.ts`) and `parseApiJson`
   (`web/api.ts`), the documented typed reads of JSON the app or its own server wrote.
 - **Bounded regular expressions** (4): `web/Markdown.tsx` (×2), `web/ReviewThreadView.tsx` (×2).
-- **Browser globals Monaco and the smoke page require** (2): `web/DiffEditor.tsx`,
-  `web/smoke/monaco.tsx`.
+- **Browser globals Monaco and the smoke pages require** (3): `web/DiffEditor.tsx`,
+  `web/smoke/monaco.tsx`, `web/smoke/layout.tsx`.
 - **Lazily created page-wide singletons** (2): `web/diagramLayout.ts`, `web/diffTheme.ts`.
 - **Kept call shapes** (2): `web/api.ts` `(url, body, init)`; `server/testing/fixtures.ts`
   positional fixture arguments.

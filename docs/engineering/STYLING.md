@@ -77,7 +77,8 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - Render agent output and GitHub comments with `<Markdown>` (`web/Markdown.tsx`; `inline` for titles, `language` for fences without one).
 - It treats content as untrusted: no raw HTML, no images, only http(s)/relative links.
 - Code is highlighted with highlight.js classes coloured from the tokens.
-- Body text uses `--fs-read`/`--lh-read`; inline code `--code-text`/`--code-bg`; bare file references and `path:line` (a jump button with `jump`) `--code-symbol`.
+- Body text uses `--fs-read`/`--lh-read`; inline code `--code-text`/`--code-bg`; bare file references and `path:line` (a jump link with `jump`) `--code-symbol`.
+- A file link (`.ref-link`) is an `<a role="button">`: a `<button>` can't wrap with the text around it.
 
 ## Review cards
 
@@ -111,9 +112,18 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
-- Widths via `--rail-w` / `--drafts-w` (set inline once resized) / `--margin-w`.
+- `--rail-w` / `--drafts-w` are the chosen widths (set inline once resized); anything placed by a panel's width uses `--rail-fit` / `--drafts-fit`, the same widths capped to the window. `--margin-w` is the code view's draft margin.
 - Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
 - `.review-card.current` marks the current draft; on narrow cards the badges sit above the title
+
+## Supported width
+
+The session view works from **1024px** wide with both side panels and the code open, at up to 150% text (#5). All of it is CSS, with no resize code.
+
+- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
+- A main area under 600px can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
+- The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
+- After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots.
 
 ## Diagram
 

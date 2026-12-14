@@ -1,4 +1,4 @@
-// Shared by the browser checks (smokeMonaco.mjs, smokePostReview.mjs): production-builds a harness
+// Shared by the browser checks (smokeMonaco.mjs, smokePostReview.mjs, smokeLayout.mjs): production-builds a harness
 // page from web/smoke/ with the app's Vite config, serves it, and drives it in headless Chromium
 // over CDP. jsdom has no layout, so anything measured in pixels is checked this way.
 //   CHROME=<binary> picks the browser; the first argument is the screenshot directory.
@@ -64,6 +64,7 @@ export async function openSmokePage(name, api) {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
       expression,
       returnByValue: true,
+      awaitPromise: true,
     });
     if (exceptionDetails)
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);

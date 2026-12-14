@@ -26,6 +26,7 @@ export interface Resize {
 }
 
 const STEP = 32;
+const widthOf = (el: HTMLElement | null) => el?.getBoundingClientRect().width ?? 0;
 
 export function useResizableWidth(
   el: RefObject<HTMLElement | null>,
@@ -81,7 +82,11 @@ export function useResizableWidth(
         if (e.key !== grow && e.key !== shrink) return;
         const step = e.key === grow ? STEP : -STEP;
         e.preventDefault();
-        const w = clamp((width ?? el.current?.getBoundingClientRect().width ?? 0) + step);
+        // From the width on screen: the saved one may be wider than fits (jsdom draws nothing).
+        const drawn = widthOf(el.current);
+        const from = drawn > 0 ? drawn : (width ?? 0);
+        const w = clamp(from + step);
+        if (step > 0 && w <= from) return; // no room to grow: keep the saved width
         setWidth(w);
         save(w);
       },

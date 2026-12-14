@@ -1,4 +1,4 @@
-import { type JSX, useMemo } from 'react';
+import { createContext, type JSX, type ReactNode, useContext, useMemo } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkBreaks from 'remark-breaks';
@@ -116,6 +116,9 @@ export interface MarkdownJump {
   resolve?: (text: string) => { file: string; line: number } | undefined; // inline code that isn't path:line
 }
 
+// Set inside a Markdown link, where code stays plain: a link can't hold another link.
+const InsideLink = createContext(false);
+
 function InlineCode({
   text,
   className,
@@ -125,25 +128,57 @@ function InlineCode({
   className?: string | undefined;
   jump?: MarkdownJump | undefined;
 }) {
+  const insideLink = useContext(InsideLink);
   const code = <code className={className}>{breakable(text)}</code>;
   const [, path, lineText] = PATH_LINE.exec(text) ?? [];
   const target =
     path === undefined || lineText === undefined
       ? jump?.resolve?.(text)
       : { file: path, line: Number(lineText) };
-  if (target === undefined || !jump?.canJump(target.file)) return code;
-  const { file, line } = target;
+  if (insideLink || target === undefined || !jump?.canJump(target.file)) return code;
+  return (
+    <FileLink {...target} jump={jump}>
+      {code}
+    </FileLink>
+  );
+}
+
+// A link, not a <button>: a browser lays a button out as one block, which can't wrap with the
+// text around it (#5). Enter clicks a link; Space is added here, on release as on a button, so
+// holding it doesn't repeat.
+function FileLink({
+  file,
+  line,
+  jump,
+  children,
+}: {
+  file: string;
+  line: number;
+  jump: MarkdownJump;
+  children: ReactNode;
+}) {
   const open = jump.isShowing?.(file, line) ?? false;
   return (
-    <button
-      type="button"
+    <a
+      href="#"
+      role="button"
       className="ref-link"
       aria-expanded={jump.isShowing ? open : undefined}
       title={open ? 'Close code' : 'Open code'}
-      onClick={() => (open && jump.close ? jump.close() : jump.jumpTo(file, line))}
+      onClick={(e) => {
+        e.preventDefault();
+        if (open && jump.close) jump.close();
+        else jump.jumpTo(file, line);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === ' ') e.preventDefault(); // no page scroll
+      }}
+      onKeyUp={(e) => {
+        if (e.key === ' ') e.currentTarget.click();
+      }}
     >
-      {code}
-    </button>
+      {children}
+    </a>
   );
 }
 
@@ -158,7 +193,7 @@ const components: Components = {
       <span>{children}</span>
     ) : (
       <a href={href} target="_blank" rel="noopener noreferrer">
-        {children}
+        <InsideLink.Provider value>{children}</InsideLink.Provider>
       </a>
     ),
   img: ({ alt }) => (

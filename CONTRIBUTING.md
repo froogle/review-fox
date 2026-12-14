@@ -20,9 +20,10 @@ npm start        # builds the UI, starts the server on port 4317 (all interfaces
 npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API under `tsx watch` on 127.0.0.1:4318 (API_PORT overrides; proxied)
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
-npm run smoke    # the browser checks, also run by CI: both below, in headless Chromium (CHROME=<binary>), saving screenshots
+npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots
 npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
 npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font
+npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text
 ```
 
 `npm run quality` fails on the first problem and never changes files. Its steps, each runnable

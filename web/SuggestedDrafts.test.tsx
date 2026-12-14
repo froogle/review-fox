@@ -753,4 +753,59 @@ describe('code links toggle the code (#41)', () => {
     await userEvent.click(link());
     await vi.waitFor(() => expect(screen.queryByTestId('diff-editor')).toBeNull());
   });
+
+  it.each(['{Enter}', ' '])(
+    'a path:line link works from the keyboard with "%s", without leaving the page',
+    async (key) => {
+      stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
+      render(<SessionView session={session} onClosed={() => {}} />);
+      const card = await queueItem('auth.js:2');
+      const link = within(card).getByRole('button', { name: 'auth.js:1' });
+      expect(link.title).toBe('Open code');
+      const url = location.href;
+
+      within(card).getByRole('button', { name: 'Open in code view' }).focus();
+      await userEvent.tab();
+      expect(document.activeElement).toBe(link);
+      await userEvent.keyboard(key);
+      expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('1');
+      expect(location.href).toBe(url);
+    },
+  );
+
+  it('holding Space on a path:line link uses it once', async () => {
+    const user = userEvent.setup(); // remembers the key held between the calls
+    stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
+    render(<SessionView session={session} onClosed={() => {}} />);
+    const card = await queueItem('auth.js:2');
+
+    const link = () => within(card).getByRole('button', { name: 'auth.js:1' });
+    link().focus();
+    await user.keyboard('[Space>2]');
+    expect(link().getAttribute('aria-expanded')).toBe('false'); // like a button, on release
+    await user.keyboard('[/Space]');
+    expect(link().getAttribute('aria-expanded')).toBe('true');
+  });
+
+  it('using a path:line link does not select its draft', async () => {
+    stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
+    render(<SessionView session={session} onClosed={() => {}} />);
+    const card = await queueItem('auth.js:2');
+
+    await userEvent.click(within(card).getByRole('button', { name: 'auth.js:1' }));
+    expect(await screen.findByTestId('diff-editor')).toBeTruthy();
+    expect(card.getAttribute('aria-current')).toBeNull();
+  });
+
+  it('using a path:line link leaves an opened decided draft as it is', async () => {
+    stubApi([draft({ state: 'accepted', body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
+    render(<SessionView session={session} onClosed={() => {}} />);
+    const card = await draftItem('SQL injection');
+    await userEvent.click(within(card).getByRole('button', { name: 'Expand SQL injection' }));
+
+    await userEvent.click(within(card).getByRole('button', { name: 'auth.js:1' }));
+    expect(await screen.findByTestId('diff-editor')).toBeTruthy();
+    expect(card.getAttribute('aria-current')).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Collapse SQL injection' })).toBeTruthy();
+  });
 });

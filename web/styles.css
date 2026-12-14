@@ -1129,9 +1129,14 @@ button.card:hover:not(:disabled) {
 }
 .diagram-actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: flex-start;
   gap: var(--sp-2);
   margin-left: auto;
+}
+.diagram-bar button {
+  white-space: nowrap;
 }
 .regenerate-map {
   text-align: right;
@@ -1576,11 +1581,23 @@ ul.diagram-legend > li + li {
   --rail-w: 272px;
   --drafts-w: 340px;
   --margin-w: 340px; /* the full-screen code view's draft margin */
+  /* The widths drawn (#5): --rail-w / --drafts-w capped so the main area keeps its 480px, but never
+     under a panel's own minimum (200 and 260). Keep the three in step with MIN_MAIN, MIN_RAIL and
+     MIN_DRAFTS in sessionPanels.tsx. A closed panel leaves 20px. */
+  --main-min: 480px;
+  --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min) - 20px));
+  --drafts-fit: min(var(--drafts-w), max(260px, 100vw - var(--main-min) - 20px));
   flex: 1;
   min-height: 0;
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); /* never wider than the window, whatever is inside */
   background: var(--bg);
+}
+/* Both open: the rail gets first call on the space. */
+.session.rail-open.drafts-open {
+  --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min) - 260px));
+  --drafts-fit: min(var(--drafts-w), max(260px, 100vw - var(--main-min) - var(--rail-fit)));
 }
 .session-header {
   display: flex;
@@ -1661,27 +1678,37 @@ ul.diagram-legend > li + li {
   grid-row: -2; /* always the 1fr row, whether or not the banner rows render */
   position: relative; /* the agent drawer is placed against this */
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  grid-template-columns: minmax(var(--main-min), 1fr);
   min-height: 0;
 }
 /* Each side panel is open or closed (#38; the code view starts with both closed). Their widths
-   come from the resize handles (inline --rail-w / --drafts-w on .session). */
+   come from the resize handles (inline --rail-w / --drafts-w on .session), capped to fit. */
 .session.rail-open .session-body {
-  grid-template-columns: var(--rail-w) minmax(0, 1fr);
+  grid-template-columns: var(--rail-fit) minmax(var(--main-min), 1fr);
 }
 .session.drafts-open .session-body {
-  grid-template-columns: minmax(0, 1fr) var(--drafts-w);
+  grid-template-columns: minmax(var(--main-min), 1fr) var(--drafts-fit);
 }
 .session.rail-open.drafts-open .session-body {
-  grid-template-columns: var(--rail-w) minmax(0, 1fr) var(--drafts-w);
+  grid-template-columns: var(--rail-fit) minmax(var(--main-min), 1fr) var(--drafts-fit);
 }
 .session-body > .rail-resize {
-  left: calc(var(--rail-w) - 4px);
+  left: calc(var(--rail-fit) - 4px);
   z-index: 21;
 } /* above the agent drawer's edge */
 .session-body > .drafts-resize {
-  right: calc(var(--drafts-w) - 4px);
+  grid-column: -2; /* placed against the drafts column, which may be scrolled off to the right */
+  left: -4px;
   z-index: 21;
+}
+/* Too narrow for the panels' minimums (200 + 480 + 260): the area under the header scrolls. */
+@media (width < 940px) {
+  .session-body {
+    overflow: auto hidden;
+  }
+  .session-body .code-pane {
+    animation: none; /* sliding in from the right would flash a scrollbar */
+  }
 }
 /* Header panel toggles: icon buttons (the Drafts toggle has its label beside the icon). */
 .session-header > .panel-toggle {
@@ -1717,7 +1744,8 @@ ul.diagram-legend > li + li {
   border-radius: 0 var(--radius) var(--radius) 0;
 }
 .panel-tab-right {
-  right: 0;
+  grid-column-start: -1; /* in the gutter after the last column, even when that is scrolled off */
+  left: 0;
   border-right: 0;
   border-radius: var(--radius) 0 0 var(--radius);
 }
@@ -1790,6 +1818,7 @@ ul.file-rows > li > button .truncate {
   min-width: 0;
   min-height: 0;
   display: flex;
+  container: session-main / inline-size;
 }
 .session .diagram {
   flex: 1;
@@ -1835,9 +1864,9 @@ ul.file-rows > li > button .truncate {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--rail-w);
+  left: var(--rail-fit);
   z-index: 20;
-  width: min(480px, calc(100% - var(--rail-w)));
+  width: min(480px, calc(100% - var(--rail-fit)));
   overflow: auto;
   padding: var(--sp-3);
   background: var(--surface);
@@ -1862,7 +1891,8 @@ ul.file-rows > li > button .truncate {
   flex: none;
   display: flex;
   flex-direction: column;
-  min-width: 0;
+  container: code-pane / inline-size;
+  min-width: 360px; /* MIN_WIDTH in CodePane.tsx; the 240px below is its MIN_DIAGRAM */
   min-height: 0;
   max-width: calc(100% - 240px);
   background: var(--bg);
@@ -2031,6 +2061,20 @@ ul.file-rows > li > button .truncate {
   box-shadow: none;
   animation: none;
 }
+/* No room for the map (240px) and the code (360px) side by side (#5): the code covers the map,
+   which stays mounted, as in the full-screen view. */
+@container session-main (width < 600px) {
+  .session-main.split > .diagram,
+  .code-pane-resize {
+    display: none;
+  }
+  .session-main.split > .code-pane {
+    flex: 1;
+    max-width: none;
+    border-left: 0;
+    box-shadow: none;
+  }
+}
 .code-pane-nav {
   flex: none;
   display: flex;
@@ -2071,6 +2115,60 @@ ul.file-rows > li > button .truncate {
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: var(--radius);
+}
+
+/* A narrow code pane (#5): the file tabs get a row of their own, and "GitHub comments" goes (its
+   dropdown keeps its name and tooltip). In em, so it follows the text size: 560px at 100%, and
+   1105px full-screen, where the bar holds more. The two blocks hold the same rules, as a query
+   can't depend on a class: change both. */
+@container code-pane (width < 43em) {
+  .code-pane-bar {
+    flex-wrap: wrap;
+  }
+  .code-pane-title {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  .code-tabs {
+    order: 1;
+    flex: 1 0 100%;
+    border-top: 1px solid var(--border);
+  }
+  .code-pane-comments > span {
+    display: none;
+  }
+}
+@container code-pane (width < 85em) {
+  .code-pane.full .code-pane-bar {
+    flex-wrap: wrap;
+  }
+  .code-pane.full .code-pane-title {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+  }
+  .code-pane.full .code-tabs {
+    order: 1;
+    flex: 1 0 100%;
+    border-top: 1px solid var(--border);
+  }
+  .code-pane.full .code-pane-comments > span {
+    display: none;
+  }
+}
+/* ... and narrower still (the side panels opened there), the changed-file picker gets one too. */
+@container code-pane (width < 56em) {
+  .code-pane-nav {
+    flex: 1 0 100%;
+    min-width: 0;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+  .code-pane-picker {
+    flex: 1;
+    max-width: none;
+  }
 }
 
 /* Existing GitHub review thread (#40): a one-line bar, expanded into a capped scrolling body.
@@ -2302,17 +2400,8 @@ ul.file-rows > li > button .truncate {
 .markdown .ref-link code {
   color: var(--code-symbol);
 }
-.ref-link {
-  display: inline;
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  line-height: inherit;
-  cursor: pointer;
-}
-.ref-link:hover:not(:disabled) {
-  background: none;
+.ref-link:hover {
+  text-decoration: none; /* only the code in it is underlined */
 }
 .ref-link:hover code {
   text-decoration: underline;
@@ -3207,9 +3296,9 @@ ul.rules-used code {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: var(--rail-w);
+  left: var(--rail-fit);
   z-index: 30;
-  width: min(960px, calc(100% - var(--rail-w)));
+  width: min(960px, calc(100% - var(--rail-fit)));
   overflow: auto;
   padding: var(--sp-4);
   background: var(--surface);

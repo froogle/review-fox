@@ -141,8 +141,8 @@ describe('ExplainPanel', () => {
       explain({ canJump: (f) => f !== 'logo.png', jumpTo: vi.fn() });
       expect(await screen.findByText('fetch')).toHaveProperty('tagName', 'CODE');
       expect(refButtons()).toEqual(['src/x.ts:30', 'src/y.ts:4-6']);
-      expect(screen.getByText('logo.png:1').closest('button')).toBeNull();
-      expect(screen.getByText('src/x.ts').closest('button')).toBeNull();
+      expect(screen.getByText('logo.png:1').closest('button, [role=button]')).toBeNull();
+      expect(screen.getByText('src/x.ts').closest('button, [role=button]')).toBeNull();
     });
 
     it('a click follows the reference to its path and line, then closes the popover', async () => {
@@ -158,6 +158,16 @@ describe('ExplainPanel', () => {
       expect(calls).toEqual(['follow src/x.ts:30', 'close']);
       await userEvent.click(screen.getByRole('button', { name: 'src/y.ts:4-6' }));
       expect(jumpTo).toHaveBeenLastCalledWith('src/y.ts', 4);
+    });
+
+    it.each(['{Enter}', ' '])('the key "%s" on a reference follows it too', async (key) => {
+      const jumpTo = vi.fn();
+      explain({ canJump: () => true, jumpTo });
+      await screen.findByRole('button', { name: 'src/x.ts:30' });
+      screen.getByRole('button', { name: 'Close explanation' }).focus();
+      await userEvent.tab();
+      await userEvent.keyboard(key);
+      expect(jumpTo).toHaveBeenCalledExactlyOnceWith('src/x.ts', 30);
     });
 
     it('stay plain without review focus to follow them', async () => {
@@ -189,7 +199,7 @@ describe('ExplainPanel', () => {
       expect(refButtons()).toEqual(['retry()', 'go', 'push', 'dup', 'src/x.ts:30']);
       // A bare name doesn't match a qualified one, and only one trailing () is ignored (D5).
       for (const plain of ['Retry', 'fetch', 'logo', 'Queue.push', 'get', 'retry()()'])
-        expect(screen.getByText(plain).closest('button')).toBeNull();
+        expect(screen.getByText(plain).closest('button, [role=button]')).toBeNull();
     });
 
     it('a click follows the symbol to its path and line (the first listed wins), then closes', async () => {
