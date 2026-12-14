@@ -12,8 +12,8 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 - **Blocking**: when an issue needs another one built first, say so in the body and record it with GitHub's **native issue dependencies**, the canonical, UI-visible representation. Add an edge with `gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by -F issue_id=<blocker-db-id>`, where `<blocker-db-id>` is the blocker's numeric **database id** (`gh api repos/<owner>/<repo>/issues/<n> --jq .id`, _not_ the `#number` or `node_id`). GitHub reports `issue_dependencies_summary.blocked_by` (open blockers only, the live gate). Where dependencies aren't available, fall back to a `Blocked by: #<n>, #<n>` line at the top of the child body. A ticket is unblocked when every blocker is closed.
-- **Before starting an issue**: check it has no open blockers: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` is 0, and its text names no unfinished issue to build first. If one is open, stop and tell the user.
-- **Finished work** closes through a PR into `main` with `Closes #<number>` in the body.
+- **Before starting an issue**: check it has no open blockers: `gh api repos/<owner>/<repo>/issues/<n> --jq .issue_dependencies_summary.blocked_by` is 0, and its text names no unfinished issue to build first. If one is open, stop and tell the user. Then `git fetch` and bring your branch up to `origin/main`: a new worktree can start from an old local `main`.
+- **Finished work** closes through a PR into `main` with `Closes #<number>` in the body. Attach screenshots with `gh pr create --attach <file>`; an image in the body that names the file (`![alt](./after.png)`) is pointed at the upload.
 
 Infer the repo from `git remote -v`; `gh` does this automatically when run inside a clone.
 
