@@ -15,7 +15,7 @@ export function AgentTranscript({
   sessionId: number;
   runId: number;
   live: StoredEntry[];
-  finished?: boolean;
+  finished: boolean;
 }): JSX.Element {
   const { data: stored, error } = useJson<StoredEntry[]>(
     `/api/sessions/${sessionId}/runs/${runId}/transcript`,

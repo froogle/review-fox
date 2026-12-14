@@ -33,7 +33,7 @@ export function SessionRail({
   return (
     <>
       <nav ref={railRef} className="session-rail" aria-label="Session">
-        <AgentSidebar sessionId={session.id} drafts={drafts} session={session} rebase={rebase} />
+        <AgentSidebar session={session} drafts={drafts} rebase={rebase} />
         <ChangedFiles
           files={files}
           error={filesError}

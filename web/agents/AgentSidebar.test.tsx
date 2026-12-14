@@ -2,11 +2,13 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
-import { aRun } from '../testing/builders';
+import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
 const run = aRun({ status: 'queued' });
+const renderSidebar = () =>
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
 
 let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
@@ -30,7 +32,7 @@ describe('agent sidebar', () => {
         ? Response.json({ terminals: false, fallback: 'hc is not on PATH' })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const note = await screen.findByText('Headless agents · hc unavailable');
     expect(note.getAttribute('title')).toBe('Running agents with claude -p: hc is not on PATH');
   });
@@ -41,13 +43,13 @@ describe('agent sidebar', () => {
         ? Response.json({ terminals: true, fallback: null })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     await act(async () => {});
     expect(screen.queryByText(/Headless agents/)).toBeNull();
   });
 
   it('subscribes to the session event stream and offers to start the review', async () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const es = FakeEventSource.at(0);
     expect(es.url).toBe('/api/sessions/1/events');
     es.emit('runs', []);
@@ -60,7 +62,7 @@ describe('agent sidebar', () => {
   });
 
   it('updates the card live: amber while working, red with a blocker, with tokens (no cost)', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const es = FakeEventSource.at(0);
     es.emit('runs', [run]);
     expect(card().classList).toContain('status-working');
@@ -87,7 +89,7 @@ describe('agent sidebar', () => {
   });
 
   it('shows the input split and turns in a tooltip on the tokens, only for a run that has them', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const es = FakeEventSource.at(0);
     const split = {
       inputTokens: 22_654,
@@ -132,7 +134,7 @@ describe('agent sidebar', () => {
   });
 
   it('is green when done without a blocker', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [
       { ...run, status: 'done', verdict: 'clean', costUsd: 1.5 },
     ]);
@@ -141,7 +143,7 @@ describe('agent sidebar', () => {
   });
 
   it('shows an error in grey with a working Retry', async () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const es = FakeEventSource.at(0);
     es.emit('runs', [{ ...run, status: 'error', error: 'Timed out after 15 min' }]);
     expect(card().classList).toContain('status-error');
@@ -160,7 +162,7 @@ describe('agent sidebar', () => {
   });
 
   it('warns on a finished card when its duplicate check failed, without Retry (#22)', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const note = 'Duplicate check failed, so every finding was kept as a suggestion: Timed out';
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean', error: note }]);
 
@@ -172,14 +174,14 @@ describe('agent sidebar', () => {
   });
 
   it('shows no warning on a finished card without one', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
 
     expect(card().querySelector('.card-warning')).toBeNull();
   });
 
   it('shows Domain without domain rules in grey, never green, saying why', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const summary =
       'No domain rules found.\n\nAdd `.pr-review/rules/domain/*.md`, or an `AGENTS.md` / `CLAUDE.md` in a directory containing the changed files.';
     const domain = {
@@ -205,7 +207,7 @@ describe('agent sidebar', () => {
         ? Response.json({ error: message, reviewerErrors: [] })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     expect((await screen.findByRole('alert')).textContent).toBe(message);
   });
 
@@ -217,7 +219,7 @@ describe('agent sidebar', () => {
         ? Response.json({ error: null, reviewerErrors: [problem] })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     expect((await screen.findByRole('alert')).textContent).toBe(problem);
   });
 
@@ -227,13 +229,13 @@ describe('agent sidebar', () => {
         ? Response.json({ error: null, reviewerErrors: [] })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     await new Promise((r) => setTimeout(r, 20));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('ignores updates for an older run of the same agent', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     const es = FakeEventSource.at(0);
     es.emit('runs', [{ ...run, id: 2, status: 'working' }]);
     es.emit('run', { ...run, id: 1, status: 'error', error: 'old' });
@@ -241,7 +243,7 @@ describe('agent sidebar', () => {
   });
 
   it('shows the Cartographer as its own card that reports a ready map instead of findings', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [
       run,
       {
@@ -260,7 +262,7 @@ describe('agent sidebar', () => {
   });
 
   it('shows the follow-up agent (#23) with what it answered, without a verdict or findings', () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [
       run,
       {
@@ -280,7 +282,7 @@ describe('agent sidebar', () => {
   });
 
   it('closes the stream on unmount', () => {
-    const { unmount } = render(<AgentSidebar sessionId={1} />);
+    const { unmount } = renderSidebar();
     unmount();
     expect(FakeEventSource.at(0).closed).toBe(true);
   });
@@ -304,7 +306,7 @@ describe("an agent's prompt", () => {
   });
 
   async function openPrompt() {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
     await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
     const dialog = await screen.findByRole('dialog', { name: 'Security prompt' });
@@ -352,7 +354,7 @@ describe("an agent's prompt", () => {
       if (url !== promptUrl) return new Response('not found', { status: 404 });
       return Response.json(init?.method === 'DELETE' ? prompt : overridden);
     });
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
     expect(await within(card()).findByText('customised')).toBeTruthy();
     await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
@@ -400,7 +402,7 @@ describe("an agent's prompt", () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ error: 'config.json is not valid JSON' }, { status: 409 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [run]);
     await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
     const dialog = screen.getByRole('dialog', { name: 'Security prompt' });
@@ -420,7 +422,7 @@ describe("an agent's prompt", () => {
           })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, agentKey: 'a11y', name: 'Accessibility' }]);
     const extra = screen.getByRole('article', { name: 'Accessibility' });
     await userEvent.click(within(extra).getByRole('button', { name: 'Prompt' }));
@@ -440,7 +442,7 @@ describe("an agent's prompt", () => {
         ? Response.json({ ...prompt, text: 'How to build the map:\n1. Group the changed files.' })
         : new Response('not found', { status: 404 }),
     );
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(0).emit('runs', [
       { ...run, agentKey: 'cartographer', name: 'Cartographer' },
     ]);

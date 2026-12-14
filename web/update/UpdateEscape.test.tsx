@@ -30,7 +30,7 @@ it('keeps the Updating overlay open and modal when the browser closes it', async
         : Response.json(status),
     ),
   );
-  render(<UpdateBanner reload={vi.fn()} />);
+  render(<UpdateBanner checkForUpdates reload={vi.fn()} />);
   await userEvent.click(await screen.findByRole('button', { name: 'Update & restart' }));
   const dialog = await screen.findByRole('dialog', { name: 'Updating' });
   expect(modalIsOpen()).toBe(true);

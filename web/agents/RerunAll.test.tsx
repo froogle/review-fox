@@ -95,7 +95,15 @@ const calls = (route: string) =>
   fetchMock.mock.calls.filter(([u, init]) => `${init?.method ?? 'GET'} ${u}` === route);
 
 function open(session: Session, runs: AgentRun[] = previous) {
-  render(<SessionView session={session} onClosed={() => {}} />);
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
   const es = FakeEventSource.instances.find((e) => e.url === '/api/sessions/1/events');
   if (!es) throw new Error('the session event stream was not opened');
   es.emit('runs', runs);

@@ -130,7 +130,7 @@ describe('the update banner', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let answer = upToDate;
     const fetchMock = stubApi(() => answer);
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     await waitFor(() => expect(updateAsked(fetchMock)).toBe(1));
     expect(banner()).toBeNull();
 
@@ -145,7 +145,7 @@ describe('the update banner', () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     let answer: UpdateStatus | Response = newer;
     stubApi(() => answer);
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     await screen.findByRole('status', { name: 'Update available' });
 
     answer = new Response('down', { status: 502 });
@@ -157,7 +157,7 @@ describe('the update banner', () => {
   it('stops asking once it is gone', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const fetchMock = stubApi(() => upToDate);
-    const { unmount } = render(<UpdateBanner />);
+    const { unmount } = render(<UpdateBanner checkForUpdates />);
     await waitFor(() => expect(updateAsked(fetchMock)).toBe(1));
 
     unmount();
@@ -173,7 +173,7 @@ describe('Skip this version', () => {
       () => newer,
       () => ({ ...newer, available: false }),
     );
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     await screen.findByRole('status', { name: 'Update available' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Skip this version' }));
@@ -189,7 +189,7 @@ describe('Skip this version', () => {
       () => newer,
       () => Response.json({ message: 'disk full' }, { status: 500 }),
     );
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     await screen.findByRole('status', { name: 'Update available' });
 
     await userEvent.click(screen.getByRole('button', { name: 'Skip this version' }));
@@ -253,7 +253,7 @@ describe('the last update result', () => {
 
   it('says the update succeeded, even with no newer release, until dismissed', async () => {
     stubApi(() => succeeded);
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
 
     const shown = await screen.findByRole('status', { name: 'Update result' });
     expect(shown.textContent).toContain('Updated to v1.2.0');
@@ -265,7 +265,7 @@ describe('the last update result', () => {
 
   it('says the update failed, with the log path, until dismissed', async () => {
     stubApi(() => failed('1.3.0'));
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
 
     const shown = await screen.findByRole('alert', { name: 'Update result' });
     expect(shown.textContent).toContain('Update to v1.3.0 failed, see');
@@ -277,7 +277,7 @@ describe('the last update result', () => {
 
   it('names no version when the launcher had none', async () => {
     stubApi(() => failed(''));
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
 
     const shown = await screen.findByRole('alert', { name: 'Update result' });
     expect(shown.textContent).toContain('Update failed, see');
@@ -286,7 +286,7 @@ describe('the last update result', () => {
 
   it('shows next to the update banner, and dismissing it leaves the banner', async () => {
     stubApi(() => ({ ...newer, lastResult: succeeded.lastResult }));
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     const shown = await screen.findByRole('status', { name: 'Update result' });
     expect(banner()).not.toBeNull();
 
@@ -299,7 +299,7 @@ describe('the last update result', () => {
   it('stays dismissed when the banner asks again', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
     const fetchMock = stubApi(() => succeeded);
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     const shown = await screen.findByRole('status', { name: 'Update result' });
     await userEvent.click(within(shown).getByRole('button', { name: 'Dismiss' }));
 
@@ -320,7 +320,7 @@ describe('Update & restart', () => {
 
   it('is offered on an eligible install', async () => {
     stubApi(() => eligible);
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
 
     await screen.findByRole('status', { name: 'Update available' });
 
@@ -329,7 +329,7 @@ describe('Update & restart', () => {
 
   it('is disabled, with a tooltip, while agents run', async () => {
     stubApi(() => ({ ...eligible, agentsRunning: true }));
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
     await screen.findByRole('status', { name: 'Update available' });
 
     expect(updateButton()).toHaveProperty('disabled', true);
@@ -340,7 +340,7 @@ describe('Update & restart', () => {
 
   it("keeps the notify-only form, with the reason, when this install can't apply it", async () => {
     stubApi(() => ({ ...newer, reason: 'uncommitted changes' }));
-    render(<UpdateBanner />);
+    render(<UpdateBanner checkForUpdates />);
 
     const shown = await screen.findByRole('status', { name: 'Update available' });
 
@@ -364,7 +364,7 @@ describe('Update & restart', () => {
       answer = () => eligible;
       reload = vi.fn<() => void>();
       const fetchMock = stubApi(() => answer(), undefined, onApply);
-      render(<UpdateBanner reload={reload} />);
+      render(<UpdateBanner checkForUpdates reload={reload} />);
       await found('status', 'Update available');
       fireEvent.click(updateButton());
       return fetchMock;

@@ -29,6 +29,16 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
+const renderSession = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 const file = (path: string, rest: Partial<ChangedFile>) =>
   aChangedFile({ path, additions: 0, deletions: 0, ...rest });
@@ -110,7 +120,7 @@ const fileButton = async (name: RegExp) =>
 describe('session view', () => {
   it('lists changed files with their add/delete counts', async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const list = await screen.findByRole('list', { name: 'Changed files' });
     const items = within(list)
@@ -133,7 +143,7 @@ describe('session view', () => {
         ? Response.json({ error: 'Worktree is gone' }, { status: 500 })
         : ok(url),
     );
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     expect((await screen.findByText(/Could not load the changed files/)).textContent).toContain(
       'Worktree is gone',
@@ -142,7 +152,7 @@ describe('session view', () => {
 
   it('shows a base vs head diff of the file you select', async () => {
     const fetchMock = stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/src\/app\.ts/));
 
@@ -158,7 +168,7 @@ describe('session view', () => {
 
   it('diffs added files against empty and deleted files against empty', async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/feature\.ts/));
     let editor = await screen.findByTestId('diff-editor');
@@ -174,7 +184,7 @@ describe('session view', () => {
 
   it('says a pure rename has no content changes', async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/new\/name\.txt/));
 
@@ -183,7 +193,7 @@ describe('session view', () => {
 
   it('does not open binary files in the editor', async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/logo\.png/));
 
@@ -193,7 +203,7 @@ describe('session view', () => {
 
   it("shows the file's existing GitHub review threads inline at their lines", async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/src\/app\.ts/));
 
@@ -211,7 +221,7 @@ describe('session view', () => {
 
   it('lists outdated threads for the file below the diff, read-only', async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await fileButton(/src\/app\.ts/));
 
@@ -230,7 +240,7 @@ describe('session view', () => {
   it('shows GitHub comments collapsed, all or hidden, and remembers the choice', async () => {
     localStorage.removeItem('review-fox.githubComments');
     stubApi();
-    const first = render(<SessionView session={session} onClosed={() => {}} />);
+    const first = renderSession();
     await userEvent.click(await fileButton(/src\/app\.ts/));
 
     const mode = await screen.findByRole<HTMLSelectElement>('combobox', {
@@ -248,7 +258,7 @@ describe('session view', () => {
     first.unmount();
 
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await fileButton(/src\/app\.ts/));
     expect(
       (

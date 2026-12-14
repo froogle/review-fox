@@ -19,6 +19,16 @@ import { FakeEventSource } from '../testing/fakeEventSource';
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
 const prSession = aSession();
+const renderSession = (session = prSession) =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 const comment = (id: string, author: string, body: string) => ({
   id,
@@ -116,7 +126,7 @@ describe('Follow-ups tab (#80)', () => {
 
   it('shows Drafts and Follow-ups tabs with counts, Drafts first and selected', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp(7, a, 'Fair point')], listOf([a, b]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
 
     const tabs = within(await screen.findByRole('tablist')).getAllByRole('tab');
     expect(tabs.map((t) => [t.textContent, t.getAttribute('aria-selected')])).toEqual([
@@ -129,7 +139,7 @@ describe('Follow-ups tab (#80)', () => {
 
   it('lists each thread to answer with its comments, outdated marker, GitHub link and follow-up draft', async () => {
     const fetchMock = stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
 
     expect(screen.getByRole('tab', { name: 'Follow-ups (2)' }).getAttribute('aria-selected')).toBe(
@@ -169,7 +179,7 @@ describe('Follow-ups tab (#80)', () => {
       ],
       listOf([a]),
     );
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
 
     const tabs = within(await screen.findByRole('tablist')).getAllByRole('tab');
     expect(tabs.map((t) => t.textContent)).toEqual(['Drafts (2)', 'Follow-ups (1)']);
@@ -184,7 +194,7 @@ describe('Follow-ups tab (#80)', () => {
 
   it('keeps the publish count and the post footer in view on either tab, outside the tabs', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp(7, a, 'Fair point')], listOf([a]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
 
     const count = screen.getByText(/drafts will be posted/);
@@ -198,7 +208,7 @@ describe('Follow-ups tab (#80)', () => {
 
   it('shows the error on the Follow-ups tab when the threads could not be refreshed', async () => {
     stubApi([], listOf([], 'GitHub is down'));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
 
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (0)' }));
     expect(within(screen.getByRole('tabpanel')).getByRole('alert').textContent).toContain(
@@ -208,22 +218,20 @@ describe('Follow-ups tab (#80)', () => {
 
   it('shows no tabs without threads to answer, or when the threads could not be fetched', async () => {
     stubApi([followUp(7, a, 'Fair point')], listOf([]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await within(panel()).findByRole('region', { name: 'Follow-ups (1)' });
     expect(screen.queryByRole('tablist')).toBeNull();
     cleanup();
 
     stubApi([followUp(7, a, 'Fair point')], null);
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await within(panel()).findByRole('region', { name: 'Follow-ups (1)' });
     expect(screen.queryByRole('tablist')).toBeNull();
   });
 
   it('shows no tabs on a local session', async () => {
     const fetchMock = stubApi([draft({ id: 4, body: 'mine' })], listOf([a]));
-    render(
-      <SessionView session={{ ...prSession, kind: 'local', prNumber: 0 }} onClosed={() => {}} />,
-    );
+    renderSession({ ...prSession, kind: 'local', prNumber: 0 });
     await within(panel()).findByText('mine');
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(fetchMock.mock.calls.some(([url]) => url === '/api/sessions/1/review-threads')).toBe(
@@ -243,7 +251,7 @@ describe('Comment on a thread to answer (#81)', () => {
 
   async function openThread(reply: () => Response) {
     const fetchMock = stubApi([], listOf([a]), reply);
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
     const item = within(screen.getByRole('list', { name: 'Threads to answer' })).getByRole(
       'listitem',
@@ -333,7 +341,7 @@ describe('Resolve a thread to answer (#82)', () => {
     toAnswer: ReviewThread[] = [a, b],
   ) {
     const fetchMock = stubApi([], listOf(toAnswer), reply, resolve);
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(
       await screen.findByRole('tab', { name: `Follow-ups (${toAnswer.length})` }),
     );
@@ -490,7 +498,7 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
 
   it('j / k step through the listed threads’ follow-ups in listing order, focusing each', async () => {
     stubApi(drafts(), listOf([a, b, c]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await openFollowUps();
 
     await userEvent.keyboard('j');
@@ -509,7 +517,7 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
 
   it('a accepts and d discards the selected follow-up, moving on to the next undecided one', async () => {
     const fetchMock = stubApi(drafts(), listOf([a, b, c]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await openFollowUps();
     await userEvent.keyboard('j');
 
@@ -526,7 +534,7 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
 
   it('on the Drafts tab, j / a act on the queue as before, not on the follow-ups', async () => {
     const fetchMock = stubApi(drafts(), listOf([a, b, c]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Drafts (1)' }));
 
     await userEvent.keyboard('j');
@@ -543,7 +551,7 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
 
   it('typing j, k, a or d in a thread’s comment box or a follow-up being edited enters the letter and acts on no draft', async () => {
     const fetchMock = stubApi(drafts(), listOf([a, b, c]));
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await openFollowUps();
     const [first] = within(screen.getByRole('list', { name: 'Threads to answer' })).getAllByRole(
       'listitem',
@@ -577,7 +585,7 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
       if (url === '/api/sessions/1/rebase') return Response.json({ ...prSession, headSha: head });
       return api(url, init);
     });
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
     await userEvent.click(screen.getByRole('button', { name: 'Resolve' }));
     await vi.waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
@@ -615,7 +623,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
       () => Response.json({ ...listOf([a, b]), warning: null }),
       () => Response.json({ error: 'Not allowed' }, { status: 502 }),
     );
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
     const item = screen.getByRole('listitem', { name: 'Thread by me on src/app.ts:2' });
     return {
@@ -726,7 +734,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
       }
       return api(url, init);
     });
-    render(<SessionView session={prSession} onClosed={() => {}} />);
+    renderSession();
     await openFollowUps();
     return { server, sent };
   }

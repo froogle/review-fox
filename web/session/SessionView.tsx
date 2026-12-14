@@ -38,9 +38,9 @@ import { SessionRail } from './SessionRail';
 type SessionViewProps = {
   session: Session;
   onClosed: () => void; // may come after the user has left (a slow close)
-  onLeave?: () => void; // Back: leaves the session open
-  onSession?: (s: Session) => void; // told about changes made here (rebase), also after leaving
-  settings?: ReactNode; // the Settings gear, shown at the end of the header
+  onLeave: () => void; // Back: leaves the session open
+  onSession: (s: Session) => void; // told about changes made here (rebase), also after leaving
+  settings: ReactNode; // the Settings gear, shown at the end of the header
 };
 
 // The session's SSE stream is opened here, above everything that reads it (the drafts included).
@@ -65,7 +65,7 @@ function SessionLayout({
   const [session, setSession] = useState(initial);
   const rebase = useRebase(session, (s) => {
     setSession(s);
-    onSession?.(s);
+    onSession(s);
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const threads = threadList?.threads ?? NO_THREADS;

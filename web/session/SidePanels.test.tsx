@@ -39,7 +39,16 @@ const shell = () => {
   if (!el) throw new Error('no .session shell');
   return el;
 };
-const show = () => render(<SessionView session={session} onClosed={() => {}} />);
+const show = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 describe('side panels (#38)', () => {
   it('the header toggles the rail; the state is remembered', async () => {

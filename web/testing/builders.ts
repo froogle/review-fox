@@ -1,4 +1,6 @@
 import type { AgentRun, ChangedFile, Draft, ReviewThread, Session } from '../api';
+import type { DraftsApi } from '../sessionState/draftQueue';
+import type { Rebase } from '../sessionState/rebase';
 
 // Full API objects for the web tests: plain defaults, with what the test is about in `over`.
 
@@ -112,4 +114,26 @@ export const aThread = (over: Partial<ReviewThread> = {}): ReviewThread => ({
     },
   ],
   ...over,
+});
+
+// An empty draft queue that takes every change and does nothing with it.
+export const aDraftsApi = (): DraftsApi => ({
+  drafts: [],
+  suppressed: [],
+  followUps: [],
+  restore: () => Promise.resolve(),
+  loadError: null,
+  reload: () => {},
+  add: () => Promise.resolve(),
+  edit: () => Promise.resolve(),
+  setState: () => Promise.resolve(),
+  remove: () => Promise.resolve(),
+});
+
+// No rebase under way.
+export const aRebase = (): Rebase => ({
+  busy: false,
+  error: null,
+  start: () => Promise.resolve(),
+  dismiss: () => Promise.resolve(),
 });

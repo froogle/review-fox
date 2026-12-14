@@ -3,11 +3,13 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../api';
-import { aRun } from '../testing/builders';
+import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
 const run = aRun({ id: 5, inputTokens: 10, outputTokens: 1 });
+const renderSidebar = () =>
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
 
 const stored = [
   { seq: 1, entry: { kind: 'text', text: 'Checking the login handler.' } },
@@ -44,7 +46,7 @@ beforeEach(() => {
 });
 
 async function openDetail(r: AgentRun = run) {
-  render(<AgentSidebar sessionId={1} />);
+  renderSidebar();
   const es = FakeEventSource.at(0);
   es.emit('runs', [r]);
   await userEvent.click(screen.getByRole('article', { name: 'Security' }));

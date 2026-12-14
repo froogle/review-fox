@@ -2,13 +2,15 @@ import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { aRun } from '../testing/builders';
+import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
 // "Open in terminal" on agent cards when agents run in hc terminals (spec §6.8).
 
 const run = aRun();
+const renderSidebar = () =>
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
 
 let terminals = true;
 let runnerStatus = 200;
@@ -30,7 +32,7 @@ beforeEach(() => {
 });
 
 async function card(r = run) {
-  render(<AgentSidebar sessionId={1} />);
+  renderSidebar();
   FakeEventSource.at(-1).emit('runs', [r]);
   return screen.getByRole('article', { name: 'Security' });
 }
@@ -87,7 +89,7 @@ describe('Open in terminal', () => {
   });
 
   it('asks the server about its runner once, however many agents are working', async () => {
-    render(<AgentSidebar sessionId={1} />);
+    renderSidebar();
     FakeEventSource.at(-1).emit('runs', [
       run,
       { ...run, id: run.id + 1, agentKey: 'performance', name: 'Performance' },

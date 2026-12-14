@@ -24,6 +24,16 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
+const renderSession = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 const files = [
   aChangedFile({
@@ -134,7 +144,7 @@ const queue = () => screen.getByRole('list', { name: 'Draft queue' });
 describe('draft comments', () => {
   it('adds a comment on a selected range as an accepted draft and lists it in the queue', async () => {
     const fetchMock = stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await openFile(/src\/app\.ts/);
 
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
@@ -168,7 +178,7 @@ describe('draft comments', () => {
         ? Response.json({ error: 'No such session' }, { status: 404 })
         : ok(url, init),
     );
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     expect((await screen.findByText(/Could not load the drafts/)).textContent).toContain(
       'No such session',
@@ -186,7 +196,7 @@ describe('draft comments', () => {
         body: 'unchanged code',
       }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const item = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
       'listitem',
@@ -202,7 +212,7 @@ describe('draft comments', () => {
       // rebased since: it still reads as posted, not as a draft that won't be posted
       draft({ id: 3, line: 2, endLine: 2, body: 'went out too', state: 'posted', stale: true }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const posted = await screen.findByRole<HTMLDetailsElement>('group', { name: 'Posted (2)' });
     // drafts already out don't count towards what this post will send
@@ -234,7 +244,7 @@ describe('draft comments', () => {
       draft({ id: 2, line: 2, endLine: 2, body: 'second' }),
     ]);
     const user = userEvent.setup();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await user.click(await screen.findByRole('button', { name: 'Post review…' }));
     await user.click(await screen.findByRole('button', { name: 'Post review' }));
@@ -272,7 +282,7 @@ describe('draft comments', () => {
 
     it('leaves the drafts behind it alone: a and d decide nothing, j and k move nothing', async () => {
       const fetchMock = stubApi([suggestion(1), suggestion(2)]);
-      render(<SessionView session={session} onClosed={() => {}} />);
+      renderSession();
       const first = (await within(queue()).findAllByRole('listitem'))[0];
       if (!first) throw new Error('no draft');
       await userEvent.click(within(first).getByRole('heading')); // the current draft
@@ -290,7 +300,7 @@ describe('draft comments', () => {
 
     it('keeps the panels as they are, wherever the focus is', async () => {
       stubApi([suggestion(1)]);
-      render(<SessionView session={session} onClosed={() => {}} />);
+      renderSession();
       const modal = await openModal();
 
       await userEvent.keyboard(']');
@@ -303,7 +313,7 @@ describe('draft comments', () => {
 
     it('Escape closes only the modal, not the code view behind it', async () => {
       stubApi([suggestion(1)]);
-      render(<SessionView session={session} onClosed={() => {}} />);
+      renderSession();
       const card = (await within(queue()).findAllByRole('listitem'))[0];
       if (!card) throw new Error('no draft');
       await userEvent.click(within(card).getByRole('heading')); // opens the code view there
@@ -324,7 +334,7 @@ describe('draft comments', () => {
       draft({ id: 1, file: 'src/app.ts', line: 2, endLine: 4 }),
       draft({ id: 2, file: 'other.ts', line: 7, endLine: 7, onDiff: false }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const editor = await openFile(/src\/app\.ts/);
     const decorations = within(editor).getByRole('list', { name: 'Decorations' });
@@ -351,7 +361,7 @@ describe('draft comments', () => {
       draft({ id: 1, body: 'first' }),
       draft({ id: 2, line: 2, endLine: 2, body: 'second' }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const [first, second] = await within(
       await screen.findByRole('list', { name: 'Draft queue' }),
     ).findAllByRole('listitem');
@@ -447,7 +457,7 @@ describe('suppressed drafts (#22)', () => {
 
   it('folds suppressed drafts into a collapsed "N suppressed" group, out of the queue and counts', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), ...repeats()]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const group = await suppressedGroup();
     expect(group.open).toBe(false);
@@ -464,7 +474,7 @@ describe('suppressed drafts (#22)', () => {
 
   it('shows each suppressed draft beside what it duplicates', async () => {
     stubApi(repeats());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const group = await suppressedGroup();
     await userEvent.click(within(group).getByText('3 suppressed'));
@@ -496,7 +506,7 @@ describe('suppressed drafts (#22)', () => {
 
   it('restores a suppressed draft into the queue as a suggestion', async () => {
     const fetchMock = stubApi(repeats());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const group = await suppressedGroup();
     await userEvent.click(within(group).getByText('3 suppressed'));
@@ -523,7 +533,7 @@ describe('suppressed drafts (#22)', () => {
         ? Response.json({ error: 'Restore this draft first' }, { status: 409 })
         : ok(url, init),
     );
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const group = await suppressedGroup();
     await userEvent.click(within(group).getByText('3 suppressed'));
@@ -539,7 +549,7 @@ describe('suppressed drafts (#22)', () => {
 
   it('shows no suppressed group when nothing was suppressed', async () => {
     stubApi([draft({ id: 4, body: 'mine' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
     expect(screen.queryByRole('group', { name: /suppressed/ })).toBeNull();
@@ -591,7 +601,7 @@ describe('follow-ups (#23)', () => {
 
   it('lists follow-ups apart, with the Follow-up badge, the thread inline and a link to it on GitHub', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp()]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const fu = await group();
     const [card] = within(fu).getAllByRole('listitem');
@@ -634,7 +644,7 @@ describe('follow-ups (#23)', () => {
 
   it('counts an accepted follow-up among the drafts that will be posted, in the panel and the header', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp({ state: 'accepted' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await screen.findByRole('region', { name: 'Follow-ups (1)' });
 
     expect(screen.getByText(/drafts will be posted/).textContent).toBe(
@@ -645,7 +655,7 @@ describe('follow-ups (#23)', () => {
 
   it('accepts, discards and edits a follow-up like any draft', async () => {
     const fetchMock = stubApi([followUp()]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const fu = await group();
 
     await userEvent.click(within(fu).getByRole('button', { name: 'Accept' }));
@@ -673,7 +683,7 @@ describe('follow-ups (#23)', () => {
         thread: { ...thread, fileLevel: true, line: 1, resolved: true },
       }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const card = within(await group()).getAllByRole('listitem')[0];
     expect(card?.textContent).toContain('src/app.ts (whole file)');
@@ -683,7 +693,7 @@ describe('follow-ups (#23)', () => {
 
   it('shows a follow-up that opens with a bold line in full', async () => {
     stubApi([followUp({ body: '**You are right, conceded.**\n\nI will drop this.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const card = within(await group()).getAllByRole('listitem')[0];
     expect(card?.textContent).toContain('You are right, conceded.');
@@ -692,14 +702,14 @@ describe('follow-ups (#23)', () => {
 
   it('says so when the thread is no longer on the PR', async () => {
     stubApi([followUp({ thread: { missing: true } })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     expect((await group()).textContent).toContain('The thread is no longer on the PR.');
   });
 
   it('shows no follow-ups section when there are none', async () => {
     stubApi([draft({ id: 4, body: 'mine' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
     expect(screen.queryByRole('region', { name: /Follow-ups/ })).toBeNull();

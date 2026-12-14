@@ -23,10 +23,10 @@ const load = (setStatus: (status: UpdateStatus | null) => void) => {
 // failure to ask just leaves it hidden. With the Check for updates setting off it shows nothing
 // and asks nothing.
 export function UpdateBanner({
-  checkForUpdates = true,
+  checkForUpdates,
   reload = reloadPage,
 }: {
-  checkForUpdates?: boolean;
+  checkForUpdates: boolean;
   reload?: () => void; // tests pass a stub: jsdom's location.reload can't be replaced
 }): JSX.Element | null {
   const [status, setStatus] = useState<UpdateStatus | null>(null);

@@ -23,6 +23,16 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
+const renderSession = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 const changed = (path: string) =>
   aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }] });
@@ -139,7 +149,7 @@ beforeEach(() => {
 
 async function showDiagram(shown = diagram.nodes[0]?.label ?? '') {
   const fetchMock = stubApi();
-  render(<SessionView session={session} onClosed={() => {}} />);
+  renderSession();
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer]);
   await screen.findByText(shown, {}, { timeout: 5000 });
   return fetchMock;
@@ -261,7 +271,7 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
 describe('findings on a node (#22)', () => {
   it("the popover's Go to code opens the finding's file at its line, without opening the node", async () => {
     stubApi();
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const security = aRun({
       id: 5,
       status: 'done',

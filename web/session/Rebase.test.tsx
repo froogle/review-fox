@@ -12,6 +12,16 @@ const OLD = 'a'.repeat(40);
 const NEW = 'c'.repeat(40);
 
 const session = aSession({ headSha: OLD });
+const renderSession = (onSession: (s: Session) => void = () => {}) =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={onSession}
+    />,
+  );
 
 const LABELS = [
   'Resolving PR',
@@ -111,7 +121,7 @@ describe('rebasing the session from the new-commits banner', () => {
     };
     const fetchMock = stubApi(done);
     const onSession = vi.fn();
-    render(<SessionView session={session} onClosed={() => {}} onSession={onSession} />);
+    renderSession(onSession);
 
     await clickRebase();
 
@@ -160,7 +170,7 @@ describe('rebasing the session from the new-commits banner', () => {
       },
     };
     stubApi(failed);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     await clickRebase();
 
@@ -176,7 +186,7 @@ describe('rebasing the session from the new-commits banner', () => {
       draft({ id: 1, stale: true, body: 'about a8' }),
       draft({ id: 2, line: 5, anchoredSha: OLD }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const queue = await screen.findByRole('list', { name: 'Draft queue' });
     const [flagged, fine] = await within(queue).findAllByRole('listitem');
