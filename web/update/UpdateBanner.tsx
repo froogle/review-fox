@@ -12,6 +12,11 @@ export const UPDATE_RESTART_TIMEOUT_MS = 10 * 60_000;
 
 const reloadPage = () => window.location.reload();
 
+// Asks for the update status; null when the server can't say.
+const load = (setStatus: (status: UpdateStatus | null) => void) => {
+  getJson<UpdateStatus>('/api/update').then(setStatus, () => setStatus(null));
+};
+
 // Says when a newer release is available, on every screen (mounted once in App), and how the
 // last update went (from the same status) until dismissed. An eligible install gets Update &
 // restart (the launcher applies it, ADR 0006); otherwise the update is `scripts/update.sh`. Any
@@ -36,11 +41,8 @@ export function UpdateBanner({
 
   useEffect(() => {
     if (!checkForUpdates) return undefined;
-    const load = () => {
-      getJson<UpdateStatus>('/api/update').then(setStatus, () => setStatus(null));
-    };
-    load();
-    const timer = setInterval(load, UPDATE_POLL_MS);
+    load(setStatus);
+    const timer = setInterval(() => load(setStatus), UPDATE_POLL_MS);
     return () => clearInterval(timer);
   }, [checkForUpdates]);
 
@@ -65,7 +67,7 @@ export function UpdateBanner({
         const reason = e instanceof ApiError && e.status === 409 ? e.data['reason'] : undefined;
         if (typeof reason === 'string') {
           setError(reason);
-          getJson<UpdateStatus>('/api/update').then(setStatus, () => setStatus(null));
+          load(setStatus);
         } else setError(`Could not update: ${errorMessage(e)}`);
       },
     );

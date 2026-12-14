@@ -58,7 +58,7 @@ type MdNode = { type: string; lang?: string | null; children?: MdNode[] };
 // Fenced code without a language gets `language` (e.g. the commented file's).
 const defaultLanguage = (language: string | undefined) => {
   const transform = (tree: MdNode) => {
-    if (language !== undefined && language !== '') setLanguage(tree, language);
+    if (language !== undefined) setLanguage(tree, language);
   };
   return () => transform;
 };
@@ -82,25 +82,22 @@ const FILE_REF = new RegExp(
 const PATH_LINE = /^((?:[\w.-]+\/)*[\w.-]+\.\w+):(\d+)(?:[-–]\d+)?$/;
 
 // Bare file references in prose become inline code (class "ref"), so they stand out from the text.
-function markFileRefs(tree: MdText) {
-  const walk = (n: MdText) => {
-    if (!n.children || n.type === 'link' || n.type === 'linkReference') return;
-    n.children = (n.children as MdText[]).flatMap((c): MdText[] => {
-      if (c.type !== 'text' || c.value === undefined || c.value === '') {
-        walk(c);
-        return [c];
-      }
-      const parts = c.value.split(FILE_REF);
-      if (parts.length === 1) return [c];
-      return parts.flatMap((p, i): MdText[] => {
-        if (p === '') return [];
-        return i % 2 === 1
-          ? [{ type: 'inlineCode', value: p, data: { hProperties: { className: ['ref'] } } }]
-          : [{ type: 'text', value: p }];
-      });
+function markFileRefs(n: MdText) {
+  if (!n.children || n.type === 'link' || n.type === 'linkReference') return;
+  n.children = (n.children as MdText[]).flatMap((c): MdText[] => {
+    if (c.type !== 'text' || c.value === undefined || c.value === '') {
+      markFileRefs(c);
+      return [c];
+    }
+    const parts = c.value.split(FILE_REF);
+    if (parts.length === 1) return [c];
+    return parts.flatMap((p, i): MdText[] => {
+      if (p === '') return [];
+      return i % 2 === 1
+        ? [{ type: 'inlineCode', value: p, data: { hProperties: { className: ['ref'] } } }]
+        : [{ type: 'text', value: p }];
     });
-  };
-  walk(tree);
+  });
 }
 const fileRefs = () => markFileRefs;
 
@@ -193,7 +190,7 @@ const components: Components = {
       <span>{children}</span>
     ) : (
       <a href={href} target="_blank" rel="noopener noreferrer">
-        <InsideLink.Provider value>{children}</InsideLink.Provider>
+        <InsideLink value>{children}</InsideLink>
       </a>
     ),
   img: ({ alt }) => (
@@ -251,9 +248,7 @@ export function Markdown({
     );
   }
   return (
-    <div
-      className={className === undefined || className === '' ? 'markdown' : `markdown ${className}`}
-    >
+    <div className={className === undefined ? 'markdown' : `markdown ${className}`}>
       <ReactMarkdown
         remarkPlugins={[remarkGfm, remarkBreaks, fileRefs, defaultLanguage(language)]}
         rehypePlugins={[[rehypeHighlight, { detect: false }]]}
