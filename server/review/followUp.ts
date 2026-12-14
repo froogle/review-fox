@@ -5,8 +5,9 @@ import { span } from '../drafts/drafts';
 import type { ReviewComment } from '../github/reviewThreads';
 import { isArrayOf, isObjectOf, isOneOf, isString } from '../infra/json';
 import { reviewSubject, type Session } from '../sessions/session';
-import { indented, renderRules, type ReviewContext } from './context';
+import type { ReviewContext } from './context';
 import { renderReviewDiff } from './largePr';
+import { indented, renderRules } from './prompt';
 import type { Pushback } from './pushback';
 
 // The follow-up agent (#23): when someone answers one of the user's GitHub review threads, it

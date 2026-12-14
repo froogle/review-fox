@@ -21,13 +21,7 @@ import {
   readRepoConfig,
   type ReviewerConfig,
 } from './config';
-import {
-  buildPrompt,
-  gatherContext,
-  promptDiff,
-  type PushbackCheck,
-  type ReviewContext,
-} from './context';
+import { gatherContext, type PushbackCheck, type ReviewContext } from './context';
 import { discoverExtraReviewers, extraReviewerFile } from './extraReviewers';
 import {
   FOLLOW_UP,
@@ -36,6 +30,7 @@ import {
   followUpPrompt,
   followUpSpec,
 } from './followUp';
+import { buildPrompt, promptDiff } from './prompt';
 import { deleteOverride, OverrideError, readOverride, saveOverride } from './promptOverrides';
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';

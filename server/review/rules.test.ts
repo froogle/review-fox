@@ -8,7 +8,8 @@ import { exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import { runGit } from '../testing/fixtures';
 import { readRepoConfig } from './config';
-import { buildPrompt, type ReviewContext } from './context';
+import type { ReviewContext } from './context';
+import { buildPrompt } from './prompt';
 import { type DiscoveredRules, discoverRules } from './rules';
 
 let repo: string;

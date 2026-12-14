@@ -3,8 +3,8 @@ import { fenced, PR_FENCE } from '../agents/fence';
 import type { AgentSpec, Usage } from '../agents/runner';
 import { span } from '../drafts/drafts';
 import { isArrayOf, isObjectOf, isString } from '../infra/json';
-import { indented, standingDrafts } from './context';
 import type { PriorIssues } from './plan';
+import { indented, standingDrafts } from './prompt';
 import type { Finding } from './reviewers';
 import type { RunDriver } from './runs/runDriver';
 
