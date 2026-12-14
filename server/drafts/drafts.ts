@@ -108,6 +108,11 @@ export type NewDraft = Omit<
   followUp?: Draft['followUp'];
 };
 
+// Whether the draft goes out with the review's comments. A stale draft's lines are an older head's,
+// so it isn't posted; a follow-up is a reply in its thread, posted apart (#24).
+export const isPostable = (d: Draft): boolean =>
+  d.state === 'accepted' && !d.stale && d.followUp === null;
+
 // A place in a file, as `path:line` or `path:line-endLine`.
 export const span = (file: string, line: number, endLine: number): string =>
   endLine === line ? `${file}:${line}` : `${file}:${line}-${endLine}`;
@@ -208,13 +213,17 @@ export function addDraft(db: Db, d: NewDraft): Draft {
   return draft;
 }
 
-export function updateDraftBody(
+// Changes only what it is given.
+export function updateDraft(
   db: Db,
   sessionId: number,
   id: number,
-  body: string,
+  changes: { body?: string; state?: Draft['state'] },
 ): Draft | undefined {
-  db.prepare(`UPDATE drafts SET body = ? WHERE session_id = ? AND id = ?`).run(body, sessionId, id);
+  db.prepare(
+    `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state)
+     WHERE session_id = ? AND id = ?`,
+  ).run(changes.body ?? null, changes.state ?? null, sessionId, id);
   return getDraft(db, sessionId, id);
 }
 
@@ -237,20 +246,6 @@ export function markPosted(
      WHERE session_id = ? AND id = ? AND state <> 'posted'`,
   );
   for (const d of sent) mark.run(d.githubCommentId, sessionId, d.id);
-}
-
-export function setDraftState(
-  db: Db,
-  sessionId: number,
-  id: number,
-  state: Draft['state'],
-): Draft | undefined {
-  db.prepare(`UPDATE drafts SET state = ? WHERE session_id = ? AND id = ?`).run(
-    state,
-    sessionId,
-    id,
-  );
-  return getDraft(db, sessionId, id);
 }
 
 // Discards every unposted (suggested or accepted) follow-up on the thread, in any session: the node

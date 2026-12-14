@@ -123,6 +123,27 @@ describe('drafts', () => {
     await app.close();
   });
 
+  it('changes the body and the state in one edit, and the state alone', async () => {
+    const { app, session, addDraft, listDrafts } = await openSession();
+    const draft = (
+      await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
+    ).json<DraftView>();
+    const patch = async (payload: object) =>
+      (
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/sessions/${session.id}/drafts/${draft.id}`,
+          payload,
+        })
+      ).json<DraftView>();
+
+    const both = { ...draft, body: 'rewritten', state: 'discarded' };
+    expect(await patch({ body: 'rewritten', state: 'discarded' })).toEqual(both);
+    expect(await patch({ state: 'accepted' })).toEqual({ ...both, state: 'accepted' });
+    expect(await listDrafts()).toEqual([{ ...both, state: 'accepted' }]);
+    await app.close();
+  });
+
   it('lists drafts by file and line, and keeps them across a restart', async () => {
     const { app, session, addDraft } = await openSession();
     await addDraft({ file: 'src/long.txt', line: 9, body: 'b' });

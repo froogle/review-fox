@@ -2,12 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import { type Draft, span } from '../drafts/drafts';
-import { codeBlock } from '../drafts/posting';
 import { gitIn } from '../git/git';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
-import type { HeadResolver, Session } from './session';
+import type { HeadResolver } from './session';
 
 // Local sessions (#32): review the user's own work — unpushed commits plus staged, unstaged and
 // untracked (non-ignored) changes — against a base they pick. The user's checkout is never
@@ -144,30 +142,4 @@ export async function localBaseRef(exec: Exec, repoPath: string, base?: string):
     throw new BadBase(`Not a branch or commit in this repo: ${baseRef}`);
   }
   return baseRef;
-}
-
-// Export review (local mode's stand-in for posting): the accepted drafts that are still on the
-// snapshot, as Markdown with `path:line` headings, and an empty summary for the user to fill in.
-export function exportMarkdown(
-  session: Session,
-  drafts: Draft[],
-): { markdown: string; comments: number } {
-  const kept = drafts.filter((d) => d.state === 'accepted' && !d.stale);
-  const comments = kept.map((d) => {
-    const where = span(d.file, d.line, d.endLine);
-    const fix = d.suggestedFix === null ? '' : `\n\nSuggested fix:\n\n${codeBlock(d.suggestedFix)}`;
-    return `### \`${where}\`\n\n${d.body}${fix}\n`;
-  });
-  const markdown = `# Review: ${session.title}
-
-Base: \`${session.baseRef}\` (${session.baseSha.slice(0, 7)}), snapshot ${session.headSha.slice(0, 7)}
-
-## Summary
-
-
-
-## Comments
-
-${comments.join('\n') || '(none)\n'}`;
-  return { markdown, comments: kept.length };
 }

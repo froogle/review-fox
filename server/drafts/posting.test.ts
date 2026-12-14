@@ -10,7 +10,7 @@ import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../test
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import { lines, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
-import { addDraft as insertDraft, type DraftView, type NewDraft, setDraftState } from './drafts';
+import { addDraft as insertDraft, type DraftView, type NewDraft, updateDraft } from './drafts';
 import type { ReviewPreview } from './posting';
 
 let tmp: string;
@@ -779,7 +779,7 @@ describe('posted drafts', () => {
     github.postResult = (n, review) => {
       // the user undoes the accept while the post is with GitHub
       const db = openDb(home);
-      setDraftState(db, session.id, draft.id, 'suggested');
+      updateDraft(db, session.id, draft.id, { state: 'suggested' });
       db.close();
       return posting(n, review);
     };
