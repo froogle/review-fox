@@ -1,34 +1,12 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import { streamed } from '../testing/streamed';
 import { ExplainPanel } from './ExplainPanel';
 
 // The "?" explanation popover's content (#25): it asks the server, shows progress, then the
 // Markdown answer; dismissing it aborts the request (the server then cancels the agent).
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-// A streamed NDJSON response the test feeds line by line.
-function streamed() {
-  let push!: (line: object) => void;
-  let end!: () => void;
-  const enc = new TextEncoder();
-  const body = new ReadableStream<Uint8Array>({
-    start(c) {
-      push = (line) => c.enqueue(enc.encode(`${JSON.stringify(line)}\n`));
-      end = () => c.close();
-    },
-  });
-  return {
-    response: new Response(body, { status: 200 }),
-    push: (l: object) => push(l),
-    end: () => end(),
-  };
-}
 
 const range = { line: 49, endLine: 51 };
 

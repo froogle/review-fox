@@ -9,17 +9,16 @@ import { createRoot } from 'react-dom/client';
 
 import type {
   AgentRun,
-  ChangedFile,
   Diagram,
   DiffSize,
   Draft,
   ReviewThreadList,
-  Session,
   SessionConfig,
   SessionDiagram,
 } from '../api';
 import { SessionView } from '../session/SessionView';
 import { SettingsButton, useSettings } from '../settings/Settings';
+import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
 import { type Expected, layoutProblems, press, waitForSession } from './measureLayout';
 
 const query = new URLSearchParams(location.search);
@@ -42,61 +41,35 @@ export function cheapest(options: Option[], limit: number): Option | undefined {
 }
 `;
 
-const session: Session = {
-  id: 1,
-  kind: 'pr',
+const session = aSession({
   repo: '/code/example-shop',
   prNumber: 128,
   title: 'Show the cheapest delivery option first in the checkout summary',
-  baseSha: 'b'.repeat(40),
   headSha: 'a'.repeat(40),
   worktreePath: '/home/reviewer/.review-fox/worktrees/example-shop-128',
-  status: 'open',
   createdAt: '2026-01-01T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  rebase: null,
-  baseRef: null,
   prUrl: 'https://github.com/example/example-shop/pull/128',
-};
-
-const files = FILES.map((path): ChangedFile => ({
-  path,
-  oldPath: null,
-  status: 'modified',
-  additions: 4,
-  deletions: 1,
-  binary: false,
-  hunks: [{ oldStart: 1, oldLines: 7, newStart: 1, newLines: 10 }],
-}));
-
-const draft = (id: number, title: string, body: string): Draft => ({
-  id,
-  sessionId: 1,
-  origin: 'agent',
-  agentRunId: 2,
-  findingId: id,
-  severity: 'major',
-  agentKey: 'security',
-  agentName: 'Security',
-  state: 'suggested',
-  file: LONG_FILE,
-  line: 8,
-  endLine: 9,
-  body: `**${title}**\n\n${body}`,
-  suggestedFix: null,
-  anchoredSha: session.headSha,
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
 });
+
+const files = FILES.map((path) =>
+  aChangedFile({
+    path,
+    additions: 4,
+    hunks: [{ oldStart: 1, oldLines: 7, newStart: 1, newLines: 10 }],
+  }),
+);
+
+const draft = (id: number, title: string, body: string): Draft =>
+  aDraft({
+    id,
+    agentRunId: 2,
+    findingId: id,
+    file: LONG_FILE,
+    line: 8,
+    endLine: 9,
+    body: `**${title}**\n\n${body}`,
+    anchoredSha: session.headSha,
+  });
 
 const drafts = [
   // Long enough to collapse behind "Show more", with a path that only fits when it can break. First, so that it
@@ -122,16 +95,9 @@ const option = cheapest(options, limit) ?? { name: 'Collect in store', price: 0,
 
 const threads: ReviewThreadList = {
   threads: [
-    {
-      id: '1',
-      nodeId: 'thread-1',
-      resolved: false,
-      fileLevel: false,
+    aThread({
       path: LONG_FILE,
       line: 7,
-      startLine: null,
-      side: 'RIGHT',
-      outdated: false,
       comments: [
         {
           id: '1',
@@ -141,7 +107,7 @@ const threads: ReviewThreadList = {
           url: 'https://github.com/example/example-shop/pull/128#discussion_r1',
         },
       ],
-    },
+    }),
   ],
   toAnswer: [],
   error: null,
@@ -161,31 +127,19 @@ const graph: Diagram = {
   edges: [{ from: 'summary', to: 'rates' }],
 };
 
-const run = (id: number, agentKey: string, name: string): AgentRun => ({
-  id,
-  sessionId: 1,
-  agentKey,
-  name,
-  model: 'sonnet',
-  status: 'done',
-  step: null,
-  verdict: 'clean',
-  startedAt: '2026-01-01T12:00:00.000Z',
-  finishedAt: '2026-01-01T12:01:00.000Z',
-  inputTokens: 12_000,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 800,
-  costUsd: null,
-  summary: 'Nothing else stands out.',
-  error: null,
-  extraInstructions: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-});
+const run = (id: number, agentKey: string, name: string): AgentRun =>
+  aRun({
+    id,
+    agentKey,
+    name,
+    status: 'done',
+    verdict: 'clean',
+    startedAt: '2026-01-01T12:00:00.000Z',
+    finishedAt: '2026-01-01T12:01:00.000Z',
+    inputTokens: 12_000,
+    outputTokens: 800,
+    summary: 'Nothing else stands out.',
+  });
 
 const replies: Record<string, unknown> = {
   '/api/settings': {

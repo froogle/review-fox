@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { aChangedFile, aSession } from '../testing/builders';
 import { SessionView } from './SessionView';
 
 // #38: both side panels (the rail and the drafts panel) open/close from the header, from `[` / `]`
@@ -26,41 +27,8 @@ beforeEach(() => {
     return new Response('not found', { status: 404 });
   });
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const session = {
-  id: 1,
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
-const files = [
-  {
-    path: 'src/app.ts',
-    oldPath: null,
-    status: 'modified',
-    additions: 1,
-    deletions: 1,
-    binary: false,
-    hunks: [],
-  },
-];
+const session = aSession();
+const files = [aChangedFile()];
 
 const rail = () => screen.queryByRole('navigation', { name: 'Session' });
 const drafts = () => screen.queryByRole('complementary', { name: 'Drafts' });

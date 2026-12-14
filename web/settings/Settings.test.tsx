@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { parseApiJson } from '../api';
 import { App } from '../App';
+import { aSession } from '../testing/builders';
 
 const html = document.documentElement;
 const scale = () => html.style.getPropertyValue('--font-scale');
@@ -13,11 +14,6 @@ beforeEach(() => {
   delete html.dataset['theme'];
   html.style.removeProperty('--font-scale');
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 interface Saved {
   theme: string;
   fontScale: number;
@@ -96,23 +92,7 @@ function stubApi(
 }
 
 // An open PR session whose workspace is fine.
-const prSession = {
-  id: 1,
-  repo: '/home/me/develops/app',
-  prNumber: 7,
-  title: 'Add discounts',
-  baseSha: 'a'.repeat(40),
-  headSha: 'b'.repeat(40),
-  worktreePath: '/w',
-  status: 'open',
-  createdAt: '',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  rebase: null,
-  kind: 'pr',
-};
+const prSession = aSession({ repo: '/home/me/develops/app', title: 'Add discounts' });
 
 async function openSettings() {
   await userEvent.click(screen.getByRole('button', { name: 'Settings' }));

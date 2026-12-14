@@ -1,8 +1,6 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { ApiError, del, getJson, patchJson } from './api';
-
-afterEach(() => vi.unstubAllGlobals());
 
 const stub = (res: Response) => {
   const fetchMock = vi.fn(async () => res);

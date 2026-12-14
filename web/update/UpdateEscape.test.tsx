@@ -1,6 +1,6 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, expect, it, vi } from 'vitest';
+import { expect, it, vi } from 'vitest';
 
 import type { UpdateStatus } from '../api';
 import { modalIsOpen } from '../sessionState/sessionPanels';
@@ -10,11 +10,6 @@ import { UpdateBanner } from './UpdateBanner';
 // The browser closes it without a cancellable cancel event, which is what dialog.close() does
 // here. Expected: the Updating overlay stays open and modal until the page reloads, however the
 // browser closes it.
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
 
 const status: UpdateStatus = {
   current: '1.2.0',

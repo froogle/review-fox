@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,9 +6,7 @@ import { appStyles } from '../testing/appStyles';
 import { PostReview } from './PostReview';
 
 afterEach(() => {
-  cleanup();
   document.head.replaceChildren();
-  vi.unstubAllGlobals();
 });
 
 const preview = {

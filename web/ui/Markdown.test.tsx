@@ -1,9 +1,7 @@
-import { cleanup, render, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 
 import { Markdown } from './Markdown';
-
-afterEach(cleanup);
 
 const md = (text: string) => render(<Markdown>{text}</Markdown>).container;
 

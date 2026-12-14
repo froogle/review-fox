@@ -1,36 +1,14 @@
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn } from '../api';
+import { streamed } from '../testing/streamed';
 import { useChatTurns } from './chatTurns';
 import { NodeChat } from './NodeChat';
 
 // The code pane's Chat tab (#42): the node's stored thread, then one question at a time with
 // progress, Stop, the Markdown answer, or an error with Retry.
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-// A streamed NDJSON response the test feeds line by line.
-function streamed() {
-  let push!: (line: object) => void;
-  let end!: () => void;
-  const enc = new TextEncoder();
-  const body = new ReadableStream<Uint8Array>({
-    start(c) {
-      push = (line) => c.enqueue(enc.encode(`${JSON.stringify(line)}\n`));
-      end = () => c.close();
-    },
-  });
-  return {
-    response: new Response(body, { status: 200 }),
-    push: (l: object) => push(l),
-    end: () => end(),
-  };
-}
 
 const turn = (role: ChatTurn['role'], text: string, headSha = 'h1'): ChatTurn => ({
   role,

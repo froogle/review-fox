@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aChangedFile, aDraft, aSession } from '../testing/builders';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -22,78 +23,29 @@ vi.mock('../code/DiffEditor', () => ({
   ),
 }));
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const session = {
-  id: 1,
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
+const session = aSession();
 
 const files = [
-  {
-    path: 'src/app.ts',
-    oldPath: null,
-    status: 'modified',
+  aChangedFile({
     additions: 5,
     deletions: 2,
-    binary: false,
     hunks: [{ oldStart: 1, oldLines: 5, newStart: 1, newLines: 6 }],
-  },
-  {
-    path: 'other.ts',
-    oldPath: null,
-    status: 'modified',
-    additions: 1,
-    deletions: 0,
-    binary: false,
-    hunks: [],
-  },
+  }),
+  aChangedFile({ path: 'other.ts', deletions: 0 }),
 ];
 
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'user',
-  agentRunId: null,
-  findingId: null,
-  severity: null,
-  agentKey: null,
-  agentName: null,
-  state: 'accepted',
-  file: 'src/app.ts',
-  line: 1,
-  endLine: 1,
-  body: 'note',
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
-});
+// A comment the user wrote, unless told otherwise.
+const draft = (over: Partial<Draft>): Draft =>
+  aDraft({
+    origin: 'user',
+    agentRunId: null,
+    severity: null,
+    agentKey: null,
+    agentName: null,
+    state: 'accepted',
+    body: 'note',
+    ...over,
+  });
 
 // The JSON body the UI sent.
 function sentBody(init?: RequestInit): string {

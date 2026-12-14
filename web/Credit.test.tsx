@@ -1,8 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
 import { SessionView } from './session/SessionView';
+import { aSession } from './testing/builders';
 
 // #43: a small centred "© 2026, Peter Wright · GitHub" credit at the bottom of the session's left rail and of the home screen.
 vi.mock('./code/DiffEditor', () => ({
@@ -18,30 +19,7 @@ beforeEach(() => {
     return new Response('not found', { status: 404 });
   });
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const session = {
-  id: 1,
-  repo: '/dev/demo',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/demo-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
+const session = aSession();
 
 describe('credit (#43)', () => {
   it('shows at the end of the session rail', () => {

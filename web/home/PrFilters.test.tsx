@@ -7,8 +7,6 @@ import { App } from '../App';
 vi.mock('../code/DiffEditor', () => ({ default: () => null }));
 
 afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
   localStorage.clear();
 });
 

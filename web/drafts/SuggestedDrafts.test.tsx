@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type AgentRun, type Draft, parseApiJson } from '../api';
+import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file is open and the line it was asked to reveal.
@@ -23,92 +24,39 @@ beforeEach(() => {
   localStorage.clear(); // the panels remember being hidden
 });
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const session = {
-  id: 1,
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
+const session = aSession();
 
 const files = [
-  {
+  aChangedFile({
     path: 'auth.js',
-    oldPath: null,
     status: 'added',
     additions: 2,
     deletions: 0,
-    binary: false,
     hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 2 }],
-  },
+  }),
 ];
 
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'agent',
-  agentRunId: 5,
-  findingId: 1,
-  severity: 'blocker',
-  agentKey: 'security',
-  agentName: 'Security',
-  state: 'suggested',
-  file: 'auth.js',
-  line: 2,
-  endLine: 2,
-  body: '**SQL injection**\n\nBind it.',
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
-});
+// The first finding of `run`, as a suggestion.
+const draft = (over: Partial<Draft>): Draft =>
+  aDraft({
+    findingId: 1,
+    severity: 'blocker',
+    file: 'auth.js',
+    line: 2,
+    endLine: 2,
+    body: '**SQL injection**\n\nBind it.',
+    ...over,
+  });
 
-const run: AgentRun = {
+const run = aRun({
   id: 5,
-  sessionId: 1,
-  agentKey: 'security',
-  name: 'Security',
-  model: 'opus',
   status: 'done',
-  step: null,
   verdict: 'blocker',
-  startedAt: '2026-11-28T12:00:00.000Z',
   finishedAt: '2026-11-28T12:01:00.000Z',
   inputTokens: 1000,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
   outputTokens: 100,
   costUsd: 0.01,
   summary: 'One injectable query.',
-  error: null,
-  extraInstructions: null,
-  rulesSent: [],
   findings: [
     {
       id: 1,
@@ -135,7 +83,7 @@ const run: AgentRun = {
     { name: 'CLAUDE.md', source: 'project' },
     { name: 'OWASP basics', source: 'default' },
   ],
-};
+});
 
 const runDrafts = () => [
   draft({ id: 1 }),

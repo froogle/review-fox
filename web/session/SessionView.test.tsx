@@ -1,8 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import type { ReviewThread } from '../api';
+import type { ChangedFile, ReviewThread } from '../api';
+import { aChangedFile, aSession, aThread } from '../testing/builders';
 import { SessionView } from './SessionView';
 
 // Monaco doesn't run in jsdom: replace the wrapper with something that shows what it was given.
@@ -27,41 +28,10 @@ vi.mock('../code/DiffEditor', () => ({
   ),
 }));
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+const session = aSession();
 
-const session = {
-  id: 1,
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
-
-const file = (path: string, rest: object) => ({
-  path,
-  oldPath: null,
-  status: 'modified',
-  additions: 0,
-  deletions: 0,
-  binary: false,
-  hunks: [],
-  ...rest,
-});
+const file = (path: string, rest: Partial<ChangedFile>) =>
+  aChangedFile({ path, additions: 0, deletions: 0, ...rest });
 
 const files = [
   file('src/app.ts', { additions: 5, deletions: 2 }),
@@ -104,19 +74,13 @@ const comment = (id: number, body: string) => ({
   createdAt: '2026-11-27T10:00:00Z',
   url: `https://github.com/acme/widgets/pull/7#discussion_r${id}`,
 });
-const thread = (id: number, rest: object) => ({
-  id: String(id),
-  nodeId: `PRRT_${id}`,
-  resolved: false,
-  fileLevel: false,
-  path: 'src/app.ts',
-  line: 1,
-  startLine: null,
-  side: 'RIGHT',
-  outdated: false,
-  comments: [comment(id, `c${id}`)],
-  ...rest,
-});
+const thread = (id: number, rest: Partial<ReviewThread>) =>
+  aThread({
+    id: String(id),
+    nodeId: `PRRT_${id}`,
+    comments: [comment(id, `c${id}`)],
+    ...rest,
+  });
 
 const threads = [
   thread(10, { comments: [comment(10, 'Why?'), comment(11, 'Because')] }),

@@ -1,38 +1,14 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
 
 import type { Draft } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
+import { aDraft } from '../testing/builders';
 import { FakeGeometry } from '../testing/fakeGeometry';
 import { DraftMargin } from './DraftMargin';
 
-afterEach(cleanup);
-
-const draft = (id: number, line: number, title: string): Draft => ({
-  id,
-  sessionId: 1,
-  origin: 'agent',
-  agentRunId: 5,
-  findingId: null,
-  severity: 'major',
-  agentKey: 'security',
-  agentName: 'Security',
-  state: 'suggested',
-  file: 'src/app.ts',
-  line,
-  endLine: line,
-  body: `**${title}**\n\nBody.`,
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-});
+const draft = (id: number, line: number, title: string): Draft =>
+  aDraft({ id, line, endLine: line, body: `**${title}**\n\nBody.` });
 const drafts = [
   draft(1, 1, 'At the top'),
   draft(2, 30, 'Further down'),

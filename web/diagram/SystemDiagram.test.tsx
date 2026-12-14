@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vite
 
 import type { AgentRun, Diagram, DiagramGroup, Draft, Finding } from '../api';
 import { type ReviewFocus, ReviewFocusProvider } from '../sessionState/reviewFocus';
+import { aDraft, aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
 import { SystemDiagram } from './SystemDiagram';
@@ -68,32 +69,9 @@ const reviewFocus = (over: Partial<ReviewFocus>): ReviewFocus => ({
   ...over,
 });
 
-const run = (over: Partial<AgentRun>): AgentRun => ({
-  id: 4,
-  sessionId: 1,
-  agentKey: 'cartographer',
-  name: 'Cartographer',
-  model: 'sonnet',
-  status: 'working',
-  step: 'slice',
-  verdict: null,
-  startedAt: '2026-11-28T12:00:00.000Z',
-  finishedAt: null,
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: null,
-  summary: null,
-  error: null,
-  extraInstructions: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-  ...over,
-});
+// A Cartographer run, drawing the map unless told otherwise.
+const run = (over: Partial<AgentRun>): AgentRun =>
+  aRun({ id: 4, agentKey: 'cartographer', name: 'Cartographer', step: 'slice', ...over });
 const security = run({
   id: 3,
   agentKey: 'security',
@@ -151,8 +129,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -280,31 +256,17 @@ describe('SystemDiagram', () => {
     const card = (label: string) => closest(screen.getByText(label), '.card');
     // The badges sit beside the card button (no nested buttons), inside the React Flow node.
     const node = (label: string) => closest(screen.getByText(label), '.react-flow__node');
-    const discarded = (findingId: number): Draft => ({
-      id: 100 + findingId,
-      sessionId: 1,
-      origin: 'agent',
-      agentRunId: 5,
-      findingId,
-      severity: null,
-      agentKey: 'security',
-      agentName: 'Security',
-      state: 'discarded',
-      file: 'server/app.ts',
-      line: 12,
-      endLine: 12,
-      body: 'details',
-      suggestedFix: null,
-      anchoredSha: 'h'.repeat(40),
-      onDiff: true,
-      stale: false,
-      githubCommentId: null,
-      duplicateOfDraftId: null,
-      duplicateOfThreadId: null,
-      followUp: null,
-      duplicateOf: null,
-      thread: null,
-    });
+    const discarded = (findingId: number): Draft =>
+      aDraft({
+        id: 100 + findingId,
+        findingId,
+        severity: null,
+        state: 'discarded',
+        file: 'server/app.ts',
+        line: 12,
+        endLine: 12,
+        body: 'details',
+      });
 
     it("marks a node with its worst severity and a count per severity, keeping 'changed' visible", async () => {
       render(<SystemDiagram sessionId={1} />);

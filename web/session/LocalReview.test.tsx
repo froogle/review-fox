@@ -1,38 +1,30 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { SessionStep } from '../api';
 import { App } from '../App';
+import { aSession } from '../testing/builders';
 
 vi.mock('../code/DiffEditor', () => ({ default: () => null }));
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
+const step = (label: string): SessionStep => ({
+  label,
+  status: 'done',
+  startedAt: null,
+  finishedAt: null,
 });
 
-const step = (label: string) => ({ label, status: 'done', startedAt: null, finishedAt: null });
-
-const local = {
-  id: 1,
+const local = aSession({
   kind: 'local',
-  repo: '/dev/other',
   prNumber: 0,
   baseRef: 'origin/main',
   title: 'Local changes on mywork',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
   worktreePath: '/home/.review-fox/worktrees/other-local-1',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
   steps: ['Snapshotting working tree', 'Computing merge-base', 'Creating worktree'].map(step),
-  error: null,
-  worktreeOk: true,
-  rebase: null,
-};
+});
 
-const pr = { ...local, id: 2, kind: 'pr', prNumber: 7, baseRef: null, title: 'Add feature' };
+const pr = aSession({ id: 2 });
 
 const markdown =
   '# Review: Local changes on mywork\n\n## Comments\n\n### `a.ts:1`\n\nRename this.\n';

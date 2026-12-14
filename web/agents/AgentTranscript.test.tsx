@@ -1,36 +1,13 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../api';
+import { aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
-const run: AgentRun = {
-  id: 5,
-  sessionId: 1,
-  agentKey: 'security',
-  name: 'Security',
-  model: 'opus',
-  status: 'working',
-  verdict: null,
-  startedAt: '2026-11-28T12:00:00.000Z',
-  finishedAt: null,
-  inputTokens: 10,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 1,
-  costUsd: null,
-  summary: null,
-  error: null,
-  extraInstructions: null,
-  step: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-};
+const run = aRun({ id: 5, inputTokens: 10, outputTokens: 1 });
 
 const stored = [
   { seq: 1, entry: { kind: 'text', text: 'Checking the login handler.' } },
@@ -64,11 +41,6 @@ beforeEach(() => {
     return new Response('not found', { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
 });
 
 async function openDetail(r: AgentRun = run) {

@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRun, Diagram, Draft } from '../api';
+import type { Diagram, Draft } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
 import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
@@ -77,40 +78,10 @@ beforeEach(() => {
   geometry = new FakeGeometry(100, LINE);
 });
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+const session = aSession();
 
-const session = {
-  id: 1,
-  repo: '/dev/widgets',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/widgets-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
-
-const changed = (path: string) => ({
-  path,
-  oldPath: null,
-  status: 'modified',
-  additions: 1,
-  deletions: 1,
-  binary: false,
-  hunks: [{ oldStart: 1, oldLines: 50, newStart: 1, newLines: 50 }],
-});
+const changed = (path: string) =>
+  aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 50, newStart: 1, newLines: 50 }] });
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
 
 const graph: Diagram = {
@@ -136,73 +107,29 @@ const finding = (id: number, file: string, line: number, title: string) => ({
   body: 'Body.',
   suggestedFix: null,
 });
-const security: AgentRun = {
+const security = aRun({
   id: 5,
-  sessionId: 1,
-  agentKey: 'security',
-  name: 'Security',
-  model: 'opus',
   status: 'done',
-  step: null,
   verdict: 'blocker',
-  startedAt: '2026-11-28T12:00:00.000Z',
   finishedAt: '2026-11-28T12:01:00.000Z',
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: 0,
-  summary: null,
-  error: null,
-  extraInstructions: null,
-  rulesUsed: [],
-  rulesSent: [],
   findings: [
     finding(11, 'src/app.ts', 10, 'Open redirect'),
     finding(12, 'src/app.ts', 40, 'Missing rate limit'),
   ],
-};
-const cartographer: AgentRun = {
-  ...security,
+});
+const cartographer = aRun({
   id: 4,
   agentKey: 'cartographer',
   name: 'Cartographer',
+  status: 'done',
   verdict: 'clean',
-  findings: [],
-};
-
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'agent',
-  agentRunId: 5,
-  findingId: null,
-  severity: 'major',
-  agentKey: 'security',
-  agentName: 'Security',
-  state: 'suggested',
-  file: 'src/app.ts',
-  line: 1,
-  endLine: 1,
-  body: '**Title**\n\nBody.',
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
+  finishedAt: '2026-11-28T12:01:00.000Z',
 });
+
 const drafts = [
-  draft({ id: 1, findingId: 11, line: 10, endLine: 12, body: '**Open redirect**\n\nBody.' }),
-  draft({ id: 2, findingId: 12, line: 40, endLine: 40, body: '**Missing rate limit**\n\nBody.' }),
-  draft({
+  aDraft({ id: 1, findingId: 11, line: 10, endLine: 12, body: '**Open redirect**\n\nBody.' }),
+  aDraft({ id: 2, findingId: 12, line: 40, endLine: 40, body: '**Missing rate limit**\n\nBody.' }),
+  aDraft({
     id: 3,
     origin: 'user',
     agentRunId: null,
@@ -215,7 +142,7 @@ const drafts = [
     state: 'accepted',
   }),
   // Off-diff, past the end of the file as shown: listed at the top of the margin.
-  draft({
+  aDraft({
     id: 4,
     findingId: null,
     line: 500,
@@ -223,7 +150,7 @@ const drafts = [
     body: '**Gone line**\n\nBody.',
     onDiff: false,
   }),
-  draft({ id: 5, file: 'src/routes.ts', line: 3, endLine: 3, body: '**In routes**\n\nBody.' }),
+  aDraft({ id: 5, file: 'src/routes.ts', line: 3, endLine: 3, body: '**In routes**\n\nBody.' }),
 ];
 
 function stubApi(initial = drafts) {

@@ -1,31 +1,12 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
+import { aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
-const run = {
-  id: 1,
-  sessionId: 1,
-  agentKey: 'security',
-  name: 'Security',
-  model: 'opus',
-  status: 'queued',
-  verdict: null,
-  startedAt: '2026-11-28T12:00:00.000Z',
-  finishedAt: null,
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: null,
-  summary: null,
-  error: null,
-  findings: [],
-};
+const run = aRun({ status: 'queued' });
 
 let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 
@@ -38,11 +19,6 @@ beforeEach(() => {
     return new Response('not found', { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
 });
 
 const card = () => screen.getByRole('article', { name: 'Security' });

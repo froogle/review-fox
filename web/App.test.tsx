@@ -1,13 +1,10 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { Session } from './api';
 import { App } from './App';
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+import { aSession } from './testing/builders';
 
 const LABELS = [
   'Resolving PR',
@@ -28,27 +25,14 @@ const steps = (...statuses: StepStatus[]) =>
     };
   });
 
-const session = {
-  id: 1,
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
+const session = aSession({
   steps: steps('done', 'done', 'done', 'done', 'done'),
-  error: null as string | null,
-  worktreeOk: true,
-  prUrl: 'https://github.com/acme/other/pull/7' as string | null,
-};
-type S = typeof session;
+  prUrl: 'https://github.com/acme/other/pull/7',
+});
 
 const broken = { ...session, worktreeOk: false };
 
-const creating = {
+const creating: Session = {
   ...session,
   title: '',
   baseSha: '',
@@ -59,13 +43,13 @@ const creating = {
 };
 
 interface Api {
-  sessions?: S[];
+  sessions?: Session[];
   repos?: () => Response;
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
   // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
-  created?: S[];
-  polls?: S[];
+  created?: Session[];
+  polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
 }
 
@@ -337,7 +321,7 @@ describe('PR picker', () => {
   });
 
   it('shows which step failed with its error, and Retry starts again', async () => {
-    const failed = {
+    const failed: Session = {
       ...creating,
       status: 'failed',
       steps: steps('done', 'failed'),
@@ -470,7 +454,7 @@ describe('sessions', () => {
   });
 
   it('a rebase progress reply that arrives after Back does not reopen the session', async () => {
-    const rebasing = {
+    const rebasing: Session = {
       ...session,
       rebase: {
         status: 'running',

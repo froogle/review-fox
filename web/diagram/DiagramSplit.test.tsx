@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRun, ChatTurn, Diagram, LineRange } from '../api';
+import type { ChatTurn, Diagram, LineRange } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
 
@@ -22,35 +23,10 @@ vi.mock('../code/DiffEditor', () => ({
   ),
 }));
 
-const session = {
-  id: 1,
-  repo: '/dev/widgets',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/widgets-7',
-  status: 'open' as const,
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr' as const,
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
+const session = aSession();
 
-const changed = (path: string) => ({
-  path,
-  oldPath: null,
-  status: 'modified',
-  additions: 1,
-  deletions: 1,
-  binary: false,
-  hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }],
-});
+const changed = (path: string) =>
+  aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }] });
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
 
 const graph: Diagram = {
@@ -68,31 +44,14 @@ const graph: Diagram = {
   edges: [{ from: 'app', to: 'util' }],
 };
 
-const cartographer: AgentRun = {
+const cartographer = aRun({
   id: 4,
-  sessionId: 1,
   agentKey: 'cartographer',
   name: 'Cartographer',
-  model: 'sonnet',
   status: 'done',
   verdict: 'clean',
-  startedAt: '2026-11-28T12:00:00.000Z',
   finishedAt: '2026-11-28T12:01:00.000Z',
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: 0,
-  summary: null,
-  error: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-  step: null,
-  extraInstructions: null,
-};
+});
 
 // The map the diagram GET returns (#63 cases add nodes to it).
 let diagram: Diagram;
@@ -178,11 +137,6 @@ beforeEach(() => {
   chatList = async () => Response.json({ nodeIds: [] });
   chatAnswer = () => new Response(`${JSON.stringify({ answer: 'It routes.' })}\n`);
   chatThreads = new Map();
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
 });
 
 async function showDiagram(shown = diagram.nodes[0]?.label ?? '') {
@@ -310,12 +264,11 @@ describe('findings on a node (#22)', () => {
   it("the popover's Go to code opens the finding's file at its line, without opening the node", async () => {
     stubApi();
     render(<SessionView session={session} onClosed={() => {}} />);
-    const security: AgentRun = {
-      ...cartographer,
+    const security = aRun({
       id: 5,
-      agentKey: 'security',
-      name: 'Security',
+      status: 'done',
       verdict: 'blocker',
+      finishedAt: '2026-11-28T12:01:00.000Z',
       findings: [
         {
           id: 31,
@@ -328,7 +281,7 @@ describe('findings on a node (#22)', () => {
           suggestedFix: null,
         },
       ],
-    };
+    });
     for (const es of FakeEventSource.instances) es.emit('runs', [cartographer, security]);
     await screen.findByText('App routes', {}, { timeout: 5000 });
 

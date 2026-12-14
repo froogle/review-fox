@@ -2,44 +2,13 @@ import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Draft } from '../api';
+import { aChangedFile, aDraft } from '../testing/builders';
 import { type ReviewFocus, useReviewFocusState } from './reviewFocus';
 
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'agent',
-  agentRunId: 5,
-  findingId: 1,
-  severity: 'blocker',
-  agentKey: 'security',
-  agentName: 'Security',
-  state: 'suggested',
-  file: 'auth.js',
-  line: 2,
-  endLine: 2,
-  body: 'x',
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
-});
+const draft = (over: Partial<Draft>): Draft =>
+  aDraft({ findingId: 1, severity: 'blocker', file: 'auth.js', line: 2, endLine: 2, ...over });
 
-const file = (path: string, binary = false): ChangedFile => ({
-  path,
-  oldPath: null,
-  status: 'modified',
-  additions: 1,
-  deletions: 0,
-  binary,
-  hunks: [],
-});
+const file = (path: string, binary = false): ChangedFile => aChangedFile({ path, binary });
 const files = [file('auth.js'), file('logo.png', true)];
 
 // Queue order: undecided by severity (blocker 1, nit 2), then yours (3), then decided (4).

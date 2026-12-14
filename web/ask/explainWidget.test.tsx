@@ -1,10 +1,9 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as monaco from 'monaco-editor';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangedFile } from '../api';
 import {
   fileTarget,
   type ReviewFocus,
@@ -12,6 +11,7 @@ import {
   type TextSelection,
   useReviewFocusState,
 } from '../sessionState/reviewFocus';
+import { aChangedFile } from '../testing/builders';
 import { useExplainWidget } from './explainWidget';
 
 // The explain widget's part in Back to Explain (#68), with the real hook and review focus and a
@@ -81,15 +81,7 @@ const sel = (line: number, endLine: number): TextSelection => ({
   endColumn: 6,
 });
 
-const aFile: ChangedFile = {
-  path: 'src/a.ts',
-  oldPath: null,
-  status: 'modified',
-  additions: 1,
-  deletions: 0,
-  binary: false,
-  hunks: [],
-};
+const aFile = aChangedFile({ path: 'src/a.ts' });
 
 let focus: ReviewFocus;
 function Harness({ editor }: { editor: StubEditor }): ReactNode {
@@ -117,11 +109,6 @@ beforeEach(() => {
     ),
   );
 });
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 // Code open on src/a.ts, lines 10-12 explained, then the view scrolled to line 51 (+5 px).
 async function explained() {
   const editor = new StubEditor();

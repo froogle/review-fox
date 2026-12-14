@@ -1,3 +1,13 @@
+import { cleanup } from '@testing-library/react';
+import { afterEach, vi } from 'vitest';
+
+// After every test: unmount what it rendered, then remove its stubs, so nothing unmounts without
+// them. A test file's own afterEach runs before this one.
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
 // jsdom has no EventSource. Components that subscribe to SSE (AgentSidebar) get a silent
 // stand-in by default; tests that care stub their own with vi.stubGlobal.
 if (!('EventSource' in globalThis)) {

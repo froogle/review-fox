@@ -1,38 +1,14 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { AgentRun } from '../api';
+import { aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { AgentSidebar } from './AgentSidebar';
 
 // "Open in terminal" on agent cards when agents run in hc terminals (spec §6.8).
 
-const run: AgentRun = {
-  id: 1,
-  sessionId: 1,
-  agentKey: 'security',
-  name: 'Security',
-  model: 'opus',
-  status: 'working',
-  step: null,
-  verdict: null,
-  startedAt: '2026-11-28T12:00:00.000Z',
-  finishedAt: null,
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: null,
-  summary: null,
-  error: null,
-  extraInstructions: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-};
+const run = aRun();
 
 let terminals = true;
 let openResponse: () => Response;
@@ -48,11 +24,6 @@ beforeEach(() => {
     return new Response('not found', { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
 });
 
 async function card(r = run) {

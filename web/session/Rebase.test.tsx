@@ -1,39 +1,17 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import type { Draft, RebaseState, Session, SessionStep } from '../api';
+import { aDraft, aSession } from '../testing/builders';
 import { SessionView } from './SessionView';
 
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
 const OLD = 'a'.repeat(40);
 const NEW = 'c'.repeat(40);
 
-const session: Session = {
-  id: 1,
-  repo: '/dev/widgets',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: OLD,
-  worktreePath: '/home/.review-fox/worktrees/widgets-7',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  rebase: null,
-  kind: 'pr',
-  baseRef: null,
-  prUrl: null,
-};
+const session = aSession({ headSha: OLD });
 
 const LABELS = [
   'Resolving PR',
@@ -64,32 +42,22 @@ const running: RebaseState = {
   result: null,
 };
 
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'user',
-  agentRunId: null,
-  findingId: null,
-  severity: null,
-  agentKey: null,
-  agentName: null,
-  state: 'accepted',
-  file: 'feature.ts',
-  line: 3,
-  endLine: 3,
-  body: 'note',
-  suggestedFix: null,
-  anchoredSha: OLD,
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
-});
+// A comment the user wrote on the old head.
+const draft = (over: Partial<Draft>): Draft =>
+  aDraft({
+    origin: 'user',
+    agentRunId: null,
+    severity: null,
+    agentKey: null,
+    agentName: null,
+    state: 'accepted',
+    file: 'feature.ts',
+    line: 3,
+    endLine: 3,
+    body: 'note',
+    anchoredSha: OLD,
+    ...over,
+  });
 
 // `afterRebase` is what GET /api/sessions/1 answers once the rebase POST has been made.
 function stubApi(afterRebase: Session, drafts: Draft[] = []) {

@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   type AgentRun,
@@ -8,40 +8,17 @@ import {
   parseApiJson,
   type ReviewThread,
   type ReviewThreadList,
-  type Session,
   type ThreadReplyResult,
 } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
 // The Follow-ups tab (#80): the threads to answer, read-only, each with its follow-up draft.
 
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const prSession: Session = {
-  id: 1,
-  repo: '/dev/widgets',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/widgets-7',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  kind: 'pr',
-  rebase: null,
-  baseRef: null,
-  prUrl: null,
-};
+const prSession = aSession();
 
 const comment = (id: string, author: string, body: string) => ({
   id,
@@ -51,50 +28,27 @@ const comment = (id: string, author: string, body: string) => ({
   url: `https://github.com/acme/widgets/pull/7#discussion_r${id}`,
 });
 
-const thread = (
-  nodeId: string,
-  rootId: string,
-  over: Partial<ReviewThread> = {},
-): ReviewThread => ({
-  id: rootId,
-  nodeId,
-  resolved: false,
-  fileLevel: false,
-  path: 'src/app.ts',
-  line: 2,
-  startLine: null,
-  side: 'RIGHT',
-  outdated: false,
-  comments: [comment(rootId, 'me', `Rename x (${nodeId})`), comment(`${rootId}1`, 'bob', 'No')],
-  ...over,
-});
+const thread = (nodeId: string, rootId: string, over: Partial<ReviewThread> = {}): ReviewThread =>
+  aThread({
+    id: rootId,
+    nodeId,
+    line: 2,
+    comments: [comment(rootId, 'me', `Rename x (${nodeId})`), comment(`${rootId}1`, 'bob', 'No')],
+    ...over,
+  });
 
-const draft = (over: Partial<Draft>): Draft => ({
-  id: 1,
-  sessionId: 1,
-  origin: 'user',
-  agentRunId: null,
-  findingId: null,
-  severity: null,
-  agentKey: null,
-  agentName: null,
-  state: 'accepted',
-  file: 'src/app.ts',
-  line: 1,
-  endLine: 1,
-  body: 'note',
-  suggestedFix: null,
-  anchoredSha: 'h'.repeat(40),
-  onDiff: true,
-  stale: false,
-  githubCommentId: null,
-  duplicateOfDraftId: null,
-  duplicateOfThreadId: null,
-  followUp: null,
-  duplicateOf: null,
-  thread: null,
-  ...over,
-});
+// A comment the user wrote, unless told otherwise.
+const draft = (over: Partial<Draft>): Draft =>
+  aDraft({
+    origin: 'user',
+    agentRunId: null,
+    severity: null,
+    agentKey: null,
+    agentName: null,
+    state: 'accepted',
+    body: 'note',
+    ...over,
+  });
 
 // A suggested follow-up answering the bob reply in `t`.
 const followUp = (id: number, t: ReviewThread, body: string): Draft =>
@@ -651,32 +605,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
     vi.stubGlobal('EventSource', FakeEventSource);
   });
 
-  const agentRun = (over: Partial<AgentRun> = {}): AgentRun => ({
-    id: 5,
-    sessionId: 1,
-    agentKey: 'security',
-    name: 'Security',
-    model: 'opus',
-    status: 'working',
-    step: null,
-    verdict: null,
-    summary: null,
-    error: null,
-    startedAt: '2026-11-28T12:00:00.000Z',
-    finishedAt: null,
-    inputTokens: 0,
-    freshInputTokens: null,
-    cacheReadTokens: null,
-    cacheCreationTokens: null,
-    numTurns: null,
-    outputTokens: 0,
-    costUsd: null,
-    findings: [],
-    extraInstructions: null,
-    rulesSent: [],
-    rulesUsed: [],
-    ...over,
-  });
+  const agentRun = (over: Partial<AgentRun> = {}): AgentRun => aRun({ id: 5, ...over });
 
   // Replies post; resolves fail.
   async function openThreads(drafts: Draft[] = []) {
@@ -784,18 +713,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
       if (url === '/api/sessions/1/review-threads' && server.list)
         return Response.json(server.list);
-      if (url === '/api/sessions/1/files')
-        return Response.json([
-          {
-            path: 'src/app.ts',
-            oldPath: null,
-            status: 'modified',
-            additions: 1,
-            deletions: 1,
-            binary: false,
-            hunks: [],
-          },
-        ]);
+      if (url === '/api/sessions/1/files') return Response.json([aChangedFile()]);
       if (url === '/api/sessions/1/remote-head')
         return Response.json({ headSha: `new${commits + 1}`, changed: true });
       if (url === '/api/sessions/1/rebase')

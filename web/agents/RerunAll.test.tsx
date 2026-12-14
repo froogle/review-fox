@@ -1,9 +1,10 @@
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
+import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AgentRun, RebaseState, Session } from '../api';
 import { SessionView } from '../session/SessionView';
+import { aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
 // #33 Re-run everything, from the Agents sidebar header: confirm what will run, rebase (PR, if
@@ -14,63 +15,21 @@ vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-
 const OLD = 'a'.repeat(40);
 const NEW = 'c'.repeat(40);
 
-const pr: Session = {
-  id: 1,
-  kind: 'pr',
-  repo: '/dev/widgets',
-  prNumber: 7,
-  baseRef: null,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: OLD,
-  worktreePath: '/home/.review-fox/worktrees/widgets-7',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-  rebase: null,
-  prUrl: null,
-};
-const local: Session = {
-  ...pr,
+const pr = aSession({ headSha: OLD });
+const local = aSession({
   kind: 'local',
   prNumber: 0,
   baseRef: 'origin/main',
   title: 'Local changes on mywork',
-};
+  headSha: OLD,
+});
 
 const run = (
   id: number,
   agentKey: string,
   name: string,
   status: AgentRun['status'] = 'done',
-): AgentRun => ({
-  id,
-  sessionId: 1,
-  agentKey,
-  name,
-  model: 'sonnet',
-  status,
-  verdict: status === 'done' ? 'clean' : null,
-  startedAt: '2026-11-28T12:00:00.000Z',
-  finishedAt: null,
-  inputTokens: 0,
-  freshInputTokens: null,
-  cacheReadTokens: null,
-  cacheCreationTokens: null,
-  numTurns: null,
-  outputTokens: 0,
-  costUsd: null,
-  error: null,
-  summary: null,
-  findings: [],
-  rulesUsed: [],
-  rulesSent: [],
-  extraInstructions: null,
-  step: null,
-});
+): AgentRun => aRun({ id, agentKey, name, status, verdict: status === 'done' ? 'clean' : null });
 
 const previous = [
   run(1, 'security', 'Security'),
@@ -151,11 +110,6 @@ async function confirmDialog() {
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
-});
-
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
 });
 
 describe('Re-run everything', () => {

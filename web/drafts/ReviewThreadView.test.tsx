@@ -1,11 +1,11 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { ReviewThread } from '../api';
+import { aThread } from '../testing/builders';
 import { ReviewThreadView } from './ReviewThreadView';
-
-afterEach(cleanup);
 
 const comment = (id: number, author: string, body: string) => ({
   id: String(id),
@@ -15,20 +15,12 @@ const comment = (id: number, author: string, body: string) => ({
   url: `https://github.com/acme/widgets/pull/7#c${id}`,
 });
 
-const thread = {
-  id: '1',
-  nodeId: 'PRRT_1',
-  resolved: false,
-  fileLevel: false,
-  path: 'src/app.ts',
+const thread = aThread({
   line: 3,
-  startLine: null,
-  side: 'RIGHT' as const,
-  outdated: false,
   comments: [
     comment(1, 'octocat', 'Use **const** here.\nAlso `let` is <img src=x onerror=alert(1)>'),
   ],
-};
+});
 
 const long = {
   ...thread,
@@ -45,7 +37,7 @@ const long = {
 };
 
 // A thread whose expanded state lives in the parent, as in the code views.
-function Harness({ t, onHide = () => {} }: { t: typeof thread; onHide?: () => void }) {
+function Harness({ t, onHide = () => {} }: { t: ReviewThread; onHide?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   return (
     <ReviewThreadView

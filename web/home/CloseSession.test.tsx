@@ -1,40 +1,20 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { App } from '../App';
+import { aSession } from '../testing/builders';
 
 // #39 Closing a session from the home screen's Open sessions list.
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
-
-const pr = {
-  id: 1,
-  kind: 'pr',
-  repo: '/dev/other',
-  prNumber: 7,
-  title: 'Add feature',
-  baseSha: 'b'.repeat(40),
-  headSha: 'h'.repeat(40),
-  worktreePath: '/home/.review-fox/worktrees/other-7',
-  status: 'open',
-  createdAt: '2026-11-28T12:00:00.000Z',
-  closedAt: null,
-  steps: [],
-  error: null,
-  worktreeOk: true,
-};
-const local = {
-  ...pr,
+const pr = aSession();
+const local = aSession({
   id: 2,
   kind: 'local',
   prNumber: 0,
   title: 'Local changes on mywork',
   worktreePath: '/home/.review-fox/worktrees/local-2',
-};
+});
 
 interface Check {
   unsentDrafts: number;
