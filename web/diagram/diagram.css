@@ -350,7 +350,7 @@ ul.diagram-legend > li + li {
 }
 .diagram .react-flow__handle.down-handle {
   left: 33%;
-} /* matches DOWN_X (DiagramCanvas.tsx) */
+} /* matches handleAt (diagramNodes.tsx) */
 .diagram .react-flow__edge-path,
 .diagram .react-flow__node-component {
   transition:

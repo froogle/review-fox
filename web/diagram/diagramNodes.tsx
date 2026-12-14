@@ -53,77 +53,28 @@ export const nodeTypes = {
   featureGroup: GroupNode,
   summary: SummaryNode,
 };
-const DOWN_X = Math.round(NODE_WIDTH / 3);
 // Where each card's connectors attach (diagramEdges.ts): across lanes left in, right out; inside a
-// lane both on the left. Given up front so edges draw before React Flow measures the cards.
-export const HANDLES: (NodeHandle & { id: string })[] = [
-  {
-    id: 'in',
-    type: 'target',
-    position: Position.Left,
-    x: 0,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
-  {
-    id: 'lane-in',
-    type: 'target',
-    position: Position.Left,
-    x: 0,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
-  {
-    id: 'lane-out',
-    type: 'source',
-    position: Position.Left,
-    x: 0,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
-  {
-    id: 'out',
-    type: 'source',
-    position: Position.Right,
-    x: NODE_WIDTH - 1,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
+// lane both on the left.
+const LINK_POINTS: Pick<NodeHandle & { id: string }, 'id' | 'type' | 'position'>[] = [
+  { id: 'in', type: 'target', position: Position.Left },
+  { id: 'lane-in', type: 'target', position: Position.Left },
+  { id: 'lane-out', type: 'source', position: Position.Left },
+  { id: 'out', type: 'source', position: Position.Right },
   // Backward edges (into a lane further left): out on the left, in on the right.
-  {
-    id: 'back-out',
-    type: 'source',
-    position: Position.Left,
-    x: 0,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
-  {
-    id: 'back-in',
-    type: 'target',
-    position: Position.Right,
-    x: NODE_WIDTH - 1,
-    y: NODE_HEIGHT / 2,
-    width: 1,
-    height: 1,
-  },
+  { id: 'back-out', type: 'source', position: Position.Left },
+  { id: 'back-in', type: 'target', position: Position.Right },
   // Inside a group (#34): down to a card in a lower row, bottom to top, left of the expand (+) button.
-  {
-    id: 'down-out',
-    type: 'source',
-    position: Position.Bottom,
-    x: DOWN_X,
-    y: NODE_HEIGHT - 1,
-    width: 1,
-    height: 1,
-  },
-  { id: 'down-in', type: 'target', position: Position.Top, x: DOWN_X, y: 0, width: 1, height: 1 },
+  { id: 'down-out', type: 'source', position: Position.Bottom },
+  { id: 'down-in', type: 'target', position: Position.Top },
 ];
+
+// The link points on a box of this size: a collapsed group's, or a card's (HANDLES). Given up
+// front so edges draw before React Flow measures the boxes.
+export const boxHandles = (width: number, height: number): (NodeHandle & { id: string })[] =>
+  LINK_POINTS.map((h) => ({ ...h, ...handleAt(h.position, width, height), width: 1, height: 1 }));
+
+// One constant, so every card gets the same object on every render.
+export const HANDLES = boxHandles(NODE_WIDTH, NODE_HEIGHT);
 
 // A lane: the dashed separator on its left (not the first) and its label, which stays in view
 // at the top of the canvas while the lane is taller than the view. Placed from where the lane is
@@ -162,10 +113,6 @@ function GroupNode({ data }: NodeProps<GroupNodeType>): JSX.Element {
     </div>
   );
 }
-
-// Where a collapsed group's links attach: as on a card (HANDLES), on a box of its own size.
-export const boxHandles = (width: number, height: number): NodeHandle[] =>
-  HANDLES.map((h) => ({ ...h, ...handleAt(h.position, width, height) }));
 
 function handleAt(side: Position, width: number, height: number): { x: number; y: number } {
   switch (side) {
