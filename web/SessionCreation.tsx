@@ -113,9 +113,11 @@ function Elapsed({ since }: { since: string | null }) {
 export function RecreateWorkspace({
   session,
   onSession,
+  onLeave,
 }: {
   session: Session;
   onSession: (s: Session) => void;
+  onLeave: () => void;
 }): JSX.Element {
   const creation = useSessionCreation(onSession);
   const [closing, setClosing] = useState(false);
@@ -139,6 +141,17 @@ export function RecreateWorkspace({
   const started = creation.session !== null || creation.busy || creation.error !== null;
   return (
     <main>
+      <button
+        className="btn-subtle"
+        onClick={onLeave}
+        title={
+          started || closing
+            ? undefined
+            : 'Leave this session open without recreating its workspace'
+        }
+      >
+        ← Back
+      </button>
       <h1>{sessionTitle(session)}</h1>
       {!started && (
         <div role="alert" className="error-state">
