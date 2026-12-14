@@ -1577,8 +1577,9 @@ ul.diagram-legend > li + li {
   --rail-w: 272px;
   --drafts-w: 340px;
   --margin-w: 340px; /* the full-screen code view's draft margin */
-  /* The widths drawn (#5): --rail-w / --drafts-w capped so the main area keeps its 480px (MIN_MAIN
-     in sessionPanels.tsx), but never under a panel's own minimum. A closed panel leaves 20px. */
+  /* The widths drawn (#5): --rail-w / --drafts-w capped so the main area keeps its 480px, but never
+     under a panel's own minimum (200 and 260). Keep the three in step with MIN_MAIN, MIN_RAIL and
+     MIN_DRAFTS in sessionPanels.tsx. A closed panel leaves 20px. */
   --main-min: 480px;
   --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min) - 20px));
   --drafts-fit: min(var(--drafts-w), max(260px, 100vw - var(--main-min) - 20px));
@@ -1887,7 +1888,7 @@ ul.file-rows > li > button .truncate {
   display: flex;
   flex-direction: column;
   container: code-pane / inline-size;
-  min-width: 360px;
+  min-width: 360px; /* MIN_WIDTH in CodePane.tsx; the 240px below is its MIN_DIAGRAM */
   min-height: 0;
   max-width: calc(100% - 240px);
   background: var(--bg);
@@ -2114,7 +2115,8 @@ ul.file-rows > li > button .truncate {
 
 /* A narrow code pane (#5): the file tabs get a row of their own, and "GitHub comments" goes (its
    dropdown keeps its name and tooltip). In em, so it follows the text size: 560px at 100%, and
-   1105px full-screen, where the bar holds more. */
+   1105px full-screen, where the bar holds more. The two blocks hold the same rules, as a query
+   can't depend on a class: change both. */
 @container code-pane (width < 43em) {
   .code-pane-bar {
     flex-wrap: wrap;

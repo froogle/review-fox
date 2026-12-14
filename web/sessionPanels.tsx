@@ -14,31 +14,36 @@ export interface SessionPanels {
   widths: CSSProperties; // the panels' resized widths, as the session grid's custom properties
 }
 
+// Also in web/styles.css (.session: --main-min, --rail-fit, --drafts-fit), which caps the widths
+// drawn, and added up there in the width under which the area below the header scrolls.
 const MIN_MAIN = 480; // the diagram/code keeps at least this much between the panels
+const MIN_RAIL = 200;
+const MIN_DRAFTS = 260;
 
 // The session shell's two side panels, the rail and the drafts panel: whether each shows, its
 // toggle, and its width. Each resizes from its inner edge; the main area keeps at least MIN_MAIN.
+// The rail gets first call on the rest: it can grow until the drafts panel is down to its minimum.
 // `inFull`: the code view is showing code.
 export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels {
   const [draftsOpen, setDraftsOpen] = useStoredFlag('review-fox.draftsOpen', true);
   const [railOpen, setRailOpen] = useStoredFlag('review-fox.railOpen', true);
   const railEl = useRef<HTMLElement | null>(null);
   const draftsEl = useRef<HTMLElement | null>(null);
-  const room = (other: typeof railEl) => (el: HTMLElement) =>
-    (el.parentElement?.clientWidth ?? 0) - MIN_MAIN - (other.current?.offsetWidth ?? 0);
+  const roomBeside = (el: HTMLElement, other: number) =>
+    (el.parentElement?.clientWidth ?? 0) - MIN_MAIN - other;
   const railWidth = useResizableWidth(railEl, {
     storageKey: 'review-fox.railWidth',
-    min: 200,
+    min: MIN_RAIL,
     max: 480,
     edge: 'right',
-    room: room(draftsEl),
+    room: (el) => roomBeside(el, draftsEl.current ? MIN_DRAFTS : 0),
   });
   const draftsWidth = useResizableWidth(draftsEl, {
     storageKey: 'review-fox.draftsWidth',
-    min: 260,
+    min: MIN_DRAFTS,
     max: 720,
     edge: 'left',
-    room: room(railEl),
+    room: (el) => roomBeside(el, railEl.current?.offsetWidth ?? 0),
   });
   const widths: CSSProperties = {
     ...(railWidth.width !== null && { ['--rail-w' as string]: `${railWidth.width}px` }),

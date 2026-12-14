@@ -349,6 +349,7 @@ function ExpandIcon({ shrink }: { shrink: boolean }) {
   );
 }
 
+// Both also in web/styles.css (.code-pane), with their sum where the code covers the map.
 const MIN_WIDTH = 360;
 const MIN_DIAGRAM = 240; // the diagram keeps at least this much beside the pane
 const DEFAULT_WIDTH = '58%';

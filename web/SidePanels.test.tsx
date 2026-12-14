@@ -203,4 +203,55 @@ describe('side panels (#38)', () => {
     expect(shell().style.getPropertyValue('--rail-w')).toBe('340px');
     expect(localStorage.getItem('review-fox.railWidth')).toBe('340');
   });
+
+  // jsdom lays nothing out: these give the panels the sizes a 1100px window draws them at, where
+  // 480 + 720 saved don't fit (#5).
+  describe('in a window too narrow for the saved widths', () => {
+    const showDrawn = (railDrawn: number, draftsDrawn: number) => {
+      localStorage.setItem('review-fox.railWidth', '480');
+      localStorage.setItem('review-fox.draftsWidth', '720');
+      show();
+      const panels = { rail: rail(), drafts: drafts() };
+      if (!panels.rail?.parentElement || !panels.drafts) throw new Error('a panel is not shown');
+      Object.defineProperty(panels.rail.parentElement, 'clientWidth', { value: 1100 });
+      Object.defineProperty(panels.rail, 'offsetWidth', { value: railDrawn });
+      Object.defineProperty(panels.drafts, 'offsetWidth', { value: draftsDrawn });
+      panels.rail.getBoundingClientRect = () => new DOMRect(0, 0, railDrawn, 0);
+      panels.drafts.getBoundingClientRect = () =>
+        new DOMRect(1100 - draftsDrawn, 0, draftsDrawn, 0);
+    };
+    const saved = (panel: string) => localStorage.getItem(`review-fox.${panel}Width`);
+
+    it('the rail can take back room the drafts panel grew into, down to its minimum', () => {
+      showDrawn(300, 320); // the rail was dragged in from 360, so the drafts panel grew from 260
+      const handle = screen.getByRole('separator', { name: 'Resize agents and files' });
+      handle.setPointerCapture = () => {};
+      fireEvent.pointerDown(handle, { pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 360 });
+      fireEvent.pointerUp(handle);
+      expect(saved('rail')).toBe('360');
+
+      fireEvent.pointerDown(handle, { pointerId: 1 });
+      fireEvent.pointerMove(handle, { clientX: 450 });
+      fireEvent.pointerUp(handle);
+      expect(saved('rail')).toBe('360');
+    });
+
+    it('an arrow key steps from the width on screen, not the saved one', async () => {
+      showDrawn(360, 260);
+      screen.getByRole('separator', { name: 'Resize agents and files' }).focus();
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(saved('rail')).toBe('328');
+    });
+
+    it('an arrow key with no room to grow keeps the saved width', async () => {
+      showDrawn(360, 260);
+      screen.getByRole('separator', { name: 'Resize agents and files' }).focus();
+      await userEvent.keyboard('{ArrowRight}');
+      expect(saved('rail')).toBe('480');
+      screen.getByRole('separator', { name: 'Resize drafts' }).focus();
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(saved('drafts')).toBe('720');
+    });
+  });
 });
