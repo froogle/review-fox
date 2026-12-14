@@ -103,7 +103,8 @@ Chat tab) with `chatTurns` (the session's node chats), `AgentProgress`), the cha
 `diagramLayout`, `diagramLanes`, `diagramGroups`, `diagramBlock`, `diagramLod`, `mapView`), and
 cross-cutting state (`reviewFocus` (the current draft and code), `draftQueue` (the drafts and
 their order), `sessionEvents` (the SSE stream), `replyBoxes` (the Follow-ups tab's reply boxes)).
-[MODULES.md](MODULES.md) and [STYLING.md](STYLING.md) describe each in detail.
+[MODULES.md](MODULES.md) describes behaviour that spans several of them, and
+[STYLING.md](STYLING.md) the styling.
 
 `web/api.ts` is the only module that talks to the server and the only one that imports from
 `server/`, type-only, so the browser and server share one definition of every API shape and no
