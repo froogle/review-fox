@@ -21,24 +21,17 @@ import { type Head, RerunDialog } from './RerunDialog';
 // a local session's snapshot, then re-run every reviewer and the Cartographer (POST /rerun-all).
 // Agents queue behind the server's shared limit; their cards update as usual.
 
-type Phase =
-  | { kind: 'idle' }
-  | { kind: 'confirm' }
-  | {
-      kind: 'running';
-      steps: SessionStep[];
-      error: string | null;
-      started: AgentRun[] | null;
-      regenerateBaseMap: boolean;
-    };
+// A re-run in progress, as what has happened so far; its steps are worked out from this (stepsOf).
+interface Running {
+  refreshStartedAt: string | null; // null: no refresh or rebase was asked for
+  refreshed: string | null; // what the refresh or rebase did, once it is done
+  agentsStartedAt: string | null;
+  started: AgentRun[] | null;
+  error: string | null;
+  regenerateBaseMap: boolean;
+}
 
-type Running = Extract<Phase, { kind: 'running' }>;
-
-// An update to a re-run in progress; once it has been dismissed there is nothing to update.
-const whileRunning =
-  (update: (p: Running) => Partial<Running>) =>
-  (p: Phase): Phase =>
-    p.kind === 'running' ? { ...p, ...update(p) } : p;
+type Phase = { kind: 'idle' } | { kind: 'confirm' } | ({ kind: 'running' } & Running);
 
 export function RerunAll({
   session,
@@ -59,7 +52,12 @@ export function RerunAll({
   }
 
   const active = runs.some(isActive);
-  const busy = phase.kind === 'running' && !finished(phase, runs) && phase.error === null;
+  const progress =
+    phase.kind === 'running' && phase.started ? countEnded(phase.started, runs) : null;
+  const over =
+    phase.kind === 'running' &&
+    (phase.error !== null || (progress !== null && progress.ended === progress.total));
+  const busy = phase.kind === 'running' && !over;
 
   return (
     <>
@@ -87,7 +85,13 @@ export function RerunAll({
         />
       )}
       {phase.kind === 'running' && (
-        <Progress phase={phase} runs={runs} onDismiss={() => setPhase({ kind: 'idle' })} />
+        <Progress
+          steps={stepsOf(phase, local)}
+          error={phase.error}
+          progress={progress}
+          over={over}
+          onDismiss={() => setPhase({ kind: 'idle' })}
+        />
       )}
     </>
   );
@@ -106,108 +110,94 @@ function useHeadCheck(sessionId: number) {
   return { head, checkHead };
 }
 
-// The re-run's steps: the refresh or rebase first (when asked for), then starting the agents.
-// `run` starts it; the steps follow the rebase as useRebase polls the session.
+// The re-run itself: the refresh or rebase first (when asked for), then starting the agents.
+// `run` starts it; the effect carries on once the rebase, which useRebase polls, has settled.
 function useRerunPhase(session: Session, rebase: Rebase) {
-  const local = session.kind === 'local';
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
-  const refreshLabel = local
-    ? 'Refreshing the working-tree snapshot'
-    : 'Rebasing onto the new commits';
 
-  // The refresh/rebase step, the first one.
-  const setRefreshStep = (status: SessionStep['status'], label?: string) =>
-    setPhase(
-      whileRunning((p) => ({
-        steps: p.steps.map((s, j) =>
-          j === 0
-            ? {
-                ...s,
-                status,
-                label: label ?? s.label,
-                startedAt: s.startedAt ?? new Date().toISOString(),
-              }
-            : s,
-        ),
-      })),
-    );
-
-  async function startAgents(regenerateBaseMap: boolean) {
-    setPhase(
-      whileRunning((p) => ({
-        steps: p.steps.map((s) =>
-          s.status === 'pending'
-            ? { ...s, status: 'active', startedAt: new Date().toISOString() }
-            : s,
-        ),
-      })),
-    );
-    try {
-      const started = await postJson<AgentRun[]>(`/api/sessions/${session.id}/rerun-all`, {
-        regenerateBaseMap,
-      });
-      setPhase(
-        whileRunning((p) => ({
-          started,
-          steps: p.steps.map((s) => (s.status === 'active' ? { ...s, status: 'done' } : s)),
-        })),
-      );
-    } catch (e) {
-      setPhase(
-        whileRunning((p) => ({
-          error: `Starting the agents failed: ${errorMessage(e)}`,
-          steps: p.steps.map((s) => (s.status === 'active' ? { ...s, status: 'failed' } : s)),
-        })),
-      );
-    }
-  }
-
-  async function run(refreshFirst: boolean, rebuildMap: boolean) {
-    const steps: SessionStep[] = [
-      ...(refreshFirst
-        ? [
-            {
-              label: refreshLabel,
-              status: 'active' as const,
-              startedAt: new Date().toISOString(),
-              finishedAt: null,
-            },
-          ]
-        : []),
-      { label: 'Starting agents', status: 'pending', startedAt: null, finishedAt: null },
-    ];
-    setPhase({ kind: 'running', steps, error: null, started: null, regenerateBaseMap: rebuildMap });
-    if (refreshFirst)
+  async function run(refreshFirst: boolean, regenerateBaseMap: boolean) {
+    const running: Running = {
+      refreshStartedAt: refreshFirst ? new Date().toISOString() : null,
+      refreshed: null,
+      agentsStartedAt: null,
+      started: null,
+      error: null,
+      regenerateBaseMap,
+    };
+    if (refreshFirst) {
+      setPhase({ kind: 'running', ...running });
       await rebase.start(); // the effect below carries on once it has finished
-    else await startAgents(rebuildMap);
+    } else await startAgents(session.id, running, setPhase);
   }
 
-  // Waiting on the rebase/refresh: useRebase polls the session; carry on when it settles.
-  const waiting =
-    phase.kind === 'running' &&
-    phase.steps[0]?.label === refreshLabel &&
-    phase.steps[0].status === 'active';
   useEffect(() => {
-    if (!waiting || rebase.busy) return;
+    if (phase.kind !== 'running' || refreshStatus(phase) !== 'active' || rebase.busy) return;
+    const local = session.kind === 'local';
     const state = session.rebase;
     if (!state || rebase.error !== null || state.status === 'failed') {
-      setRefreshStep('failed');
-      setPhase(
-        whileRunning(() => ({
-          error: `${refreshLabel} failed: ${rebase.error ?? state?.error ?? 'unknown error'}`,
-        })),
-      );
+      const reason = rebase.error ?? state?.error ?? 'unknown error';
+      setPhase({ ...phase, error: `${refreshLabel(local)} failed: ${reason}` });
       return;
     }
     if (state.status !== 'done' || !state.result) return;
-    setRefreshStep('done', refreshSummary(local, state.fromHead, state.result));
     void rebase.dismiss(); // its per-agent re-run offer is what this re-run does
-    void startAgents(phase.regenerateBaseMap);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the rebase settles; the other values are read as they are then
-  }, [waiting, rebase.busy, rebase.error, session.rebase]);
+    const refreshed = refreshSummary(local, state.fromHead, state.result);
+    void startAgents(session.id, { ...phase, refreshed }, setPhase);
+  }, [phase, rebase, session]);
 
   return { phase, setPhase, run };
 }
+
+// Nothing else changes the phase meanwhile: the re-run can be dismissed only once it is over.
+async function startAgents(
+  sessionId: number,
+  before: Running,
+  setPhase: (p: Phase) => void,
+): Promise<void> {
+  const running = {
+    ...before,
+    kind: 'running' as const,
+    agentsStartedAt: new Date().toISOString(),
+  };
+  setPhase(running);
+  try {
+    const started = await postJson<AgentRun[]>(`/api/sessions/${sessionId}/rerun-all`, {
+      regenerateBaseMap: running.regenerateBaseMap,
+    });
+    setPhase({ ...running, started });
+  } catch (e) {
+    setPhase({ ...running, error: `Starting the agents failed: ${errorMessage(e)}` });
+  }
+}
+
+// null: there is no refresh or rebase in this re-run.
+function refreshStatus(r: Running): SessionStep['status'] | null {
+  if (r.refreshStartedAt === null) return null;
+  if (r.refreshed !== null) return 'done';
+  return r.error === null ? 'active' : 'failed';
+}
+
+function agentsStatus(r: Running): SessionStep['status'] {
+  if (r.agentsStartedAt === null) return 'pending';
+  if (r.error !== null) return 'failed';
+  return r.started ? 'done' : 'active';
+}
+
+function stepsOf(r: Running, local: boolean): SessionStep[] {
+  const refresh = refreshStatus(r);
+  const agents: SessionStep = {
+    label: 'Starting agents',
+    status: agentsStatus(r),
+    startedAt: r.agentsStartedAt,
+    finishedAt: null,
+  };
+  if (refresh === null) return [agents];
+  const label = r.refreshed ?? refreshLabel(local);
+  return [{ label, status: refresh, startedAt: r.refreshStartedAt, finishedAt: null }, agents];
+}
+
+const refreshLabel = (local: boolean) =>
+  local ? 'Refreshing the working-tree snapshot' : 'Rebasing onto the new commits';
 
 // The refresh step's label once it is done: where the session went, and what became of the drafts.
 function refreshSummary(local: boolean, fromHead: string, r: RebaseResult): string {
@@ -217,56 +207,59 @@ function refreshSummary(local: boolean, fromHead: string, r: RebaseResult): stri
     : `${refreshed} ${shortSha(r.toHead)}: ${r.reanchored} drafts re-anchored, ${r.flagged} flagged`;
 }
 
-// A started run counts as finished once it (or a later run of the same agent) has ended.
-function counts(started: AgentRun[], runs: AgentRun[]) {
+interface EndedCount {
+  ended: number;
+  failed: number;
+  total: number;
+}
+
+// A started run counts as ended once it (or a later run of the same agent) has ended.
+function countEnded(started: AgentRun[], runs: AgentRun[]): EndedCount {
   const latest = started.map((s) => runs.find((r) => r.agentKey === s.agentKey && r.id >= s.id));
   const ended = latest.filter((r): r is AgentRun => !!r && !isActive(r));
   return {
-    finished: ended.length,
+    ended: ended.length,
     failed: ended.filter((r) => r.status === 'error').length,
     total: started.length,
   };
 }
 
-const finished = (phase: Extract<Phase, { kind: 'running' }>, runs: AgentRun[]) => {
-  if (!phase.started) return false;
-  const c = counts(phase.started, runs);
-  return c.finished === c.total;
-};
-
 function Progress({
-  phase,
-  runs,
+  steps,
+  error,
+  progress,
+  over,
   onDismiss,
 }: {
-  phase: Extract<Phase, { kind: 'running' }>;
-  runs: AgentRun[];
+  steps: SessionStep[];
+  error: string | null;
+  progress: EndedCount | null; // null: the agents have not started
+  over: boolean;
   onDismiss: () => void;
 }): JSX.Element {
-  const c = phase.started === null ? null : counts(phase.started, runs);
-  const done = phase.error !== null || (c !== null && c.finished === c.total);
   return (
     <div role="status" aria-label="Re-run progress" className="rerun-progress">
       <ol className="steps">
-        {phase.steps.map((s, i) => (
+        {steps.map((s, i) => (
           <Step key={i} step={s} />
         ))}
       </ol>
-      {phase.error !== null && <p role="alert">{phase.error}</p>}
-      {c &&
-        (c.finished === c.total ? (
+      {error !== null && <p role="alert">{error}</p>}
+      {progress &&
+        (over ? (
           <p>
-            Re-run finished: {c.total - c.failed} done{c.failed > 0 && `, ${c.failed} failed`}
+            Re-run finished: {progress.total - progress.failed} done
+            {progress.failed > 0 && `, ${progress.failed} failed`}
           </p>
         ) : (
           <>
-            <progress max={c.total} value={c.finished} />
+            <progress max={progress.total} value={progress.ended} />
             <p className="card-sub">
-              {c.finished} of {c.total} agents finished
+              {progress.ended} of {progress.total} agents finished
             </p>
           </>
         ))}
-      {done && (
+      {over && (
         <button className="btn-subtle" onClick={onDismiss}>
           Dismiss
         </button>
