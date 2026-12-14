@@ -1,7 +1,7 @@
 import { errorMessage } from '../../../shared/errors';
 import type { AgentHandle } from '../../agents/runner';
-import { FOLLOW_UP, isFollowUpAgent } from '../followUp';
-import type { Agent, ReviewPlan } from '../plan';
+import { FOLLOW_UP } from '../followUp';
+import type { Agent, Brief, ReviewPlan } from '../plan';
 import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
@@ -73,18 +73,33 @@ export class AgentRuns {
     agent: Agent,
     options: { extraInstructions: string | null; regenerateBaseMap: boolean },
   ) {
-    if ('focus' in agent) {
-      const brief = await run.prepare(() => plan.brief(agent), options.extraInstructions);
-      if (brief) await runReviewer(run, brief);
-      return;
+    const driveWith = async <B extends Brief<unknown>>(
+      makeBrief: () => Promise<B>,
+      runAgent: (brief: B) => Promise<void>,
+    ) => {
+      const brief = await run.prepare(makeBrief, options.extraInstructions);
+      if (brief) await runAgent(brief);
+    };
+    switch (agent.kind) {
+      case 'reviewer': {
+        return driveWith(
+          () => plan.brief(agent),
+          (brief) => runReviewer(run, brief),
+        );
+      }
+      case 'cartographer': {
+        return driveWith(
+          () => plan.brief(agent),
+          (brief) => runCartographer(run, agent, brief, options.regenerateBaseMap),
+        );
+      }
+      case 'follow-up': {
+        return driveWith(
+          () => plan.brief(agent),
+          (brief) => runFollowUp(run, brief),
+        );
+      }
     }
-    if (isFollowUpAgent(agent)) {
-      const brief = await run.prepare(() => plan.brief(agent), options.extraInstructions);
-      if (brief) await runFollowUp(run, brief);
-      return;
-    }
-    const brief = await run.prepare(() => plan.brief(agent), options.extraInstructions);
-    if (brief) await runCartographer(run, agent, brief, options.regenerateBaseMap);
   }
 
   private emitRun(id: number) {

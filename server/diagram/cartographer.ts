@@ -16,6 +16,7 @@ export const LAYERS_AND_GROUPS = `Layers and groups (the map is drawn as left-to
 - Edges: besides the short \`label\`, give each edge a \`why\`: one short sentence saying why the caller depends on the callee (e.g. "LineItemsTable renders ShippingStatusBadge per row to show the live shipping status").`;
 
 export interface Cartographer {
+  kind: 'cartographer';
   key: 'cartographer';
   name: string;
   model: string;
@@ -30,6 +31,7 @@ const GUIDANCE = `How to build the map:
 3. Keep it readable: about 5–25 nodes. Merge trivial helpers into the component that owns them. Leave out tests, build config and docs unless the PR is about them.`;
 
 export const CARTOGRAPHER: Cartographer = {
+  kind: 'cartographer',
   key: 'cartographer',
   name: 'Cartographer',
   model: 'sonnet',

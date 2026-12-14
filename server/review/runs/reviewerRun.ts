@@ -4,13 +4,13 @@ import { type ChangedFile, listChangedFiles } from '../../git/diff';
 import type { Db } from '../../infra/db';
 import { sessionRange } from '../../sessions/session';
 import { type DuplicateLink, matchDuplicates } from '../matching';
-import type { Brief } from '../plan';
+import type { ReviewerBrief } from '../plan';
 import type { Finding, ReviewResult } from '../reviewers';
 import type { RunDriver } from './runDriver';
 
 // A reviewer's run: one agent, then the matching agent (#22), then its findings stored and turned
 // into suggested drafts, or suppressed ones where they repeat a prior issue.
-export async function runReviewer(run: RunDriver, brief: Brief<ReviewResult>): Promise<void> {
+export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise<void> {
   const r = await run.runAgent(brief.spec, brief.prompt, { diff: brief.diff });
   if (!r) return;
   if ('error' in r) {

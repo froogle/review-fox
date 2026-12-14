@@ -14,6 +14,7 @@ import type { Pushback } from './pushback';
 // planned only when a Run review finds pushback, and answers every such thread in one run.
 
 export interface FollowUpAgent {
+  kind: 'follow-up';
   key: 'follow-up';
   name: string;
   model: string;
@@ -27,14 +28,12 @@ const GUIDANCE = `How to answer each thread:
 - Write as the reviewer, in the first person, in a friendly, direct tone. Keep it short: a few sentences.`;
 
 export const FOLLOW_UP: FollowUpAgent = {
+  kind: 'follow-up',
   key: 'follow-up',
   name: 'Follow-up',
   model: 'sonnet',
   guidance: GUIDANCE,
 };
-
-export const isFollowUpAgent = (agent: { key: string }): agent is FollowUpAgent =>
-  agent.key === FOLLOW_UP.key;
 
 export interface FollowUpOutput {
   followUps: { thread: string; stance: 'concede' | 'explain'; body: string }[];
