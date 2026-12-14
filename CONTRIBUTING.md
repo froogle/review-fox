@@ -20,8 +20,10 @@ npm start        # builds the UI, starts the server on port 4317 (all interfaces
 npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API under `tsx watch` on 127.0.0.1:4318 (API_PORT overrides; proxied)
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
-npm run smoke:monaco [-- <dir>]  # production-builds web/smoke/monaco.html, checks syntax colours + diff tinting in headless Chromium (CHROME=<binary>), saves screenshots
-npm run smoke:layout [-- <dir>]  # production-builds web/smoke/layout.html (the session view), measures it at narrow widths and large text in headless Chromium, saves screenshots
+npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots
+npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
+npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font
+npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text
 ```
 
 `npm run quality` fails on the first problem and never changes files. Its steps, each runnable
@@ -72,7 +74,7 @@ generated notes. A tag that fails gets no release: fix the problem and cut the n
 | Document                                                                               | What it covers                                                |
 | -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | [docs/engineering/ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md)                   | the shape of the app, dependency rules, adding a module       |
-| [docs/engineering/MODULES.md](docs/engineering/MODULES.md)                             | a file-by-file guide to `server/`, `shared/` and `web/`       |
+| [docs/engineering/MODULES.md](docs/engineering/MODULES.md)                             | behaviour that spans several files                            |
 | [docs/engineering/STYLING.md](docs/engineering/STYLING.md)                             | UI tokens, classes, themes and Monaco setup                   |
 | [docs/engineering/ENGINEERING_STANDARDS.md](docs/engineering/ENGINEERING_STANDARDS.md) | TypeScript rules, untrusted data, errors, tests, suppressions |
 | [GLOSSARY.md](GLOSSARY.md)                                                             | the domain vocabulary; use its terms in names                 |

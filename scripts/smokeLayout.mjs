@@ -121,27 +121,47 @@ const CASES = [
 ];
 
 const page = await openSmokePage('layout');
+
+// Drags the middle of the rail's handle sideways by `dx` px, with the mouse.
+async function dragRail(dx) {
+  const { x, y } = await page.evaluate(`(() => {
+    const r = document.querySelector('${RAIL_HANDLE}').getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  })()`);
+  const mouse = (type, at) =>
+    page.send('Input.dispatchMouseEvent', {
+      type,
+      x: at,
+      y,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    });
+  await mouse('mousePressed', x);
+  await mouse('mouseMoved', x + dx);
+  await mouse('mouseReleased', x + dx);
+}
+
 let failed = false;
 for (const { name, width, query = '', clicks, expect, resize = false, drag } of CASES) {
-  await page.setWindow(width, 800);
+  page.takeErrors();
+  await page.resize(width, 800);
   if (!resize) await page.open(query);
   await sleep(500);
+  await page.waitFor('!!window.smokeLayout');
   if (drag) {
-    await page.drag(RAIL_HANDLE, drag);
+    await dragRail(drag);
     await sleep(500); // the map frames itself again
   }
   const measured = await page.evaluate(
     `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
   const shot = await page.screenshot(`layout-${name}`);
-  const problems = [
-    ...(measured ?? ['the page could not be measured']),
-    ...[...new Set(page.errors())].map((e) => `console: ${e}`),
-  ];
+  const problems = [...measured, ...new Set(page.takeErrors().map((e) => `console: ${e}`))];
   console.log(`${problems.length > 0 ? 'FAIL' : 'ok'}  ${name}  ${shot}`);
   for (const p of problems) console.log(`      ${p}`);
   failed ||= problems.length > 0;
 }
 
-page.close();
+await page.close();
 process.exit(failed ? 1 : 0);

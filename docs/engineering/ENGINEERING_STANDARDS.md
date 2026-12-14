@@ -44,6 +44,8 @@ code compile.
 - **Model states explicitly.** Discriminated unions (`{ ok: true; config } | { ok: false; error }`)
   over flags plus optional fields; `switch` over a union handles every member
   (`switch-exhaustiveness-check`).
+- **Latest action wins.** State set after an `await` first checks that no newer user action has
+  replaced it (see `reposRequest` in `web/App.tsx`).
 - **Exported functions declare their return type** (`explicit-module-boundary-types`). React
   components return `ReactNode` (or `JSX.Element` when they always render).
 - **Type-only imports** use `import type` / inline `type` specifiers.

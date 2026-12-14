@@ -1,16 +1,23 @@
-// What the browser smoke checks (smokeMonaco.mjs, smokeLayout.mjs) share: production-builds one
-// page of web/smoke/ with the app's Vite config, serves it, and drives headless Chromium over CDP.
-// Screenshots go to the directory given as the script's argument, or to a new temp directory.
-//   CHROME=<binary> to pick the browser
+// Shared by the browser checks (smokeMonaco.mjs, smokePostReview.mjs, smokeLayout.mjs): production-builds a harness
+// page from web/smoke/ with the app's Vite config, serves it, and drives it in headless Chromium
+// over CDP. jsdom has no layout, so anything measured in pixels is checked this way.
+//   CHROME=<binary> picks the browser; the first argument is the screenshot directory.
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
 
 import { build } from 'vite';
-
-export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const TYPES = {
   '.html': 'text/html',
@@ -19,13 +26,15 @@ const TYPES = {
   '.ttf': 'font/ttf',
 };
 
-// Builds and opens web/smoke/<name>.html.
-export async function openSmokePage(name) {
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Opens web/smoke/<name>.html. `api(req, path)` answers the page's /api/ requests with
+// `{ status?, json }`, or a promise of it to hold the answer back.
+export async function openSmokePage(name, api) {
   const root = resolve(import.meta.dirname, '..');
   const work = mkdtempSync(join(tmpdir(), `smoke-${name}-`));
-  const shots = resolve(process.argv[2] ?? work);
+  const shots = resolve(process.argv[2] ?? join(work, 'screenshots'));
   mkdirSync(shots, { recursive: true });
-
   const outDir = join(work, 'dist');
   await build({
     configFile: join(root, 'vite.config.ts'),
@@ -36,87 +45,9 @@ export async function openSmokePage(name) {
       rollupOptions: { input: join(root, `web/smoke/${name}.html`) },
     },
   });
-
-  const server = await serve(outDir);
-  const { chrome, wsUrl } = await startChrome(join(work, 'chrome'));
-  const { ws, send, errors } = await connect(wsUrl);
-  await send('Runtime.enable');
-  await send('Log.enable');
-
-  // The expression's value (awaited if it is a promise); undefined if it throws.
-  const evaluate = async (expression) => {
-    const { result } = await send('Runtime.evaluate', {
-      expression,
-      returnByValue: true,
-      awaitPromise: true,
-    });
-    return result.value;
-  };
-
-  return {
-    // Exceptions, console errors and warnings, and log errors since the last `open`.
-    errors: () => errors.filter((e) => !e.includes('favicon')),
-    async setWindow(width, height) {
-      await send('Emulation.setDeviceMetricsOverride', {
-        width,
-        height,
-        deviceScaleFactor: 1,
-        mobile: false,
-      });
-    },
-    async open(query) {
-      errors.length = 0;
-      const { port } = server.address();
-      await send('Page.navigate', { url: `http://127.0.0.1:${port}/smoke/${name}.html?${query}` });
-    },
-    evaluate,
-    // Drags the middle of the element `selector` finds sideways by `dx` px, with the mouse.
-    async drag(selector, dx) {
-      const { x, y } = await evaluate(`(() => {
-        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
-        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-      })()`);
-      const mouse = (type, at) =>
-        send('Input.dispatchMouseEvent', {
-          type,
-          x: at,
-          y,
-          button: 'left',
-          buttons: 1,
-          clickCount: 1,
-        });
-      await mouse('mousePressed', x);
-      await mouse('mouseMoved', x + dx);
-      await mouse('mouseReleased', x + dx);
-    },
-    // Saves <file>.png and returns its path.
-    async screenshot(file) {
-      const shot = join(shots, `${file}.png`);
-      const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      writeFileSync(shot, Buffer.from(data, 'base64'));
-      return shot;
-    },
-    close() {
-      ws.close();
-      chrome.kill();
-      server.close();
-    },
-  };
-}
-
-async function serve(dir) {
-  const server = createServer((req, res) => {
-    const file = join(dir, decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname));
-    if (!file.startsWith(dir) || !existsSync(file)) return res.writeHead(404).end();
-    res
-      .writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
-      .end(readFileSync(file));
-  });
-  await new Promise((r) => server.listen(0, '127.0.0.1', r));
-  return server;
-}
-
-async function startChrome(profile) {
+  const server = await serve(outDir, api);
+  const profile = join(work, 'chrome');
+  const log = join(work, 'chrome.log');
   const chrome = spawn(
     process.env.CHROME ?? 'chromium',
     [
@@ -126,29 +57,103 @@ async function startChrome(profile) {
       `--user-data-dir=${profile}`,
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
   );
-  let wsUrl;
-  for (let i = 0; wsUrl === undefined && i < 100; i++) {
+  const { ws, send, takeErrors } = await connect(await debuggerUrl(chrome, profile, log));
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (exceptionDetails)
+      throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  return {
+    send,
+    evaluate,
+    takeErrors, // what the page logged or threw since the last call
+    open: (query) =>
+      send('Page.navigate', {
+        url: `http://127.0.0.1:${server.address().port}/smoke/${name}.html?${query}`,
+      }),
+    resize: (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      }),
+    // Polls `expression` until it is truthy, or 15 s pass; returns its last value.
+    async waitFor(expression) {
+      let value;
+      for (let i = 0; !value && i < 150; i++) {
+        await sleep(100);
+        value = await evaluate(expression);
+      }
+      return value;
+    },
+    async screenshot(file) {
+      const path = join(shots, `${file}.png`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(path, Buffer.from(data, 'base64'));
+      return path;
+    },
+    async close() {
+      ws.close();
+      const exited = once(chrome, 'exit');
+      chrome.kill();
+      await exited;
+      server.closeAllConnections();
+      server.close();
+      rmSync(outDir, { recursive: true });
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+    },
+  };
+}
+
+async function serve(outDir, api) {
+  const server = createServer(async (req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+    if (api && path.startsWith('/api/')) {
+      const { status = 200, json } = await api(req, path);
+      return res
+        .writeHead(status, { 'content-type': 'application/json' })
+        .end(JSON.stringify(json));
+    }
+    const file = join(outDir, path);
+    if (!file.startsWith(outDir) || !existsSync(file)) return res.writeHead(404).end();
+    res
+      .writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+      .end(readFileSync(file));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+}
+
+// Waits up to a minute: a first start on a CI machine is slow.
+async function debuggerUrl(chrome, profile, log) {
+  for (let i = 0; i < 600 && chrome.exitCode === null; i++) {
     await sleep(100);
     try {
       const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n', 1)[0];
-      wsUrl = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(
-        (t) => t.type === 'page',
-      )?.webSocketDebuggerUrl;
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const url = pages.find((t) => t.type === 'page')?.webSocketDebuggerUrl;
+      if (url) return url;
     } catch {
       // Not listening yet: try again.
     }
   }
-  if (!wsUrl) throw new Error('Chromium did not start (set CHROME=<binary>)');
-  return { chrome, wsUrl };
+  throw new Error(`Chromium did not start (set CHROME=<binary>):\n${readFileSync(log, 'utf8')}`);
 }
 
-async function connect(wsUrl) {
-  const ws = new WebSocket(wsUrl);
+async function connect(url) {
+  const ws = new WebSocket(url);
   await new Promise((r) => ws.addEventListener('open', r));
   const pending = new Map();
-  const errors = [];
+  let errors = [];
   ws.addEventListener('message', (m) => {
     const d = JSON.parse(m.data);
     if (d.id && pending.has(d.id)) {
@@ -156,7 +161,7 @@ async function connect(wsUrl) {
       pending.delete(d.id);
     }
     const error = pageError(d);
-    if (error !== null) errors.push(error);
+    if (error !== null && !error.includes('favicon')) errors.push(error);
   });
   let id = 0;
   const send = (method, params = {}) =>
@@ -165,7 +170,14 @@ async function connect(wsUrl) {
       pending.set(i, r);
       ws.send(JSON.stringify({ id: i, method, params }));
     });
-  return { ws, send, errors };
+  await send('Runtime.enable');
+  await send('Log.enable');
+  const takeErrors = () => {
+    const taken = errors;
+    errors = [];
+    return taken;
+  };
+  return { ws, send, takeErrors };
 }
 
 // The exception, console error or warning, or log error a DevTools message reports; null if none.

@@ -52,7 +52,7 @@ anything that changes independently.
 | `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                  |
 | `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                   |
 | `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the fuzzy name match, which review findings land on which diagram node. Imports nothing from `server/` or `web/` |
-| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, smoke tests); shell scripts tested as subprocesses, Vite config in-process         |
+| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, browser checks); shell scripts tested as subprocesses, Vite config in-process      |
 | `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                            |
 | `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                       |
 | `docs/`          | –                                         | ADRs, engineering docs, agent-skill docs, screenshots                                                                                                                                                    |
@@ -102,8 +102,9 @@ Chat tab) with `chatTurns` (the session's node chats), `AgentProgress`), the cha
 (`SystemDiagram`, `DiagramCanvas` (lazy chunk) with its React Flow nodes `diagramNodes`,
 `diagramLayout`, `diagramLanes`, `diagramGroups`, `diagramBlock`, `diagramLod`, `mapView`), and
 cross-cutting state (`reviewFocus` (the current draft and code), `draftQueue` (the drafts and
-their order), `sessionEvents` (the SSE stream)). [MODULES.md](MODULES.md) and
-[STYLING.md](STYLING.md) describe each in detail.
+their order), `sessionEvents` (the SSE stream), `replyBoxes` (the Follow-ups tab's reply boxes)).
+[MODULES.md](MODULES.md) describes behaviour that spans several of them, and
+[STYLING.md](STYLING.md) the styling.
 
 `web/api.ts` is the only module that talks to the server and the only one that imports from
 `server/`, type-only, so the browser and server share one definition of every API shape and no

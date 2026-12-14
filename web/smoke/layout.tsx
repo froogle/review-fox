@@ -291,6 +291,7 @@ function Harness() {
     <SessionView
       session={session}
       settings={<SettingsButton {...settings} onRepos={noop} />}
+      onLeave={noop}
       onClosed={noop}
     />
   );

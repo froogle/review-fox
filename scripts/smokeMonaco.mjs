@@ -1,13 +1,12 @@
-// Monaco smoke check (#30): production-builds web/smoke/monaco.html (the real DiffEditor and
-// CodeEditor on a Ruby diff and a TypeScript file) with the app's Vite config, serves it, and
-// drives headless Chromium over CDP in a dark and a light theme. Fails unless both editors show
+// Monaco smoke check (#30): the real DiffEditor and CodeEditor (web/smoke/monaco.html) on a Ruby
+// diff and a TypeScript file, in a dark and a light theme. Fails unless both editors show
 // several syntax colours, the diff shows inserted/removed tinting, and nothing logs an error
 // (also while switching files in both editors).
 //   npm run smoke:monaco [-- <screenshot dir>]     CHROME=<binary> to pick the browser
 import { openSmokePage, sleep } from './smokeBrowser.mjs';
 
 const page = await openSmokePage('monaco');
-await page.setWindow(1000, 640);
+await page.resize(1000, 640);
 
 // Distinct token colours per editor and the diff's decorations.
 const probe = `(() => {
@@ -22,29 +21,16 @@ const probe = `(() => {
   };
 })()`;
 
-// Polls the probe until both editors are coloured and the diff is tinted, or 15 s pass;
-// returns the last probe result.
-async function waitForEditors() {
-  let result;
-  for (let i = 0; i < 60; i++) {
-    await sleep(250);
-    result = await page.evaluate(probe);
-    if (
-      result &&
-      result.diffColours >= 3 &&
-      result.codeColours >= 3 &&
-      result.inserted &&
-      result.removed
-    )
-      break;
-  }
-  return result;
-}
-
 let failed = false;
 for (const theme of ['navy', 'paper']) {
+  page.takeErrors();
   await page.open(`theme=${theme}`);
-  const result = await waitForEditors();
+  await page.waitFor(`(() => {
+    if (!document.querySelector('[data-smoke=diff]')) return false;
+    const r = ${probe};
+    return r.diffColours >= 3 && r.codeColours >= 3 && r.inserted > 0 && r.removed > 0;
+  })()`);
+  const result = await page.evaluate(probe);
   // Switch files in both editors (unmount + mount, as CodePane does) and back: nothing may log.
   for (let i = 0; i < 4; i++) {
     await page.evaluate('window.smokeSwitch()');
@@ -57,7 +43,7 @@ for (const theme of ['navy', 'paper']) {
     result?.codeColours >= 3 || `code view: ${result?.codeColours} token colours (want >= 3)`,
     result?.inserted > 0 || 'diff: no inserted-line tint',
     result?.removed > 0 || 'diff: no removed-line marks',
-    ...page.errors().map((e) => `console: ${e}`),
+    ...page.takeErrors().map((e) => `console: ${e}`),
   ].filter((p) => p !== true);
   console.log(
     `${problems.length > 0 ? 'FAIL' : 'ok'}  ${theme}  ${JSON.stringify(result)}  ${shot}`,
@@ -66,5 +52,5 @@ for (const theme of ['navy', 'paper']) {
   failed ||= problems.length > 0;
 }
 
-page.close();
+await page.close();
 process.exit(failed ? 1 : 0);

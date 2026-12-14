@@ -18,7 +18,9 @@ export function App(): JSX.Element {
   const reposRequest = useRef(0);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const sessionsRequest = useRef(0);
   const [current, setCurrent] = useState<Repo | null>(null);
+  const openRequest = useRef(0);
   const [session, setSession] = useState<Session | null>(null);
   const settingsState = useSettings();
 
@@ -46,19 +48,33 @@ export function App(): JSX.Element {
 
   function loadHome() {
     loadRepos();
+    // As in loadRepos, only the latest request may land: a close can finish while one is in flight.
+    const request = ++sessionsRequest.current;
+    const latest = () => request === sessionsRequest.current;
     setSessionsError(null);
-    getJson<Session[]>('/api/sessions').then(setSessions, (e: unknown) =>
-      setSessionsError(errorMessage(e)),
+    getJson<Session[]>('/api/sessions').then(
+      (list) => latest() && setSessions(list),
+      (e: unknown) => latest() && setSessionsError(errorMessage(e)),
     );
   }
 
   useEffect(loadHome, []);
 
+  // Only the latest click on home may land: a repo or session opened since wins over this one.
   async function open(repo: Repo) {
+    const request = ++openRequest.current;
     await postJson('/api/repos/open', { path: repo.path }).catch(() => {
       // Only records it as recently opened: open the repo even if that fails.
     });
-    setCurrent(repo);
+    if (request === openRequest.current) setCurrent(repo);
+  }
+
+  // Back to where the session was opened from: `current` is only set if that was a repo's screen.
+  // A reply (a close, rebase progress) can come after the user has left and opened another session,
+  // so it only changes the screen while its own session is on it.
+  function leave(id: number) {
+    setSession((shown) => (shown?.id === id ? null : shown));
+    loadHome();
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
@@ -75,24 +91,38 @@ export function App(): JSX.Element {
 
   function screen() {
     if (session && !session.worktreeOk)
-      return <RecreateWorkspace session={session} onSession={setSession} />;
+      return (
+        <RecreateWorkspace
+          session={session}
+          onSession={setSession}
+          onLeave={() => leave(session.id)}
+        />
+      );
 
     if (session) {
       return (
         <SessionView
           session={session}
           settings={settings}
+          onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
+          onClosed={() => leave(session.id)}
+          onLeave={() => leave(session.id)}
+        />
+      );
+    }
+
+    if (current) {
+      return (
+        <RepoStart
+          repo={current}
           onSession={setSession}
-          onClosed={() => {
-            setSession(null);
+          onHome={() => {
             setCurrent(null);
             loadHome();
           }}
         />
       );
     }
-
-    if (current) return <RepoStart repo={current} onSession={setSession} />;
 
     return (
       <main className="home">
@@ -107,7 +137,10 @@ export function App(): JSX.Element {
                 <SessionCard
                   key={s.id}
                   session={s}
-                  onOpen={() => setSession(s)}
+                  onOpen={() => {
+                    openRequest.current += 1;
+                    setSession(s);
+                  }}
                   onClosed={() => removeSession(s.id)}
                 />
               ))}
