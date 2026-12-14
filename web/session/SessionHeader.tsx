@@ -128,8 +128,7 @@ function SessionTitle({ session }: { session: Session }) {
       <LargePrBadge key={session.headSha} sessionId={session.id} />
       <span className="session-meta mono faint truncate" title={session.worktreePath}>
         {repoName(session.repo)} · {session.baseSha.slice(0, 7)}..
-        {session.headSha.slice(0, 7)} ·{' '}
-        <span className="session-worktree">{session.worktreePath}</span>
+        {session.headSha.slice(0, 7)} · <span>{session.worktreePath}</span>
       </span>
     </>
   );

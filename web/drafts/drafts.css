@@ -84,7 +84,6 @@ ul.review-cards > li + li {
   /* The severity edge is the card's own left border, so it follows the rounded corners. */
   border-left: 4px solid var(--c, var(--border-strong));
   border-radius: var(--radius-lg);
-  box-shadow: none;
 }
 .review-card pre {
   max-width: 100%;

@@ -181,7 +181,7 @@ function ThreadToAnswer({
     ? `${t.path} (whole file)`
     : where(t.path, { line: t.startLine ?? t.line, endLine: t.line });
   return (
-    <li aria-label={`Thread by ${root.author} on ${place}`} className="review-card accent-left">
+    <li aria-label={`Thread by ${root.author} on ${place}`} className="review-card">
       <div className="review-card-meta">
         <span>{place}</span>
         {t.outdated && <span className="badge">outdated</span>}

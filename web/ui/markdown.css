@@ -1,7 +1,5 @@
 /* ---------- Markdown (web/ui/Markdown.tsx) ---------- */
 
-/* Reading type for agent and reviewer prose. --fs-read / --lh-read / --code-* are palette tokens;
-   the fallbacks apply until the palette defines them. */
 .markdown {
   font-size: var(--fs-read);
   line-height: var(--lh-read);

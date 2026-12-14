@@ -43,8 +43,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - Agent cards, diagram nodes: `<div class="card status-working"><span class="card-icon">S</span><span class="card-body"><span class="card-label">Security</span><span class="card-sub">12k tokens</span></span></div>`.
 - `.card-sub.card-warning` (amber) for a note on a finished run, such as a failed duplicate check
-- `.card-dashed` for pending/placeholder nodes
-- `.selected` or `aria-current` for the selected one. Works on `<button>`.
+- `aria-current` for the selected one. Works on `<button>`.
 
 ## Layout and utility classes
 
@@ -53,9 +52,8 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.row`, `.stack` (on a `form` too: one full-width column)
 - `.grow`, `.truncate`
 - `.mono` (code, SHAs, paths)
-- `.muted`, `.faint`, `.added`, `.removed`
-- `.btn-primary`, `.btn-subtle`, `.btn-danger`
-- `.sr-only`
+- `.muted`, `.faint`
+- `.btn-primary`, `.btn-subtle`
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
@@ -66,7 +64,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Loading, empty and error states
 
-- `<Spinner />` (`web/ui/Spinner.tsx`; `large`, and `label` when no visible text says what is loading). Inherits text colour.
+- `<Spinner />` (`web/ui/Spinner.tsx`). Inherits text colour.
 - Step progress: `<ol class="steps">` with `<li class="step-done|step-active|step-pending|step-failed">`; put `<Spinner />` first inside the active step.
 - Skeleton rows: repeated `<div class="skeleton" />` while a list loads.
 - `.empty-state` (a `<strong>` headline, then what to do next) and `.error-state` (static; use `role="alert"` for announced errors)
@@ -83,7 +81,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 ## Review cards
 
 - Drafts in the queue, findings in agent detail; `web/drafts/Drafts.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
-- `.review-card.accent-left.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix`
+- `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix`
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
 - The queue lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)

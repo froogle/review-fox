@@ -205,11 +205,6 @@ button[type="submit"]:hover:not(:disabled),
   border-color: transparent;
   color: var(--text);
 }
-.btn-danger {
-  background: transparent;
-  border-color: var(--border-strong);
-  color: var(--status-blocker);
-}
 
 /* ---------- Forms ---------- */
 

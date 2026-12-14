@@ -190,7 +190,7 @@ function FindingItem({
   const state = draft ? ` draft-${draft.state}` : '';
   return (
     <article
-      className={`review-card accent-left sev-${f.severity}${state}${rolled ? ' rolled selectable' : ''}`}
+      className={`review-card sev-${f.severity}${state}${rolled ? ' rolled selectable' : ''}`}
       onClick={(e) => {
         if (rolled && !(e.target instanceof Element && e.target.closest('a, button'))) {
           setOpen(true);
