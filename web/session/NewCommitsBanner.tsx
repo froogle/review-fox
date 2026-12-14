@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
-import { getJson } from '../api';
+import { getJson, type RemoteHead } from '../api';
 import { Spinner } from '../ui/Spinner';
 
 // Spec §11: when the user returns to the tab, check whether the PR head moved.
@@ -19,7 +19,7 @@ export function NewCommitsBanner({
   useEffect(() => {
     function check() {
       if (document.visibilityState === 'hidden') return;
-      getJson<{ headSha: string; changed: boolean }>(`/api/sessions/${sessionId}/remote-head`).then(
+      getJson<RemoteHead>(`/api/sessions/${sessionId}/remote-head`).then(
         (head) => setNewHead(head.changed ? head.headSha : null),
         () => {
           // A failed check leaves the banner as it is; the next focus checks again.

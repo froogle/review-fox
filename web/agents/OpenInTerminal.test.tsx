@@ -11,15 +11,18 @@ import { AgentSidebar } from './AgentSidebar';
 const run = aRun();
 
 let terminals = true;
+let runnerStatus = 200;
 let openResponse: () => Response;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   terminals = true;
+  runnerStatus = 200;
   openResponse = () => Response.json({ command: 'hc attach review-7-security' });
   vi.stubGlobal('EventSource', FakeEventSource);
   fetchMock = vi.fn(async (url: string) => {
-    if (url === '/api/runner') return Response.json({ terminals });
+    if (url === '/api/runner')
+      return Response.json({ terminals, fallback: null }, { status: runnerStatus });
     if (url === '/api/sessions/1/agents/security/terminal') return openResponse();
     return new Response('not found', { status: 404 });
   });
@@ -72,5 +75,24 @@ describe('Open in terminal', () => {
     const done = await card({ ...run, status: 'done', verdict: 'clean' });
     await act(async () => {});
     expect(within(done).queryByRole('button', { name: 'Open in terminal' })).toBeNull();
+  });
+
+  it('stays hidden, and says nothing, when the runner request fails', async () => {
+    runnerStatus = 500;
+    const c = await card();
+    await act(async () => {});
+    expect(within(c).queryByRole('button', { name: 'Open in terminal' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.queryByText(/Headless agents/)).toBeNull();
+  });
+
+  it('asks the server about its runner once, however many agents are working', async () => {
+    render(<AgentSidebar sessionId={1} />);
+    FakeEventSource.at(-1).emit('runs', [
+      run,
+      { ...run, id: run.id + 1, agentKey: 'performance', name: 'Performance' },
+    ]);
+    expect(await screen.findAllByRole('button', { name: 'Open in terminal' })).toHaveLength(2);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/api/runner')).toHaveLength(1);
   });
 });

@@ -1,7 +1,14 @@
 import { type JSX, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { type AgentRun, getJson, postJson, type Session, type SessionConfig } from '../api';
+import {
+  type AgentRun,
+  getJson,
+  postJson,
+  type RunnerInfo,
+  type Session,
+  type SessionConfig,
+} from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import { useSessionEvents } from '../sessionState/sessionEvents';
@@ -30,7 +37,7 @@ export function AgentSidebar({
   const [error, setError] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [reviewerErrors, setReviewerErrors] = useState<string[]>([]);
-  const [runnerFallback, setRunnerFallback] = useState<string | null>(null);
+  const [runner, setRunner] = useState<RunnerInfo | null>(null);
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [promptOf, setPromptOf] = useState<AgentRun | null>(null);
@@ -51,12 +58,13 @@ export function AgentSidebar({
       });
   }, [sessionId]);
 
-  // Agents normally run in hc terminals; say so quietly when the server fell back to claude -p.
+  // Agents normally run in hc terminals, which the cards can open; say so quietly when the server
+  // fell back to claude -p.
   useEffect(() => {
-    getJson<{ fallback: string | null }>('/api/runner')
-      .then((r) => setRunnerFallback(r.fallback))
+    getJson<RunnerInfo>('/api/runner')
+      .then(setRunner)
       .catch(() => {
-        // without the runner's answer there is nothing to say
+        // without the runner's answer there is nothing to say and no terminal to open
       });
   }, []);
 
@@ -78,8 +86,8 @@ export function AgentSidebar({
           <RerunAll session={session} rebase={rebase} runs={runs} />
         )}
       </div>
-      {runnerFallback !== null && (
-        <p className="card-sub muted" title={`Running agents with claude -p: ${runnerFallback}`}>
+      {typeof runner?.fallback === 'string' && (
+        <p className="card-sub muted" title={`Running agents with claude -p: ${runner.fallback}`}>
           Headless agents · hc unavailable
         </p>
       )}
@@ -102,6 +110,7 @@ export function AgentSidebar({
           key={run.agentKey}
           run={run}
           customised={customised.has(run.agentKey)}
+          terminals={runner?.terminals === true}
           open={openKey === run.agentKey}
           onToggle={() => setOpenKey((k) => (k === run.agentKey ? null : run.agentKey))}
           onRetry={() => void post(`/api/sessions/${sessionId}/agents/${run.agentKey}/run`)}
@@ -152,6 +161,7 @@ export function AgentSidebar({
 function AgentCard({
   run,
   customised,
+  terminals,
   open,
   onToggle,
   onRetry,
@@ -159,6 +169,7 @@ function AgentCard({
 }: {
   run: AgentRun;
   customised: boolean; // the repo has a prompt override for the agent
+  terminals: boolean; // agents run in hc terminals that can be opened
   open: boolean;
   onToggle: () => void;
   onRetry: () => void;
@@ -212,7 +223,7 @@ function AgentCard({
             {run.error}
           </span>
         )}
-        {run.status === 'working' && (
+        {run.status === 'working' && terminals && (
           <OpenInTerminal sessionId={run.sessionId} agentKey={run.agentKey} />
         )}
       </span>

@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
 import { findRepo } from '../github/github';
@@ -6,6 +6,18 @@ import { BadPrRef, parsePrRef } from '../sessions/prSessions';
 import { RebaseConflict } from '../sessions/rebase';
 import { getSession, listOpenSessions } from '../sessions/sessionStore';
 import { idParam, openSession, prOnly, type RouteContext, startRebase } from './context';
+
+// GET /api/sessions/:id/close-check: what closing would lose.
+export interface CloseCheck {
+  unsentDrafts: number;
+  runningAgents: string[]; // their names
+}
+
+// GET /api/sessions/:id/remote-head: the PR's head on GitHub now.
+export interface RemoteHead {
+  headSha: string;
+  changed: boolean; // since the session's own head
+}
 
 // Creating, listing, closing and rebasing review sessions (spec §3, §11).
 export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -56,7 +68,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/close-check',
     { schema: idParam },
-    async (req, reply) => {
+    async (req, reply): Promise<CloseCheck | FastifyReply> => {
       const session = await getSession(db, req.params.id);
       if (!session) return reply.code(404).send({ error: 'No such session' });
       const accepted = listDrafts(db, session.id).filter((d) => d.state === 'accepted').length;
@@ -81,7 +93,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/remote-head',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
+    async (req, reply): Promise<RemoteHead | FastifyReply> => {
       const session = await getSession(db, req.params.id);
       const repo = session && findRepo(db, session.repo);
       if (!session || !repo) return reply.code(404).send({ error: 'No such session' });

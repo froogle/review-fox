@@ -1,12 +1,12 @@
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { ApiError, getJson, postJson } from '../api';
+import { ApiError, postJson } from '../api';
 import { Spinner } from '../ui/Spinner';
 
-// "Open in terminal" for an agent running in an hc terminal (spec §6.8). Renders nothing unless
-// the server runs agents in hc (GET /api/runner). The server opens `hc attach <name>` in the
-// default terminal emulator; the command is shown too, to run by hand if no window appears.
+// "Open in terminal" for an agent running in an hc terminal (spec §6.8). Shown only when the
+// server runs agents in hc (GET /api/runner). The server opens `hc attach <name>` in the default
+// terminal emulator; the command is shown too, to run by hand if no window appears.
 export function OpenInTerminal({
   sessionId,
   agentKey,
@@ -14,19 +14,9 @@ export function OpenInTerminal({
   sessionId: number;
   agentKey: string;
 }): ReactNode {
-  const [enabled, setEnabled] = useState(false);
   const [pending, setPending] = useState(false);
   const [command, setCommand] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    getJson<{ terminals: boolean }>('/api/runner')
-      .then((r) => setEnabled(r.terminals))
-      .catch(() => {
-        // Without the runner's answer the button stays hidden.
-      });
-  }, []);
-  if (!enabled) return null;
 
   async function open() {
     setPending(true);

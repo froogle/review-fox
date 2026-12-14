@@ -1,7 +1,7 @@
 import { type JSX, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { getJson } from '../api';
+import { getJson, type ReviewExport } from '../api';
 import type { Rebase } from '../sessionState/rebase';
 import { Spinner } from '../ui/Spinner';
 
@@ -41,9 +41,7 @@ export function ExportReview({
     setState('loading');
     setError(null);
     try {
-      const r = await getJson<{ markdown: string; comments: number }>(
-        `/api/sessions/${sessionId}/export`,
-      );
+      const r = await getJson<ReviewExport>(`/api/sessions/${sessionId}/export`);
       setMarkdown(r.markdown);
       setCount(r.comments);
       setState('ready');

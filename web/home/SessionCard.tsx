@@ -1,15 +1,9 @@
 import { type JSX, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { getJson, postJson, type Session } from '../api';
+import { type CloseCheck, getJson, postJson, type Session } from '../api';
 import { sessionTitle } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
-
-// GET /api/sessions/:id/close-check (server/routes/sessions.ts): what closing would lose.
-interface CloseCheck {
-  unsentDrafts: number;
-  runningAgents: string[];
-}
 
 // One card in the home screen's Open sessions list (#39): opens the session, and its ✕ closes it
 // after an inline confirm that warns about unsent drafts and running agents.

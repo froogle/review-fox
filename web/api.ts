@@ -35,10 +35,13 @@ export type {
   SessionEvent,
   StoredEntry,
 } from '../server/review/runs/storedRuns';
-export type { SessionConfig } from '../server/routes/agents';
+export type { RunnerInfo, SessionConfig } from '../server/routes/agents';
+export type { ReviewExport } from '../server/routes/local';
+export type { CloseCheck, RemoteHead } from '../server/routes/sessions';
 export type { LocalBases } from '../server/sessions/localSessions';
 export type { RebaseResult, RebaseState, Session, SessionStep } from '../server/sessions/session';
 export type { Repo } from '../server/settings/repos';
+export type { SettingsResponse as Settings } from '../server/settings/settings';
 export type { UpdateResult, UpdateStatus } from '../server/update/update';
 
 export interface LineRange {
