@@ -831,6 +831,12 @@ const boxOf = (node: HTMLElement | null, id: string) => {
 };
 const nodeEl = (id: string) =>
   document.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(id)}"]`);
+// The lanes as drawn; there is always at least one.
+const laneEls = () => {
+  const els = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id^="lane:"]')];
+  if (els.length === 0) throw new Error('no lanes drawn');
+  return els;
+};
 // A node's centre on the map, from where it is drawn.
 const centreOf = (id: string) => {
   const { left, top, width, height } = boxOf(nodeEl(id), id);
@@ -1013,13 +1019,7 @@ describe('Expand all / Collapse all re-frame the map (#64)', () => {
     return { left: x + left * k, top: y + top * k, right: x + right * k, bottom: y + bottom * k };
   };
   // The map on screen: the box its lanes span.
-  const mapOnScreen = () => {
-    const lanes = [
-      ...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id^="lane:"]'),
-    ];
-    if (lanes.length === 0) throw new Error('no lanes drawn');
-    return onScreen(lanes.map((l) => boxOf(l, 'lane')));
-  };
+  const mapOnScreen = () => onScreen(laneEls().map((l) => boxOf(l, 'lane')));
   const press = (name: 'Expand all' | 'Collapse all') =>
     userEvent.click(screen.getByRole('button', { name }));
 
@@ -1140,9 +1140,7 @@ describe('lane labels stay with their lanes (#12)', () => {
   // Each lane and its label as drawn, in map units, with the canvas's top edge among them.
   const drawnLanes = () => {
     const { y, k } = viewport();
-    const els = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id^="lane:"]')];
-    if (els.length === 0) throw new Error('no lanes drawn');
-    return els.map((el) => {
+    return laneEls().map((el) => {
       const label = el.querySelector<HTMLElement>('.diagram-lane-label');
       const offset = /translateY\(([^)]*)px\)/.exec(label?.style.transform ?? '')?.[1];
       if (offset === undefined) throw new Error('a lane has no placed label');
