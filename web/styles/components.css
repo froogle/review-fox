@@ -99,6 +99,45 @@ tbody tr:hover {
   padding: var(--sp-2) var(--sp-3);
 }
 
+/* Native modal <dialog>, on a .panel: its frame and the dimmed page behind it. */
+.modal {
+  padding: var(--sp-4);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+.modal::backdrop {
+  background: color-mix(in srgb, var(--shadow) 45%, transparent);
+}
+
+/* Side drawer: full height over the main area, next to the rail. */
+.drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--rail-fit);
+  overflow: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border-strong);
+  box-shadow: 12px 0 32px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+
+/* Headings of dialogs and panels. `dialog` makes the post dialog's rule outweigh .markdown h3
+   (markdown.css, loaded later) for the headings inside the comments it shows. */
+.rerun-dialog h3,
+.prompt-dialog h3,
+dialog.post-dialog h3,
+.settings-head h2,
+.mode-panel > h2,
+.mode-panel-head > h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-strong);
+}
+.mode-panel > h2 {
+  margin-bottom: var(--sp-3); /* here, not in home.css: that loads first, so it would lose */
+}
+
 /* Node card (agent cards, diagram nodes): icon tile + label + sublabel.
    <div class="card status-working">
      <span class="card-icon">S</span>

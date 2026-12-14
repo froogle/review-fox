@@ -105,7 +105,7 @@ function PostReviewDialog({
   return (
     <dialog
       ref={ref}
-      className="panel post-dialog stack"
+      className="panel modal post-dialog stack"
       aria-label="Post review"
       onClose={() => {
         if (posting()) closedWhilePosting.current = true;

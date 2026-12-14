@@ -186,7 +186,7 @@ function UpdatingOverlay({
   return (
     <dialog
       ref={ref}
-      className="panel update-overlay"
+      className="panel modal update-overlay"
       aria-label="Updating"
       onCancel={(e) => e.preventDefault()}
       onClose={() => ref.current?.showModal()}

@@ -1,16 +1,8 @@
 /* Agent detail: a drawer over the main area, next to the rail. */
 .agent-drawer {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--rail-fit);
   z-index: 20;
   width: min(480px, calc(100% - var(--rail-fit)));
-  overflow: auto;
   padding: var(--sp-3);
-  background: var(--surface);
-  border-right: 1px solid var(--border-strong);
-  box-shadow: 12px 0 32px color-mix(in srgb, var(--shadow) 35%, transparent);
 }
 .agent-drawer > .panel {
   border: 0;
@@ -122,32 +114,14 @@ ul.rules-used code {
   font-size: var(--fs-sm);
   color: var(--text-muted);
 }
-.rerun-dialog h3 {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--text-strong);
-}
 
 /* An agent's prompt (#45): a large dialog over the main area, next to the rail. The read-only
    text is greyed out around the editable part. */
 .prompt-dialog {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: var(--rail-fit);
   z-index: 30;
   width: min(960px, calc(100% - var(--rail-fit)));
-  overflow: auto;
   padding: var(--sp-4);
-  background: var(--surface);
   border-radius: 0;
-  border-right: 1px solid var(--border-strong);
-  box-shadow: 12px 0 32px color-mix(in srgb, var(--shadow) 35%, transparent);
-}
-.prompt-dialog h3 {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--text-strong);
 }
 .prompt-fixed {
   margin: 0;

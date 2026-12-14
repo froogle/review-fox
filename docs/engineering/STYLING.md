@@ -49,6 +49,8 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `.canvas` (dot-grid area, e.g. the diagram)
 - `.panel` (bordered box)
+- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review and Updating dialogs)
+- `.drawer` (a full-height side drawer over the main area, next to the rail; width, padding and z-index come from its own class, `.agent-drawer` or `.prompt-dialog`)
 - `.row`, `.stack` (on a `form` too: one full-width column)
 - `.grow`, `.truncate`
 - `.mono` (code, SHAs, paths)
@@ -102,7 +104,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `.session` grid (`.session-header`, `.session-rail`, `.session-main`, `.session-drafts` with `.session-drafts-footer`)
 - `.agent-drawer`
-- `.post-dialog` (the post-review modal `<dialog>`, with its `::backdrop`; `.post-actions` pins the posting status, error and buttons to its bottom edge)
+- `.post-dialog` (the post-review modal `<dialog>`; `.post-actions` pins the posting status, error and buttons to its bottom edge)
 - `.prompt-dialog` (an agent's prompt: `.prompt-fixed` read-only text around the `.prompt-editable` textarea)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
 - `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
