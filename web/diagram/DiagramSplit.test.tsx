@@ -6,7 +6,6 @@ import type { ChatTurn, Diagram, LineRange } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
-import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
 
 // Monaco doesn't run in jsdom: the fakes show what each editor was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -129,7 +128,6 @@ function stubApi() {
 }
 
 beforeEach(() => {
-  stubReactFlowGlobals();
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   diagram = graph;

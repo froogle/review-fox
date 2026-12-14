@@ -19,6 +19,21 @@ if (!('EventSource' in globalThis)) {
   });
 }
 
+// jsdom has none of these. Defined directly, not with vi.stubGlobal, so they outlast the
+// vi.unstubAllGlobals() above. No media query matches and nothing is ever measured; React Flow
+// reads the zoom (m22) of a transform.
+Object.assign(globalThis, {
+  matchMedia: () => ({ matches: false }),
+  ResizeObserver: class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  },
+  DOMMatrixReadOnly: class {
+    m22 = 1;
+  },
+});
+
 // user-event gives its mouse events a null `view` (own getter, set via Object.defineProperty);
 // d3-drag (diagram nodes) reads event.view.document on mousedown. Default that view to the window.
 if (typeof window !== 'undefined') {

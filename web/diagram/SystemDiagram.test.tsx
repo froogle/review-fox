@@ -6,7 +6,6 @@ import type { AgentRun, Diagram, DiagramGroup, Draft, Finding } from '../api';
 import { type ReviewFocus, ReviewFocusProvider } from '../sessionState/reviewFocus';
 import { aDraft, aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
-import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
 import { SystemDiagram } from './SystemDiagram';
 
 // The real React Flow, recording each `nodes` it is given.
@@ -112,7 +111,6 @@ const graph: Diagram = {
 let fetchMock: Mock<(url: string) => Promise<Response>>;
 
 beforeEach(() => {
-  stubReactFlowGlobals();
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   fetchMock = vi.fn(async (url: string) => {

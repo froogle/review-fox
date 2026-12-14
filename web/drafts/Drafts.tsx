@@ -11,6 +11,7 @@ import {
 } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
+import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
 import { firstLine, FollowUpThreadComments } from './ReviewThreadView';
@@ -71,13 +72,9 @@ export function DraftQueue({
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (current === null || !panel.current) return;
-    // jsdom has no matchMedia.
-    const reduce =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     draftCardIn(panel.current, current)?.scrollIntoView({
       block: 'nearest',
-      behavior: reduce ? 'auto' : 'smooth',
+      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
     });
   }, [current]);
   const card = (d: Draft) => (

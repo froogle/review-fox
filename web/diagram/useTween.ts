@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react';
 
+import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import type { FlowNode } from './diagramNodes';
 
 // While `key` (the collapsed groups) changes, each node moves and resizes from where it was drawn
@@ -18,11 +19,7 @@ export function useTween(nodes: FlowNode[], key: string): FlowNode[] {
   const [, tick] = useReducer((n: number) => n + 1, 0);
   if (last.current !== key) {
     last.current = key;
-    // jsdom (tests) has no matchMedia.
-    if (
-      typeof window.matchMedia !== 'function' ||
-      !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    )
+    if (!prefersReducedMotion())
       setGlide({ from: new Map(drawn.current), start: performance.now() });
   }
   useEffect(() => {

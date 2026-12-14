@@ -80,7 +80,6 @@ export function DraftMargin({
   const heights = useRef(new Map<number, number>());
   const observer = useRef<ResizeObserver | null>(null);
   useEffect(() => {
-    if (typeof ResizeObserver === 'undefined') return;
     observer.current = new ResizeObserver((entries) => {
       let changed = false;
       for (const e of entries) {

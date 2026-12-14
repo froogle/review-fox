@@ -7,7 +7,6 @@ import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
-import { stubReactFlowGlobals } from '../testing/reactFlowGlobals';
 
 const LINE = 20;
 let geometry: FakeGeometry;
@@ -71,7 +70,6 @@ beforeAll(() => {
 });
 
 beforeEach(() => {
-  stubReactFlowGlobals();
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   scrolled.mockClear();
