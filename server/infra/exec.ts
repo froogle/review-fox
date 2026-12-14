@@ -1,6 +1,8 @@
 import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
+import { isJsonObject, stringOrEmpty } from './json';
+
 // All external commands (git, gh, claude, xdg-open, ...) go through an Exec.
 // Modules take one as a dependency so tests can pass a stub instead.
 export type Exec = (
@@ -34,6 +36,13 @@ export const exec: Exec = async (cmd, args, opts = {}) => {
     throw error;
   }
 };
+
+// What a failed command printed: `exec` rejects with an error that carries it. Empty text when the
+// error has none (the command never started, or timed out).
+export function failedOutput(e: unknown): { stdout: string; stderr: string } {
+  const failed = isJsonObject(e) ? e : {};
+  return { stdout: stringOrEmpty(failed['stdout']), stderr: stringOrEmpty(failed['stderr']) };
+}
 
 // Starts a command that outlives the request (a terminal window) and resolves once it started.
 export type SpawnDetached = (cmd: string, args: string[]) => Promise<void>;

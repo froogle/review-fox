@@ -18,6 +18,15 @@ export function parseJsonObject(text: string): JsonObject | undefined {
   return isJsonObject(value) ? value : undefined;
 }
 
+// Like parseJsonObject, but invalid JSON is `undefined` too.
+export function tryParseJsonObject(text: string): JsonObject | undefined {
+  try {
+    return parseJsonObject(text);
+  } catch {
+    return undefined;
+  }
+}
+
 // Reads back JSON this app serialised itself from a `T` (a SQLite column, a run file it
 // created). Never use it for text from outside the app: validate that instead.
 // The one sanctioned unchecked JSON cast in the codebase: re-validating the app's own rows would

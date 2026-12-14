@@ -5,8 +5,14 @@ import { join } from 'node:path';
 import { errorMessage } from '../../shared/errors';
 import { RELEASE_VERSION } from '../../shared/version';
 import type { Db } from '../infra/db';
-import type { Exec } from '../infra/exec';
-import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
+import { type Exec, failedOutput } from '../infra/exec';
+import {
+  isJsonObject,
+  type JsonObject,
+  parseJson,
+  stringOrEmpty,
+  tryParseJsonObject,
+} from '../infra/json';
 
 export interface RepoRow {
   id: number;
@@ -211,25 +217,17 @@ function ghNumber(o: JsonObject, key: string): number {
     throw new TypeError(`Unexpected output from gh: ${key} is not a number`);
   return value;
 }
-// A PR's or issue's body: absent or null reads as ''.
-const ghBody = (o: JsonObject) => {
-  const value = o['body'];
-  return typeof value === 'string' ? value : '';
-};
 
 const toSummary = (value: unknown): PrSummary => {
   const p = ghObject(value);
-  const isDraft = p['isDraft'];
-  if (typeof isDraft !== 'boolean')
-    throw new TypeError('Unexpected output from gh: isDraft is not true or false');
   return {
+    isDraft: ghBoolean(p, 'isDraft'),
     number: ghNumber(p, 'number'),
     title: ghString(p, 'title'),
     author: ghString(ghObject(p['author']), 'login'),
     additions: ghNumber(p, 'additions'),
     deletions: ghNumber(p, 'deletions'),
     changedFiles: ghNumber(p, 'changedFiles'),
-    isDraft,
   };
 };
 
@@ -240,7 +238,7 @@ const toPullRequest = (value: unknown): PullRequest => {
     ...toSummary(p),
     baseRefName: ghString(p, 'baseRefName'),
     headSha: ghString(p, 'headRefOid'),
-    body: ghBody(p),
+    body: stringOrEmpty(p['body']),
     closingIssues: ghArray(closing).map((issueValue) => {
       const issue = ghObject(issueValue);
       return { number: ghNumber(issue, 'number'), url: ghString(issue, 'url') };
@@ -298,14 +296,8 @@ function searchTerms(f: PrFilters): string[] {
 // GitHub's error response, which `gh api` prints to stdout when a request fails: its message,
 // then each of errors[] (text, or an object's message). null when stdout holds no such body.
 function githubErrorDetail(e: unknown): string | null {
-  if (!(e instanceof Error && 'stdout' in e && typeof e.stdout === 'string')) return null;
-  let body: unknown;
-  try {
-    body = parseJson(e.stdout);
-  } catch {
-    return null; // not GitHub's JSON: gh's stderr says what went wrong
-  }
-  if (!isJsonObject(body)) return null;
+  const body = tryParseJsonObject(failedOutput(e).stdout);
+  if (body === undefined) return null; // not GitHub's JSON: gh's stderr says what went wrong
   const errors = (Array.isArray(body['errors']) ? body['errors'] : []).map((x: unknown) => {
     if (typeof x === 'string') return x;
     return isJsonObject(x) && typeof x['message'] === 'string' ? x['message'] : JSON.stringify(x);
@@ -320,8 +312,7 @@ function githubErrorDetail(e: unknown): string | null {
 function ghErrorText(e: unknown): string {
   const detail = githubErrorDetail(e);
   if (detail !== null) return detail;
-  const stderr =
-    e instanceof Error && 'stderr' in e && typeof e.stderr === 'string' ? e.stderr.trim() : '';
+  const stderr = failedOutput(e).stderr.trim();
   return stderr === '' ? errorMessage(e) : stderr;
 }
 
@@ -602,7 +593,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     },
     async issue(repo, url) {
       const i = ghObject(await gh(repo, ['issue', 'view', url, '--json', 'title,body']));
-      return { title: ghString(i, 'title'), body: ghBody(i) };
+      return { title: ghString(i, 'title'), body: stringOrEmpty(i['body']) };
     },
     async reviewThreads(repo, number) {
       try {
@@ -628,8 +619,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
         }));
       } catch (e) {
         // gh exits 1 with "gh: Not Found (HTTP 404)" when there is no release yet.
-        if (e instanceof Error && 'stderr' in e && String(e.stderr).includes('(HTTP 404)'))
-          return null;
+        if (failedOutput(e).stderr.includes('(HTTP 404)')) return null;
         throw e;
       }
       const tag = ghString(ghObject(parseJson(stdout)), 'tag_name');

@@ -4,7 +4,13 @@ import { createInterface } from 'node:readline';
 
 import { errorCode, errorMessage } from '../../shared/errors';
 import type { Exec } from '../infra/exec';
-import { isJsonObject, type JsonObject, parseJson, parseJsonObject } from '../infra/json';
+import {
+  isJsonObject,
+  type JsonObject,
+  parseJson,
+  parseJsonObject,
+  tryParseJsonObject,
+} from '../infra/json';
 import type { TrustLedger, TrustRecord } from './claudeTrust';
 import {
   claudeArgs,
@@ -105,18 +111,14 @@ export class HcTerminalRun {
     const lines = createInterface({ input: events.stdout });
     lines.on('line', (line) => {
       if (run.finished || !line.trim()) return;
-      let msg: unknown;
-      try {
-        msg = parseJson(line);
-      } catch {
-        return;
-      }
+      const msg = tryParseJsonObject(line);
+      if (msg === undefined) return;
       // The first line is the snapshot: the subscription is live, so nothing can be missed now.
       if (!subscribed) {
         subscribed = true;
         this.ctx.track(this.launch());
       }
-      if (isJsonObject(msg) && msg['method'] === 'event') {
+      if (msg['method'] === 'event') {
         const params = isJsonObject(msg['params']) ? msg['params'] : {};
         this.serially(() => this.handleEvent(params)).catch((e: unknown) =>
           run.fail(errorMessage(e)),
