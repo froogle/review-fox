@@ -64,6 +64,14 @@ export function App(): JSX.Element {
     if (request === openRequest.current) setCurrent(repo);
   }
 
+  // Back to where the session was opened from: `current` is only set if that was a repo's screen.
+  // A reply (a close, rebase progress) can come after the user has left and opened another session,
+  // so it only changes the screen while its own session is on it.
+  function leave(id: number) {
+    setSession((shown) => (shown?.id === id ? null : shown));
+    loadHome();
+  }
+
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
   const settings = <SettingsButton {...settingsState} onRepos={showRepos} />;
   const inSession = session?.worktreeOk === true;
@@ -85,12 +93,9 @@ export function App(): JSX.Element {
         <SessionView
           session={session}
           settings={settings}
-          onSession={setSession}
-          // Back to where it was opened from: `current` is only set if that was a repo's screen.
-          onClosed={() => {
-            setSession(null);
-            loadHome();
-          }}
+          onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
+          onClosed={() => leave(session.id)}
+          onLeave={() => leave(session.id)}
         />
       );
     }

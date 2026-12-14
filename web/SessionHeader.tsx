@@ -10,7 +10,7 @@ import { sessionTitle } from './SessionCreation';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
 import { Spinner } from './Spinner';
 
-// The session header: the panel toggles, the PR, the code view toggle, the drafts count and
+// The session header: Back, the panel toggles, the PR, the code view toggle, the drafts count and
 // Close session. `settings` is the Settings gear, shown at its end.
 export function SessionHeader({
   session,
@@ -19,6 +19,7 @@ export function SessionHeader({
   focus,
   hasFiles,
   drafts,
+  onLeave,
   onClose,
   settings,
 }: {
@@ -28,12 +29,14 @@ export function SessionHeader({
   focus: ReviewFocus;
   hasFiles: boolean;
   drafts: Draft[];
+  onLeave: (() => void) | undefined;
   onClose: () => Promise<void>;
   settings: ReactNode;
 }): JSX.Element {
   const { showRail } = panels;
   return (
     <header className="session-header">
+      {onLeave && <BackButton onLeave={onLeave} />}
       <button
         className="panel-toggle"
         aria-label="Agents and files"
@@ -51,6 +54,19 @@ export function SessionHeader({
       <CloseButton onClose={onClose} />
       {settings}
     </header>
+  );
+}
+
+// Leaves the session open. Kept far from Close session, which acts on the first click.
+function BackButton({ onLeave }: { onLeave: () => void }) {
+  return (
+    <button
+      className="btn-subtle"
+      onClick={onLeave}
+      title="Leave this session open; its agents keep running"
+    >
+      ← Back
+    </button>
   );
 }
 
