@@ -7,7 +7,7 @@ import { useSessionWords } from '../sessionState/sessionWords';
 import { Icon } from '../ui/Icon';
 import { languageOf, Markdown } from '../ui/Markdown';
 
-// The parts of a review card, shared by the drafts (Drafts.tsx) and agent detail's findings.
+// The parts of a review card, shared by the drafts (DraftCard.tsx) and agent detail's findings.
 
 // Agent drafts start with a `**title**` line: that line becomes the card's heading.
 export function splitTitle(body: string): { title: string | null; rest: string } {

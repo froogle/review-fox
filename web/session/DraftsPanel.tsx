@@ -1,7 +1,7 @@
 import { type JSX, type RefObject, useState } from 'react';
 
 import type { ReviewThreadList, Session } from '../api';
-import { draftCardIn, DraftQueue } from '../drafts/Drafts';
+import { draftCardIn, DraftQueue } from '../drafts/DraftQueue';
 import {
   type DraftsTab,
   DraftsTabs,

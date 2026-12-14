@@ -1,5 +1,5 @@
 // The session's draft queue (spec §9): the drafts loaded from the server and kept in sync, and
-// the order the queue shows them in. The components that render it are in Drafts.tsx.
+// the order the queue shows them in. The components that render it are in drafts/DraftQueue.tsx.
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';

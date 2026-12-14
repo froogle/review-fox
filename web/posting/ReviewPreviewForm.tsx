@@ -10,7 +10,7 @@ import {
   type ReviewEvent,
   type ReviewPreview,
 } from '../api';
-import { FollowUpThreadComments } from '../drafts/ReviewThreadView';
+import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
@@ -226,7 +226,7 @@ function FollowUps({
               </a>
             </div>
           )}
-          <FollowUpThreadComments thread={f.thread} />
+          <FollowUpThreadIfAny thread={f.thread} />
           <strong>Your reply</strong>
           <Markdown>{f.body}</Markdown>
         </article>

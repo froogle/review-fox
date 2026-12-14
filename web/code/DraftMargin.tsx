@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useLayoutEffect, useReducer, useRef } from 'react';
 
 import type { Draft } from '../api';
-import { DraftCard } from '../drafts/Drafts';
+import { DraftCard } from '../drafts/DraftCard';
 import type { DraftsApi } from '../sessionState/draftQueue';
 
 export interface MarginCard {

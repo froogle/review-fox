@@ -72,16 +72,27 @@ export function ReviewThreadView({
   );
 }
 
-// A follow-up's thread (#23) as last fetched: each comment (Markdown, untrusted), the reply the
-// follow-up answers marked. Shown on the follow-up's card and in the posting modal (#24).
-export function FollowUpThreadComments({ thread }: { thread: FollowUpThread | null }): JSX.Element {
+// A follow-up's thread (#23) as last fetched, or that it is gone. Shown on the follow-up's card
+// and in the posting modal (#24).
+export function FollowUpThreadIfAny({ thread }: { thread: FollowUpThread | null }): JSX.Element {
   if (!thread || thread.missing) return <p className="muted">The thread is no longer on the PR.</p>;
+  return <FollowUpThreadComments comments={thread.comments} answering={thread.answering} />;
+}
+
+// A thread's comments (Markdown, untrusted), the one a follow-up answers (`answering`) marked.
+export function FollowUpThreadComments({
+  comments,
+  answering,
+}: {
+  comments: ReviewThread['comments'];
+  answering: string | undefined; // undefined: no follow-up
+}): JSX.Element {
   return (
     <ul aria-label="Thread" className="follow-up-thread">
-      {thread.comments.map((c) => (
+      {comments.map((c) => (
         <li key={c.id} className="review-thread-comment">
           <strong>{c.author}</strong>
-          {c.id === thread.answering && <span className="muted"> replying to this</span>}
+          {c.id === answering && <span className="muted"> replying to this</span>}
           <Markdown>{c.body}</Markdown>
         </li>
       ))}

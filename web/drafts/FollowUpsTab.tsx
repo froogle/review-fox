@@ -17,7 +17,8 @@ import {
   stepIn,
 } from '../sessionState/reviewFocus';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
-import { draftCardIn, DraftQueue, FollowUpCard, PublishCount } from './Drafts';
+import { draftCardIn, DraftQueue, PublishCount } from './DraftQueue';
+import { FollowUpCard } from './FollowUpCard';
 import { FollowUpThreadComments } from './ReviewThreadView';
 
 // Whether the drafts panel splits into Drafts and Follow-ups tabs (#80): on a PR session with
@@ -189,20 +190,7 @@ function ThreadToAnswer({
           View thread on GitHub
         </a>
       </div>
-      <FollowUpThreadComments
-        thread={{
-          missing: false,
-          url: root.url,
-          path: t.path,
-          line: t.line,
-          startLine: t.startLine,
-          fileLevel: t.fileLevel,
-          resolved: t.resolved,
-          outdated: t.outdated,
-          comments: t.comments,
-          answering: followUps[0]?.followUp?.commentId ?? '',
-        }}
-      />
+      <FollowUpThreadComments comments={t.comments} answering={followUps[0]?.followUp?.commentId} />
       {followUps.length > 0 && (
         <ul aria-label="Follow-up drafts" className="rows review-cards">
           {followUps.map((d) => (

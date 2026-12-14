@@ -2,11 +2,11 @@ import { type JSX, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { type FileDiff, getJson, type HeadFile, type LineRange, type ReviewThread } from '../api';
-import { CommentForm } from '../drafts/Drafts';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { type CodeTab, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
+import { CommentForm } from './CommentForm';
 import type { EditorProps } from './DiffEditor';
 import { DisplayedThread } from './DisplayedThread';
 import { DraftMargin, type EditorGeometry } from './DraftMargin';
