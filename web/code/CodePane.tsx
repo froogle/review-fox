@@ -12,6 +12,7 @@ import {
   useReviewFocus,
 } from '../sessionState/reviewFocus';
 import { modalIsOpen } from '../sessionState/sessionPanels';
+import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { CodeFileView } from './CodeFileView';
 import {
@@ -334,23 +335,13 @@ const MODE_LABELS: Record<ThreadMode, string> = {
 
 function ExpandIcon({ shrink }: { shrink: boolean }) {
   return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
+    <Icon size={14} strokeWidth={1.5}>
       {shrink ? (
         <path d="M2.5 6H6V2.5M13.5 6H10V2.5M2.5 10H6v3.5M13.5 10H10v3.5" />
       ) : (
         <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" />
       )}
-    </svg>
+    </Icon>
   );
 }
 

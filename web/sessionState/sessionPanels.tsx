@@ -1,5 +1,6 @@
 import { type CSSProperties, type JSX, type RefObject, useEffect, useRef, useState } from 'react';
 
+import { Icon } from '../ui/Icon';
 import { type Resize, useResizableWidth } from '../ui/resizable';
 import { useStoredFlag } from '../ui/stored';
 
@@ -136,15 +137,7 @@ export function PanelTabs({ panels }: { panels: SessionPanels }): JSX.Element {
 // A window outline with the left or right column filled: the panel the button opens.
 export function PanelIcon({ side }: { side: 'left' | 'right' }): JSX.Element {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      aria-hidden
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-    >
+    <Icon size={16} strokeWidth={1.5}>
       <rect x="1.75" y="2.75" width="12.5" height="10.5" rx="1.5" />
       <rect
         x={side === 'left' ? 2.5 : 9.5}
@@ -155,6 +148,6 @@ export function PanelIcon({ side }: { side: 'left' | 'right' }): JSX.Element {
         stroke="none"
         opacity="0.6"
       />
-    </svg>
+    </Icon>
   );
 }
