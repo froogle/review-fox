@@ -10,9 +10,9 @@ import { ExplainPanel } from './ExplainPanel';
 // non-empty selection; clicking it opens the ExplainPanel in a popover widget anchored there.
 // Beside it, "Comment" opens the comment form for the selected lines and focuses it.
 // Clicks and selections still reach the editor as before, so select-to-comment is unaffected.
-// The answer's `path:line` references follow through review focus (#67); outside a session
-// (no review focus) they stay plain. Following one leaves a way back (#68): when review focus asks,
-// the widget restores the selection and scroll and reopens the explanation there.
+// The answer's `path:line` references follow through review focus (#67). Following one leaves a way
+// back (#68): when review focus asks, the widget restores the selection and scroll and reopens the
+// explanation there.
 
 const { BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference;
 
@@ -64,7 +64,7 @@ export function useExplainWidget(
   // Read at the click: the scroll then is where Back returns to.
   const jump = useMemo(
     () =>
-      focus && editor && open
+      editor && open
         ? focus.explainJump(() => ({
             path,
             range: open.range,
@@ -108,10 +108,9 @@ export function useExplainWidget(
   // remount's reset would otherwise close the reopened popover), and DiffEditor / CodeEditor call
   // useReveal before this hook, so on a remount the restored scroll wins over a reveal.
   // @monaco-editor/react sets the model before onMount, so a non-null editor already has it.
-  const reopen = focus?.reopen;
-  const reopened = focus?.reopened;
+  const { reopen, reopened } = focus;
   useEffect(() => {
-    if (!editor || sessionId === undefined || !reopen || !reopened || reopen.path !== path) return;
+    if (!editor || sessionId === undefined || reopen?.path !== path) return;
     const { selection: sel, scroll } = reopen;
     editor.setSelection(sel);
     scrollTo(editor, scroll);
@@ -170,7 +169,7 @@ export function useExplainWidget(
             onClick={() => {
               if (!selection) return;
               setOpen(selection);
-              focus?.explainStarted(); // a new Explain replaces the way back (#68)
+              focus.explainStarted(); // a new Explain replaces the way back (#68)
             }}
           >
             ?

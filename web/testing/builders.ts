@@ -1,6 +1,7 @@
 import type { AgentRun, ChangedFile, Draft, ReviewThread, Session } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
+import type { ReviewFocus } from '../sessionState/reviewFocus';
 
 // Full API objects for the web tests: plain defaults, with what the test is about in `over`.
 
@@ -136,4 +137,32 @@ export const aRebase = (): Rebase => ({
   error: null,
   start: () => Promise.resolve(),
   dismiss: () => Promise.resolve(),
+});
+
+// A review focus with nothing current, no code open and nowhere to jump to.
+export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
+  current: null,
+  code: null,
+  reveal: null,
+  full: false,
+  canJump: () => false,
+  select: () => {},
+  jumpTo: () => {},
+  origin: null,
+  follow: () => {},
+  explainJump: () => ({ canJump: () => false, jumpTo: () => {} }),
+  reopen: null,
+  back: () => {},
+  reopened: () => {},
+  dismissBack: () => {},
+  explainStarted: () => {},
+  openInCodeView: () => {},
+  isShowing: () => false,
+  close: () => {},
+  next: () => {},
+  prev: () => {},
+  decide: async () => {},
+  open: () => {},
+  toggleFull: () => {},
+  ...over,
 });

@@ -10,6 +10,8 @@ import { createRoot } from 'react-dom/client';
 
 import { CodeEditor, DiffEditor } from '../code/DiffEditor';
 import { useThreadDisplay } from '../code/threadDisplay';
+import { ReviewFocusProvider } from '../sessionState/reviewFocus';
+import { aReviewFocus } from '../testing/builders';
 
 // Ruby, so `#{…}` is Ruby interpolation: plain strings, not template literals.
 const original =
@@ -85,4 +87,8 @@ function Harness() {
 
 const root = document.querySelector('#root');
 if (!root) throw new Error('the harness page has no #root element');
-createRoot(root).render(<Harness />);
+createRoot(root).render(
+  <ReviewFocusProvider value={aReviewFocus()}>
+    <Harness />
+  </ReviewFocusProvider>,
+);

@@ -36,7 +36,7 @@ export function AgentDetail({
   live: StoredEntry[];
   drafts: DraftsApi;
 }): JSX.Element {
-  const jump = useReviewFocus() ?? undefined;
+  const jump = useReviewFocus();
   // The rules the server sent (P2), marking those the model cited; cited ones it wasn't sent
   // (a general checklist, or runs from before rulesSent was stored) are listed after them.
   const sent = run.rulesSent;

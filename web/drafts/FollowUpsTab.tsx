@@ -172,7 +172,7 @@ function ThreadToAnswer({
   drafts: DraftsApi;
   actions: ThreadActions;
 }) {
-  const agentsRunning = useAgentsRunning(actions.sessionId);
+  const agentsRunning = useAgentsRunning();
   const root = t.comments[0];
   if (!root) throw new Error(`Review thread ${t.id} has no comments`);
   const nodeId = t.nodeId;

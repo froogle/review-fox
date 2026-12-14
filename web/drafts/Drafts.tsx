@@ -66,8 +66,7 @@ export function DraftQueue({
   followUps?: Draft[];
   count?: boolean;
 }): JSX.Element {
-  const focus = useReviewFocus();
-  const current = focus?.current ?? null;
+  const { current, jumpTo } = useReviewFocus();
   const { undecided, yours, decided, posted } = queueOrder(drafts.drafts);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -83,7 +82,7 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={focus ? (x) => focus.jumpTo(x.file, x.line, { draftId: x.id }) : undefined}
+      onSelect={(x) => jumpTo(x.file, x.line, { draftId: x.id })}
     />
   );
   return (
@@ -179,7 +178,7 @@ export function FollowUpCard({
   inThread?: boolean;
 }): JSX.Element {
   // Current in the Follow-ups tab's review focus (#83), marked like the queue's current draft.
-  const current = useReviewFocus()?.current === d.id;
+  const current = useReviewFocus().current === d.id;
   return (
     <li
       data-draft-id={d.id}
@@ -299,7 +298,7 @@ export function DraftCard({
   current?: boolean;
   collapsed?: boolean;
   inCodeView?: boolean;
-  onSelect?: ((d: Draft) => void) | undefined;
+  onSelect: (d: Draft) => void;
   cardRef?: Ref<HTMLLIElement> | undefined;
   style?: CSSProperties | undefined;
 }): JSX.Element {
@@ -321,7 +320,7 @@ export function DraftCard({
       data-draft-id={d.id}
       tabIndex={-1}
       aria-current={current || undefined}
-      className={`review-card draft-${d.state}${sev}${current ? ' current' : ''}${onSelect || rolled ? ' selectable' : ''}${rolled ? ' rolled' : ''}`}
+      className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
         // The file:line chip selects too; other buttons, links and edit boxes do their own thing.
         if (
@@ -331,7 +330,7 @@ export function DraftCard({
           return;
         }
         if (rolled) setOpen(true);
-        onSelect?.(d);
+        onSelect(d);
       }}
     >
       {rolled ? (

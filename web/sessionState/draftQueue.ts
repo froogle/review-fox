@@ -47,7 +47,7 @@ export function useDrafts(sessionId: number): DraftsApi {
     );
   }, [base]);
   useEffect(reload, [reload]);
-  const { onRun } = useSessionEvents(sessionId);
+  const { onRun } = useSessionEvents();
   useEffect(() => onRun((run) => run.status === 'done' && reload()), [onRun, reload]);
 
   const patch = useCallback(

@@ -5,11 +5,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentRun } from '../api';
 import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { SessionProviders } from '../testing/sessionProviders';
 import { AgentSidebar } from './AgentSidebar';
 
 const run = aRun({ id: 5, inputTokens: 10, outputTokens: 1 });
 const renderSidebar = () =>
-  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />, {
+    wrapper: SessionProviders,
+  });
 
 const stored = [
   { seq: 1, entry: { kind: 'text', text: 'Checking the login handler.' } },
