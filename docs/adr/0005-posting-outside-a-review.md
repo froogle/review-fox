@@ -11,7 +11,7 @@ Until #79, review-fox wrote to GitHub only by posting a review (ADR 0003). Follo
 
 ## Decision
 
-`GitHub.replyToThread(repo, threadNodeId, body)` (`server/github/github.ts`) sends `addPullRequestReviewThreadReply` with the thread's node ID and the body, and **no `pullRequestReviewId`**. Like every GraphQL call, the request goes through the temp request file (ADR 0003). It reads back the new comment's `fullDatabaseId` (kept as text, as in ADR 0003), `url` and `state`. The slug is not needed: the node ID names the thread.
+`GitHub.replyToThread(repo, threadNodeId, body)` (`server/github/ghGitHub.ts`) sends `addPullRequestReviewThreadReply` with the thread's node ID and the body, and **no `pullRequestReviewId`**. Like every GraphQL call, the request goes through the temp request file (ADR 0003). It reads back the new comment's `fullDatabaseId` (kept as text, as in ADR 0003), `url` and `state`. The slug is not needed: the node ID names the thread.
 
 The route `POST /api/sessions/:id/threads/:nodeId/reply` posts the reply, then fetches the PR's threads again and returns the same list as `GET review-threads`, plus a `warning`. If that fetch fails, the reply still counts as posted, and the last stored threads come back with the error.
 

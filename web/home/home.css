@@ -1,4 +1,4 @@
-/* The repo picker's filter box (#35, web/App.tsx), above the repo grid */
+/* The repo picker's filter box (#35, web/home/RepoList.tsx), above the repo grid */
 .repo-filter {
   width: 22em;
   max-width: 100%;

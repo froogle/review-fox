@@ -18,9 +18,10 @@ refused post), use a browser check: `docs/engineering/STYLING.md`, "Browser chec
 ## Before changing code, read
 
 - **Placing code or adding a module**: `docs/engineering/ARCHITECTURE.md` (module map,
-  dependency rules, "Adding a module").
+  dependency rules, "Adding a module"). Check "Shared pieces to reuse" there before writing a hook,
+  widget or helper.
 - **Writing code or tests**: `docs/engineering/ENGINEERING_STANDARDS.md` (TypeScript rules,
-  untrusted JSON, errors, tests, suppression policy, dependencies).
+  untrusted JSON, errors, test helpers, suppression policy, dependencies).
 - **UI work**: `docs/engineering/STYLING.md` (tokens, classes, Monaco setup).
 - **Agent runner or reviewer isolation**: `docs/adr/`.
 

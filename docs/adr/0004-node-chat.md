@@ -15,7 +15,7 @@ The agent runners only run one-shot agents. `AgentSpec` is a structured-output j
 **A new agent spec, `node-chat`, runs each turn as a fresh `runOnce` job.** The conversation so far is replayed in the prompt, so the runners and ADRs 0001 and 0002 need no changes.
 
 - **Read-only.** It uses the same tool policy as Explain and the reviewers (ADR 0001): read and search the worktree, read-only git, no writes, no network.
-- **Model:** sonnet, with no effort set on the spec, so it runs at `DEFAULT_EFFORT` (medium, #33). Haiku is too weak for open-ended reasoning across several files, and opus costs too much for back-and-forth.
+- **Model:** sonnet, at the medium effort every agent runs at (#33, `isolationArgs` in `server/agents/reviewerPolicy.ts`). Haiku is too weak for open-ended reasoning across several files, and opus costs too much for back-and-forth.
 - **Context on every turn:**
   - PR title and description.
   - The node, its neighbours and the edges that connect them (with `label` and `why`) from the session's map.

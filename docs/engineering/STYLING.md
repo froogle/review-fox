@@ -56,6 +56,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.mono` (code, SHAs, paths)
 - `.muted`, `.faint`
 - `.btn-primary`, `.btn-subtle`
+- Outline icons: `<Icon size strokeWidth>` (`web/ui/Icon.tsx`) with the shapes, on a 16x16 grid, as its children. It takes the text's colour and is hidden from screen readers, so the button around it needs the label. The settings gear is a filled icon and doesn't use it.
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
@@ -68,9 +69,11 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `<Spinner />` (`web/ui/Spinner.tsx`). Inherits text colour.
 - Step progress: `<ol class="steps">` with `<li class="step-done|step-active|step-pending|step-failed">`; put `<Spinner />` first inside the active step.
-- Skeleton rows: repeated `<div class="skeleton" />` while a list loads.
-- `.empty-state` (a `<strong>` headline, then what to do next) and `.error-state` (static; use `role="alert"` for announced errors)
-- With `prefers-reduced-motion`, all animation stops (spinner shows as a static arc), so always pair a spinner with text.
+- A button that runs something: `useAction(fn)` (`web/ui/useAction.ts`) gives `{ pending, error, run }`. `run` never rejects, so show `error`.
+- Skeleton rows while a list loads: `<Skeleton label rows />` (`web/ui/Skeleton.tsx`).
+- `.empty-state` (a `<strong>` headline, then what to do next)
+- `<ErrorState title error onRetry? />` (`web/ui/ErrorState.tsx`): the announced `.error-state` box with what failed, the error and Retry. A box with other content writes the class itself, with `role="alert"`.
+- With `prefers-reduced-motion`, all animation stops (spinner shows as a static arc), so always pair a spinner with text. Animation driven from code asks `prefersReducedMotion()` (`web/ui/prefersReducedMotion.ts`).
 
 ## Markdown
 
@@ -82,11 +85,11 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Review cards
 
-- Drafts in the queue, findings in agent detail; `web/drafts/Drafts.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
+- Drafts in the queue, findings in agent detail; a draft is `web/drafts/DraftCard.tsx`, a follow-up `FollowUpCard.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
 - `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix`
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
-- The queue lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)
+- The queue (`web/drafts/DraftQueue.tsx`, its folded groups `Fold.tsx`) lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)
 - Follow-ups (#23) are listed apart under "Follow-ups (N)": a `.badge.origin-follow-up` badge, the GitHub thread inline as a `.follow-up-thread` list of `.review-thread-comment`s (the answered reply marked), a link to the thread, and the usual actions.
 - A decision makes the next undecided suggestion current (focused; the open code follows); with focus in the drafts panel `a` / `d` accept / discard and `j` / `k` move.
 - A file:line chip or `path:line` link clicked again while the code shows that line closes the code (`aria-expanded`).
@@ -110,7 +113,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
 - `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`)
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
-- `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`)
+- `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
 - `--rail-w` / `--drafts-w` are the chosen widths (set inline once resized); anything placed by a panel's width uses `--rail-fit` / `--drafts-fit`, the same widths capped to the window. `--margin-w` is the code view's draft margin.
 - Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
@@ -120,7 +123,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 The session view works from **1024px** wide with both side panels and the code open, at up to 150% text (#5). All of it is CSS, with no resize code.
 
-- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/sessionState/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
+- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/session/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
 - A main area under 600px can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
 - The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
 - After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots.

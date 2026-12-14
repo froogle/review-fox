@@ -11,7 +11,7 @@ Review-fox posted a review with one REST call (`POST repos/<owner>/<repo>/pulls/
 
 ## Decision
 
-`ghGitHub.postReview` (`server/github/github.ts`) posts through a pending review. Each step is one `gh api graphql --input <file>` call, with the request (`{query, variables}`) written to a temp file in `<REVIEW_FOX_HOME>/tmp` and removed afterwards:
+`ghGitHub.postReview` (`server/github/ghGitHub.ts`, the steps in `postPendingReview.ts`) posts through a pending review. Each step is one `gh api graphql --input <file>` call, with the request (`{query, variables}`) written to a temp file in `<REVIEW_FOX_HOME>/tmp` and removed afterwards:
 
 1. Read the PR's node ID: `repository(owner, name) { pullRequest(number) { id } }`.
 2. `addPullRequestReview` with `pullRequestId` and `commitOID` (the session head) and **no event**, so the review stays pending.

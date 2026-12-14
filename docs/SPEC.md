@@ -2,7 +2,7 @@
 
 A local, web-based agentic harness for reviewing GitHub pull requests. You pick a local repo and a PR; review-fox checks it out as an isolated workspace, runs parallel Claude reviewer agents (security, performance, code quality/standards, domain rules), draws a change-centric system diagram of the area under review, lets you read the code and draft comments, and finally has Claude tidy and post the review to GitHub — only after you preview and confirm.
 
-Status: design agreed (2026-11-28). Not yet built.
+Status: the original design (2026-11-28), since built. For how the code works now, see [docs/engineering/](engineering/).
 
 ---
 
