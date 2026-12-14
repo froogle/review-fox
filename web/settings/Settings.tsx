@@ -6,7 +6,7 @@ import { TextSize, ThemeGrid } from './Appearance';
 import { RepoFolders } from './RepoFolders';
 import { applyAppearance, type SettingsPatch, type SettingsState } from './useSettings';
 
-// Settings (#27): the gear at the bottom left of every screen opens a panel with text size,
+// Settings (#27): the gear at the top right of every screen opens a panel with text size,
 // colour theme and the folders scanned for repos.
 
 // The gear and its popover; the settings themselves come from useSettings, held by the app.

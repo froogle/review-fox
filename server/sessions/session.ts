@@ -2,7 +2,7 @@ import type { DiffRange } from '../git/diff';
 import type { Exec } from '../infra/exec';
 
 // The review session record: the shape stored in the `sessions` table and served by the API,
-// and the pure helpers around it. Kept apart from the session store (sessions.ts) so the modules
+// and the pure helpers around it. Kept apart from the session store (sessionStore.ts) so the modules
 // the store uses (rebase, local sessions, agent runs) can name a session without importing it.
 
 // One step of creating a session's workspace, shown as progress in the UI.
