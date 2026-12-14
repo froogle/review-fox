@@ -1,7 +1,9 @@
-import { type JSX, type SubmitEvent, useEffect, useState } from 'react';
+import { type JSX, type SubmitEvent, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
-import { getJson, type PrSummary, type Repo, type Session } from '../api';
+import type { PrSummary, Repo, Session } from '../api';
+import { ErrorState } from '../ui/ErrorState';
+import { Skeleton } from '../ui/Skeleton';
+import { useJson } from '../ui/useJson';
 import { PrFilterBar, usePrFilters } from './PrFilters';
 import { CreationProgress, useSessionCreation } from './SessionCreation';
 
@@ -13,28 +15,11 @@ export function PrPicker({
   repo: Repo;
   onSession: (s: Session) => void;
 }): JSX.Element {
-  const [prs, setPrs] = useState<PrSummary[] | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const prFilters = usePrFilters(repo.path);
   const { url, filtered } = prFilters;
-  const [attempt, setAttempt] = useState(0);
+  const { data: prs, error: loadError, reload } = useJson<PrSummary[]>(url);
   const creation = useSessionCreation(onSession);
   const busy = creation.busy;
-
-  useEffect(() => {
-    let current = true;
-    setPrs(null);
-    setLoadError(null);
-    getJson<PrSummary[]>(url).then(
-      (p) => current && setPrs(p),
-      (e: unknown) => current && setLoadError(errorMessage(e)),
-    );
-    return () => {
-      current = false;
-    };
-  }, [url, attempt]);
-
-  const load = () => setAttempt((n) => n + 1);
 
   return (
     <>
@@ -49,7 +34,7 @@ export function PrPicker({
         loadError={loadError}
         filtered={filtered}
         busy={busy}
-        onRetry={load}
+        onRetry={reload}
         onClear={prFilters.clearAll}
         onOpen={(n) => void creation.start(repo.path, n)}
       />
@@ -95,22 +80,10 @@ function PrList({
   onOpen: (pr: number) => void;
 }): JSX.Element {
   if (loadError !== null) {
-    return (
-      <div role="alert" className="error-state">
-        Could not load open PRs
-        <pre>{loadError}</pre>
-        <button onClick={onRetry}>Retry</button>
-      </div>
-    );
+    return <ErrorState title="Could not load open PRs" error={loadError} onRetry={onRetry} />;
   }
   if (prs === null) {
-    return (
-      <div className="panel" aria-busy="true" aria-label="Loading PRs">
-        <div className="skeleton" />
-        <div className="skeleton" />
-        <div className="skeleton" />
-      </div>
-    );
+    return <Skeleton label="Loading PRs" rows={3} />;
   }
   if (filtered && prs.length === 0) {
     return (

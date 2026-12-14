@@ -1,7 +1,9 @@
-import { type JSX, type SubmitEvent, useEffect, useId, useState } from 'react';
+import { type JSX, type SubmitEvent, useId, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
-import { getJson, type LocalBases, type Repo, type Session } from '../api';
+import type { LocalBases, Repo, Session } from '../api';
+import { ErrorState } from '../ui/ErrorState';
+import { Skeleton } from '../ui/Skeleton';
+import { useJson } from '../ui/useJson';
 import { PrPicker } from './PrPicker';
 import { CreationProgress, useSessionCreation } from './SessionCreation';
 
@@ -67,24 +69,14 @@ export function RepoStart({
 // Local mode: everything in the working tree (unpushed commits, staged, unstaged and untracked
 // files) against the merge-base with a base the user picks. The checkout itself is never changed.
 function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) => void }) {
-  const [bases, setBases] = useState<LocalBases | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [base, setBase] = useState('');
+  const {
+    data: bases,
+    error: loadError,
+    reload,
+  } = useJson<LocalBases>(`/api/local-bases?repo=${encodeURIComponent(repo.path)}`);
+  const [typed, setTyped] = useState<string | null>(null); // null until the user edits the base
+  const base = typed ?? bases?.defaultBase ?? '';
   const creation = useSessionCreation(onSession);
-
-  function load() {
-    setBases(null);
-    setLoadError(null);
-    getJson<LocalBases>(`/api/local-bases?repo=${encodeURIComponent(repo.path)}`).then(
-      (b) => {
-        setBases(b);
-        setBase(b.defaultBase ?? '');
-      },
-      (e: unknown) => setLoadError(errorMessage(e)),
-    );
-  }
-
-  useEffect(load, [repo.path]);
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -93,19 +85,11 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
 
   if (loadError !== null) {
     return (
-      <div role="alert" className="error-state">
-        Could not read the repo's branches
-        <pre>{loadError}</pre>
-        <button onClick={load}>Retry</button>
-      </div>
+      <ErrorState title="Could not read the repo's branches" error={loadError} onRetry={reload} />
     );
   }
   if (!bases) {
-    return (
-      <div className="panel" aria-busy="true" aria-label="Loading branches">
-        <div className="skeleton" />
-      </div>
-    );
+    return <Skeleton label="Loading branches" rows={1} />;
   }
   return (
     <>
@@ -124,7 +108,7 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
             className="mono"
             value={base}
             placeholder="origin/main or a commit SHA"
-            onChange={(e) => setBase(e.target.value)}
+            onChange={(e) => setTyped(e.target.value)}
           />
         </label>
         <datalist id="local-bases">

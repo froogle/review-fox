@@ -7,6 +7,7 @@ import type { Rebase } from '../sessionState/rebase';
 import { fileTarget, type ReviewFocus } from '../sessionState/reviewFocus';
 import { Credit } from '../ui/Credit';
 import { type Resize, ResizeHandle } from '../ui/resizable';
+import { Skeleton } from '../ui/Skeleton';
 
 // The session's left rail: the agents, the changed files, and the credit at its foot; its
 // resize handle follows it.
@@ -62,10 +63,7 @@ function ChangedFiles({
       <h2>Changed files {files && <span className="faint">{files.length}</span>}</h2>
       {error !== null && <p role="alert">Could not load the changed files: {error}</p>}
       {files === null ? (
-        <div className="panel" aria-busy="true" aria-label="Loading changed files">
-          <div className="skeleton" />
-          <div className="skeleton" />
-        </div>
+        <Skeleton label="Loading changed files" rows={2} />
       ) : (
         <ul aria-label="Changed files" className="rows file-rows">
           {files.map((f) => (

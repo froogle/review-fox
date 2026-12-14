@@ -10,6 +10,8 @@ import { SessionCard } from './home/SessionCard';
 import { SessionView } from './session/SessionView';
 import { SettingsButton, useSettings } from './settings/Settings';
 import { Credit } from './ui/Credit';
+import { ErrorState } from './ui/ErrorState';
+import { Skeleton } from './ui/Skeleton';
 import { UpdateBanner } from './update/UpdateBanner';
 
 export function App(): JSX.Element {
@@ -168,22 +170,12 @@ export function App(): JSX.Element {
   // the list it kept (#37).
   function repoList(): JSX.Element {
     if (repos === null && reposError === null) {
-      return (
-        <div className="panel" aria-busy="true" aria-label="Loading repos">
-          <div className="skeleton" />
-          <div className="skeleton" />
-          <div className="skeleton" />
-        </div>
-      );
+      return <Skeleton label="Loading repos" rows={3} />;
     }
     return (
       <>
         {reposError !== null && (
-          <div role="alert" className="error-state">
-            Could not list repos
-            <pre>{reposError}</pre>
-            <button onClick={loadRepos}>Retry</button>
-          </div>
+          <ErrorState title="Could not list repos" error={reposError} onRetry={loadRepos} />
         )}
         {repos?.length === 0 && (
           <div className="empty-state">
