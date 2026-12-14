@@ -3,6 +3,7 @@ import { type JSX, type SubmitEvent, useEffect, useId, useRef, useState } from '
 import { errorMessage } from '../../shared/errors';
 import { ApiError, getJson, putJson, type Repo } from '../api';
 import { Spinner } from '../ui/Spinner';
+import { writeStored } from '../ui/stored';
 import { TextSize, ThemeGrid } from './Appearance';
 
 // Settings (#27): the gear at the bottom left of every screen opens a panel with text size,
@@ -27,11 +28,8 @@ function applyAppearance(theme: string, fontScale: number) {
 }
 
 function cache(theme: string, fontScale: number) {
-  try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify({ theme, fontScale }));
-  } catch {
-    // storage blocked: the server copy still applies after load
-  }
+  // If storage is blocked, the server copy still applies after load.
+  writeStored(CACHE_KEY, JSON.stringify({ theme, fontScale }));
 }
 
 const put = (patch: Partial<Settings>) => putJson<Settings>('/api/settings', patch);

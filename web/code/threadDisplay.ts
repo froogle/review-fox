@@ -1,5 +1,7 @@
 import { useCallback, useReducer } from 'react';
 
+import { readStored, writeStored } from '../ui/stored';
+
 // How existing GitHub review threads show in the code (#40): every thread expanded, every
 // thread as a one-line bar, or none. Per-thread expand/collapse and Hide apply on top until the
 // mode is chosen again.
@@ -46,12 +48,8 @@ export function visibleThreads<T extends { id: string }>(
 const KEY = 'review-fox.githubComments';
 
 function storedMode(): ThreadMode {
-  try {
-    const v = localStorage.getItem(KEY);
-    return THREAD_MODES.find((m) => m === v) ?? 'collapsed';
-  } catch {
-    return 'collapsed';
-  }
+  const v = readStored(KEY);
+  return THREAD_MODES.find((m) => m === v) ?? 'collapsed';
 }
 
 export interface ThreadDisplay {
@@ -67,11 +65,7 @@ export function useThreadDisplay(): ThreadDisplay {
     initialThreadDisplay(storedMode()),
   );
   const setMode = useCallback((mode: ThreadMode) => {
-    try {
-      localStorage.setItem(KEY, mode);
-    } catch {
-      // not remembered, still applied
-    }
+    writeStored(KEY, mode);
     dispatch({ type: 'mode', mode });
   }, []);
   const toggle = useCallback((id: string) => dispatch({ type: 'toggle', id }), []);

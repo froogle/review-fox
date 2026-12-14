@@ -1,5 +1,7 @@
 import { type JSX, type RefObject, useRef, useState } from 'react';
 
+import { readStored, writeStored } from './stored';
+
 // A panel width set by dragging one of its edges (or arrow keys on the handle), remembered per
 // browser. `edge` is the side the handle sits on: 'left' for a panel on the right (code pane,
 // drafts), 'right' for one on the left (rail). `room` gives an extra, measured upper limit
@@ -34,12 +36,8 @@ export function useResizableWidth(
 ): Resize {
   // null until the user resizes: then the panel keeps its CSS width.
   const [width, setWidth] = useState<number | null>(() => {
-    try {
-      const stored = Number(localStorage.getItem(storageKey));
-      return stored === 0 || Number.isNaN(stored) ? null : stored; // nothing stored reads as 0
-    } catch {
-      return null;
-    }
+    const stored = Number(readStored(storageKey));
+    return stored === 0 || Number.isNaN(stored) ? null : stored; // nothing stored reads as 0
   });
   const [dragging, setDragging] = useState(false);
   // The width the drag last set: pointermove updates may not have rendered by pointerup.
@@ -48,13 +46,7 @@ export function useResizableWidth(
     const r = el.current ? room?.(el.current) : undefined;
     return Math.round(Math.max(min, Math.min(w, max, r !== undefined && r > 0 ? r : Infinity)));
   };
-  const save = (w: number) => {
-    try {
-      localStorage.setItem(storageKey, String(w));
-    } catch {
-      // storage blocked: the width just isn't remembered
-    }
-  };
+  const save = (w: number) => writeStored(storageKey, String(w));
   return {
     width,
     dragging,
@@ -119,28 +111,4 @@ export function ResizeHandle({
       {...resize.handlers}
     />
   );
-}
-
-// A boolean remembered per browser in localStorage (try/catch: blocked storage just forgets).
-export function useStoredFlag(
-  key: string,
-  initial: boolean,
-): readonly [boolean, (next: boolean) => void] {
-  const [on, setOn] = useState(() => {
-    try {
-      const v = localStorage.getItem(key);
-      return v === null ? initial : v === 'true';
-    } catch {
-      return initial;
-    }
-  });
-  const set = (next: boolean) => {
-    setOn(next);
-    try {
-      localStorage.setItem(key, String(next));
-    } catch {
-      // storage blocked: the choice just isn't remembered
-    }
-  };
-  return [on, set] as const;
 }
