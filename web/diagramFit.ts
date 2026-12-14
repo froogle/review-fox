@@ -42,7 +42,8 @@ export function useFit(inputs: FitInputs): void {
     };
     const fit = () => {
       const f = flow.current;
-      if (!f) return;
+      // Nothing to fit in a hidden canvas (0×0): a fit to it ends in a NaN viewport.
+      if (!f || el.clientWidth === 0) return;
       // The zoom changes the level of detail, and so the map: that reflow is framed here, not
       // anchored (see the anchor in DiagramCanvas).
       // A reflow already under way (Expand all / Collapse all, #64) is framed once more too.

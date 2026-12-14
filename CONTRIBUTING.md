@@ -21,6 +21,7 @@ npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API 
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
 npm run smoke:monaco [-- <dir>]  # production-builds web/smoke/monaco.html, checks syntax colours + diff tinting in headless Chromium (CHROME=<binary>), saves screenshots
+npm run smoke:layout [-- <dir>]  # production-builds web/smoke/layout.html (the session view), measures it at narrow widths and large text in headless Chromium, saves screenshots
 ```
 
 `npm run quality` fails on the first problem and never changes files. Its steps, each runnable
