@@ -37,6 +37,13 @@ export function useSessionEvents(sessionId: number): SessionEvents {
   return shared ?? own;
 }
 
+// Live from the stream: true while any agent's latest run is queued or working; false until the
+// snapshot arrives. Post review and the Follow-ups tab's threads (#2) wait for it.
+export function useAgentsRunning(sessionId: number): boolean {
+  const { runs } = useSessionEvents(sessionId);
+  return (runs ?? []).some((r) => r.status === 'queued' || r.status === 'working');
+}
+
 function useStream(sessionId: number | null): SessionEvents {
   const [runs, setRuns] = useState<AgentRun[] | null>(null);
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});

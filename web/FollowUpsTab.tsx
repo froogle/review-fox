@@ -12,6 +12,7 @@ import { type DraftsApi, where } from './draftQueue';
 import { draftCardIn, DraftQueue, FollowUpCard, PublishCount } from './Drafts';
 import { decideAndMoveOn, type ReviewFocus, ReviewFocusProvider, stepIn } from './reviewFocus';
 import { FollowUpThreadComments } from './ReviewThreadView';
+import { useAgentsRunning } from './sessionEvents';
 
 // Whether the drafts panel splits into Drafts and Follow-ups tabs (#80): on a PR session with
 // threads to answer, or when they could not be refreshed (the tab shows why).
@@ -165,6 +166,7 @@ function ThreadToAnswer({
   drafts: DraftsApi;
   actions: ThreadActions;
 }) {
+  const agentsRunning = useAgentsRunning(actions.sessionId);
   const root = t.comments[0];
   if (!root) throw new Error(`Review thread ${t.id} has no comments`);
   const nodeId = t.nodeId;
@@ -205,6 +207,7 @@ function ThreadToAnswer({
       <ThreadBox
         nodeId={nodeId}
         url={`/api/sessions/${actions.sessionId}/threads/${encodeURIComponent(nodeId)}`}
+        waiting={agentsRunning}
         onThreads={(list) => {
           actions.onThreads(list);
           drafts.reload();
@@ -219,15 +222,18 @@ function ThreadToAnswer({
 // follow-up draft. Resolve posts the text first, if there is any. A reply that posted clears the
 // box, with the server's warning if it isn't published (lifted to the panel if the thread is then
 // resolved); one that failed keeps the text. A resolve that failed after a reply offers Retry
-// resolve, which only resolves.
+// resolve, which only resolves. While `waiting` for agents (#2), which may be about to add a
+// follow-up draft to the thread, none of these can be pressed, but the text can still be edited.
 function ThreadBox({
   nodeId,
   url,
+  waiting,
   onThreads,
   onNotice,
 }: {
   nodeId: string;
   url: string;
+  waiting: boolean;
   onThreads: (list: ReviewThreadList) => void;
   onNotice: (text: string) => void;
 }) {
@@ -283,19 +289,21 @@ function ThreadBox({
       }
     });
 
+  const blocked = busy || waiting;
   return (
     <div>
       <textarea aria-label="Your reply" value={text} onChange={(e) => setText(e.target.value)} />
-      <button type="button" disabled={busy || text.trim() === ''} onClick={() => void comment()}>
+      <button type="button" disabled={blocked || text.trim() === ''} onClick={() => void comment()}>
         Comment
       </button>
-      <button type="button" disabled={busy} onClick={() => void resolve()}>
+      <button type="button" disabled={blocked} onClick={() => void resolve()}>
         Resolve
       </button>
+      {waiting && <span className="muted"> Waiting for agents to finish</span>}
       {warning !== null && <p role="alert">{warning}</p>}
       {error !== null && <p role="alert">{error}</p>}
       {retry && (
-        <button type="button" disabled={busy} onClick={() => void retryResolve()}>
+        <button type="button" disabled={blocked} onClick={() => void retryResolve()}>
           Retry resolve
         </button>
       )}
