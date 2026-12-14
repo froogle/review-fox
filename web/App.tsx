@@ -18,6 +18,7 @@ export function App(): JSX.Element {
   const reposRequest = useRef(0);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const sessionsRequest = useRef(0);
   const [current, setCurrent] = useState<Repo | null>(null);
   const openRequest = useRef(0);
   const [session, setSession] = useState<Session | null>(null);
@@ -47,9 +48,13 @@ export function App(): JSX.Element {
 
   function loadHome() {
     loadRepos();
+    // As in loadRepos, only the latest request may land: a close can finish while one is in flight.
+    const request = ++sessionsRequest.current;
+    const latest = () => request === sessionsRequest.current;
     setSessionsError(null);
-    getJson<Session[]>('/api/sessions').then(setSessions, (e: unknown) =>
-      setSessionsError(errorMessage(e)),
+    getJson<Session[]>('/api/sessions').then(
+      (list) => latest() && setSessions(list),
+      (e: unknown) => latest() && setSessionsError(errorMessage(e)),
     );
   }
 

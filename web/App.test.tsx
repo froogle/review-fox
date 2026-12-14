@@ -513,6 +513,37 @@ describe('sessions', () => {
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1); // home's lists still reload
   });
 
+  it('home ignores an open sessions reply that a newer one has overtaken', async () => {
+    const close = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    // Back's load is sent before the close finishes, but answers after the load the close starts.
+    const stale = heldResponse();
+    const fresh = heldResponse();
+    const loads = [stale, fresh];
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (url, init) => {
+      const next = url === '/api/sessions' ? loads.shift() : undefined;
+      if (next) return next.response;
+      if (!answer) throw new Error('stubApi has no implementation');
+      return answer(url, init);
+    });
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await close.answer({ ...session, status: 'closed' });
+    await fresh.answer([]);
+    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+
+    await stale.answer([session]);
+
+    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+  });
+
   it('resuming a session whose workspace is broken offers to recreate it', async () => {
     const fetchMock = stubApi({
       sessions: [{ ...session, worktreeOk: false }],
