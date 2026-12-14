@@ -134,16 +134,28 @@ function InlineCode({
   if (target === undefined || !jump?.canJump(target.file)) return code;
   const { file, line } = target;
   const open = jump.isShowing?.(file, line) ?? false;
+  // A link, not a <button>: a browser lays a button out as one block, which can't wrap with the
+  // text around it (#5). Enter clicks a link; Space, which a button also takes, is added here.
   return (
-    <button
-      type="button"
+    <a
+      href="#"
+      role="button"
       className="ref-link"
       aria-expanded={jump.isShowing ? open : undefined}
       title={open ? 'Close code' : 'Open code'}
-      onClick={() => (open && jump.close ? jump.close() : jump.jumpTo(file, line))}
+      onClick={(e) => {
+        e.preventDefault();
+        if (open && jump.close) jump.close();
+        else jump.jumpTo(file, line);
+      }}
+      onKeyDown={(e) => {
+        if (e.key !== ' ') return;
+        e.preventDefault(); // no page scroll
+        e.currentTarget.click();
+      }}
     >
       {code}
-    </button>
+    </a>
   );
 }
 

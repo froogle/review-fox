@@ -1,4 +1,4 @@
-import { cleanup, render } from '@testing-library/react';
+import { cleanup, render, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { Markdown } from './Markdown';
@@ -63,7 +63,7 @@ describe('Markdown', () => {
     const c = render(
       <Markdown jump={jump}>{'See `app/x.rb:17` and db/schema.rb:5980.'}</Markdown>,
     ).container;
-    const buttons = [...c.querySelectorAll('button')];
+    const buttons = within(c).getAllByRole('button');
     expect(buttons.map((b) => b.textContent)).toEqual(['app/x.rb:17']);
     const [button] = buttons;
     if (!button) throw new Error('no jump link');
