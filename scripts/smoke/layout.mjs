@@ -142,7 +142,6 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
-let failed = false;
 for (const { name, width, query = '', clicks, expect, resize = false, drag } of CASES) {
   page.takeErrors();
   await page.resize(width, 800);
@@ -156,12 +155,8 @@ for (const { name, width, query = '', clicks, expect, resize = false, drag } of 
   const measured = await page.evaluate(
     `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
-  const shot = await page.screenshot(`layout-${name}`);
-  const problems = [...measured, ...new Set(page.takeErrors().map((e) => `console: ${e}`))];
-  console.log(`${problems.length > 0 ? 'FAIL' : 'ok'}  ${name}  ${shot}`);
-  for (const p of problems) console.log(`      ${p}`);
-  failed ||= problems.length > 0;
+  const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
+  await page.report(name, [...measured, ...errors]);
 }
 
-await page.close();
-process.exit(failed ? 1 : 0);
+await page.finish();

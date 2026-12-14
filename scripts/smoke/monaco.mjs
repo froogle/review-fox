@@ -21,7 +21,6 @@ const probe = `(() => {
   };
 })()`;
 
-let failed = false;
 for (const theme of ['navy', 'paper']) {
   page.takeErrors();
   await page.open(`theme=${theme}`);
@@ -37,7 +36,6 @@ for (const theme of ['navy', 'paper']) {
     await sleep(400);
   }
   await sleep(500); // let late worker errors arrive
-  const shot = await page.screenshot(`monaco-${theme}`);
   const problems = [
     result?.diffColours >= 3 || `diff: ${result?.diffColours} token colours (want >= 3)`,
     result?.codeColours >= 3 || `code view: ${result?.codeColours} token colours (want >= 3)`,
@@ -45,12 +43,7 @@ for (const theme of ['navy', 'paper']) {
     result?.removed > 0 || 'diff: no removed-line marks',
     ...page.takeErrors().map((e) => `console: ${e}`),
   ].filter((p) => p !== true);
-  console.log(
-    `${problems.length > 0 ? 'FAIL' : 'ok'}  ${theme}  ${JSON.stringify(result)}  ${shot}`,
-  );
-  for (const p of problems) console.log(`      ${p}`);
-  failed ||= problems.length > 0;
+  await page.report(theme, problems, JSON.stringify(result));
 }
 
-await page.close();
-process.exit(failed ? 1 : 0);
+await page.finish();
