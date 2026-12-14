@@ -7,8 +7,8 @@ import { describe, expect, it } from 'vitest';
 import { openDb } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { isJsonObject, parseJson } from '../infra/json';
+import { ghGitHub } from './ghGitHub';
 import {
-  ghGitHub,
   GhPostError,
   ReplyUnconfirmed,
   type RepoRow,
