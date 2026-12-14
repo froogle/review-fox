@@ -8,7 +8,7 @@ const MAX_COLS = 3;
 const ROW_GAP = 16;
 const COL_GAP = 24;
 
-type Edge = { from: string; to: string };
+export type Edge = { from: string; to: string };
 
 export interface BlockItem {
   id: string;
@@ -123,9 +123,7 @@ function layeredRows(order: BlockItem[], inner: Edge[], linked: Set<string>): Bl
 
 // Top to bottom along the edges inside a group: each node right under what uses it (depth-first),
 // so connectors inside the group stay short and don't cross.
-function orderMembers<T extends { id: string }>(members: T[], edges: Edge[]): T[] {
-  const ids = new Set(members.map((m) => m.id));
-  const inner = edges.filter((e) => ids.has(e.from) && ids.has(e.to) && e.from !== e.to);
+function orderMembers<T extends { id: string }>(members: T[], inner: Edge[]): T[] {
   const byId = new Map(members.map((m) => [m.id, m]));
   const seen = new Set<string>();
   const out: T[] = [];

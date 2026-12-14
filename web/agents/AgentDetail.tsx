@@ -1,6 +1,7 @@
 import { type JSX, type SubmitEvent, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
 import { DraftControls } from '../drafts/DraftControls';
 import {
@@ -19,7 +20,6 @@ import { Spinner } from '../ui/Spinner';
 import { colour, STATUS_CLASS, statusLabel } from './agentStatus';
 import { AgentTranscript } from './AgentTranscript';
 
-const SEVERITIES: Finding['severity'][] = ['blocker', 'major', 'minor', 'nit'];
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Agent detail (spec §4): verdict, findings by severity with their suggested drafts, rules used,

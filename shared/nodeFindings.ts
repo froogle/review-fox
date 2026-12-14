@@ -1,5 +1,5 @@
-export type Severity = 'blocker' | 'major' | 'minor' | 'nit';
-export const SEVERITIES: Severity[] = ['blocker', 'major', 'minor', 'nit'];
+export const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const; // worst first
+export type Severity = (typeof SEVERITIES)[number];
 
 // The parts of the API shapes (web/api.ts) the matching reads; shared/ can't import them.
 export interface MatchedFinding {
@@ -9,8 +9,6 @@ export interface MatchedFinding {
 }
 
 export interface MatchedRun<F extends MatchedFinding> {
-  id: number;
-  agentKey: string;
   name: string;
   status: string;
   findings: F[];
@@ -37,17 +35,29 @@ export interface NodeFindings<F extends MatchedFinding> {
 // Repo-relative paths can come back as `./a`, `/a` or `a\b`; compare them as `a/b`.
 const norm = (path: string) => path.replaceAll('\\', '/').replace(/^(\.\/|\/)+/, '');
 
+// Findings worst first (those of one severity keep their order), counted; undefined for none.
+export function summarise<F extends MatchedFinding>(
+  all: NodeFinding<F>[],
+): NodeFindings<F> | undefined {
+  const findings = all.toSorted(
+    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity),
+  );
+  const [first] = findings;
+  if (!first) return undefined;
+  const counts = { blocker: 0, major: 0, minor: 0, nit: 0 };
+  for (const f of findings) counts[f.severity]++;
+  return { worst: first.severity, counts, findings };
+}
+
 // Which review findings land on which diagram node (spec §7): a finding belongs to every node
-// whose `files` lists its file. Only each agent's newest finished run counts, minus findings
-// whose suggested draft the user discarded or that were suppressed as repeats (#22). Nodes
-// without findings are left out.
+// whose `files` lists its file. `runs` is each agent's newest run; only finished ones count, minus
+// findings whose suggested draft the user discarded or that were suppressed as repeats (#22).
+// Nodes without findings are left out.
 export function nodeFindings<F extends MatchedFinding>(
   nodes: MatchedNode[],
   runs: MatchedRun<F>[],
   drafts: MatchedDraft[],
 ): Map<string, NodeFindings<F>> {
-  const newest = new Map<string, MatchedRun<F>>();
-  for (const r of runs) if ((newest.get(r.agentKey)?.id ?? -1) < r.id) newest.set(r.agentKey, r);
   const hidden = new Set(
     drafts
       .filter((d) => d.state === 'discarded' || d.state === 'suppressed')
@@ -55,7 +65,7 @@ export function nodeFindings<F extends MatchedFinding>(
   );
 
   const byFile = new Map<string, NodeFinding<F>[]>();
-  for (const r of newest.values()) {
+  for (const r of runs) {
     if (r.status !== 'done') continue;
     for (const f of r.findings) {
       if (hidden.has(f.id)) continue;
@@ -66,14 +76,9 @@ export function nodeFindings<F extends MatchedFinding>(
 
   const result = new Map<string, NodeFindings<F>>();
   for (const n of nodes) {
-    const findings = [...new Set(n.files.map(norm))]
-      .flatMap((file) => byFile.get(file) ?? [])
-      .toSorted((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
-    const [first] = findings;
-    if (!first) continue;
-    const counts = { blocker: 0, major: 0, minor: 0, nit: 0 };
-    for (const f of findings) counts[f.severity]++;
-    result.set(n.id, { worst: first.severity, counts, findings });
+    const files = [...new Set(n.files.map(norm))];
+    const summary = summarise<F>(files.flatMap((file) => byFile.get(file) ?? []));
+    if (summary) result.set(n.id, summary);
   }
   return result;
 }
