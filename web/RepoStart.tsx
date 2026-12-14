@@ -15,14 +15,19 @@ const MODES = [
 export function RepoStart({
   repo,
   onSession,
+  onHome,
 }: {
   repo: Repo;
   onSession: (s: Session) => void;
+  onHome: () => void;
 }): JSX.Element {
   const [mode, setMode] = useState<'pr' | 'local'>('pr');
   const id = useId();
   return (
     <main>
+      <button className="btn-subtle" onClick={onHome}>
+        All repos
+      </button>
       <h1>{repo.name}</h1>
       <p className="mono muted">{repo.path}</p>
       <div role="tablist" aria-label="What to review" className="mode-tabs">
