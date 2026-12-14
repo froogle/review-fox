@@ -220,6 +220,10 @@ form {
   align-items: center;
   margin: var(--sp-3) 0;
 }
+form.stack {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
 label {
   display: inline-flex;
   align-items: center;
@@ -3184,6 +3188,18 @@ ul.rules-used code {
   margin: 0;
   font-size: var(--fs-md);
   color: var(--text-strong);
+}
+/* Pinned to the dialog's bottom edge: the offset cancels the dialog's bottom padding, where the
+   form would otherwise show below the buttons. */
+.post-actions {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-4));
+  padding: var(--sp-2) 0;
+  background: var(--surface);
+}
+/* A control focused behind the pinned buttons scrolls clear of them, with an error showing too. */
+.post-dialog form > :not(.post-actions) * {
+  scroll-margin-bottom: 120px;
 }
 /* An agent's prompt (#45): a large dialog over the main area, next to the rail. The read-only
    text is greyed out around the editable part. */
