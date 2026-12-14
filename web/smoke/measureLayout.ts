@@ -36,6 +36,7 @@ const DRAFTS = 'aside[aria-label="Drafts"]';
 const MAP = 'section[aria-label="System diagram"]';
 const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 const CODE = 'section[aria-label^="Code of "]';
+const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
 
 // Until the map, the drafts and the agents are drawn.
@@ -64,7 +65,12 @@ export async function press(name: string): Promise<void> {
 }
 
 export function layoutProblems(expected: Expected): string[] {
-  const panels = [...headerProblems(), ...panelProblems(expected), ...handleProblems()];
+  const panels = [
+    ...headerProblems(),
+    ...panelWidthProblems(expected),
+    ...sidewaysProblems(expected),
+    ...handleProblems(expected),
+  ];
   // The agent drawer lies over the main area and the drafts, so what they show isn't measured.
   if (expected.drawer === true) return [...panels, ...drawerProblems()];
   return [
@@ -72,6 +78,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...mainProblems(expected),
     ...codeBarProblems(expected),
     ...cardProblems(expected),
+    ...marginProblems(expected),
     ...mapBarProblems(),
   ];
 }
@@ -120,7 +127,8 @@ function sidewaysScroller(): HTMLElement | null {
   return null;
 }
 
-function panelProblems({ scrolls = false, ...expected }: Expected): string[] {
+// Each panel as wide as it must be, and beside the one before it.
+function panelWidthProblems(expected: Expected): string[] {
   const problems: string[] = [];
   const panels = { rail: find(RAIL), main: need('main'), drafts: find(DRAFTS) };
   let edge = -Infinity;
@@ -132,26 +140,39 @@ function panelProblems({ scrolls = false, ...expected }: Expected): string[] {
     const least = MIN[name === 'rail' || name === 'drafts' ? name : 'main'];
     if (width < least - SLACK) problems.push(`the ${name} is ${px(width)} wide (want ${least})`);
   }
-  for (const name of ['rail', 'drafts'] as const) {
-    const want = expected[name];
-    const width = panels[name]?.getBoundingClientRect().width ?? 0;
-    if (want !== undefined && Math.abs(width - want) > SLACK)
-      problems.push(`the ${name} is ${px(width)} wide (want its ${want})`);
-  }
+  return [
+    ...problems,
+    ...problem('the rail', otherWidth(panels.rail, expected.rail)),
+    ...problem('the drafts panel', otherWidth(panels.drafts, expected.drafts)),
+  ];
+}
+
+function otherWidth(panel: HTMLElement | null, want: number | undefined): string | null {
+  const width = panel?.getBoundingClientRect().width ?? 0;
+  if (want === undefined || Math.abs(width - want) <= SLACK) return null;
+  return `${px(width)} wide (want its ${want})`;
+}
+
+// The panels end inside the window or, under the minimum width, can be scrolled to their end.
+function sidewaysProblems({ scrolls = false }: Expected): string[] {
+  const last = find(DRAFTS) ?? need('main');
   const scroller = sidewaysScroller();
-  if (!scrolls) {
-    if (edge > window.innerWidth + SLACK)
-      problems.push(`the panels end ${px(edge - window.innerWidth)} past the window`);
-    if (scroller) problems.push('the area under the header scrolls sideways');
-  } else if (scroller) {
-    const header = need('header').getBoundingClientRect();
-    scroller.scrollLeft = scroller.scrollWidth;
-    const out = sticksOut(panels.drafts ?? panels.main, WINDOW());
-    if (out !== null) problems.push(`scrolled to the end, the last panel is ${out}`);
-    if (need('header').getBoundingClientRect().left !== header.left)
-      problems.push('the session header scrolls with the panels');
-    scroller.scrollLeft = 0;
-  } else problems.push('the area under the header does not scroll sideways');
+  if (!scrolls)
+    return [
+      ...problem('the last panel', sticksOut(last, WINDOW())),
+      ...(scroller ? ['the area under the header scrolls sideways'] : []),
+    ];
+  if (!scroller) return ['the area under the header does not scroll sideways'];
+  const header = need('header');
+  const { left } = header.getBoundingClientRect();
+  scroller.scrollLeft = scroller.scrollWidth;
+  const problems = [
+    ...problem('scrolled to the end, the last panel', sticksOut(last, WINDOW())),
+    ...(header.getBoundingClientRect().left === left
+      ? []
+      : ['the session header scrolls with the panels']),
+  ];
+  scroller.scrollLeft = 0;
   return problems;
 }
 
@@ -190,19 +211,36 @@ function mainProblems({ map: want }: Expected): string[] {
   return problems;
 }
 
-function handleProblems(): string[] {
+// Each open panel can be resized: its handle is on its inner edge and takes the pointer. Code that
+// covers the map has nothing to resize against, so no handle.
+function handleProblems({ map }: Expected): string[] {
   const edges = [
-    { handle: 'Resize agents and files', panel: RAIL, side: 'right' },
-    { handle: 'Resize drafts', panel: DRAFTS, side: 'left' },
-    { handle: 'Resize code view', panel: CODE, side: 'left' },
+    { handle: 'Resize agents and files', panel: RAIL, side: 'right', wanted: true },
+    { handle: 'Resize drafts', panel: DRAFTS, side: 'left', wanted: true },
+    { handle: 'Resize code view', panel: CODE, side: 'left', wanted: map === 'beside' },
   ] as const;
-  return edges.flatMap(({ handle, panel, side }) => {
+  const scroller = sidewaysScroller();
+  const problems = edges.flatMap(({ handle, panel: selector, side, wanted }) => {
     const el = find(`[role=separator][aria-label="${handle}"]`);
-    const box = shown(el) ? el.getBoundingClientRect() : null;
-    const edge = find(panel)?.getBoundingClientRect()[side] ?? 0;
-    const off = box ? box.left + box.width / 2 - edge : 0;
-    return problem(`"${handle}"`, Math.abs(off) > SLACK ? `${px(off)} off the panel's edge` : null);
+    const panel = wanted ? find(selector) : null;
+    return problem(`"${handle}"`, handleTrouble(el, panel, side));
   });
+  if (scroller) scroller.scrollLeft = 0; // bringing a handle into view may have moved it
+  return problems;
+}
+
+// `panel` is null when there should be no handle.
+function handleTrouble(
+  el: HTMLElement | null,
+  panel: HTMLElement | null,
+  side: 'left' | 'right',
+): string | null {
+  if (!panel) return shown(el) ? 'shown with nothing to resize' : null;
+  if (!shown(el)) return 'missing';
+  el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  const { left, width } = el.getBoundingClientRect();
+  const off = left + width / 2 - panel.getBoundingClientRect()[side];
+  return Math.abs(off) > SLACK ? `${px(off)} off the panel's edge` : coveredBy(el);
 }
 
 const MIN_NAME = 120; // px of the title, and of the changed-file picker, that still says something
@@ -245,38 +283,85 @@ function codeBarProblems({
   return problems;
 }
 
-// Scrolls sideways boxes of their own (a code block) inside a card may hold wider content.
-const inOwnScroller = (el: HTMLElement, card: HTMLElement): boolean => {
-  for (let p = el.parentElement; p && p !== card; p = p.parentElement)
-    if (getComputedStyle(p).overflowX !== 'visible') return true;
+// A box that the reader can scroll (a code block), or that ends its text with an ellipsis: what is
+// wider there isn't lost.
+const handlesWide = (box: Element): boolean => {
+  const { overflowX, textOverflow } = getComputedStyle(box);
+  return ['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis';
+};
+
+// Whether `node` is in such a box inside the card.
+const mayBeWider = (node: Node, card: HTMLElement): boolean => {
+  for (let p = node.parentElement; p && p !== card; p = p.parentElement)
+    if (handlesWide(p)) return true;
   return false;
 };
+
+// The first text in `box`, a card or a box in it, that is drawn past the sides of `box`.
+function textPast(box: HTMLElement, card: HTMLElement): string | undefined {
+  const { left, right } = box.getBoundingClientRect();
+  const walker = document.createTreeWalker(box, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    range.selectNodeContents(text);
+    const past = [...range.getClientRects()].some(
+      (r) => r.left < left - SLACK || r.right > right + SLACK,
+    );
+    if (past && !mayBeWider(text, card)) return text.textContent ?? '';
+  }
+  return undefined;
+}
+
+// What of a card's content is cut off at its side: by the card's own edge, or by a box in it that
+// hides what doesn't fit (a long body before "Show more").
+function cutOff(card: HTMLElement): string | undefined {
+  const inside = findAll('*', card).filter((el) => shown(el) && !mayBeWider(el, card));
+  const edge = card.getBoundingClientRect();
+  const cut = inside.find((el) => sticksOut(el, edge) !== null);
+  if (cut) return nameOf(cut);
+  const hiding = inside.filter((el) => getComputedStyle(el).overflowX === 'hidden');
+  return [card, ...hiding].map((box) => textPast(box, card)).find((text) => text !== undefined);
+}
+
+// What is wrong with a card in the box (panel or margin) that shows it.
+function oneCardProblems(card: HTMLElement, panel: HTMLElement, name: string): string[] {
+  const out = sticksOut(card, panel.getBoundingClientRect()) ?? sticksOut(card, WINDOW());
+  const cut = cutOff(card);
+  const covered = findAll('button, [role=button]', card).flatMap((b) => {
+    b.scrollIntoView({ block: 'center', inline: 'nearest' });
+    return problem(`${name} "${nameOf(b)}"`, coveredBy(b));
+  });
+  return [
+    ...problem(name, out),
+    ...(cut === undefined ? [] : [`${name} cuts off "${cut.slice(0, 40)}"`]),
+    ...covered,
+    ...linkProblems(card, name),
+  ];
+}
 
 function cardProblems({ scrolls = false }: Expected): string[] {
   const panel = find(DRAFTS);
   if (!panel) return [];
   const scroller = scrolls ? sidewaysScroller() : null;
   if (scroller) scroller.scrollLeft = scroller.scrollWidth;
-  const problems = findAll(CARDS).flatMap((card, i) => {
-    const name = `draft card ${i + 1}`;
-    const box = card.getBoundingClientRect();
-    const out = sticksOut(card, panel.getBoundingClientRect()) ?? sticksOut(card, WINDOW());
-    const cut = findAll('*', card).find(
-      (el) => shown(el) && !inOwnScroller(el, card) && sticksOut(el, box) !== null,
-    );
-    const covered = findAll('button, [role=button]', card).flatMap((b) => {
-      b.scrollIntoView({ block: 'center', inline: 'nearest' });
-      return problem(`${name} "${nameOf(b)}"`, coveredBy(b));
-    });
-    return [
-      ...problem(name, out),
-      ...(cut ? [`${name} cuts off "${nameOf(cut).slice(0, 40)}"`] : []),
-      ...covered,
-      ...linkProblems(card, name),
-    ];
-  });
+  const problems = findAll(CARDS).flatMap((card, i) =>
+    oneCardProblems(card, panel, `draft card ${i + 1}`),
+  );
   need('h2', panel).scrollIntoView({ block: 'end', inline: 'nearest' }); // back to the top
   if (scroller) scroller.scrollLeft = 0;
+  return problems;
+}
+
+// The full-screen code view's cards beside the code.
+function marginProblems({ full = false }: Expected): string[] {
+  if (!full) return [];
+  const margin = need(MARGIN);
+  const cards = findAll('[data-draft-id]', margin);
+  if (cards.length === 0) return ['the margin beside the code has no cards'];
+  const problems = cards.flatMap((card, i) =>
+    oneCardProblems(card, margin, `margin card ${i + 1}`),
+  );
+  margin.scrollTop = 0; // only the check scrolls it: the cards follow the code
   return problems;
 }
 

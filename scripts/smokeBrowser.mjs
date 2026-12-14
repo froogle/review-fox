@@ -43,6 +43,16 @@ export async function openSmokePage(name) {
   await send('Runtime.enable');
   await send('Log.enable');
 
+  // The expression's value (awaited if it is a promise); undefined if it throws.
+  const evaluate = async (expression) => {
+    const { result } = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    return result.value;
+  };
+
   return {
     // Exceptions, console errors and warnings, and log errors since the last `open`.
     errors: () => errors.filter((e) => !e.includes('favicon')),
@@ -59,14 +69,25 @@ export async function openSmokePage(name) {
       const { port } = server.address();
       await send('Page.navigate', { url: `http://127.0.0.1:${port}/smoke/${name}.html?${query}` });
     },
-    // The expression's value (awaited if it is a promise); undefined if it throws.
-    async evaluate(expression) {
-      const { result } = await send('Runtime.evaluate', {
-        expression,
-        returnByValue: true,
-        awaitPromise: true,
-      });
-      return result.value;
+    evaluate,
+    // Drags the middle of the element `selector` finds sideways by `dx` px, with the mouse.
+    async drag(selector, dx) {
+      const { x, y } = await evaluate(`(() => {
+        const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`);
+      const mouse = (type, at) =>
+        send('Input.dispatchMouseEvent', {
+          type,
+          x: at,
+          y,
+          button: 'left',
+          buttons: 1,
+          clickCount: 1,
+        });
+      await mouse('mousePressed', x);
+      await mouse('mouseMoved', x + dx);
+      await mouse('mouseReleased', x + dx);
     },
     // Saves <file>.png and returns its path.
     async screenshot(file) {

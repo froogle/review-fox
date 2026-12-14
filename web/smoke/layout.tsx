@@ -99,8 +99,17 @@ const draft = (id: number, title: string, body: string): Draft => ({
 });
 
 const drafts = [
+  // Long enough to collapse behind "Show more", with a path that only fits when it can break. First, so that it
+  // is the one the smoke check opens in the code view.
   draft(
     1,
+    'The delivery options are sorted again on every render',
+    `${LONG_FILE.replace('.ts', '_with_collection_points_and_lockers.ts')} sorts them too.
+
+${'The summary sorts the options each time it is drawn, and the form beside it does the same. '.repeat(7)}`,
+  ),
+  draft(
+    2,
     'An empty list of options is not handled',
     `The summary reads the first option (${LONG_FILE}:9) without checking that there is one.
 
@@ -108,7 +117,7 @@ const drafts = [
 const option = cheapest(options, limit) ?? { name: 'Collect in store', price: 0, estimatedDays: 0 };
 \`\`\``,
   ),
-  draft(2, 'The price limit is inclusive', 'Other callers treat the limit as exclusive.'),
+  draft(3, 'The price limit is inclusive', 'Other callers treat the limit as exclusive.'),
 ];
 
 const threads: ReviewThreadList = {
