@@ -4,7 +4,7 @@ import { runOnce } from '../agents/runOnce';
 import { listChangedFiles } from '../git/diff';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { runLabel } from '../sessions/runNames';
+import { agentInput } from '../sessions/runNames';
 import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
 import {
@@ -28,27 +28,25 @@ export async function expandNode(
   signal: AbortSignal,
 ): Promise<SessionDiagram | undefined> {
   const { db, exec, runner } = deps;
-  const graph = getSessionDiagram(db, session.id)?.graph;
-  const node = graph?.nodes.find((n) => n.id === nodeId);
-  if (!graph || !node) return undefined;
-
   const files = await listChangedFiles(sessionRange(exec, session));
   const changed = new Set(files.map((f) => f.path));
   const base = await findBaseMap(deps, session);
+
+  // Read after the git commands above, so a change made meanwhile is kept.
+  const diagram = getSessionDiagram(db, session.id);
+  const node = diagram?.graph.nodes.find((n) => n.id === nodeId);
+  if (!diagram || !node) return undefined;
+  const { graph } = diagram;
+
   if (base) {
     const merged = mergeExpansion(graph, neighbourhood(base.graph, node.id), changed);
     if (merged.nodes.length > graph.nodes.length || merged.edges.length > graph.edges.length) {
       replaceSessionGraph(db, session.id, merged);
-      const saved = getSessionDiagram(db, session.id);
-      return saved && { ...saved, graph: merged };
+      return { ...diagram, graph: merged };
     }
   }
 
-  const input = {
-    cwd: session.worktreePath,
-    prompt: expandPrompt(graph, node),
-    labels: { pr: runLabel(session) },
-  };
+  const input = agentInput(session, expandPrompt(graph, node));
   const output = await runOnce(runner, expandSpec(), input, { signal });
 
   // Merge into the diagram as it is now: a Cartographer re-run may have replaced it meanwhile.
@@ -122,7 +120,7 @@ const union = <T extends { id: string }>(old: T[], more: T[] = []): T[] => [
 // their order, new ones are appended. A map stored before layers existed stays layer-free (the
 // UI lays it out by kind), since lanes for only the new nodes would be misleading.
 export function mergeExpansion(graph: Diagram, extra: Diagram, changedPaths: Set<string>): Diagram {
-  const { layers } = graph;
+  const { layers, groups: oldGroups, ...rest } = graph;
   const layered = layers !== undefined;
   const ids = new Set(graph.nodes.map((n) => n.id));
   const nodes = [...graph.nodes];
@@ -133,15 +131,14 @@ export function mergeExpansion(graph: Diagram, extra: Diagram, changedPaths: Set
     nodes.push({ ...(layered ? n : unlayered), changed: n.files.some((f) => changedPaths.has(f)) });
   }
   const edges = mergeEdges(graph.edges, extra.edges, ids);
-  const version = graph.version === undefined ? {} : { version: graph.version };
-  if (layers === undefined) return { ...version, nodes, edges };
+  if (layers === undefined) return { ...rest, nodes, edges };
   // A new group keeps its parent only if that group is on the merged map, in the same layer.
-  const groups = union(graph.groups ?? [], extra.groups);
+  const groups = union(oldGroups ?? [], extra.groups);
   const layerOf = new Map(groups.map((g) => [g.id, g.layer]));
   const fixed = groups.map(({ parent, ...g }) =>
     parent !== undefined && layerOf.get(parent) === g.layer ? { ...g, parent } : g,
   );
-  return { ...version, layers: union(layers, extra.layers), groups: fixed, nodes, edges };
+  return { ...rest, layers: union(layers, extra.layers), groups: fixed, nodes, edges };
 }
 
 // `old` plus the edges of `more` that join two of `ids`, not a node to itself, once per from/to pair.

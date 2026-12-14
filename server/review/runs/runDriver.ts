@@ -10,7 +10,7 @@ import type {
 import type { GitHub } from '../../github/github';
 import type { Db } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
-import { runLabel, runName } from '../../sessions/runNames';
+import { agentInput, runName } from '../../sessions/runNames';
 import type { Session } from '../../sessions/session';
 import { ConfigError } from '../config';
 import type { Brief } from '../plan';
@@ -213,7 +213,7 @@ export class RunDriver {
       // Nothing to review against (Domain without domain rules): record it instead of a false pass.
       this.update(`rules_sent = ?`, JSON.stringify(sentRules(b.rules)));
       const { missing } = b.rules;
-      if (missing !== null && missing !== '') {
+      if (missing !== null) {
         this.update(
           `status = 'done', summary = ?, finished_at = ?`,
           missing,
@@ -250,10 +250,9 @@ export class RunDriver {
     const { deps, session, signal } = this;
     if (signal.aborted) return undefined;
     const handle = deps.runner.start(spec, {
+      ...agentInput(session, prompt),
       cwd,
-      prompt,
       name: runName(session, name),
-      labels: { pr: runLabel(session) },
       ...(diff && { diff }),
     });
     const cancel = () => {
@@ -294,7 +293,7 @@ const addUsage = (prior: Usage, u: Usage): Usage => ({
 
 // The user's own re-run text is trusted, so it goes after the untrusted fence, not inside it.
 function withExtraInstructions(prompt: string, extra: string | null): string {
-  return extra === null || extra === ''
+  return extra === null
     ? prompt
     : `${prompt}\n\n## Extra instructions from the user running this review (trusted)\n\n${extra}`;
 }

@@ -16,7 +16,7 @@ import {
   getSessionDiagram,
   saveDiagramLayout,
 } from '../diagram/sessionDiagram';
-import { runLabel } from '../sessions/runNames';
+import { agentInput } from '../sessions/runNames';
 import {
   idParam,
   nodeParams,
@@ -153,7 +153,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
           return await reply.code(404).send({ error: 'No such diagram node' });
 
         await streamAgentReply(reply, async (onStatus) => {
-          const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+          const input = agentInput(session, prompt);
           const { answer } = await runOnce(runner, nodeChatSpec(), input, { signal, onStatus });
           saveExchange(db, session, nodeId, { question: message, answer }, now());
           return { answer };

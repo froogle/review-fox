@@ -21,7 +21,7 @@ import { getReviewThreads, reviewThreadList } from '../github/reviewThreads';
 import { EMPTY_CONFIG, largePrOptions } from '../review/config';
 import { getDiffSize } from '../review/largePr';
 import { reviewPlan } from '../review/plan';
-import { runLabel } from '../sessions/runNames';
+import { agentInput } from '../sessions/runNames';
 import { sessionRange } from '../sessions/session';
 import {
   idParam,
@@ -215,7 +215,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
 
       const prompt = await buildExplainPrompt({ db, exec, github }, session, sel, content);
       await streamAgentReply(reply, async (onStatus) => {
-        const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+        const input = agentInput(session, prompt);
         const out = await runOnce(runner, explainSpec(), input, { signal, onStatus });
         const answer = {
           ...out,

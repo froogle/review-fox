@@ -20,7 +20,7 @@ import {
   type ReviewEvent,
 } from '../drafts/posting';
 import { GhPostError } from '../github/github';
-import { runLabel } from '../sessions/runNames';
+import { agentInput } from '../sessions/runNames';
 import {
   idParam,
   prOnly,
@@ -80,7 +80,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
       const prompt = buildConsolidationPrompt(drafts, req.body?.polishMine ?? false, author);
-      const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+      const input = agentInput(session, prompt);
       let result;
       try {
         result = await runOnce(runner, consolidationSpec(), input, {

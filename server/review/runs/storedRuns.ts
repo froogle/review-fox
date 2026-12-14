@@ -3,7 +3,7 @@ import type { Db } from '../../infra/db';
 import { readStoredJson } from '../../infra/json';
 import { FOLLOW_UP } from '../followUp';
 import type { Finding, ReviewResult } from '../reviewers';
-import type { ReviewerRules } from '../rules';
+import { dirOf, type ReviewerRules } from '../rules';
 
 // Agent runs as stored in agent_runs, findings and transcript_entries, read back as the API and
 // SSE send them. AgentRuns (agentRuns.ts) writes them.
@@ -57,14 +57,12 @@ export interface SentRule {
   skipped?: true;
 }
 
-const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
-
 export function sentRules({ rules, skipped }: ReviewerRules): SentRule[] {
   return [
     ...rules.map((r) => ({
       name: r.name,
       source: r.source,
-      ...(r.scope !== undefined && r.scope !== '' && { scope: r.scope }),
+      ...(r.scope !== undefined && { scope: r.scope }),
       ...(r.truncated === true && { truncated: true as const }),
     })),
     ...skipped.map((name) => ({

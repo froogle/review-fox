@@ -73,17 +73,11 @@ async function measure(range: DiffRange, opts: LargePrOptions) {
   return { size, files, excludedFiles };
 }
 
-export async function getDiffSize(
-  range: DiffRange,
-  opts: LargePrOptions = DEFAULT_LARGE_PR,
-): Promise<DiffSize> {
+export async function getDiffSize(range: DiffRange, opts: LargePrOptions): Promise<DiffSize> {
   return (await measure(range, opts)).size;
 }
 
-export async function reviewDiff(
-  range: DiffRange,
-  opts: LargePrOptions = DEFAULT_LARGE_PR,
-): Promise<ReviewDiff> {
+export async function reviewDiff(range: DiffRange, opts: LargePrOptions): Promise<ReviewDiff> {
   const { size, files, excludedFiles } = await measure(range, opts);
   if (size.large) return { size, files, diff: null };
 
@@ -108,7 +102,7 @@ const LETTER: Record<ChangedFile['status'], string> = {
 
 // A changed file's line in the "Changed files" list: status, path, lines added/removed.
 export function changedFileEntry(f: ChangedFile): string {
-  const name = f.oldPath === null || f.oldPath === '' ? f.path : `${f.oldPath} -> ${f.path}`;
+  const name = f.oldPath === null ? f.path : `${f.oldPath} -> ${f.path}`;
   const counts = f.binary ? 'binary' : `+${f.additions} -${f.deletions}`;
   return `${LETTER[f.status]}\t${name}\t${counts}`;
 }

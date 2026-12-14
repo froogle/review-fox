@@ -604,6 +604,7 @@ describe('Cartographer', () => {
 
   it('keeps a map stored before layers existed layer-free when expanding it, so it still renders by kind', () => {
     const legacy = {
+      groups: [{ id: 'old', label: 'Old', layer: 'web' }],
       nodes: [{ id: 'a', label: 'A', kind: 'ui' as const, files: [], changed: false }],
       edges: [],
     };

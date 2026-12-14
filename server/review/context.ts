@@ -129,11 +129,11 @@ export function renderRules({ rules: list, missing, skipped }: ReviewerRules): s
           "The project's linter, formatter and compiler configs are included. Never flag anything they explicitly allow or turn off.",
         ]
       : []),
-    ...(missing === null || missing === '' ? [] : [missing]),
+    ...(missing === null ? [] : [missing]),
     ...(truncated.length > 0 ? [`Truncated to fit the prompt: ${truncated.join(', ')}.`] : []),
     ...(skipped.length > 0 ? [`Left out to fit the prompt: ${skipped.join(', ')}.`] : []),
     ...list.map((r) =>
-      r.scope === undefined || r.scope === ''
+      r.scope === undefined
         ? `<rule name="${r.name}" source="${r.source}">\n${r.content.trimEnd()}\n</rule>`
         : `<rule name="${r.name}" source="${r.source}" scope="${r.scope}">\nApplies only to files under \`${r.scope}\`.\n\n${r.content.trimEnd()}\n</rule>`,
     ),
