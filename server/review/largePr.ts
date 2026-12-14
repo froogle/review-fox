@@ -1,6 +1,6 @@
 import { matchesGlob } from 'node:path';
 
-import { type ChangedFile, type DiffRange, listChangedFiles } from '../diff';
+import { type ChangedFile, type DiffRange, listChangedFiles } from '../git/diff';
 
 // Large-PR handling (spec §6.5). #10 passes these from .pr-review/config.json.
 export interface LargePrOptions {

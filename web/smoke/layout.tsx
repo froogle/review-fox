@@ -1,9 +1,9 @@
-// Harness page for scripts/smokeLayout.mjs: the real session view on a made-up PR, with `fetch`
+// Harness page for scripts/smoke/layout.mjs: the real session view on a made-up PR, with `fetch`
 // and the event stream stubbed, so a headless browser can measure its layout. The query sets the
 // text size (`scale`) and the saved panel widths (`rail`, `drafts`). `window.smokeLayout()` uses
 // the page and returns what is wrong with its layout (measureLayout.ts).
-import '../styles.css';
-import '../themes.css';
+import '../styles/index.css';
+import '../styles/themes.css';
 
 import { createRoot } from 'react-dom/client';
 
@@ -18,8 +18,8 @@ import type {
   SessionConfig,
   SessionDiagram,
 } from '../api';
-import { SessionView } from '../SessionView';
-import { SettingsButton, useSettings } from '../Settings';
+import { SessionView } from '../session/SessionView';
+import { SettingsButton, useSettings } from '../settings/Settings';
 import { type Expected, layoutProblems, press, waitForSession } from './measureLayout';
 
 const query = new URLSearchParams(location.search);

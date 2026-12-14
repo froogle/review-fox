@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { consolidationSpec } from '../consolidation';
-import { explainSpec } from '../explain';
-import { isJsonObject, parseJson, parseJsonObject } from '../json';
-import { nodeChatSpec } from '../nodeChat';
-import { baseMapSpec } from '../review/architectureMap';
-import { CARTOGRAPHER, cartographerSpec } from '../review/cartographer';
+import { explainSpec } from '../ask/explain';
+import { nodeChatSpec } from '../ask/nodeChat';
+import { baseMapSpec } from '../diagram/architectureMap';
+import { CARTOGRAPHER, cartographerSpec } from '../diagram/cartographer';
+import { expandSpec } from '../diagram/expand';
+import { consolidationSpec } from '../drafts/consolidation';
+import { isJsonObject, parseJson, parseJsonObject } from '../infra/json';
 import { applyAgentConfig } from '../review/config';
-import { expandSpec } from '../review/expand';
 import { FOLLOW_UP, followUpSpec } from '../review/followUp';
 import { matchSpec } from '../review/matching';
 import { REVIEWERS, reviewerSpec } from '../review/reviewers';

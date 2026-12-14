@@ -2,7 +2,7 @@
 
 review-fox: a local web app for reviewing PRs with Claude agents. Node.js server in `server/`
 (Fastify, SQLite, run from source with `tsx`), React UI in `web/` (Vite), pure code both use in
-`shared/`. Domain terms: `GLOSSARY.md`.
+`shared/`. Inside `server/` and `web/` there is one folder per feature. Domain terms: `GLOSSARY.md`.
 
 ## Done means green
 
@@ -27,10 +27,10 @@ refused post), use a browser check: `docs/engineering/STYLING.md`, "Browser chec
 ## Gotchas no config tells you
 
 - Read inject responses as `res.json<T>()` with the server's own type; parse outside JSON to
-  `unknown` and narrow (`server/json.ts`); JSON the app wrote itself goes through `readStoredJson`.
+  `unknown` and narrow (`server/infra/json.ts`); JSON the app wrote itself goes through `readStoredJson`.
 - External commands go through the injected `Exec`; `process.env` is read only in
   `server/main.ts`; time comes from `now`.
-- New migrations are appended to `server/db.ts`; shipped ones are immutable.
+- New migrations are appended to `server/infra/db.ts`; shipped ones are immutable.
 - `typescript` is the TypeScript 6 API for tooling; `tsc` is TypeScript 7 (`typescript7`).
 - A rule that fails is fixed in the code. A suppression needs a rule name, one line or one
   declaration of scope, and `-- reason`; new dependencies need the justification in

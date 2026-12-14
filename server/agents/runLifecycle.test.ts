@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { isObjectOf, isString } from '../json';
+import { isObjectOf, isString } from '../infra/json';
 import { outputReader } from './agentOutput';
 import { createRunner, type Run } from './runLifecycle';
 import type { AgentEvent, AgentSpec } from './runner';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Exec } from '../exec';
+import type { Exec } from '../infra/exec';
 import { clearStale } from './hcTerminal';
 
 // An Exec whose `hc get` prints `get`; every call is recorded.

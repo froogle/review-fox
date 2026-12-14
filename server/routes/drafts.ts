@@ -1,6 +1,5 @@
 import type { FastifyInstance } from 'fastify';
 
-import { listChangedFiles } from '../diff';
 import {
   addDraft,
   deleteDraft,
@@ -13,9 +12,10 @@ import {
   listDrafts,
   setDraftState,
   updateDraftBody,
-} from '../drafts';
-import type { Session } from '../session';
-import { getSession, hasSession } from '../sessions';
+} from '../drafts/drafts';
+import { listChangedFiles } from '../git/diff';
+import type { Session } from '../sessions/session';
+import { getSession, hasSession } from '../sessions/sessionStore';
 import { idParam, type RouteContext, sessionRange } from './context';
 
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)

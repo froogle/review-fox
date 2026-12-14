@@ -2,8 +2,8 @@ import { Ajv, type ErrorObject } from 'ajv';
 
 import { errorMessage } from '../../shared/errors';
 import type { AgentSpec } from '../agents/runner';
-import type { Exec } from '../exec';
-import { parseJson } from '../json';
+import type { Exec } from '../infra/exec';
+import { parseJson } from '../infra/json';
 import { DEFAULT_LARGE_PR, type LargePrOptions } from './largePr';
 
 // Per-repo `.pr-review/config.json` (spec §5, §6.2, §6.5, §6.6, §6.7). Always read from the

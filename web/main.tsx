@@ -1,5 +1,5 @@
-import './styles.css';
-import './themes.css'; // after styles.css: theme blocks override its :root
+import './styles/index.css';
+import './styles/themes.css'; // after index.css: theme blocks override its :root
 
 import { createRoot } from 'react-dom/client';
 

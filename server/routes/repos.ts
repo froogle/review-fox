@@ -1,15 +1,15 @@
 import type { FastifyInstance } from 'fastify';
 
-import { findRepo, type PrFilters } from '../github';
-import { listRepos, openRepo } from '../repos';
+import { findRepo, type PrFilters } from '../github/github';
+import { listRepos, openRepo } from '../settings/repos';
 import {
   getSettings,
   type Settings,
   SettingsError,
   type SettingsResponse,
   updateSettings,
-} from '../settings';
-import { readVersion } from '../version';
+} from '../settings/settings';
+import { readVersion } from '../update/version';
 import type { RouteContext } from './context';
 
 // Settings, the repos under the scan roots, and a repo's open PRs: everything before a session.

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 
 import type { SpawnAgent } from '../agents/spawn';
-import { isJsonObject, type JsonObject, parseJsonObject } from '../json';
+import { isJsonObject, type JsonObject, parseJsonObject } from '../infra/json';
 
 const FIXTURES = new URL('../../test/fixtures/claude/', import.meta.url);
 

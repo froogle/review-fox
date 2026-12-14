@@ -1,6 +1,6 @@
 import { errorCode, errorMessage } from '../../shared/errors';
-import type { Exec } from '../exec';
-import { isJsonObject, type JsonObject, parseJsonObject, stringOrEmpty } from '../json';
+import type { Exec } from '../infra/exec';
+import { isJsonObject, type JsonObject, parseJsonObject, stringOrEmpty } from '../infra/json';
 
 // Which AgentRunner backend main.ts builds (spec §6.8, ADR 0002). REVIEW_FOX_RUNNER=cli|hc decides;
 // unset, it is hc when `hc` is on PATH, its server answers and its terminals can start claude, else

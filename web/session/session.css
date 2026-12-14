@@ -1,0 +1,269 @@
+/* Changed-files list: path rows in monospace */
+ul.file-rows > li > button {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+ul.file-rows > li > button small:first-child {
+  width: 5.5em;
+  flex: none;
+}
+ul.file-rows > li > button small:last-child {
+  margin-left: auto;
+}
+
+/* ---------- Session shell (SPEC §4) ----------
+   Full viewport: header, optional new-commits banner, then three columns: the rail (agents,
+   changed files), the main area (the diagram; a node or file opens .code-pane sliding in from
+   the right, resizable by its left edge) and the drafts panel (queue + a footer for posting),
+   which can be hidden. The diagram canvas is the page; the chrome around it stays flat. */
+.session {
+  --rail-w: 272px;
+  --drafts-w: 340px;
+  --margin-w: 340px; /* the full-screen code view's draft margin */
+  /* The widths drawn (#5): --rail-w / --drafts-w capped so the main area keeps its 480px, but never
+     under a panel's own minimum (200 and 260). Keep the three in step with MIN_MAIN, MIN_RAIL and
+     MIN_DRAFTS in sessionPanels.tsx. A closed panel leaves 20px. */
+  --main-min: 480px;
+  --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min) - 20px));
+  --drafts-fit: min(var(--drafts-w), max(260px, 100vw - var(--main-min) - 20px));
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr); /* never wider than the window, whatever is inside */
+  background: var(--bg);
+}
+/* Both open: the rail gets first call on the space. */
+.session.rail-open.drafts-open {
+  --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min) - 260px));
+  --drafts-fit: min(var(--drafts-w), max(260px, 100vw - var(--main-min) - var(--rail-fit)));
+}
+.session-header {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.session-header h1 {
+  margin: 0;
+  font-size: var(--fs-md);
+  flex: 0 1 auto;
+  min-width: 12em;
+}
+.session-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex: none;
+  border-radius: var(--radius);
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-weight: 600;
+}
+.session-meta {
+  flex: 0 1000 auto;
+  min-width: 0;
+} /* gives way before the title */
+.session-worktree {
+  color: var(--text-faint);
+}
+.session-header .badge {
+  flex: none;
+}
+.session-header > button {
+  flex: none;
+}
+.session-header > button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+/* New-commits banner: a full-width strip under the header */
+.session > [role="status"] {
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: var(--sp-2) var(--sp-4);
+}
+
+.session-body {
+  grid-row: -2; /* always the 1fr row, whether or not the banner rows render */
+  position: relative; /* the agent drawer is placed against this */
+  display: grid;
+  grid-template-columns: minmax(var(--main-min), 1fr);
+  min-height: 0;
+}
+/* Each side panel is open or closed (#38; the code view starts with both closed). Their widths
+   come from the resize handles (inline --rail-w / --drafts-w on .session), capped to fit. */
+.session.rail-open .session-body {
+  grid-template-columns: var(--rail-fit) minmax(var(--main-min), 1fr);
+}
+.session.drafts-open .session-body {
+  grid-template-columns: minmax(var(--main-min), 1fr) var(--drafts-fit);
+}
+.session.rail-open.drafts-open .session-body {
+  grid-template-columns: var(--rail-fit) minmax(var(--main-min), 1fr) var(--drafts-fit);
+}
+.session-body > .rail-resize {
+  left: calc(var(--rail-fit) - 4px);
+  z-index: 21;
+} /* above the agent drawer's edge */
+.session-body > .drafts-resize {
+  grid-column: -2; /* placed against the drafts column, which may be scrolled off to the right */
+  left: -4px;
+  z-index: 21;
+}
+/* Too narrow for the panels' minimums (200 + 480 + 260): the area under the header scrolls. */
+@media (width < 940px) {
+  .session-body {
+    overflow: auto hidden;
+  }
+  .session-body .code-pane {
+    animation: none; /* sliding in from the right would flash a scrollbar */
+  }
+}
+/* Header panel toggles: icon buttons (the Drafts toggle has its label beside the icon). */
+.session-header > .panel-toggle {
+  padding: var(--sp-1);
+  line-height: 0;
+}
+.session-header > button > svg:not(:only-child) {
+  margin-right: var(--sp-1);
+  vertical-align: -3px;
+}
+/* A closed panel leaves a slim tab on its edge of the main area that opens it again. */
+.panel-tab {
+  position: absolute;
+  top: 50%;
+  z-index: 15;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 56px;
+  padding: 0;
+  transform: translateY(-50%);
+  color: var(--text-muted);
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+}
+.panel-tab:hover {
+  color: var(--accent-strong);
+  border-color: var(--accent);
+}
+.panel-tab-left {
+  left: 0;
+  border-left: 0;
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.panel-tab-right {
+  grid-column-start: -1; /* in the gutter after the last column, even when that is scrolled off */
+  left: 0;
+  border-right: 0;
+  border-radius: var(--radius) 0 0 var(--radius);
+}
+/* The tab gets a gutter of its own, so it doesn't sit over Monaco's overview ruler / scrollbar. */
+.session:not(.rail-open) .session-body {
+  padding-left: 20px;
+}
+.session:not(.drafts-open) .session-body {
+  padding-right: 20px;
+}
+
+/* Rail and drafts panel share one rhythm: --sp-3 padding, --sp-4 between sections. */
+.session-rail,
+.session-drafts-body,
+.session-drafts-footer {
+  padding: var(--sp-3);
+}
+.session-rail {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+  overflow: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border);
+}
+.session-rail h2,
+.session-drafts h2 {
+  margin: 0 0 var(--sp-2);
+}
+.session-rail ul.rows {
+  margin: 0;
+}
+
+ul.file-rows > li > button .truncate {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-main {
+  position: relative;
+  padding: 0;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  container: session-main / inline-size;
+}
+.session .diagram {
+  flex: 1;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.session-drafts {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+}
+.session-drafts-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.session-drafts-body > .panel {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* Posting gets its own footer, always visible below the scrolling queue. */
+.session-drafts-footer {
+  flex: none;
+  max-height: 60%;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  background: var(--surface-raised);
+}
+.session-drafts-footer form {
+  margin: 0;
+}
+
+@media (max-width: 1280px) {
+  .session {
+    --rail-w: 240px;
+    --drafts-w: 300px;
+    --margin-w: 300px;
+  }
+}
+
+/* Session header: the PR title links to the PR on GitHub. */
+.session-title-link {
+  color: inherit;
+  text-decoration: none;
+}
+.session-title-link:hover,
+.session-title-link:focus-visible {
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

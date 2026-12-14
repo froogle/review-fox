@@ -1,15 +1,15 @@
 import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../shared/errors';
-import { fuzzyMatch } from '../shared/fuzzy';
 import { getJson, postJson, type Repo, type Session } from './api';
-import { RepoStart } from './RepoStart';
-import { SessionCard } from './SessionCard';
-import { RecreateWorkspace } from './SessionCreation';
-import { SessionView } from './SessionView';
-import { RepoFolders, type Settings, SettingsButton, useSettings } from './Settings';
-import { Spinner } from './Spinner';
-import { UpdateBanner } from './UpdateBanner';
+import { RecreateWorkspace } from './home/RecreateWorkspace';
+import { RepoList } from './home/RepoList';
+import { RepoStart } from './home/RepoStart';
+import { ScanFolders } from './home/ScanFolders';
+import { SessionCard } from './home/SessionCard';
+import { SessionView } from './session/SessionView';
+import { SettingsButton, useSettings } from './settings/Settings';
+import { UpdateBanner } from './update/UpdateBanner';
 
 export function App(): JSX.Element {
   const [repos, setRepos] = useState<Repo[] | null>(null);
@@ -198,88 +198,4 @@ export function App(): JSX.Element {
       </>
     );
   }
-}
-
-// Which folders the list was scanned from; Change opens the Settings folder form in place.
-function ScanFolders({
-  settings,
-  onSaved,
-  onRepos,
-  refreshing,
-  onRefresh,
-}: {
-  settings: Settings;
-  onSaved: (s: Settings) => void;
-  onRepos: (repos: Repo[]) => void;
-  refreshing: boolean;
-  onRefresh: () => void;
-}) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <p className="scan-folders">
-        <span>
-          {settings.roots.length === 0
-            ? 'No repo folders set'
-            : `Scanning ${settings.roots.join(', ')} · depth ${settings.scanDepth}`}
-        </span>
-        {' · '}
-        <button className="btn-subtle" aria-expanded={open} onClick={() => setOpen(!open)}>
-          Change
-        </button>
-        {settings.roots.length > 0 && (
-          <>
-            {' · '}
-            {/* aria-disabled, not disabled: a disabled button would drop keyboard focus. */}
-            <button
-              className="btn-subtle"
-              aria-disabled={refreshing}
-              onClick={() => !refreshing && onRefresh()}
-            >
-              {refreshing && (
-                <>
-                  <Spinner />{' '}
-                </>
-              )}
-              Refresh
-            </button>
-          </>
-        )}
-      </p>
-      {open && <RepoFolders settings={settings} onSaved={onSaved} onRepos={onRepos} />}
-    </>
-  );
-}
-
-// The scanned repos under a filter box. The filter lives here, so leaving the picker resets it.
-function RepoList({ repos, onOpen }: { repos: Repo[]; onOpen: (repo: Repo) => void }) {
-  const [filter, setFilter] = useState('');
-  const shown = repos.filter((repo) => fuzzyMatch(filter, repo.name));
-  return (
-    <>
-      <input
-        type="search"
-        aria-label="Filter repos"
-        placeholder="Filter by name"
-        className="repo-filter"
-        value={filter}
-        onChange={(e) => setFilter(e.target.value)}
-      />
-      {shown.length === 0 ? (
-        <p role="status" className="empty-state">
-          No repos match '{filter}'
-        </p>
-      ) : (
-        <ul aria-label="Repos" className="rows card-grid repos">
-          {shown.map((repo) => (
-            <li key={repo.path}>
-              <button onClick={() => onOpen(repo)}>
-                <strong>{repo.name}</strong> <small className="mono">{repo.path}</small>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </>
-  );
 }

@@ -2,12 +2,12 @@ import { matchesGlob } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import type { PromptDiff } from '../agents/runner';
-import type { Db } from '../db';
-import { type Draft, listPrHistory } from '../drafts';
-import type { Exec } from '../exec';
-import { findRepo, type GitHub } from '../github';
-import { getReviewThreads, type ReviewThread, syncReviewThreads } from '../reviewThreads';
-import { reviewSubject, type Session } from '../session';
+import { type Draft, listPrHistory } from '../drafts/drafts';
+import { findRepo, type GitHub } from '../github/github';
+import { getReviewThreads, type ReviewThread, syncReviewThreads } from '../github/reviewThreads';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import { reviewSubject, type Session } from '../sessions/session';
 import { largePrOptions, type RepoConfig } from './config';
 import {
   changedFileEntry,

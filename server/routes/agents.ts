@@ -2,13 +2,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 
 import { errorMessage } from '../../shared/errors';
 import { terminalName } from '../agents/hcTerminal';
-import { ActiveRunError } from '../review/agentRuns';
 import { ConfigError } from '../review/config';
 import { type PromptView, type ReviewPlan, reviewPlan } from '../review/plan';
 import { overriddenAgents, OverrideError } from '../review/promptOverrides';
-import { runName } from '../review/runNames';
-import type { SessionEvent } from '../review/storedRuns';
-import { getSession, hasSession } from '../sessions';
+import { ActiveRunError } from '../review/runs/agentRuns';
+import type { SessionEvent } from '../review/runs/storedRuns';
+import { runName } from '../sessions/runNames';
+import { getSession, hasSession } from '../sessions/sessionStore';
 import { idParam, openSession, type RouteContext } from './context';
 
 // GET /api/sessions/:id/config.

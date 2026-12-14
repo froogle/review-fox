@@ -1,8 +1,8 @@
 import { outputReader } from '../agents/agentOutput';
 import type { AgentSpec } from '../agents/runner';
-import { isArrayOf, isObjectOf, isOneOf, isString } from '../json';
-import type { ReviewComment } from '../reviewThreads';
-import { reviewSubject, type Session } from '../session';
+import type { ReviewComment } from '../github/reviewThreads';
+import { isArrayOf, isObjectOf, isOneOf, isString } from '../infra/json';
+import { reviewSubject, type Session } from '../sessions/session';
 import { renderRules, type ReviewContext, span } from './context';
 import { renderReviewDiff } from './largePr';
 import type { Pushback } from './pushback';

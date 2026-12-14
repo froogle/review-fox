@@ -2,9 +2,12 @@ import type { FastifyInstance } from 'fastify';
 
 import { OWN_PR_REFUSED } from '../../shared/review';
 import { AgentRunError, runOnce } from '../agents/runOnce';
-import { applyConsolidation, buildConsolidationPrompt, consolidationSpec } from '../consolidation';
-import { type Draft, listDrafts } from '../drafts';
-import { GhPostError } from '../github';
+import {
+  applyConsolidation,
+  buildConsolidationPrompt,
+  consolidationSpec,
+} from '../drafts/consolidation';
+import { type Draft, listDrafts } from '../drafts/drafts';
 import {
   buildPreviewFromDrafts,
   DraftsChanged,
@@ -16,9 +19,10 @@ import {
   renderPreview,
   REVIEW_EVENTS,
   type ReviewEvent,
-} from '../posting';
-import { runLabel } from '../review/runNames';
-import { getSession, hasSession } from '../sessions';
+} from '../drafts/posting';
+import { GhPostError } from '../github/github';
+import { runLabel } from '../sessions/runNames';
+import { getSession, hasSession } from '../sessions/sessionStore';
 import { idParam, openSession, prOnly, requestSignal, type RouteContext } from './context';
 
 // Posting (spec §10): the preview is only a proposal; nothing reaches GitHub until the user

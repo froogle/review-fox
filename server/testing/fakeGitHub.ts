@@ -12,7 +12,7 @@ import {
   type Release,
   type RepoRow,
   type ReviewPayload,
-} from '../github';
+} from '../github/github';
 
 // An in-memory GitHub for tests: PRs, issues and review threads are plain fixture objects,
 // posted reviews are recorded with the ids they got, and `calls` lists every operation asked for

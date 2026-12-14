@@ -1,5 +1,5 @@
-import type { Exec } from '../exec';
-import { isJsonObject, type JsonObject, parseJsonObject } from '../json';
+import type { Exec } from '../infra/exec';
+import { isJsonObject, type JsonObject, parseJsonObject } from '../infra/json';
 import type { AgentInput } from './runner';
 
 // hc terminals as review-fox uses them: names, labels and status in hc's JSON, ending a left

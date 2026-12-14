@@ -1,0 +1,584 @@
+/* ---------- System diagram (Cartographer, SPEC §7) ----------
+   <section class="canvas diagram"> holds the progress/empty/error message or the React Flow
+   canvas. Nodes are .card.diagram-node; .changed nodes get the accent ring and glow. Edges
+   that don't touch a changed node have class .secondary and are dashed. */
+.diagram {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 60vh;
+  min-height: 420px;
+  margin: var(--sp-4) 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.diagram-message {
+  max-width: 520px;
+  margin: var(--sp-6) auto;
+}
+.diagram-flow {
+  width: 100%;
+  height: 100%;
+}
+/* The canvas under the header band; toasts float at its bottom. */
+.diagram-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+/* Expand (+) sits on the card's bottom edge (the left/right handles are the ports); shown on
+   hover/focus, and always while that node is expanding. */
+.diagram-expand {
+  position: absolute;
+  bottom: -11px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  line-height: 1;
+  color: var(--text-muted);
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  opacity: 0;
+  z-index: 1;
+}
+.react-flow__node:hover .diagram-expand,
+.diagram-expand:focus-visible,
+.diagram-expand:has(.spinner),
+.react-flow__node:hover .diagram-chat,
+.diagram-chat:focus-visible {
+  opacity: 1;
+}
+/* Node chat (#42): the 💬 beside the "+", styled like it */
+.diagram-chat {
+  position: absolute;
+  bottom: -11px;
+  left: calc(50% + 28px);
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  opacity: 0;
+  z-index: 1;
+}
+.diagram-expand:has(.spinner) {
+  color: var(--status-working);
+}
+/* A node with a chat thread (#45): its 💬 stays visible, with an accent dot */
+.diagram-chat.has-chat {
+  opacity: 1;
+}
+.diagram-chat-dot {
+  --c: var(--accent);
+  position: absolute;
+  top: -2px;
+  right: -2px;
+}
+/* Expansion progress / failure, floating over the canvas */
+.diagram-toast {
+  position: absolute;
+  left: 50%;
+  bottom: var(--sp-4);
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  max-width: calc(100% - 2 * var(--sp-4));
+  background: color-mix(in srgb, currentColor 10%, var(--surface-raised));
+}
+.diagram .react-flow__controls {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.diagram .react-flow__controls-button {
+  width: 26px;
+  height: 26px;
+  padding: 5px;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-raised);
+  color: var(--text-muted);
+}
+.diagram .react-flow__controls-button + .react-flow__controls-button {
+  border-top: 1px solid var(--border);
+}
+.diagram .react-flow__controls-button svg {
+  fill: currentColor;
+  max-width: 12px;
+  max-height: 12px;
+}
+/* The header band above the canvas (#42): a stale-map notice on the left, Reset layout +
+   Regenerate map on the right. Its own row, so the lane labels at the canvas top stay clear. */
+.diagram-bar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.diagram-bar:not(:has(.diagram-stale, .diagram-actions > *)) {
+  display: none;
+}
+.diagram-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  margin-left: auto;
+}
+.diagram-bar button {
+  white-space: nowrap;
+}
+.regenerate-map {
+  text-align: right;
+}
+.diagram .react-flow {
+  --xy-edge-stroke: var(--connector);
+  --xy-edge-stroke-width: 1.25;
+  --xy-handle-background-color: var(--surface-raised);
+  --xy-background-color: var(--bg);
+  --xy-background-pattern-color: var(--grid-dot);
+}
+.diagram-node {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+.diagram-node.changed {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 0 16px 2px var(--accent-bg);
+}
+.diagram-node.changed .card-icon {
+  --c: var(--accent);
+}
+.diagram-changed {
+  color: var(--accent-strong);
+}
+/* Review findings on a node (#22, web/diagram/FindingBadges.tsx): the worst severity's sev-* class
+   replaces the accent ring (the "· changed" sublabel stays); count badges sit on the top edge
+   and open a popover listing the findings. */
+.diagram-node {
+  position: relative;
+}
+.diagram-node.has-findings {
+  border-color: var(--c);
+  box-shadow:
+    0 0 0 1px var(--c),
+    0 0 16px 2px color-mix(in srgb, var(--c) 30%, transparent);
+}
+.diagram-node.has-findings .card-icon {
+  --c: inherit;
+}
+.finding-badges {
+  position: absolute;
+  top: -10px;
+  right: var(--sp-2);
+}
+.finding-badges-button {
+  display: flex;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* Opaque so the card border doesn't show through. */
+.finding-badges-button .badge {
+  background: color-mix(in srgb, var(--c) 18%, var(--surface-raised));
+  line-height: 16px;
+}
+ul.finding-popover {
+  width: 340px;
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+  cursor: default;
+}
+.finding-popover > li {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+.finding-popover-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+}
+.finding-popover-body strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.finding-popover-body .mono {
+  font-size: var(--fs-xs);
+}
+/* Beats the labelled-list rule that stretches a row's button across the row. */
+ul.finding-popover > li > button {
+  flex: none;
+  width: auto;
+  padding: 2px var(--sp-2);
+  font-size: var(--fs-xs);
+}
+ul.diagram-legend {
+  display: flex;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: var(--sp-1) var(--sp-3);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+}
+ul.diagram-legend > li + li {
+  border-top: 0;
+}
+.diagram-legend > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.diagram-legend .diagram-changed {
+  --c: var(--accent);
+  color: var(--text-muted);
+}
+.diagram .react-flow__handle {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid var(--connector);
+  border-radius: 50%;
+}
+.diagram .react-flow__edge.secondary .react-flow__edge-path {
+  stroke-dasharray: 5 4;
+}
+.diagram .react-flow__edge-text {
+  fill: var(--text-muted);
+  font-size: var(--fs-xs);
+}
+.diagram .react-flow__edge-textbg {
+  fill: var(--bg);
+}
+/* Lanes and groups (#23): React Flow nodes behind the cards, so they pan and zoom with the map.
+   A lane is a full-height column with a dashed separator on its left (all but the first), an
+   alternating faint tint and its label at the top; a group is a dashed rounded box around its
+   cards with its label in the top-left corner. Labels are sized for the zoomed-out map. */
+.diagram-lane {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.diagram-lane.separated {
+  border-left: 2px dashed var(--border-strong);
+}
+.react-flow__node-lane:nth-child(even) .diagram-lane {
+  background: color-mix(in srgb, var(--surface) 45%, transparent);
+}
+.diagram-lane-label {
+  display: block;
+  padding: var(--sp-3) var(--sp-4);
+  font-size: var(--fs-lg);
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diagram-group {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface-raised) 35%, transparent);
+  pointer-events: none;
+}
+.diagram-group-label {
+  display: block;
+  padding: 6px var(--sp-3) 0;
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+/* Cards can be dragged to tidy the map; a press without a move still opens the node. */
+.react-flow__node-component.dragging .diagram-node {
+  cursor: grabbing;
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+}
+.diagram-node:hover {
+  border-color: var(--text-faint);
+}
+.diagram-node.changed:hover {
+  border-color: var(--accent-strong);
+}
+/* Reading the links (#28, web/diagram/layout/diagramEdges.ts). Edges carry arrowheads; edges inside a lane run
+   down its left gutter from hidden ports beside the card's own input port. Hovering a card (or
+   the open card) focuses it: its outgoing links in accent, incoming in violet, both thicker and
+   labelled, its neighbours stay bright and everything else fades. */
+.diagram .react-flow__handle.lane-handle {
+  opacity: 0;
+}
+.diagram .react-flow__handle.down-handle {
+  left: 33%;
+} /* matches DOWN_X (DiagramCanvas.tsx) */
+.diagram .react-flow__edge-path,
+.diagram .react-flow__node-component {
+  transition:
+    opacity 120ms,
+    stroke 120ms;
+}
+.diagram .react-flow__node-component.dimmed {
+  opacity: 0.35;
+}
+.diagram .react-flow__edge.dimmed {
+  opacity: 0.15;
+}
+.diagram .react-flow__edge.focus-out .react-flow__edge-path {
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+.diagram .react-flow__edge.focus-in .react-flow__edge-path {
+  stroke: var(--off-diff);
+  stroke-width: 2;
+  stroke-dasharray: none;
+}
+.diagram .react-flow__edge.focus-out .react-flow__edge-text {
+  fill: var(--accent-strong);
+}
+.diagram .react-flow__edge.focus-in .react-flow__edge-text {
+  fill: var(--off-diff);
+}
+.diagram .react-flow__edge {
+  cursor: help;
+}
+.diagram .react-flow__edge.tipped {
+  opacity: 1;
+}
+.diagram .react-flow__edge.tipped .react-flow__edge-path {
+  stroke: var(--text-strong);
+  stroke-width: 2.5;
+}
+/* The link tooltip: label, why, and the two ends with their files. */
+.edge-tip {
+  position: absolute;
+  z-index: 6;
+  max-width: 340px;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--bg) 70%, transparent);
+  font-size: var(--fs-sm);
+  pointer-events: none;
+}
+.edge-tip-label {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+.edge-tip-why {
+  margin: var(--sp-1) 0 var(--sp-2);
+  color: var(--text);
+}
+.edge-tip-end {
+  display: flex;
+  flex-direction: column;
+}
+.edge-tip-end strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}
+.edge-tip-files {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+.edge-tip-arrow {
+  display: block;
+  color: var(--text-faint);
+  line-height: 1.2;
+}
+.edge-tip-links {
+  margin: var(--sp-2) 0 0;
+  padding: var(--sp-2) 0 0;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.edge-tip-links li + li {
+  margin-top: var(--sp-1);
+}
+.edge-tip-link {
+  display: block;
+  color: var(--text-strong);
+}
+.edge-tip-links .edge-tip-why {
+  display: block;
+  margin: 0;
+  color: var(--text-muted);
+}
+/* Level of detail (#35, web/diagram/layout/diagramLod.ts). The canvas carries the zoom as --zoom; zoomed out
+   (below ~0.7) card labels grow to stay legible, and a collapsed group's label is sized for the
+   zoom it is seen at. A collapsed group is a compact solid box (#42) with its label, member
+   count and changes; it fades in when its group collapses, and the cards fade back in. */
+.diagram-flow {
+  --zoom: 1;
+  --far: clamp(1, 0.7 / var(--zoom), 1.6);
+} /* --zoom set inline by DiagramCanvas */
+.diagram-node .card-label {
+  font-size: calc(var(--fs-sm) * var(--far));
+}
+.diagram-group-head .diagram-group-label {
+  font-size: calc(var(--fs-sm) * var(--far));
+}
+@keyframes diagram-fade {
+  from {
+    opacity: 0;
+  }
+}
+.diagram .react-flow__node-summary,
+.diagram .react-flow__node-component {
+  animation: diagram-fade 180ms ease-out;
+}
+.diagram .react-flow__node-summary.dimmed {
+  opacity: 0.35;
+}
+.diagram-summary {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: calc(var(--sp-1) * var(--far));
+  width: 100%;
+  height: 100%;
+  padding: var(--sp-3);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-raised);
+  text-align: center;
+  cursor: zoom-in;
+}
+.diagram-summary:hover {
+  border-color: var(--text-faint);
+  background: var(--surface-hover);
+}
+.diagram-summary.changed {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 1px var(--accent),
+    0 0 24px 4px var(--accent-bg);
+}
+.diagram-summary.has-findings {
+  border-color: var(--c);
+  box-shadow:
+    0 0 0 1px var(--c),
+    0 0 24px 4px color-mix(in srgb, var(--c) 30%, transparent);
+}
+.diagram-summary-label {
+  max-width: 100%;
+  font-size: calc(var(--fs-lg) * clamp(1, 0.8 / var(--zoom), 3));
+  font-weight: 650;
+  line-height: 1.15;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+/* One line: the box is compact (#42, SUMMARY_WIDTH x SUMMARY_HEIGHT in diagramLod.ts). */
+.diagram-summary-sub {
+  max-width: 100%;
+  font-size: calc(var(--fs-sm) * clamp(1, 0.6 / var(--zoom), 2.4));
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.diagram-summary.changed .diagram-summary-sub {
+  color: var(--accent-strong);
+}
+.react-flow__node-summary .finding-badges {
+  top: -12px;
+}
+/* An open group's label row: its name and a small collapse (−) button. */
+.diagram-group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding-right: var(--sp-2);
+}
+.diagram-group-head .diagram-group-label {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.diagram-group-collapse {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 6px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  color: var(--text-muted);
+  background: transparent;
+  border-color: transparent;
+  pointer-events: all;
+}
+.diagram-group-collapse:hover,
+.diagram-group-collapse:focus-visible {
+  opacity: 1;
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+
+.diagram-legend .legend-out {
+  color: var(--accent);
+}
+.diagram-legend .legend-in {
+  color: var(--off-diff);
+}
+/* A map stored before the current map contract: one-click Regenerate, left in the header band. */
+.diagram-stale {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  min-width: 0;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--status-working);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--status-working) 12%, var(--surface-raised));
+  color: var(--text-strong);
+  font-size: var(--fs-sm);
+}

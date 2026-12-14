@@ -1,8 +1,8 @@
 import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
-import type { Exec } from '../exec';
-import { isJsonObject, type JsonObject, parseJsonObject } from '../json';
+import type { Exec } from '../infra/exec';
+import { isJsonObject, type JsonObject, parseJsonObject } from '../infra/json';
 import { serialQueue } from './serialQueue';
 
 // Interactive claude asks to trust each new folder and records the answer in ~/.claude.json

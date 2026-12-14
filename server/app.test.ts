@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { buildApp } from './app';
-import type { Repo } from './repos';
+import type { Repo } from './settings/repos';
 import { testAppDir } from './testing/fixtures';
 
 let tmp: string;

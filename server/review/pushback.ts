@@ -1,14 +1,14 @@
 import { errorMessage } from '../../shared/errors';
-import type { Db } from '../db';
-import type { Draft } from '../drafts';
-import type { GitHub, RepoRow } from '../github';
+import type { Draft } from '../drafts/drafts';
+import type { GitHub, RepoRow } from '../github/github';
 import {
   getReviewThreads,
   type ReviewComment,
   type ReviewThread,
   type ReviewThreadList,
   syncReviewThreads,
-} from '../reviewThreads';
+} from '../github/reviewThreads';
+import type { Db } from '../infra/db';
 
 // Pushback (#23): someone answered one of the viewer's GitHub review threads since the viewer last
 // spoke there, and no follow-up answers that reply yet. The follow-up agent writes one per thread.

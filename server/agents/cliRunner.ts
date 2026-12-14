@@ -1,6 +1,6 @@
 import { createInterface } from 'node:readline';
 
-import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../json';
+import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
 import { allowRules, DEFAULT_TOOLS, reviewerSettings } from './reviewerPolicy';
 import { createRunner, type Run } from './runLifecycle';

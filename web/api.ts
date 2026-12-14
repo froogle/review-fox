@@ -1,20 +1,8 @@
 // Shapes returned by the server API: the server's own types, type-only so no server code
 // reaches the bundle.
 export type { TranscriptEntry } from '../server/agents/runner';
-export type { ChangedFile, FileDiff, HeadFile } from '../server/diff';
-export type { DraftView as Draft, FollowUpThread } from '../server/drafts';
-export type { ExplainAnswer, ExplainSymbol } from '../server/explain';
-export type { PrSummary } from '../server/github';
-export type { LocalBases } from '../server/localSessions';
-export type { ChatTurn } from '../server/nodeChat';
-export type {
-  PostedReview,
-  PreviewComment,
-  PreviewFollowUp,
-  ReviewEvent,
-  ReviewPreview,
-} from '../server/posting';
-export type { Repo } from '../server/repos';
+export type { ExplainAnswer, ExplainSymbol } from '../server/ask/explain';
+export type { ChatTurn } from '../server/ask/nodeChat';
 export type {
   Diagram,
   DiagramEdge,
@@ -22,20 +10,36 @@ export type {
   DiagramLayer,
   DiagramNode,
   NodeKind,
-} from '../server/review/diagram';
+} from '../server/diagram/diagram';
+export type { DiagramLayout, SessionDiagram } from '../server/diagram/sessionDiagram';
+export type { DraftView as Draft, FollowUpThread } from '../server/drafts/drafts';
+export type {
+  PostedReview,
+  PreviewComment,
+  PreviewFollowUp,
+  ReviewEvent,
+  ReviewPreview,
+} from '../server/drafts/posting';
+export type { ChangedFile, FileDiff, HeadFile } from '../server/git/diff';
+export type { PrSummary } from '../server/github/github';
+export type {
+  ReviewThread,
+  ReviewThreadList,
+  ThreadReplyResult,
+} from '../server/github/reviewThreads';
 export type { DiffSize } from '../server/review/largePr';
 export type { PromptView } from '../server/review/plan';
-export type { DiagramLayout, SessionDiagram } from '../server/review/sessionDiagram';
 export type {
   AgentRun,
   StoredFinding as Finding,
   SessionEvent,
   StoredEntry,
-} from '../server/review/storedRuns';
-export type { ReviewThread, ReviewThreadList, ThreadReplyResult } from '../server/reviewThreads';
+} from '../server/review/runs/storedRuns';
 export type { SessionConfig } from '../server/routes/agents';
-export type { RebaseResult, RebaseState, Session, SessionStep } from '../server/session';
-export type { UpdateResult, UpdateStatus } from '../server/update';
+export type { LocalBases } from '../server/sessions/localSessions';
+export type { RebaseResult, RebaseState, Session, SessionStep } from '../server/sessions/session';
+export type { Repo } from '../server/settings/repos';
+export type { UpdateResult, UpdateStatus } from '../server/update/update';
 
 export interface LineRange {
   line: number;

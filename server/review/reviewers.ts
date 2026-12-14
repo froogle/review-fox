@@ -1,6 +1,6 @@
 import { outputReader } from '../agents/agentOutput';
 import type { AgentSpec } from '../agents/runner';
-import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../json';
+import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../infra/json';
 
 const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const;
 const RULE_SOURCES = ['project', 'default'] as const;

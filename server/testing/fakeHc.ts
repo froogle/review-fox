@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
 import type { SpawnAgent } from '../agents/spawn';
-import type { Exec } from '../exec';
-import type { JsonObject } from '../json';
+import type { Exec } from '../infra/exec';
+import type { JsonObject } from '../infra/json';
 
 export interface FakeTerminal {
   name: string;

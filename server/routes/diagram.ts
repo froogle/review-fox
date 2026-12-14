@@ -8,16 +8,16 @@ import {
   nodeChatSpec,
   saveExchange,
   threadNodeIds,
-} from '../nodeChat';
-import { expandNode } from '../review/expand';
-import { runLabel } from '../review/runNames';
+} from '../ask/nodeChat';
+import { expandNode } from '../diagram/expand';
 import {
   type DiagramLayout,
   diagramLayoutSchema,
   getSessionDiagram,
   saveDiagramLayout,
-} from '../review/sessionDiagram';
-import { getSession } from '../sessions';
+} from '../diagram/sessionDiagram';
+import { runLabel } from '../sessions/runNames';
+import { getSession } from '../sessions/sessionStore';
 import {
   idParam,
   openSession,

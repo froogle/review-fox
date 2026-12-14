@@ -2,10 +2,10 @@ import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { App } from './App';
-import { SessionView } from './SessionView';
+import { SessionView } from './session/SessionView';
 
 // #43: a small centred "© 2026, Peter Wright · GitHub" credit at the bottom of the session's left rail and of the home screen.
-vi.mock('./DiffEditor', () => ({
+vi.mock('./code/DiffEditor', () => ({
   DiffEditor: () => <div />,
   CodeEditor: () => <div />,
 }));

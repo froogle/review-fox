@@ -1,0 +1,22 @@
+/* Full width across the top of every screen; the settings gear sits over its right end. */
+.update-banner {
+  flex: none;
+  margin: 0;
+  border-radius: 0;
+  border-width: 0 0 1px;
+  padding: var(--sp-2) var(--gear-reserve) var(--sp-2) var(--sp-4);
+}
+.update-banner > [role="alert"] {
+  margin: var(--sp-2) 0 0;
+}
+/* Update & restart (#11): a native modal <dialog>, like .post-dialog, until the server is back. */
+.update-overlay {
+  max-width: min(560px, 92vw);
+  padding: var(--sp-4);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+.update-overlay::backdrop {
+  background: color-mix(in srgb, var(--shadow) 45%, transparent);
+}

@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 import { errorCode } from '../../shared/errors';
-import { pathExists } from '../files';
-import { isJsonObject, type JsonObject, parseJson } from '../json';
+import { pathExists } from '../infra/files';
+import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
 import { messageEntries, MessageUsage } from './claudeMessages';
 import type { AgentEvent, Usage } from './runner';
 import { serialQueue } from './serialQueue';

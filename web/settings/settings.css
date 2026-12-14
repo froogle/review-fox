@@ -1,0 +1,217 @@
+/* ---------- Settings (#27, web/settings/Settings.tsx) ----------
+   A round gear at the top right: in a session it ends the session header, elsewhere it sits
+   at the page's top right (scrolling with it) and plain pages keep that corner free, so it
+   never covers a control (#36). The panel opens below it. Theme swatches carry data-theme, so
+   each one renders in its own theme's tokens (web/styles/themes.css). */
+.settings-dock {
+  position: absolute;
+  right: var(--sp-3);
+  top: var(--sp-3);
+  z-index: 100;
+}
+.session-header .settings-dock {
+  position: relative;
+  right: auto;
+  top: auto;
+}
+.session-header .settings-gear {
+  width: 30px;
+  height: 30px;
+  box-shadow: none;
+}
+#root > main {
+  padding-right: var(--gear-reserve);
+}
+.settings-gear {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--text-muted);
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--shadow) 25%, transparent);
+}
+.settings-gear:hover:not(:disabled),
+.settings-gear[aria-expanded="true"] {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.settings-gear svg {
+  transition: transform 240ms ease;
+}
+.settings-gear[aria-expanded="true"] svg {
+  transform: rotate(60deg);
+}
+.settings-panel {
+  position: absolute;
+  right: 0;
+  top: calc(36px + var(--sp-2));
+  width: min(372px, calc(100vw - 2 * var(--sp-3)));
+  max-height: calc(100vh - 36px - 3 * var(--sp-3));
+  overflow: auto;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow) 35%, transparent);
+  transform-origin: top right;
+  animation: settings-in 140ms ease-out;
+}
+@keyframes settings-in {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.98);
+  }
+}
+.settings-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.settings-head h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-strong);
+}
+.settings-section {
+  padding-top: var(--sp-3);
+  margin-top: var(--sp-3);
+  border-top: 1px solid var(--border);
+}
+.settings-section h3 {
+  margin-bottom: var(--sp-2);
+}
+.settings-section h4 {
+  margin: var(--sp-3) 0 var(--sp-2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+.settings-section h3 + h4 {
+  margin-top: 0;
+}
+.settings-panel p[role="status"] {
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+.settings-section form {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+  margin: 0;
+}
+.settings-section label {
+  display: flex;
+  align-items: stretch;
+}
+.settings-section label.row {
+  align-items: center;
+}
+.settings-section textarea {
+  width: 100%;
+  resize: vertical;
+}
+.settings-section input[type="number"] {
+  width: 64px;
+}
+.text-size > button:not(.btn-subtle) {
+  min-width: 40px;
+  font-weight: 600;
+}
+.text-size-value {
+  min-width: 48px;
+  text-align: center;
+  color: var(--text-strong);
+}
+.text-size > .btn-subtle {
+  margin-left: auto;
+}
+
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: var(--sp-2);
+}
+.theme-swatch {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  text-align: left;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+.theme-swatch:hover:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--accent);
+}
+.theme-swatch[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+}
+.theme-swatch-art {
+  position: relative;
+  display: block;
+  height: 46px;
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.5px);
+  background-size: 8px 8px;
+}
+.theme-swatch-card {
+  position: absolute;
+  left: 8px;
+  top: 9px;
+  width: 52%;
+  height: 26px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.theme-swatch-bar {
+  display: block;
+  width: 70%;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.theme-swatch-line {
+  display: block;
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--text-faint);
+}
+.theme-swatch-dots {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  gap: 3px;
+}
+.theme-swatch-dots > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--c);
+}
+.theme-swatch-name {
+  padding: var(--sp-1) var(--sp-2);
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  border-top: 1px solid var(--border);
+}
+.theme-swatch[aria-pressed="true"] .theme-swatch-name {
+  color: var(--text-strong);
+  font-weight: 650;
+}

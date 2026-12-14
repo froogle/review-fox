@@ -1,16 +1,17 @@
 import type { AgentSpec, PromptDiff } from '../agents/runner';
-import type { Db } from '../db';
-import type { Draft } from '../drafts';
-import type { Exec } from '../exec';
-import type { GitHub } from '../github';
-import type { ReviewThread } from '../reviewThreads';
-import { reviewSubject, type Session } from '../session';
 import {
   CARTOGRAPHER,
   type Cartographer,
   cartographerSpec,
   cartographerTask,
-} from './cartographer';
+} from '../diagram/cartographer';
+import type { DiagramOutput } from '../diagram/diagram';
+import type { Draft } from '../drafts/drafts';
+import type { GitHub } from '../github/github';
+import type { ReviewThread } from '../github/reviewThreads';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import { reviewSubject, type Session } from '../sessions/session';
 import {
   applyAgentConfig,
   ConfigError,
@@ -26,7 +27,6 @@ import {
   type PushbackCheck,
   type ReviewContext,
 } from './context';
-import type { DiagramOutput } from './diagram';
 import { discoverExtraReviewers, extraReviewerFile } from './extraReviewers';
 import {
   FOLLOW_UP,

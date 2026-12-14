@@ -1,24 +1,30 @@
 import type { FastifyInstance } from 'fastify';
 
 import { runOnce } from '../agents/runOnce';
-import { getFileDiff, isSafeRepoPath, lineCount, listChangedFiles, readHeadFile } from '../diff';
-import { discardFollowUps } from '../drafts';
 import {
   buildExplainPrompt,
   cachedExplanation,
   checkSymbols,
   explainSpec,
   saveExplanation,
-} from '../explain';
-import { findRepo, GhPostError, ReplyUnconfirmed } from '../github';
+} from '../ask/explain';
+import { discardFollowUps } from '../drafts/drafts';
+import {
+  getFileDiff,
+  isSafeRepoPath,
+  lineCount,
+  listChangedFiles,
+  readHeadFile,
+} from '../git/diff';
+import { findRepo, GhPostError, ReplyUnconfirmed } from '../github/github';
+import { getReviewThreads } from '../github/reviewThreads';
 import { EMPTY_CONFIG, largePrOptions } from '../review/config';
 import { getDiffSize } from '../review/largePr';
 import { reviewPlan } from '../review/plan';
 import { reviewThreadList } from '../review/pushback';
-import { runLabel } from '../review/runNames';
-import { getReviewThreads } from '../reviewThreads';
-import type { Session } from '../session';
-import { getSession } from '../sessions';
+import { runLabel } from '../sessions/runNames';
+import type { Session } from '../sessions/session';
+import { getSession } from '../sessions/sessionStore';
 import {
   idParam,
   openSession,

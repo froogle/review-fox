@@ -1,11 +1,11 @@
 import type { FastifyInstance } from 'fastify';
 
-import type { Db } from '../db';
-import { listDrafts } from '../drafts';
-import type { Exec } from '../exec';
-import { findRepo } from '../github';
-import { BadBase, exportMarkdown, localBaseRef, localBases } from '../localSessions';
-import { getSession, type SessionStore } from '../sessions';
+import { listDrafts } from '../drafts/drafts';
+import { findRepo } from '../github/github';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import { BadBase, exportMarkdown, localBaseRef, localBases } from '../sessions/localSessions';
+import { getSession, type SessionStore } from '../sessions/sessionStore';
 import { idParam, startRebase } from './context';
 
 // Routes for local sessions (#32).

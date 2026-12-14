@@ -5,14 +5,14 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errorMessage } from '../../shared/errors';
 import type { AgentTerminals } from '../agents/openTerminal';
 import type { AgentRunner } from '../agents/runner';
-import type { Db } from '../db';
-import type { DiffRange } from '../diff';
-import type { Exec } from '../exec';
-import type { GitHub } from '../github';
-import { RebaseConflict } from '../rebase';
-import type { AgentRuns } from '../review/agentRuns';
-import type { Session } from '../session';
-import { getSession, type SessionStore } from '../sessions';
+import type { DiffRange } from '../git/diff';
+import type { GitHub } from '../github/github';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import type { AgentRuns } from '../review/runs/agentRuns';
+import { RebaseConflict } from '../sessions/rebase';
+import type { Session } from '../sessions/session';
+import { getSession, type SessionStore } from '../sessions/sessionStore';
 
 // What every route module gets from the composition root (app.ts `buildApp`), built once per app.
 export interface RouteContext {

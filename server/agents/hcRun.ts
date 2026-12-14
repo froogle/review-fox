@@ -3,8 +3,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 import { errorCode, errorMessage } from '../../shared/errors';
-import type { Exec } from '../exec';
-import { isJsonObject, type JsonObject, parseJson, parseJsonObject } from '../json';
+import type { Exec } from '../infra/exec';
+import { isJsonObject, type JsonObject, parseJson, parseJsonObject } from '../infra/json';
 import type { TrustLedger, TrustRecord } from './claudeTrust';
 import {
   claudeArgs,

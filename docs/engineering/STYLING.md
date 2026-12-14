@@ -1,6 +1,6 @@
 # Styling
 
-Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). All styles live in one global sheet, `web/styles.css`, plus the colour themes in `web/themes.css`, both imported once from `web/main.tsx` (themes after styles). No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components.
+Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). Styles are global: element defaults in `web/styles/base.css`, classes any screen uses in `web/styles/components.css`, and one sheet per feature in its folder (`web/diagram/diagram.css`, `web/drafts/drafts.css`, …). `web/styles/index.css` imports them all in cascade order; add a new sheet there, and don't reorder the lines without checking what overlaps. `web/main.tsx` imports it once, then the colour themes (`web/styles/themes.css`). Only the Monaco sheets (`web/code/diffTheme.css`, `draftLines.css`) load with the editor instead. No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components.
 
 ## Elements and rows
 
@@ -9,12 +9,12 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Themes and font scale
 
-- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/themes.css` defining every colour token below as `#rrggbb` (Navy's block is also the `:root` fallback)
+- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/styles/themes.css` defining every colour token below as `#rrggbb` (Navy's block is also the `:root` fallback)
 - `data-theme` sits on `<html>`; an element with its own `data-theme` (the settings swatches) renders in that theme
 - A new colour token goes in **every** block.
-- `--shadow` is the box-shadow colour (black on dark themes, a slate on light ones), used as `color-mix(in srgb, var(--shadow) N%, transparent)`; no stylesheet hard-codes a colour or falls back on a defined token (checked in `web/themes.test.tsx`).
-- `npm test` checks WCAG AA contrast for text, status, severity, diff and code tokens on their surfaces (`web/contrast.ts`), including the code colours and draft outlines on the diff editor's inserted-line wash and the changed-characters wash stacked on it, blended at the alphas in `web/diffWash.ts` (the single source of the wash alphas, as Monaco paints them); `npx tsx scripts/checkContrast.ts [--all]` prints the numbers
-- Size tokens stay in `styles.css` `:root`.
+- `--shadow` is the box-shadow colour (black on dark themes, a slate on light ones), used as `color-mix(in srgb, var(--shadow) N%, transparent)`; no stylesheet hard-codes a colour or falls back on a defined token (checked in `web/styles/themes.test.tsx`).
+- `npm test` checks WCAG AA contrast for text, status, severity, diff and code tokens on their surfaces (`web/styles/contrast.ts`), including the code colours and draft outlines on the diff editor's inserted-line wash and the changed-characters wash stacked on it, blended at the alphas in `web/code/diffWash.ts` (the single source of the wash alphas, as Monaco paints them); `npx tsx scripts/checkContrast.ts [--all]` prints the numbers
+- Size tokens stay in `web/styles/base.css` `:root`.
 - **Font scale**: `--font-scale` (on `<html>`, 0.8–1.5) multiplies every `--fs-*` token (and `--fs-read`); Monaco's `fontSize` follows it. Sizes written as raw px don't scale, so use the `--fs-*` tokens for text, and multiply a length that has to fit text by `--font-scale`: `calc(120px * var(--font-scale))`.
 
 ## Tokens
@@ -57,7 +57,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.btn-primary`, `.btn-subtle`, `.btn-danger`
 - `.sr-only`
 
-## Repo screen (`web/RepoStart.tsx`)
+## Repo screen (`web/home/RepoStart.tsx`)
 
 - A `.btn-subtle` "All repos" button back to home at the top, then `.mode-tabs` (a `tablist`) of `.mode-tab`s over one `.mode-panel` (the `tabpanel`; the selected tab joins it, with an accent top edge)
 - `.mode-panel-head` is the PR panel's header row (heading left, pasted-PR form right)
@@ -66,7 +66,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Loading, empty and error states
 
-- `<Spinner />` (`web/Spinner.tsx`; `large`, and `label` when no visible text says what is loading). Inherits text colour.
+- `<Spinner />` (`web/ui/Spinner.tsx`; `large`, and `label` when no visible text says what is loading). Inherits text colour.
 - Step progress: `<ol class="steps">` with `<li class="step-done|step-active|step-pending|step-failed">`; put `<Spinner />` first inside the active step.
 - Skeleton rows: repeated `<div class="skeleton" />` while a list loads.
 - `.empty-state` (a `<strong>` headline, then what to do next) and `.error-state` (static; use `role="alert"` for announced errors)
@@ -74,7 +74,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Markdown
 
-- Render agent output and GitHub comments with `<Markdown>` (`web/Markdown.tsx`; `inline` for titles, `language` for fences without one).
+- Render agent output and GitHub comments with `<Markdown>` (`web/ui/Markdown.tsx`; `inline` for titles, `language` for fences without one).
 - It treats content as untrusted: no raw HTML, no images, only http(s)/relative links.
 - Code is highlighted with highlight.js classes coloured from the tokens.
 - Body text uses `--fs-read`/`--lh-read`; inline code `--code-text`/`--code-bg`; bare file references and `path:line` (a jump link with `jump`) `--code-symbol`.
@@ -82,7 +82,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Review cards
 
-- Drafts in the queue, findings in agent detail; `web/Drafts.tsx`, the shared parts in `web/ReviewCard.tsx`, a draft's actions in `web/DraftControls.tsx`.
+- Drafts in the queue, findings in agent detail; `web/drafts/Drafts.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
 - `.review-card.accent-left.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix`
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
@@ -93,10 +93,10 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Monaco
 
-- Inline diff (`web/DiffEditor.tsx`) with the `review-fox` theme (`web/diffTheme.ts`, built from the current theme's tokens, `vs` base for light themes and `vs-dark` for dark; call `defineDiffTheme()` before mounting any Monaco editor, pass `theme={DIFF_THEME}` and `fontSize: monacoFontSize()`).
+- Inline diff (`web/code/DiffEditor.tsx`) with the `review-fox` theme (`web/code/diffTheme.ts`, built from the current theme's tokens, `vs` base for light themes and `vs-dark` for dark; call `defineDiffTheme()` before mounting any Monaco editor, pass `theme={DIFF_THEME}` and `fontSize: monacoFontSize()`).
 - The theme is redefined, and every editor's font resized, whenever `<html>`'s `data-theme` or `--font-scale` changes.
-- Inserted code tinted `--added`, removed lines faint grey (`web/diffTheme.css`).
-- Every editor gets `language={languageFor(path)}` (`web/monacoLanguage.ts`, extension/filename map; ERB highlights as HTML); add a language there, not per editor.
+- Inserted code tinted `--added`, removed lines faint grey (`web/code/diffTheme.css`).
+- Every editor gets `language={languageFor(path)}` (`web/code/monacoLanguage.ts`, extension/filename map; ERB highlights as HTML); add a language there, not per editor.
 - Workers come from `?worker` imports in `MonacoEnvironment.getWorker` (`DiffEditor.tsx`); Monaco's default worker URLs don't survive the production build.
 - After touching Monaco setup run `npm run smoke:monaco`.
 
@@ -108,7 +108,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.prompt-dialog` (an agent's prompt: `.prompt-fixed` read-only text around the `.prompt-editable` textarea)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
 - `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
-- `.update-banner` is the update notice across the top of every screen (`web/UpdateBanner.tsx`)
+- `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`)
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
@@ -120,7 +120,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 The session view works from **1024px** wide with both side panels and the code open, at up to 150% text (#5). All of it is CSS, with no resize code.
 
-- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
+- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/sessionState/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
 - A main area under 600px can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
 - The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
 - After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots.
@@ -131,7 +131,7 @@ The session view works from **1024px** wide with both side panels and the code o
 - Nodes are `button.card.diagram-node` (`.changed` = accent ring + glow, `aria-current` = open in the split) with a `.diagram-expand` (+) button and a `.diagram-chat` (💬) button (`.has-chat` keeps it shown with a `.dot.diagram-chat-dot` in `--accent` when the node has a chat thread)
 - `.diagram-toast` floats expansion progress
 - Edges with class `secondary` are dashed
-- React Flow's `base.css` is imported by `web/DiagramCanvas.tsx` and themed through its `--xy-*` variables in `web/styles.css`.
+- React Flow's `base.css` is imported by `web/diagram/DiagramCanvas.tsx` and themed through its `--xy-*` variables in `web/diagram/diagram.css`.
 
 ## Browser checks
 
@@ -139,8 +139,8 @@ jsdom has no layout, so anything measured in pixels, or in a state that is hard 
 is checked in headless Chromium: `npm run smoke` (a CI job too). Each check saves screenshots.
 
 - A check is a page, `web/smoke/<name>.html` + `.tsx`, that mounts the real component, and a
-  `scripts/smoke<Name>.mjs` that drives it. `openSmokePage` (`scripts/smokeBrowser.mjs`) builds,
+  `scripts/smoke/<name>.mjs` that drives it. `openSmokePage` (`scripts/smoke/browser.mjs`) builds,
   serves and opens the page; its `api` argument answers the page's API calls.
-- Copy the post review check (`scripts/smokePostReview.mjs`) for a new screen, and add it to
+- Copy the post review check (`scripts/smoke/postReview.mjs`) for a new screen, and add it to
   `npm run smoke` and the `smoke` job in `.github/workflows/quality.yml`.
 - Break the CSS and see the check fail before trusting it.

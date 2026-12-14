@@ -1,0 +1,314 @@
+/* review-fox global styles. Dark, dense dev tool. Imported once from web/main.tsx.
+   Use these tokens and utility classes in components rather than inventing new colours/sizes.
+   See docs/engineering/STYLING.md. */
+
+:root {
+  /* Colour tokens (surfaces, text, accent, status, severity, diff, code) live in web/styles/themes.css,
+     one block per theme; Navy's block is also the :root fallback. */
+  --grid-size: 20px;
+
+  /* Spacing scale (4px base) */
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  /* Kept free at the right of the banner and of plain pages for the settings gear (36px wide,
+     --sp-3 from the edge), plus a gap. */
+  --gear-reserve: calc(var(--sp-3) + 36px + var(--sp-4));
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+
+  --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:
+    "JetBrains Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* Type scale. --font-scale (settings panel, set on <html>) multiplies every size, and
+     Monaco's font size follows it (web/code/diffTheme.ts). */
+  --font-scale: 1;
+  --fs-xs: calc(11px * var(--font-scale));
+  --fs-sm: calc(12px * var(--font-scale));
+  --fs: calc(13px * var(--font-scale));
+  --fs-md: calc(15px * var(--font-scale));
+  --fs-lg: calc(18px * var(--font-scale));
+  --fs-read: calc(15px * var(--font-scale));
+  --lh-read: 1.6;
+  --lh: 1.45;
+}
+
+/* ---------- Base ---------- */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+/* The update banner (when shown) takes its height from the screen below it, which fills the rest. */
+#root {
+  display: flex;
+  flex-direction: column;
+}
+
+body,
+.canvas {
+  background-color: var(--bg);
+  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.5px);
+  background-size: var(--grid-size) var(--grid-size);
+}
+
+body {
+  margin: 0;
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--fs);
+  line-height: var(--lh);
+  -webkit-font-smoothing: antialiased;
+}
+
+main {
+  padding: var(--sp-4) var(--sp-5);
+  max-width: 1600px;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0 0 var(--sp-2);
+  color: var(--text-strong);
+  font-weight: 600;
+  line-height: 1.25;
+}
+h1 {
+  font-size: var(--fs-lg);
+}
+h2 {
+  font-size: var(--fs);
+  color: var(--text-muted);
+  margin-top: var(--sp-5);
+}
+h3 {
+  font-size: var(--fs);
+}
+
+p {
+  margin: 0 0 var(--sp-2);
+}
+
+small {
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+
+a {
+  color: var(--accent);
+  text-decoration: none;
+}
+a:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: var(--sp-4) 0;
+}
+
+::selection {
+  background: var(--accent-bg);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* ---------- Code ---------- */
+
+code,
+kbd,
+pre,
+samp {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+code {
+  color: var(--code-text);
+  background: var(--code-bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 0 var(--sp-1);
+}
+pre {
+  margin: 0 0 var(--sp-3);
+  padding: var(--sp-3);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: auto;
+}
+pre code {
+  color: var(--text);
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+/* ---------- Buttons ---------- */
+
+button {
+  font: inherit;
+  color: var(--text);
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--sp-1) var(--sp-3);
+  cursor: pointer;
+  line-height: var(--lh);
+}
+button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--text-faint);
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+button[type="submit"],
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+button[type="submit"]:hover:not(:disabled),
+.btn-primary:hover:not(:disabled) {
+  background: var(--accent-strong);
+  border-color: var(--accent-strong);
+}
+.btn-subtle {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.btn-subtle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+.btn-danger {
+  background: transparent;
+  border-color: var(--border-strong);
+  color: var(--status-blocker);
+}
+
+/* ---------- Forms ---------- */
+
+form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  align-items: center;
+  margin: var(--sp-3) 0;
+}
+form.stack {
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-muted);
+}
+input,
+select,
+textarea {
+  font: inherit;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--sp-1) var(--sp-2);
+  min-width: 0;
+}
+input[type="text"],
+input:not([type]),
+textarea {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+input:not([type]) {
+  width: 28em;
+  max-width: 100%;
+}
+textarea {
+  width: 100%;
+  resize: vertical;
+}
+input:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-bg);
+}
+::placeholder {
+  color: var(--text-faint);
+}
+
+/* ---------- Lists ---------- */
+
+ul,
+ol {
+  margin: 0 0 var(--sp-3);
+  padding-left: var(--sp-5);
+}
+
+/* Labelled lists are UI lists (repos, PRs, sessions, changed files): one bordered block of
+   dense rows. A button filling the row is the clickable row itself. */
+ul.rows {
+  list-style: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+ul.rows > li + li {
+  border-top: 1px solid var(--border);
+}
+ul.rows > li > button {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: var(--sp-2);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 5px var(--sp-3);
+}
+ul.rows > li > button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+ul.rows > li > button:focus-visible {
+  outline-offset: -2px;
+}
+ul.rows > li > button[aria-current] {
+  background: var(--accent-bg);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+ul.rows > li > button strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}

@@ -1,11 +1,11 @@
-// Harness page for scripts/smokePostReview.mjs: the real post review flow on its own. The script's
+// Harness page for scripts/smoke/postReview.mjs: the real post review flow on its own. The script's
 // server answers its API calls. `?scale=` sets the app's font scale.
-import '../styles.css';
-import '../themes.css';
+import '../styles/index.css';
+import '../styles/themes.css';
 
 import { createRoot } from 'react-dom/client';
 
-import { PostReview } from '../PostReview';
+import { PostReview } from '../posting/PostReview';
 
 const scale = new URLSearchParams(location.search).get('scale') ?? '1';
 document.documentElement.style.setProperty('--font-scale', scale);

@@ -1,4 +1,4 @@
-import { isJsonObject, type JsonObject, stringOrEmpty } from '../json';
+import { isJsonObject, type JsonObject, stringOrEmpty } from '../infra/json';
 import type { TranscriptEntry, Usage } from './runner';
 
 // Reads claude's assistant and user messages, which `claude -p --output-format stream-json`

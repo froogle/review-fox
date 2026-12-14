@@ -4,8 +4,8 @@ import { fileURLToPath } from 'node:url';
 
 import type { FastifyInstance } from 'fastify';
 
-import { exec } from '../exec';
-import type { Session } from '../session';
+import { exec } from '../infra/exec';
+import type { Session } from '../sessions/session';
 
 const git = (cwd: string, ...args: string[]) =>
   exec(

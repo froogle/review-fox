@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Exec } from '../exec';
+import type { Exec } from '../infra/exec';
 import { chooseRunner } from './chooseRunner';
 
 const status = { core: { id: 'c1' }, pid: 17_030, version: '0.1.19' };

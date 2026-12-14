@@ -2,7 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Exec } from '../exec';
+import type { Exec } from '../infra/exec';
 
 // Rules discovery (spec §5). Everything is read from the BASE commit, never the PR head or
 // worktree, so a PR can't rewrite its own rules (ADR 0001).

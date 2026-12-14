@@ -1,4 +1,4 @@
-import type { SpawnDetached } from '../exec';
+import type { SpawnDetached } from '../infra/exec';
 
 // Opens a terminal emulator attached to a running agent's hc terminal (main.ts: xdg-terminal-exec).
 export interface AgentTerminals {

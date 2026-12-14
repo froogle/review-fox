@@ -8,7 +8,7 @@
 
 On the diagram, the user wants to talk to Claude about a node: what it does, how it talks to its neighbours, why the PR touches it, and what could break. The point is to understand the change; architecture questions are allowed, but the PR diff is always the anchor.
 
-The agent runners only run one-shot agents. `AgentSpec` is a structured-output job with a single result. The CLI backend passes `--no-session-persistence`. The hc backend (ADR 0002) passes `--session-id` only to find the transcript, then deletes that session log. Nothing resumes a session. Explain (`server/explain.ts`) is the closest existing feature: it is a one-shot `runOnce` agent on haiku, takes a selected line range, streams its progress as NDJSON, and caches its answer per head SHA.
+The agent runners only run one-shot agents. `AgentSpec` is a structured-output job with a single result. The CLI backend passes `--no-session-persistence`. The hc backend (ADR 0002) passes `--session-id` only to find the transcript, then deletes that session log. Nothing resumes a session. Explain (`server/ask/explain.ts`) is the closest existing feature: it is a one-shot `runOnce` agent on haiku, takes a selected line range, streams its progress as NDJSON, and caches its answer per head SHA.
 
 ## Decision
 

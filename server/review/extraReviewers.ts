@@ -1,4 +1,4 @@
-import type { Exec } from '../exec';
+import type { Exec } from '../infra/exec';
 import type { Reviewer } from './reviewers';
 
 // Per-repo extra reviewers (spec §6.1): every `.pr-review/reviewers/<key>.md` at the BASE

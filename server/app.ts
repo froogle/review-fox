@@ -5,11 +5,11 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from './agents/limit';
 import type { AgentTerminals } from './agents/openTerminal';
 import { type AgentEvent, type AgentRunner, EventQueue } from './agents/runner';
-import { openDb } from './db';
-import { type Exec, exec as realExec } from './exec';
-import { ghGitHub, type GitHub, withSlugCache } from './github';
-import { AgentRuns } from './review/agentRuns';
+import { ghGitHub, type GitHub, withSlugCache } from './github/github';
+import { openDb } from './infra/db';
+import { type Exec, exec as realExec } from './infra/exec';
 import { BUILT_IN_AGENTS } from './review/plan';
+import { AgentRuns } from './review/runs/agentRuns';
 import { registerAgentRoutes } from './routes/agents';
 import { registerCodeRoutes } from './routes/code';
 import type { RouteContext } from './routes/context';
@@ -20,8 +20,8 @@ import { registerPostingRoutes } from './routes/posting';
 import { registerRepoRoutes } from './routes/repos';
 import { registerSessionRoutes } from './routes/sessions';
 import { registerUpdateRoutes } from './routes/update';
-import { SessionStore } from './sessions';
-import { type Launcher, UpdateCheck } from './update';
+import { SessionStore } from './sessions/sessionStore';
+import { type Launcher, UpdateCheck } from './update/update';
 
 export interface AppOptions {
   home: string;

@@ -61,9 +61,9 @@ Validate data where it enters the process; trust it after that.
 | HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                         |
 | Agent output (`findings.json`, stream-json `structured_output`)     | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`     |
 | `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                          |
-| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/json.ts`) then narrow the fields used           |
+| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/infra/json.ts`) then narrow the fields used     |
 | localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; parse-then-narrow for localStorage |
-| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/json.ts`): the one sanctioned unchecked cast                |
+| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/infra/json.ts`): the one sanctioned unchecked cast          |
 
 `catch (e)` variables are `unknown`: use `errorMessage(e)` (`shared/errors.ts`) for the
 message, `errorCode(e)` for a Node error's `code` (`'ENOENT'`), `e instanceof SomeError` to tell
@@ -73,14 +73,14 @@ cases apart; never `(e as Error)`.
 
 - Built-in modules are imported with the `node:` prefix.
 - External commands go through an `Exec` / `SpawnAgent` / `SpawnDetached` passed in as a
-  dependency (`server/exec.ts`), never `child_process` directly, so tests can substitute them.
+  dependency (`server/infra/exec.ts`), never `child_process` directly, so tests can substitute them.
   Arguments are passed as an array (no shell).
 - `process.env` is read only in `server/main.ts` (and scripts); everything else receives
   configuration as parameters. The clock (`now`) and the home directory are parameters too.
 - Every promise is awaited, returned, or explicitly handled (`no-floating-promises`). Background
   work is started with `void task().catch(handle)` or `.then(ok, fail)`, never left dangling.
 - Asynchronous fs (`node:fs/promises`) in the server. Synchronous fs is allowed only at process
-  startup (`server/main.ts`, `server/db.ts`, exempt by path in `eslint.config.js`), in scripts and
+  startup (`server/main.ts`, `server/infra/db.ts`, exempt by path in `eslint.config.js`), in scripts and
   in tests; `n/no-sync` enforces this in `npm run lint`. Where async reads or writes of one file
   must not overlap (a session log read by offset, `~/.claude.json`), run them through
   `serialQueue` (`server/agents/serialQueue.ts`).

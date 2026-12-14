@@ -1,10 +1,10 @@
 import type { FastifyInstance } from 'fastify';
 
-import { listDrafts } from '../drafts';
-import { findRepo } from '../github';
-import { BadPrRef, parsePrRef } from '../prSessions';
-import { RebaseConflict } from '../rebase';
-import { getSession, listOpenSessions } from '../sessions';
+import { listDrafts } from '../drafts/drafts';
+import { findRepo } from '../github/github';
+import { BadPrRef, parsePrRef } from '../sessions/prSessions';
+import { RebaseConflict } from '../sessions/rebase';
+import { getSession, listOpenSessions } from '../sessions/sessionStore';
 import { idParam, openSession, prOnly, type RouteContext, startRebase } from './context';
 
 // Creating, listing, closing and rebasing review sessions (spec §3, §11).

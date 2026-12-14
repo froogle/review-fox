@@ -1,0 +1,175 @@
+/* "Explain this code" (#25, web/ask/explainWidget.tsx, web/ask/ExplainPanel.tsx) */
+.explain-widget {
+  z-index: 10;
+}
+.explain-button {
+  width: 22px;
+  height: 22px;
+  min-height: 0;
+  padding: 0;
+  margin: 2px 0 0 2px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: var(--surface-raised);
+  color: var(--accent);
+  font-weight: 700;
+  font-size: var(--fs-sm);
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shadow) 40%, transparent);
+}
+.explain-button:hover {
+  background: var(--accent-bg);
+}
+.explain-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+}
+.explain-comment {
+  height: 22px;
+  min-height: 0;
+  margin: 2px 0 0;
+  padding: 0 var(--sp-2);
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--fs-sm);
+  line-height: 1;
+  box-shadow: 0 2px 8px color-mix(in srgb, var(--shadow) 40%, transparent);
+}
+.explain-comment:hover {
+  border-color: var(--accent);
+}
+.explain-popover {
+  z-index: 20;
+}
+/* Stands out from the code like Monaco's hovers (diffTheme.ts/.css): raised, accent border, shadow.
+   Its width is capped to the editor's (explainWidget.tsx sets --explain-max). */
+.explain-panel {
+  display: flex;
+  flex-direction: column;
+  width: min(480px, var(--explain-max, 70vw));
+  max-height: 360px;
+  margin-top: 4px;
+  background: var(--surface-raised);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 24px color-mix(in srgb, var(--shadow) 45%, transparent);
+  color: var(--text);
+  font-family: var(--font-sans);
+  white-space: normal;
+  cursor: auto;
+  user-select: text;
+}
+.explain-panel:focus {
+  outline: none;
+}
+.explain-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.explain-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+  font-weight: 600;
+}
+.explain-title code {
+  white-space: nowrap;
+}
+.explain-path {
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  font-weight: 400;
+}
+.explain-body {
+  padding: var(--sp-3);
+  overflow: auto;
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+}
+.agent-progress {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+.explain-error p {
+  margin: 0 0 var(--sp-2);
+}
+
+/* Node chat (#42): the code pane's Chat tab */
+.node-chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding-bottom: var(--sp-3);
+}
+.node-chat-turns {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  margin: 0;
+  padding: var(--sp-3);
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+}
+.node-chat-turn.user {
+  align-self: flex-end;
+  max-width: 85%;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--surface-raised);
+  border-radius: var(--radius);
+}
+.node-chat-turn.user p {
+  margin: 0;
+  white-space: pre-wrap;
+}
+/* #44: where the PR head moved between two turns */
+.node-chat-divider {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-muted);
+  font-size: var(--fs-sm);
+}
+.node-chat-divider::before,
+.node-chat-divider::after {
+  content: "";
+  flex: 1;
+  border-top: 1px solid var(--border);
+}
+.node-chat-progress,
+.node-chat-error,
+.node-chat-form {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0 var(--sp-3);
+}
+.node-chat-error p {
+  margin: 0;
+}
+.node-chat-form {
+  align-items: flex-end;
+}
+.node-chat-form textarea {
+  flex: 1;
+  min-height: 4em;
+  resize: vertical;
+}

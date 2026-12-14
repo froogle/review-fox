@@ -1,15 +1,15 @@
-// Harness page for scripts/smokeMonaco.mjs: the real DiffEditor and CodeEditor on fixed Ruby and
+// Harness page for scripts/smoke/monaco.mjs: the real DiffEditor and CodeEditor on fixed Ruby and
 // TypeScript files, so a headless browser can check syntax colours and diff tinting in a build.
 // `window.smokeSwitch()` swaps both editors to the other file, remounting them by key as CodePane
 // does, so the smoke run can check that switching files logs nothing.
-import '../styles.css';
-import '../themes.css';
+import '../styles/index.css';
+import '../styles/themes.css';
 
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { CodeEditor, DiffEditor } from '../DiffEditor';
-import { useThreadDisplay } from '../threadDisplay';
+import { CodeEditor, DiffEditor } from '../code/DiffEditor';
+import { useThreadDisplay } from '../code/threadDisplay';
 
 // Ruby, so `#{…}` is Ruby interpolation: plain strings, not template literals.
 const original =
