@@ -1,7 +1,7 @@
 import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { getJson, type PostedReview, type ReviewPreview } from '../api';
+import { getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
@@ -156,8 +156,7 @@ function PhaseView({
   onPosted: (review: PostedReview) => void;
   onPostFailed: () => void;
   onClose: () => void;
-}): JSX.Element | null {
-  if (phase.kind === 'closed') return null;
+}): JSX.Element {
   if (phase.kind === 'consolidating') return <Consolidating onSkip={() => void openPlain()} />;
   if (phase.kind === 'consolidateFailed') {
     return (
@@ -211,7 +210,6 @@ function PhaseView({
 }
 
 type Phase =
-  | { kind: 'closed' }
   | { kind: 'consolidating' }
   | { kind: 'consolidateFailed'; error: string }
   | { kind: 'loading' }
@@ -222,7 +220,7 @@ type Phase =
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
 // and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
 function usePostingPhase(sessionId: number, polishMine: boolean) {
-  const [phase, setPhase] = useState<Phase>({ kind: 'closed' });
+  const [phase, setPhase] = useState<Phase>({ kind: 'consolidating' });
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);
@@ -238,12 +236,11 @@ function usePostingPhase(sessionId: number, polishMine: boolean) {
     setPhase({ kind: 'consolidating' });
     try {
       const [p, posted] = await Promise.all([
-        getJson<ReviewPreview>(`/api/sessions/${sessionId}/consolidated-preview`, {
-          method: 'POST',
-          headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ polishMine }),
-          signal: ctrl.signal,
-        }),
+        postJson<ReviewPreview>(
+          `/api/sessions/${sessionId}/consolidated-preview`,
+          { polishMine },
+          { signal: ctrl.signal },
+        ),
         loadPosted(),
       ]);
       show(p, posted);

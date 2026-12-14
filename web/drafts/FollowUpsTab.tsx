@@ -44,14 +44,14 @@ export function useFollowUpsFocus(
   setState: DraftsApi['setState'],
 ): ReviewFocus {
   const [current, setCurrent] = useState<number | null>(null);
-  const [focusReq, setFocusReq] = useState<{ id: number; n: number } | null>(null);
+  const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
   useEffect(() => {
     const panel = document.querySelector('.session-drafts');
     if (focusReq && panel) draftCardIn(panel, focusReq.id)?.focus();
   }, [focusReq]);
   const moveTo = (d: Draft | null) => {
     setCurrent(d?.id ?? null);
-    if (d) setFocusReq((r) => ({ id: d.id, n: (r?.n ?? 0) + 1 }));
+    if (d) setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
   };
   return {
     ...focus,

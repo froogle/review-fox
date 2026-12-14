@@ -131,7 +131,7 @@ export function useReviewFocusState(
   const [origin, setOrigin] = useState<ExplainOrigin | null>(null);
   const [reopen, setReopen] = useState<ExplainFrom | null>(null);
   // A moved-to draft's card gets focus: in the drafts panel, else the code view's margin.
-  const [focusReq, setFocusReq] = useState<{ id: number; n: number } | null>(null);
+  const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
   useEffect(() => {
     if (!focusReq) return;
     const sel = `[data-draft-id="${focusReq.id}"]`;
@@ -166,7 +166,7 @@ export function useReviewFocusState(
       setCurrent(d?.id ?? null);
       if (!d) return;
       if (code) show(d.file, d.line);
-      setFocusReq((r) => ({ id: d.id, n: (r?.n ?? 0) + 1 }));
+      setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
     };
     // Decided suggestions are folded away unless one of them is current.
     const step = (by: number) => {

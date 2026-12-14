@@ -14,7 +14,7 @@ import type { Rebase } from '../sessionState/rebase';
 import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { AgentDetail } from './AgentDetail';
-import { colour, formatTokens, STATUS_CLASS, statusLabel, tokenBreakdown } from './agentStatus';
+import { formatTokens, statusClass, statusLabel, tokenBreakdown } from './agentStatus';
 import { OpenInTerminal } from './OpenInTerminal';
 import { PromptDialog } from './PromptDialog';
 import { RerunAll } from './RerunAll';
@@ -175,7 +175,6 @@ function AgentCard({
   onRetry: () => void;
   onPrompt: () => void;
 }) {
-  const c = colour(run);
   const map = run.agentKey === 'cartographer'; // draws the diagram; has no findings
   const followUp = run.agentKey === 'follow-up'; // writes follow-ups (#23), not findings
   const status = map && run.status === 'done' ? 'Map ready' : statusLabel(run);
@@ -186,7 +185,7 @@ function AgentCard({
       aria-expanded={open}
       aria-current={open || undefined}
       tabIndex={0}
-      className={`card ${STATUS_CLASS[c]}`}
+      className={`card ${statusClass(run)}`}
       onClick={onToggle}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {

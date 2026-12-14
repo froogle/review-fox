@@ -18,7 +18,7 @@ import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
-import { colour, STATUS_CLASS, statusLabel } from './agentStatus';
+import { statusClass, statusLabel } from './agentStatus';
 import { AgentTranscript } from './AgentTranscript';
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
@@ -37,7 +37,6 @@ export function AgentDetail({
   drafts?: DraftsApi | undefined;
 }): JSX.Element {
   const jump = useReviewFocus() ?? undefined;
-  const c = colour(run);
   // The rules the server sent (P2), marking those the model cited; cited ones it wasn't sent
   // (a general checklist, or runs from before rulesSent was stored) are listed after them.
   const sent = run.rulesSent;
@@ -46,7 +45,7 @@ export function AgentDetail({
   return (
     <section aria-label={`${run.name} details`} className="panel stack agent-detail">
       <h3>{run.name}</h3>
-      <p className={`row ${STATUS_CLASS[c]}`}>
+      <p className={`row ${statusClass(run)}`}>
         <span className="badge">{statusLabel(run)}</span>
         {run.error !== null && run.error !== '' && <span>{run.error}</span>}
       </p>

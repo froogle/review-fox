@@ -11,6 +11,7 @@ import {
   type ReviewPreview,
 } from '../api';
 import { FollowUpThreadComments } from '../drafts/ReviewThreadView';
+import { where } from '../sessionState/draftQueue';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
@@ -20,9 +21,6 @@ const EVENTS: { value: ReviewEvent; label: string }[] = [
   { value: 'REQUEST_CHANGES', label: 'Request changes' },
   { value: 'APPROVE', label: 'Approve' },
 ];
-
-const where = (c: PreviewComment) =>
-  c.endLine === c.line ? `${c.path}:${c.line}` : `${c.path}:${c.line}–${c.endLine}`;
 
 export function RunningNotice({ running }: { running: boolean }): ReactNode {
   return (
@@ -185,8 +183,12 @@ function InlineComments({ comments }: { comments: PreviewComment[] }) {
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
       {cs.map((c) => (
-        <article key={c.draftIds.join(',')} aria-label={`Comment on ${where(c)}`} className="stack">
-          <span className="location muted">{where(c)}</span>
+        <article
+          key={c.draftIds.join(',')}
+          aria-label={`Comment on ${where(c.path, c)}`}
+          className="stack"
+        >
+          <span className="location muted">{where(c.path, c)}</span>
           <Markdown>{c.body}</Markdown>
         </article>
       ))}
