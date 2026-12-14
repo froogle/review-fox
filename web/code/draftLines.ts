@@ -1,7 +1,7 @@
 import './draftLines.css';
 
 import * as monaco from 'monaco-editor';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent } from 'react';
 
 import type { Draft, LineRange } from '../api';
 import { linesOf } from '../ask/explainWidget';
@@ -17,33 +17,29 @@ export function useDraftLines(
   currentDraftId: number | null,
   onSelectDraft: (id: number) => void,
 ): void {
-  const onSelect = useRef(onSelectLines);
-  onSelect.current = onSelectLines;
-  const onDraft = useRef(onSelectDraft);
-  onDraft.current = onSelectDraft;
-  const latest = useRef(drafts);
-  latest.current = drafts;
-
   // A click on a draft's lines (text or gutter mark) selects that draft; the innermost one wins.
+  const onClickLine = useEffectEvent((line: number) => {
+    const hit = drafts
+      .filter((d) => d.line <= line && line <= d.endLine)
+      .toSorted((a, b) => a.endLine - a.line - (b.endLine - b.line))[0];
+    if (hit) onSelectDraft(hit.id);
+  });
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
-      if (line === undefined) return;
-      const hit = latest.current
-        .filter((d) => d.line <= line && line <= d.endLine)
-        .toSorted((a, b) => a.endLine - a.line - (b.endLine - b.line))[0];
-      if (hit) onDraft.current(hit.id);
+      if (line !== undefined) onClickLine(line);
     });
     return () => sub.dispose();
   }, [editor]);
 
+  const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onDidChangeCursorSelection((e) => {
       // Only the user's clicks/selections, not cursor resets when the model changes.
       if (e.source !== 'mouse' && e.source !== 'keyboard') return;
-      onSelect.current(linesOf(e.selection));
+      onSelect(linesOf(e.selection));
     });
     return () => sub.dispose();
   }, [editor]);

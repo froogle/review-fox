@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import type { ChangedFile, ReviewThread } from '../api';
 import type { ChatTurns } from '../ask/chatTurns';
@@ -119,11 +119,10 @@ export function CodePane({
 // something inside (Monaco's find box, a comment box) used it.
 function useClosing(close: () => void): [closing: boolean, setClosing: (closing: boolean) => void] {
   const [closing, setClosing] = useState(false);
-  const onCloseRef = useRef(close);
-  onCloseRef.current = close;
+  const onClosed = useEffectEvent(close);
   useEffect(() => {
     if (!closing) return;
-    const t = setTimeout(() => onCloseRef.current(), 160);
+    const t = setTimeout(() => onClosed(), 160);
     return () => clearTimeout(t);
   }, [closing]);
   useEffect(() => {

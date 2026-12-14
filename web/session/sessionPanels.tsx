@@ -1,4 +1,12 @@
-import { type CSSProperties, type JSX, type RefObject, useEffect, useRef, useState } from 'react';
+import {
+  type CSSProperties,
+  type JSX,
+  type RefObject,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from 'react';
 
 import { keyIsTaken } from '../sessionState/shortcuts';
 import { Icon } from '../ui/Icon';
@@ -81,15 +89,13 @@ export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels 
 
 // `[` / `]` toggle the rail / drafts panel, unless typing (or Monaco) has the key.
 function usePanelKeys(toggleRail: () => void, toggleDrafts: () => void) {
-  const toggles = useRef({ toggleRail, toggleDrafts });
-  toggles.current = { toggleRail, toggleDrafts };
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if ((e.key !== '[' && e.key !== ']') || keyIsTaken(e)) return;
+    e.preventDefault();
+    if (e.key === '[') toggleRail();
+    else toggleDrafts();
+  });
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.key !== '[' && e.key !== ']') || keyIsTaken(e)) return;
-      e.preventDefault();
-      if (e.key === '[') toggles.current.toggleRail();
-      else toggles.current.toggleDrafts();
-    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);

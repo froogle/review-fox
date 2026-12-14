@@ -1,5 +1,5 @@
 import type { Edge } from '@xyflow/react';
-import { type RefObject, useCallback, useEffect, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useEffectEvent, useState } from 'react';
 
 import { modalIsOpen } from '../sessionState/shortcuts';
 
@@ -44,7 +44,7 @@ export function usePopovers(
     setEdgeTip(null);
   }, []);
   useEffect(() => closePopovers(), [openNodeId, closePopovers]);
-  const closeTip = useCallback(() => setEdgeTip(null), []);
+  const closeTip = () => setEdgeTip(null);
   useDismiss(findingsOpen !== null || !!edgeTip?.pinned, closeFindings, closeTip, closePopovers);
   const showTip = useCallback(
     (e: { clientX: number; clientY: number }, edge: Edge, pinned: boolean) => {
@@ -81,24 +81,24 @@ function useDismiss(
   closeTip: () => void,
   closePopovers: () => void,
 ): void {
+  const onDown = useEffectEvent((e: PointerEvent) => {
+    const target = e.target instanceof Element ? e.target : null;
+    if (!target?.closest('.finding-badges, .finding-popover')) closeFindings();
+    if (!target?.closest('.react-flow__edge, .edge-tip')) closeTip();
+  });
+  const onKey = useEffectEvent((e: KeyboardEvent) => {
+    if (e.key !== 'Escape' || e.defaultPrevented || modalIsOpen()) return; // the modal's own Esc
+    e.preventDefault();
+    closePopovers();
+  });
   useEffect(() => {
     if (!open) return;
-    const onDown = (e: PointerEvent) => {
-      const target = e.target instanceof Element ? e.target : null;
-      if (!target?.closest('.finding-badges, .finding-popover')) closeFindings();
-      if (!target?.closest('.react-flow__edge, .edge-tip')) closeTip();
-    };
     // Capture phase, ahead of the code pane's own Esc (which yields to a handled event).
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || modalIsOpen()) return; // the modal's own Esc
-      e.preventDefault();
-      closePopovers();
-    };
     document.addEventListener('pointerdown', onDown, { capture: true });
     window.addEventListener('keydown', onKey, { capture: true });
     return () => {
       document.removeEventListener('pointerdown', onDown, true);
       window.removeEventListener('keydown', onKey, true);
     };
-  }, [open, closeFindings, closeTip, closePopovers]);
+  }, [open]);
 }

@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useId, useRef, useState } from 'react';
+import { type JSX, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 
 import type { Repo, Settings } from '../api';
 import { Spinner } from '../ui/Spinner';
@@ -22,14 +22,14 @@ export function SettingsButton({
   const dock = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
+  const outside = useEffectEvent((e: PointerEvent) => {
+    if (!(e.target instanceof Node) || !dock.current?.contains(e.target)) close(false);
+  });
   useEffect(() => {
     if (!open) return;
-    const outside = (e: PointerEvent) => {
-      if (!(e.target instanceof Node) || !dock.current?.contains(e.target)) close(false);
-    };
     document.addEventListener('pointerdown', outside);
     return () => document.removeEventListener('pointerdown', outside);
-  });
+  }, [open]);
 
   function close(refocus = true) {
     setOpen(false);

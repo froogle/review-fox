@@ -14,12 +14,10 @@ export interface Expansion {
 }
 
 // One node expansion at a time: a long request to a small agent run (server cancels it if
-// the request is aborted).
+// the request is aborted). `onGraph` must be stable: `start` changes with it.
 export function useExpansion(sessionId: number, onGraph: (graph: Diagram) => void): Expansion {
   const [pending, setPending] = useState<Expansion['pending']>(null);
   const [failed, setFailed] = useState<Expansion['failed']>(null);
-  const onGraphRef = useRef(onGraph);
-  onGraphRef.current = onGraph;
   const live = useRef(pending);
   live.current = pending;
   useEffect(() => () => live.current?.abort.abort(), []);
@@ -36,16 +34,16 @@ export function useExpansion(sessionId: number, onGraph: (graph: Diagram) => voi
           { nodeId: node.id },
           { signal: abort.signal },
         );
-        onGraphRef.current(data.graph);
+        onGraph(data.graph);
       } catch (e) {
         if (!abort.signal.aborted) setFailed({ node, error: errorMessage(e) });
       } finally {
         setPending((p) => (p?.abort === abort ? null : p));
       }
     },
-    [sessionId],
+    [sessionId, onGraph],
   );
-  // Stable (it reads only refs), so the canvas keeps its nodes across renders. `expand` handles
+  // Stable (as long as `onGraph` is), so the canvas keeps its nodes across renders. `expand` handles
   // its own failures.
   const start = useCallback(
     (node: DiagramNode) => {

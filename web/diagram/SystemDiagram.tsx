@@ -4,6 +4,7 @@ import {
   lazy,
   type SetStateAction,
   Suspense,
+  useCallback,
   useEffect,
   useMemo,
   useState,
@@ -71,9 +72,11 @@ export function SystemDiagram({
     userLayout.setLayout,
   );
 
-  const expansion = useExpansion(sessionId, (graph) =>
-    setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
+  const showGraph = useCallback(
+    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
+    [setDiagram],
   );
+  const expansion = useExpansion(sessionId, showGraph);
 
   const graph = diagram?.graph;
   const findings = useMemo(

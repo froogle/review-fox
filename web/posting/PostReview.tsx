@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
@@ -92,12 +92,12 @@ function PostReviewDialog({
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, polishMine);
-  useEffect(() => {
+  // Once, on opening: consolidate starts a new run each time it is called.
+  const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     void consolidate();
-    // Once, on opening: consolidate starts a new run each time it is called.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once when the modal opens
-  }, []);
+  });
+  useEffect(() => onOpened(), []);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
   const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');

@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef, useState } from 'react';
+import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { getJson, postJson, type Session } from '../api';
@@ -25,8 +25,7 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
   const [error, setError] = useState<string | null>(null);
   const [posting, setPosting] = useState(false);
   const last = useRef<{ url: string; body: object } | null>(null);
-  const onOpenRef = useRef(onOpen);
-  onOpenRef.current = onOpen;
+  const onOpened = useEffectEvent(onOpen);
 
   async function post(url: string, body: object) {
     last.current = { url, body };
@@ -43,7 +42,7 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
   }
 
   useEffect(() => {
-    if (session?.status === 'open') onOpenRef.current(session);
+    if (session?.status === 'open') onOpened(session);
     if (session?.status !== 'creating') return;
     const timer = setTimeout(() => {
       getJson<Session>(`/api/sessions/${session.id}`).then(setSession, (e: unknown) =>
