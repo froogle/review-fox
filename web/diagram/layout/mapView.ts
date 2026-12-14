@@ -1,4 +1,5 @@
 import type { DiagramEdge, DiagramLayout } from '../../api';
+import { focusOf } from './diagramEdges';
 import { type Arranged, type Box, dropTarget } from './diagramLayout';
 import {
   anchorShift,
@@ -111,16 +112,8 @@ export function fitTarget(
   view: { width: number; height: number },
   floor: number,
 ): FitTarget | null {
-  const open = m.openNodeId;
-  if (open !== null && open !== '') {
-    const ids = [
-      open,
-      ...m.edges
-        .filter((e) => e.from === open || e.to === open)
-        .map((e) => (e.from === open ? e.to : e.from)),
-    ];
-    return { nodeIds: [...new Set(ids.map((id) => m.rep?.get(id) ?? id))] };
-  }
+  const framed = focusOf(m.edges, m.openNodeId);
+  if (framed) return { nodeIds: [...new Set([...framed].map((id) => m.rep?.get(id) ?? id))] };
   const full = m.settled;
   if (!full || full.lanes.length === 0) return null;
   const pad = FIT_PADDING_PX;

@@ -1,28 +1,21 @@
 import { describe, expect, it } from 'vitest';
 
-import type { Diagram } from '../../api';
-import { diagramEdges, focusOf } from './diagramEdges';
-import type { PlacedNode } from './diagramLayout';
+import type { DiagramEdge } from '../../api';
+import { diagramEdges, focusOf, type LinkEnd } from './diagramEdges';
 
 // Two lanes: a page that renders a table (same lane, which renders a badge and a row), and a
 // controller in the next lane that the page calls.
-const graph: Diagram = {
-  nodes: [],
-  edges: [
-    { from: 'page', to: 'table', label: 'renders', why: 'The page renders the line items table.' },
-    { from: 'table', to: 'badge', label: 'status column' },
-    { from: 'table', to: 'row', label: 'expand row' },
-    { from: 'page', to: 'ctrl', label: 'POST /orders/refresh-everything-now' },
-    { from: 'other', to: 'ctrl' },
-    { from: 'ctrl', to: 'badge', label: 'broadcasts' }, // backward: from the right lane to the left one
-  ],
-};
-const at = (id: string, layer: string, y: number, changed = false): PlacedNode => ({
+const links: DiagramEdge[] = [
+  { from: 'page', to: 'table', label: 'renders', why: 'The page renders the line items table.' },
+  { from: 'table', to: 'badge', label: 'status column' },
+  { from: 'table', to: 'row', label: 'expand row' },
+  { from: 'page', to: 'ctrl', label: 'POST /orders/refresh-everything-now' },
+  { from: 'other', to: 'ctrl' },
+  { from: 'ctrl', to: 'badge', label: 'broadcasts' }, // backward: from the right lane to the left one
+];
+const at = (id: string, layer: string, y: number, changed = false): LinkEnd => ({
   id,
-  label: id,
-  kind: 'ui',
   layer,
-  files: [],
   changed,
   x: layer === 'ui' ? 0 : 400,
   y,
@@ -45,7 +38,7 @@ const byCodeUnit = (x: string, y: string) => Number(x > y) - Number(x < y);
 
 describe('diagram edges (#28)', () => {
   it('routes edges inside a lane as short orthogonal connectors beside the cards, one trunk per caller', () => {
-    const edges = diagramEdges(graph, placed, null);
+    const edges = diagramEdges(links, placed, null);
     const inLane = edge(edges, 'page', 'table');
     expect(inLane).toMatchObject({
       type: 'smoothstep',
@@ -62,7 +55,7 @@ describe('diagram edges (#28)', () => {
   });
 
   it('gives every edge an arrowhead; labels show across lanes (cut short), not inside a lane', () => {
-    const edges = diagramEdges(graph, placed, null);
+    const edges = diagramEdges(links, placed, null);
     for (const e of edges) expect(e.markerEnd).toBeTruthy();
     expect(edge(edges, 'page', 'ctrl').label).toBe('POST /orders/refresh-…');
     expect(edge(edges, 'page', 'table').label).toBeUndefined();
@@ -71,7 +64,7 @@ describe('diagram edges (#28)', () => {
   });
 
   it('routes a backward edge (to a lane on the left) from the left side of its source to the right side of its target', () => {
-    const back = edge(diagramEdges(graph, placed, null), 'ctrl', 'badge');
+    const back = edge(diagramEdges(links, placed, null), 'ctrl', 'badge');
     expect(back).toMatchObject({
       type: 'smoothstep',
       sourceHandle: 'back-out',
@@ -80,7 +73,7 @@ describe('diagram edges (#28)', () => {
   });
 
   it('focusing a node marks its outgoing and incoming edges, shows their full labels and dims the rest', () => {
-    const edges = diagramEdges(graph, placed, 'table');
+    const edges = diagramEdges(links, placed, 'table');
     // Inside a lane the label stays off even when focused: many children would pile labels up in the gutter.
     expect(edge(edges, 'table', 'badge')).toMatchObject({
       label: undefined,
@@ -90,7 +83,7 @@ describe('diagram edges (#28)', () => {
       label: undefined,
       className: expect.stringMatching(/focus-in/) as unknown,
     });
-    expect(edge(diagramEdges(graph, placed, 'page'), 'page', 'ctrl').label).toBe(
+    expect(edge(diagramEdges(links, placed, 'page'), 'page', 'ctrl').label).toBe(
       'POST /orders/refresh-everything-now',
     );
     expect(edge(edges, 'page', 'table').markerEnd).not.toEqual(
@@ -113,15 +106,12 @@ describe('diagram edges (#28)', () => {
       { ...at('row', 'ui', 80), x: 230, group: 'g' },
       { ...at('page', 'ui', 300) }, // same lane, not in the group
     ];
-    const g: Diagram = {
-      nodes: [],
-      edges: [
-        { from: 'table', to: 'badge' },
-        { from: 'table', to: 'row' },
-        { from: 'badge', to: 'row' },
-        { from: 'table', to: 'page' },
-      ],
-    };
+    const g: DiagramEdge[] = [
+      { from: 'table', to: 'badge' },
+      { from: 'table', to: 'row' },
+      { from: 'badge', to: 'row' },
+      { from: 'table', to: 'page' },
+    ];
     const edges = diagramEdges(g, grouped, null);
     for (const to of ['badge', 'row'])
       expect(edge(edges, 'table', to)).toMatchObject({
@@ -138,17 +128,17 @@ describe('diagram edges (#28)', () => {
   });
 
   it("knows a focused node's neighbours", () => {
-    expect([...(focusOf(graph, 'badge') ?? [])].toSorted(byCodeUnit)).toEqual([
+    expect([...(focusOf(links, 'badge') ?? [])].toSorted(byCodeUnit)).toEqual([
       'badge',
       'ctrl',
       'table',
     ]);
-    expect([...(focusOf(graph, 'table') ?? [])].toSorted(byCodeUnit)).toEqual([
+    expect([...(focusOf(links, 'table') ?? [])].toSorted(byCodeUnit)).toEqual([
       'badge',
       'page',
       'row',
       'table',
     ]);
-    expect(focusOf(graph, null)).toBeNull();
+    expect(focusOf(links, null)).toBeNull();
   });
 });

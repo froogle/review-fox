@@ -8,16 +8,7 @@ import {
   ReactFlow,
   type ReactFlowInstance,
 } from '@xyflow/react';
-import {
-  type JSX,
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useMemo,
-  useReducer,
-  useRef,
-  useState,
-} from 'react';
+import { type JSX, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import type { NodeFindings } from '../../shared/nodeFindings';
@@ -35,16 +26,16 @@ import {
   type SummaryNodeType,
 } from './diagramNodes';
 import { usePopovers } from './diagramPopovers';
+import { DiagramSteps } from './DiagramSteps';
 import { EdgeTip } from './EdgeTip';
 import { DiagramLegend } from './FindingBadges';
-import { diagramEdges, focusOf } from './layout/diagramEdges';
+import { diagramEdges, focusOf, type LinkEnd } from './layout/diagramEdges';
 import {
   arrange,
   type AutoLayout,
   layoutDiagram,
   NODE_HEIGHT,
   NODE_WIDTH,
-  type PlacedNode,
 } from './layout/diagramLayout';
 import {
   collapsedGroups,
@@ -64,11 +55,10 @@ import {
 } from './layout/mapView';
 import { useTween } from './useTween';
 
-const EMPTY_LAYOUT: DiagramLayout = { positions: {}, layers: {}, groups: {} };
 // A press that moves less than this is a click (opens the node), not a drag.
 const DRAG_THRESHOLD = 4;
 
-// The laid-out diagram (lazy chunk: React Flow + ELK). `loading` shows while ELK runs the
+// The laid-out diagram (lazy chunk: React Flow + ELK). Step progress shows while ELK runs the
 // first time; later layouts (after an expansion) keep the old picture until the new one is ready.
 // `findings`: review findings per node id (shared/nodeFindings.ts).
 // Nodes sit in their layer's lane (#23), inside their group's box. Cards can be dragged: the
@@ -77,30 +67,28 @@ const DRAG_THRESHOLD = 4;
 // the view (Reset layout); a drop doesn't.
 export function DiagramCanvas({
   graph,
-  layout = EMPTY_LAYOUT,
+  layout,
   onLayoutChange,
-  refitKey = 0,
+  refitKey,
   findings,
-  loading,
-  openNodeId = null,
+  openNodeId,
   onOpen,
   onExpand,
   onChat,
   chatNodeIds,
-  expandingId = null,
+  expandingId,
 }: {
   graph: Diagram;
-  layout?: DiagramLayout;
-  onLayoutChange?: (layout: DiagramLayout) => void;
-  refitKey?: number;
-  findings?: Map<string, NodeFindings<Finding>>;
-  loading: ReactNode;
-  openNodeId?: string | null;
-  onOpen?: ((node: DiagramNode) => void) | undefined;
-  onExpand?: (node: DiagramNode) => void;
-  onChat?: ((node: DiagramNode) => void) | undefined;
-  chatNodeIds?: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
-  expandingId?: string | null;
+  layout: DiagramLayout;
+  onLayoutChange: (layout: DiagramLayout) => void;
+  refitKey: number;
+  findings: Map<string, NodeFindings<Finding>>;
+  openNodeId: string | null;
+  onOpen: ((node: DiagramNode) => void) | undefined;
+  onExpand: (node: DiagramNode) => void;
+  onChat: ((node: DiagramNode) => void) | undefined;
+  chatNodeIds: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
+  expandingId: string | null;
 }): JSX.Element {
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
@@ -187,23 +175,21 @@ export function DiagramCanvas({
     () => drawn && visibleMap(drawn, collapsed, graph.edges, findings),
     [drawn, collapsed, graph, findings],
   );
-  const shownGraph = useMemo<Diagram>(
-    () => ({ nodes: [], edges: visible?.edges ?? [] }),
-    [visible],
-  );
+  const shownEdges = useMemo(() => visible?.edges ?? [], [visible]);
   const focusId =
     hovered ?? (openNodeId === null ? null : (visible?.rep.get(openNodeId) ?? openNodeId));
-  const focus = useMemo(() => focusOf(shownGraph, focusId), [shownGraph, focusId]);
+  const focus = useMemo(() => focusOf(shownEdges, focusId), [shownEdges, focusId]);
   // For the fit (an effect): the map as the fit will see it.
-  const live = useRef({
+  const fitInputs = {
     settled,
     overrides,
     openNodeId,
     shift,
     edges: graph.edges,
     rep: visible?.rep,
-  });
-  live.current = { settled, overrides, openNodeId, shift, edges: graph.edges, rep: visible?.rep };
+  };
+  const live = useRef(fitInputs);
+  live.current = fitInputs;
   const collapseGroup = useCallback(
     (id: string) => setDetail({ type: 'set', ids: [id], expanded: false }),
     [],
@@ -231,11 +217,8 @@ export function DiagramCanvas({
   };
 
   const nodes = useMemo<FlowNode[]>(() => {
-    const focusClass = (id: string): { className?: string } => {
-      if (!focus) return {};
-      if (id === focusId) return { className: 'focused' };
-      return { className: focus.has(id) ? 'neighbour' : 'dimmed' };
-    };
+    const focusClass = (id: string): { className?: string } =>
+      focus && !focus.has(id) ? { className: 'dimmed' } : {};
     return [
       ...(drawn?.lanes ?? []).map((l, i): LaneNodeType => ({
         id: `lane:${l.id}`,
@@ -282,7 +265,7 @@ export function DiagramCanvas({
         position: { x: x + shift.x, y: y + shift.y },
         width: NODE_WIDTH,
         height: NODE_HEIGHT,
-        draggable: !!onLayoutChange,
+        draggable: true,
         handles: HANDLES,
         ...focusClass(n.id),
         // React Flow turns pointer events off on nodes that aren't selectable; ours have buttons.
@@ -295,7 +278,7 @@ export function DiagramCanvas({
           findingsOpen: findingsOpen?.id === n.id && (findingsOpen.above ? 'above' : 'below'),
           onToggleFindings: toggleFindings,
           onCloseFindings: closeFindings,
-          findings: findings?.get(n.id),
+          findings: findings.get(n.id),
           onOpen: open,
           onExpand,
           onChat,
@@ -313,13 +296,11 @@ export function DiagramCanvas({
     onExpand,
     onChat,
     chatNodeIds,
-    onLayoutChange,
     findings,
     findingsOpen,
     toggleFindings,
     closeFindings,
     focus,
-    focusId,
     collapseGroup,
     expandGroup,
   ]);
@@ -351,7 +332,7 @@ export function DiagramCanvas({
       setDrag(null);
       // The click that ends the drag comes next; let it pass first.
       setTimeout(() => (dragged.current = false), 0);
-      if (!settled || !compact || !visible || !onLayoutChange || node.type !== 'component') return;
+      if (!settled || !compact || !visible || node.type !== 'component') return;
       onLayoutChange(
         dropLayout({ settled, compact, visible, shift }, layout, node.id, node.position),
       );
@@ -362,10 +343,10 @@ export function DiagramCanvas({
   const ends = useMemo(() => linkEnds(visible), [visible]);
   const edges = useMemo<Edge[]>(
     () =>
-      diagramEdges(shownGraph, ends, focusId).map((e) =>
+      diagramEdges(shownEdges, ends, focusId).map((e) =>
         e.id === tipped ? { ...e, className: `${e.className ?? ''} tipped`.trim(), zIndex: 2 } : e,
       ),
-    [shownGraph, ends, focusId, tipped],
+    [shownEdges, ends, focusId, tipped],
   );
 
   // Re-frame after a new layout, when a node is opened or closed, after Expand all / Collapse
@@ -378,7 +359,7 @@ export function DiagramCanvas({
 
   if (error !== null && error !== '')
     return <p role="alert">Could not lay out the diagram: {error}</p>;
-  if (!placed) return <>{loading}</>;
+  if (!placed) return <DiagramSteps active={3} />;
   const tipEdge = edgeTip ? visible?.edges[edgeTip.index] : undefined;
   return (
     <div
@@ -456,13 +437,10 @@ function useAutoLayout(graph: Diagram): { placed: AutoLayout | null; error: stri
 }
 
 // What the links run between: the cards, and the collapsed groups as boxes of their own.
-const linkEnds = (visible: VisibleMap | null): PlacedNode[] => [
+const linkEnds = (visible: VisibleMap | null): LinkEnd[] => [
   ...(visible?.nodes ?? []),
   ...(visible?.summaries ?? []).map((g) => ({
     id: summaryId(g.id),
-    label: g.label,
-    kind: 'service' as const,
-    files: [],
     layer: g.layer,
     x: g.x,
     y: g.y,

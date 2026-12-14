@@ -1,6 +1,6 @@
 import { type Edge, type EdgeMarker, MarkerType } from '@xyflow/react';
 
-import type { Diagram } from '../../api';
+import type { DiagramEdge } from '../../api';
 import { NODE_HEIGHT, type PlacedNode } from './diagramLayout';
 
 const MAX_LABEL = 22;
@@ -20,15 +20,18 @@ const MARKER_OUT = arrow('var(--accent)');
 const MARKER_IN = arrow('var(--off-diff)');
 
 // The focused node and its direct neighbours (null = nothing focused).
-export function focusOf(graph: Diagram, id: string | null): Set<string> | null {
+export function focusOf(edges: DiagramEdge[], id: string | null): Set<string> | null {
   if (id === null || id === '') return null;
   return new Set([
     id,
-    ...graph.edges
+    ...edges
       .filter((e) => e.from === id || e.to === id)
       .map((e) => (e.from === id ? e.to : e.from)),
   ]);
 }
+
+// What a link runs between: a card, or a collapsed group as a box of its own.
+export type LinkEnd = Pick<PlacedNode, 'id' | 'layer' | 'x' | 'y' | 'group' | 'changed'>;
 
 // React Flow edges for the map (#28). Every edge has an arrowhead. Edges across lanes run from
 // the card's right side to the next card's left side; a backward one (into a lane further left)
@@ -41,13 +44,17 @@ export function focusOf(graph: Diagram, id: string | null): Set<string> | null {
 // outgoing and incoming edges, shows their full labels and dims every other edge.
 export type MapEdge = Edge & { pathOptions?: { offset?: number; borderRadius?: number } };
 
-export function diagramEdges(graph: Diagram, nodes: PlacedNode[], focus: string | null): MapEdge[] {
+export function diagramEdges(
+  links: DiagramEdge[],
+  nodes: LinkEnd[],
+  focus: string | null,
+): MapEdge[] {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const changed = new Set(nodes.filter((n) => n.changed).map((n) => n.id));
   const sameLane = (from: string, to: string) => byId.get(from)?.layer === byId.get(to)?.layer;
   // Callers with edges inside their lane, top to bottom per lane: their trunk offsets.
   const trunk = new Map<string, number>();
-  const callers = [...new Set(graph.edges.filter((e) => sameLane(e.from, e.to)).map((e) => e.from))]
+  const callers = [...new Set(links.filter((e) => sameLane(e.from, e.to)).map((e) => e.from))]
     .map((id) => byId.get(id))
     .filter((n) => n !== undefined)
     .toSorted((a, b) => a.y - b.y);
@@ -58,7 +65,7 @@ export function diagramEdges(graph: Diagram, nodes: PlacedNode[], focus: string 
     trunk.set(n.id, trunkOffset(i));
   }
 
-  return graph.edges.map((e, i) => {
+  return links.map((e, i) => {
     const inLane = sameLane(e.from, e.to);
     const out = focus !== null && e.from === focus;
     const into = focus !== null && e.to === focus;
@@ -102,8 +109,8 @@ const BACKWARD = {
 
 // Which sides of the two cards a link joins, and how it is drawn (see diagramEdges).
 function route(
-  s: PlacedNode | undefined,
-  t: PlacedNode | undefined,
+  s: LinkEnd | undefined,
+  t: LinkEnd | undefined,
   inLane: boolean,
   trunk: number | undefined,
 ) {

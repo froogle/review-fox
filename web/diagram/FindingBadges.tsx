@@ -120,7 +120,7 @@ export function DiagramLegend(): JSX.Element {
           <span className="dot" /> {s}
         </li>
       ))}
-      <li className="diagram-legend-focus">
+      <li>
         <span className="legend-out" aria-hidden>
           →
         </span>
