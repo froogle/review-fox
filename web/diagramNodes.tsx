@@ -126,11 +126,15 @@ export const HANDLES: (NodeHandle & { id: string })[] = [
 ];
 
 // A lane: the dashed separator on its left (not the first) and its label, which stays in view
-// at the top of the canvas while the lane is taller than the view.
-function LaneNode({ data }: NodeProps<LaneNodeType>): JSX.Element {
+// at the top of the canvas while the lane is taller than the view. Placed from where the lane is
+// drawn, not `data.y`: a reflow shifts the map, and the lane glides there.
+function LaneNode({ data, positionAbsoluteY }: NodeProps<LaneNodeType>): JSX.Element {
   const { y: ty, zoom } = useViewport();
   const visibleTop = -ty / zoom;
-  const offset = Math.min(Math.max(0, visibleTop - data.y + 8), Math.max(0, data.height - 48));
+  const offset = Math.min(
+    Math.max(0, visibleTop - positionAbsoluteY + 8),
+    Math.max(0, data.height - 48),
+  );
   return (
     <div className={`diagram-lane${data.first ? '' : ' separated'}`} aria-hidden>
       <span className="diagram-lane-label" style={{ transform: `translateY(${offset}px)` }}>
