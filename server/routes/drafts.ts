@@ -10,8 +10,7 @@ import {
   getDraft,
   isOnDiff,
   listDrafts,
-  setDraftState,
-  updateDraftBody,
+  updateDraft,
 } from '../drafts/drafts';
 import { listChangedFiles } from '../git/diff';
 import { sessionRange } from '../sessions/session';
@@ -119,7 +118,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
     async (req, reply) => {
       const { id, draftId } = req.params;
-      let draft = getDraft(db, id, draftId);
+      const draft = getDraft(db, id, draftId);
       if (draft?.state === 'posted') return reply.code(409).send({ error: POSTED });
       if (
         draft?.state === 'suppressed' &&
@@ -128,11 +127,8 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
         return reply.code(409).send({ error: SUPPRESSED });
       if (draft?.origin === 'user' && req.body.state === 'suggested')
         return reply.code(400).send({ error: 'Your own drafts are not suggestions' });
-      if (draft && req.body.body !== undefined)
-        draft = updateDraftBody(db, id, draftId, req.body.body);
-      if (draft && req.body.state !== undefined)
-        draft = setDraftState(db, id, draftId, req.body.state);
-      return draft ? named(draft) : reply.code(404).send({ error: 'No such draft' });
+      const updated = updateDraft(db, id, draftId, req.body);
+      return updated ? named(updated) : reply.code(404).send({ error: 'No such draft' });
     },
   );
 

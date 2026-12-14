@@ -7,9 +7,9 @@ import {
   buildConsolidationPrompt,
   consolidationSpec,
 } from '../drafts/consolidation';
-import { type Draft, listDrafts } from '../drafts/drafts';
+import { type Draft, isPostable, listDrafts } from '../drafts/drafts';
 import {
-  buildPreviewFromDrafts,
+  draftItem,
   isOwnPr,
   listPostedReviews,
   postReview,
@@ -43,11 +43,12 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: idParam, preHandler: pr },
     async (req) => {
       const session = await requireSession(db, req.params.id);
-      // Drafts a rebase flagged (stale) point at lines of an older head, so they aren't posted;
-      // follow-ups are replies in their threads, listed apart in the preview (#24).
-      const drafts = listDrafts(db, session.id).filter((d) => !d.stale && d.followUp === null);
-      const preview = await buildPreviewFromDrafts(
-        drafts,
+      // The drafts as they are: used when there is nothing to consolidate, and as the fallback when
+      // consolidation fails.
+      const drafts = listDrafts(db, session.id).filter(isPostable);
+      const preview = await renderPreview(
+        drafts.map(draftItem),
+        '',
         await previewContext(postingDeps, session),
       );
       return { ...preview, agentsRunning: agentRuns.running(session.id) };
@@ -72,9 +73,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
       // Follow-ups are never consolidated: not merged, rewritten or mentioned (#23).
-      const drafts = listDrafts(db, session.id).filter(
-        (d) => d.state === 'accepted' && !d.stale && d.followUp === null,
-      );
+      const drafts = listDrafts(db, session.id).filter(isPostable);
       const previewCtx = await previewContext(postingDeps, session);
       if (drafts.length === 0) return renderPreview([], '', previewCtx);
 

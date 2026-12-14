@@ -7,6 +7,7 @@ import {
   describeThread,
   type Draft,
   type FollowUpThread,
+  isPostable,
   listDrafts,
   markPosted,
   span,
@@ -93,15 +94,6 @@ export const draftItem = (d: Draft): PreviewItem => ({
   body: d.body,
   suggestion: d.suggestedFix,
 });
-
-// The unconsolidated preview: accepted drafts as they are. Used when there is nothing to
-// consolidate, and as the fallback when consolidation (consolidation.ts) fails.
-export async function buildPreviewFromDrafts(
-  drafts: Draft[],
-  ctx: PreviewContext,
-): Promise<ReviewPreview> {
-  return renderPreview(drafts.filter((d) => d.state === 'accepted').map(draftItem), '', ctx);
-}
 
 // On-diff items become inline comments (a suggestion as a ```suggestion block); off-diff
 // items go into the summary, after `summary`, as a path:line link plus code excerpt (§9).
@@ -200,9 +192,9 @@ export async function isOwnPr(deps: PostingDeps, session: Session): Promise<bool
 }
 
 // Every draft a post names must be one the preview could include, named once: a comment or summary
-// draft is accepted, not stale and not a follow-up; a follow-up is accepted (#24), and no other
-// accepted follow-up answers its thread (two replies to one thread: the user discards one). Returns
-// the named follow-ups, in order.
+// draft is postable (isPostable); a follow-up is accepted (#24), and no other accepted follow-up
+// answers its thread (two replies to one thread: the user discards one). Returns the named
+// follow-ups, in order.
 function checkDraftsUnchanged(
   db: Db,
   session: Session,
@@ -210,9 +202,7 @@ function checkDraftsUnchanged(
   followUpIds: number[],
 ): (Draft & { followUp: NonNullable<Draft['followUp']> })[] {
   const accepted = listDrafts(db, session.id).filter((d) => d.state === 'accepted');
-  const postable = new Set(
-    accepted.filter((d) => !d.stale && d.followUp === null).map((d) => d.id),
-  );
+  const postable = new Set(accepted.filter(isPostable).map((d) => d.id));
   const followUps = new Map(
     accepted.flatMap((d) => (d.followUp === null ? [] : [[d.id, { ...d, followUp: d.followUp }]])),
   );

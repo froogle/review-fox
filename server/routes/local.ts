@@ -1,9 +1,10 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
+import { exportMarkdown } from '../drafts/exportMarkdown';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { exportMarkdown, localBaseRef, localBases } from '../sessions/localSessions';
+import { localBaseRef, localBases } from '../sessions/localSessions';
 import { getSession, type SessionStore } from '../sessions/sessionStore';
 import { idParam, requireRepo } from './context';
 
