@@ -6,6 +6,7 @@ import {
   getJson,
   postJson,
   type RebaseResult,
+  type RemoteHead,
   type Session,
   type SessionStep,
 } from '../api';
@@ -98,7 +99,7 @@ function useHeadCheck(sessionId: number) {
   const [head, setHead] = useState<Head>({ state: 'checking' });
   function checkHead() {
     setHead({ state: 'checking' });
-    getJson<{ headSha: string; changed: boolean }>(`/api/sessions/${sessionId}/remote-head`).then(
+    getJson<RemoteHead>(`/api/sessions/${sessionId}/remote-head`).then(
       (h) => setHead(h.changed ? { state: 'moved', headSha: h.headSha } : { state: 'same' }),
       (e: unknown) => setHead({ state: 'error', error: errorMessage(e) }),
     );

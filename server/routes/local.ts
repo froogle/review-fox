@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
 import { findRepo } from '../github/github';
@@ -7,6 +7,9 @@ import type { Exec } from '../infra/exec';
 import { BadBase, exportMarkdown, localBaseRef, localBases } from '../sessions/localSessions';
 import { getSession, type SessionStore } from '../sessions/sessionStore';
 import { idParam, startRebase } from './context';
+
+// GET /api/sessions/:id/export.
+export type ReviewExport = ReturnType<typeof exportMarkdown>;
 
 // Routes for local sessions (#32).
 export function registerLocalRoutes(
@@ -60,7 +63,7 @@ export function registerLocalRoutes(
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/export',
     { schema: idParam },
-    async (req, reply) => {
+    async (req, reply): Promise<ReviewExport | FastifyReply> => {
       const session = await getSession(db, req.params.id);
       if (session?.kind !== 'local')
         return reply.code(404).send({ error: 'No such local session' });

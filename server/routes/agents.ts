@@ -18,6 +18,12 @@ export interface SessionConfig {
   customised: string[];
 }
 
+// GET /api/runner: which runner features the UI can offer.
+export interface RunnerInfo {
+  terminals: boolean; // agents run in hc terminals: "Open in terminal"
+  fallback: string | null; // why agents run with claude -p instead of the default hc
+}
+
 // Running the reviewers and the Cartographer, their state, transcripts and terminals, and the
 // session's event stream.
 export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -97,8 +103,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   );
 
-  // Which runner features the UI can offer.
-  app.get('/api/runner', () => ({
+  app.get('/api/runner', (): RunnerInfo => ({
     terminals: terminals !== undefined,
     fallback: runnerFallback,
   }));

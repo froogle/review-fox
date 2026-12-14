@@ -1,7 +1,7 @@
 import { type JSX, type SubmitEvent, useEffect, useId, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { ApiError, getJson, putJson, type Repo } from '../api';
+import { ApiError, getJson, putJson, type Repo, type Settings } from '../api';
 import { Spinner } from '../ui/Spinner';
 import { writeStored } from '../ui/stored';
 import { TextSize, ThemeGrid } from './Appearance';
@@ -10,15 +10,6 @@ import { TextSize, ThemeGrid } from './Appearance';
 // colour theme and the folders scanned for repos. Theme and text size apply at once and are
 // cached in localStorage so web/index.html's inline script can apply them before first paint
 // (keep CACHE_KEY in sync there); the server (GET/PUT /api/settings) is the source of truth.
-
-export interface Settings {
-  theme: string;
-  fontScale: number;
-  roots: string[];
-  scanDepth: number;
-  checkForUpdates: boolean;
-  version: string; // the running review-fox version, sent with the settings (read-only)
-}
 
 const CACHE_KEY = 'review-fox.settings';
 
