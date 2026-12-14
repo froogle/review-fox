@@ -156,7 +156,8 @@ function PhaseView({
   onPosted: (review: PostedReview) => void;
   onPostFailed: () => void;
   onClose: () => void;
-}): JSX.Element {
+}): JSX.Element | null {
+  if (phase.kind === 'opening') return null;
   if (phase.kind === 'consolidating') return <Consolidating onSkip={() => void openPlain()} />;
   if (phase.kind === 'consolidateFailed') {
     return (
@@ -209,7 +210,10 @@ function PhaseView({
   );
 }
 
+// `opening`: the dialog is still empty when showModal() runs, so the browser focuses the dialog and
+// not Skip, which a second Enter on Post review… would press.
 type Phase =
+  | { kind: 'opening' }
   | { kind: 'consolidating' }
   | { kind: 'consolidateFailed'; error: string }
   | { kind: 'loading' }
@@ -220,7 +224,7 @@ type Phase =
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
 // and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
 function usePostingPhase(sessionId: number, polishMine: boolean) {
-  const [phase, setPhase] = useState<Phase>({ kind: 'consolidating' });
+  const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
 
   useEffect(() => () => abort.current?.abort(), []);

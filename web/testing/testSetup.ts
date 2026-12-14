@@ -52,13 +52,18 @@ if (typeof SVGElement !== 'undefined' && !('getBBox' in SVGElement.prototype)) {
 }
 
 // jsdom has <dialog> without its modal API. Stand-ins for what a browser does: showModal() opens
-// it; close() closes it and fires `close`; Escape, once the keydown has been dispatched and unless
+// it and focuses its first control, or nothing inside it if it has none; close() closes it and fires `close`; Escape, once the keydown has been dispatched and unless
 // it was handled, fires a cancelable `cancel` at the open modal and closes it unless that was
 // prevented.
 if (typeof HTMLDialogElement !== 'undefined' && !('showModal' in HTMLDialogElement.prototype)) {
   Object.assign(HTMLDialogElement.prototype, {
     showModal(this: HTMLDialogElement) {
       this.setAttribute('open', '');
+      const control = this.querySelector<HTMLElement>(
+        ':is(button, input, select, textarea):enabled, a[href], [tabindex]',
+      );
+      if (control) control.focus();
+      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     },
     close(this: HTMLDialogElement) {
       if (!this.hasAttribute('open')) return;

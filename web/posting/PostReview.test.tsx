@@ -447,6 +447,21 @@ describe('PostReview', () => {
     expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
   });
 
+  it('opens without focus on Skip, so a second Enter does not skip the consolidation', async () => {
+    const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) }); // never finishes
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    screen.getByRole('button', { name: 'Post review…' }).focus();
+
+    await user.keyboard('{Enter}');
+    const skip = await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' });
+    expect(document.activeElement).not.toBe(skip);
+
+    await user.keyboard('{Enter}');
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toEqual([]);
+  });
+
   it('says which step failed when consolidation fails, and offers the unconsolidated preview', async () => {
     let attempts = 0;
     stubApi({
