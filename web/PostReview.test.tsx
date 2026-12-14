@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -6,6 +8,7 @@ import { PostReview } from './PostReview';
 
 afterEach(() => {
   cleanup();
+  document.head.replaceChildren();
   vi.unstubAllGlobals();
 });
 
@@ -129,6 +132,13 @@ const run = (status: string) => ({ id: 1, agentKey: 'security', status });
 // The posting modal (#15); only there while it is open.
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const comment = (where: string) => screen.findByRole('article', { name: `Comment on ${where}` });
+
+// The app's real stylesheet, for tests of the form's computed style.
+function loadStyles() {
+  const style = document.createElement('style');
+  style.textContent = readFileSync('web/styles.css', 'utf8');
+  document.head.append(style);
+}
 
 describe('PostReview', () => {
   it('consolidates, then posts nothing until the preview is confirmed, then posts the edited review once', async () => {
@@ -346,6 +356,21 @@ describe('PostReview', () => {
     }
   });
 
+  it('puts the own-PR reason under the review types, inside the Review type box', async () => {
+    stubApi({ consolidate: async () => Response.json({ ...preview, ownPr: true }) });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const box = within(await screen.findByRole('group', { name: 'Review type' }));
+    const reason = box.getByText(
+      "GitHub doesn't allow approving or requesting changes on your own PR",
+    );
+    const line = box.getByLabelText('Comment').closest('.row');
+    expect(line?.querySelectorAll('input[type="radio"]')).toHaveLength(3);
+    expect(line?.contains(reason)).toBe(false);
+  });
+
   it("offers every review type on someone else's PR without the explanation", async () => {
     stubApi();
     const user = userEvent.setup();
@@ -541,6 +566,32 @@ describe('PostReview', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
   });
 
+  it('keeps the posting status, then the error, pinned with the buttons', async () => {
+    loadStyles();
+    let fail!: () => void;
+    stubApi({
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const postButton = await screen.findByRole('button', { name: 'Post review' });
+    const form = screen.getByRole('form', { name: 'Review preview' });
+    const pinned = [...form.children].find((el) => getComputedStyle(el).position === 'sticky');
+    expect(pinned?.contains(postButton)).toBe(true);
+    expect(pinned?.contains(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
+
+    await user.click(postButton);
+    expect(pinned?.contains(await screen.findByText('Posting review to GitHub'))).toBe(true);
+
+    fail();
+    expect(pinned?.contains(await screen.findByRole('alert'))).toBe(true);
+  });
+
   it('opens the posting flow in a modal, with the comments read-only and grouped by file', async () => {
     stubApi();
     const user = userEvent.setup();
@@ -562,6 +613,19 @@ describe('PostReview', () => {
     expect(within(dialog()).getAllByRole('textbox')).toEqual([
       screen.getByLabelText('Review summary'),
     ]);
+  });
+
+  it('lays the preview form out as one full-width column', async () => {
+    loadStyles();
+    stubApi();
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />);
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const style = getComputedStyle(await screen.findByRole('form', { name: 'Review preview' }));
+    expect(style.flexDirection).toBe('column');
+    expect(style.flexWrap).toBe('nowrap');
+    expect(style.alignItems).toBe('stretch');
   });
 
   it('closes on Cancel or Escape without posting, stopping a running consolidation', async () => {
