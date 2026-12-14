@@ -1,3 +1,4 @@
+import { gitIn } from '../git/git';
 import type { Exec } from '../infra/exec';
 import type { Reviewer } from './reviewers';
 
@@ -27,7 +28,7 @@ export async function discoverExtraReviewers(
   baseSha: string,
   reserved: string[],
 ): Promise<ExtraReviewers> {
-  const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
+  const git = gitIn(exec, cwd);
   const paths = (await git('ls-tree', '--name-only', '-z', `${baseSha}:${DIR}`).catch(() => ''))
     .split('\0')
     .filter((p) => p.endsWith('.md'));

@@ -13,6 +13,7 @@ import type { Cartographer } from '../../diagram/cartographer';
 import type { Diagram, DiagramOutput } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { listChangedFiles } from '../../git/diff';
+import { sessionRange } from '../../sessions/session';
 import { applyAgentConfig } from '../config';
 import type { Brief } from '../plan';
 import { NO_USAGE, type RunDriver } from './runDriver';
@@ -74,12 +75,7 @@ async function buildBaseMap(
   run.update(`step = 'base-map'`);
   let prompt: string;
   try {
-    const changed = await listChangedFiles({
-      exec,
-      cwd: session.repo,
-      baseSha: session.baseSha,
-      headSha: session.headSha,
-    });
+    const changed = await listChangedFiles(sessionRange(exec, session));
     prompt = baseMapPrompt(
       session,
       changed.map((f) => f.path),

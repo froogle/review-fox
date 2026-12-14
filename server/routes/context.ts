@@ -5,7 +5,6 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errorMessage } from '../../shared/errors';
 import type { AgentTerminals } from '../agents/openTerminal';
 import type { AgentRunner } from '../agents/runner';
-import type { DiffRange } from '../git/diff';
 import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
@@ -67,14 +66,6 @@ export const openSession = async (db: Db, id: number): Promise<Session | undefin
   const s = await getSession(db, id);
   return s?.status === 'open' ? s : undefined;
 };
-
-// Diffs run in the main repo (which holds the fetched objects), so they still work after close.
-export const sessionRange = (exec: Exec, s: Session): DiffRange => ({
-  exec,
-  cwd: s.repo,
-  baseSha: s.baseSha,
-  headSha: s.headSha,
-});
 
 // The agent a long request waits on (consolidation, explain, expand) is cancelled when the
 // client goes away, the session is closed or the app closes.

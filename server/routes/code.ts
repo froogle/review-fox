@@ -23,7 +23,7 @@ import { getDiffSize } from '../review/largePr';
 import { reviewPlan } from '../review/plan';
 import { reviewThreadList } from '../review/pushback';
 import { runLabel } from '../sessions/runNames';
-import type { Session } from '../sessions/session';
+import { type Session, sessionRange } from '../sessions/session';
 import { getSession } from '../sessions/sessionStore';
 import {
   idParam,
@@ -31,7 +31,6 @@ import {
   prOnly,
   requestSignal,
   type RouteContext,
-  sessionRange,
   streamAgentReply,
 } from './context';
 

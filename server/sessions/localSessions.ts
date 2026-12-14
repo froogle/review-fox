@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 
 import type { Draft } from '../drafts/drafts';
 import { fenced } from '../drafts/posting';
+import { gitIn } from '../git/git';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
 import type { HeadResolver, Session } from './session';
@@ -19,16 +20,17 @@ export class BadBase extends Error {}
 const COMMIT = '^{commit}';
 const TREE = '^{tree}';
 
-const gitIn =
+// Every answer read here is a name, a SHA or a list of names: the final newline goes.
+const trimmedGit =
   (exec: Exec, cwd: string) =>
   async (...args: string[]) =>
-    (await exec('git', args, { cwd })).stdout.trim();
+    (await gitIn(exec, cwd)(...args)).trim();
 
 // A commit of the working tree as it is now (parent HEAD), via a temp copy of the index:
 // `git add -A` into the copy (so .gitignore applies), write-tree, commit-tree. Only new objects
 // are written; HEAD, branches, the real index, files and the stash stay as they were.
 async function snapshotWorkingTree(exec: Exec, repoPath: string, tmpDir: string): Promise<string> {
-  const git = gitIn(exec, repoPath);
+  const git = trimmedGit(exec, repoPath);
   const head = await git('rev-parse', '--verify', 'HEAD');
   await mkdir(tmpDir, { recursive: true });
   const tempIndex = join(tmpDir, `snapshot-index-${randomUUID()}`);
@@ -63,7 +65,7 @@ async function snapshotWorkingTree(exec: Exec, repoPath: string, tmpDir: string)
 
 // origin's default branch (origin/HEAD), else the first of origin/main, origin/master, main, master.
 async function defaultBaseRef(exec: Exec, repoPath: string): Promise<string | null> {
-  const git = gitIn(exec, repoPath);
+  const git = trimmedGit(exec, repoPath);
   try {
     return await git('symbolic-ref', '--short', 'refs/remotes/origin/HEAD');
   } catch {
@@ -76,7 +78,7 @@ async function defaultBaseRef(exec: Exec, repoPath: string): Promise<string | nu
 }
 
 const isCommit = (exec: Exec, repoPath: string, ref: string) =>
-  gitIn(exec, repoPath)('rev-parse', '--verify', '--quiet', `${ref}${COMMIT}`).then(
+  trimmedGit(exec, repoPath)('rev-parse', '--verify', '--quiet', `${ref}${COMMIT}`).then(
     () => true,
     () => false,
   );
@@ -88,7 +90,7 @@ export interface LocalBases {
 }
 
 export async function localBases(exec: Exec, repoPath: string): Promise<LocalBases> {
-  const git = gitIn(exec, repoPath);
+  const git = trimmedGit(exec, repoPath);
   const refs = await git('for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes');
   return {
     defaultBase: await defaultBaseRef(exec, repoPath),
@@ -98,7 +100,7 @@ export async function localBases(exec: Exec, repoPath: string): Promise<LocalBas
 }
 
 const currentBranch = (exec: Exec, repoPath: string) =>
-  gitIn(exec, repoPath)('symbolic-ref', '--short', '--quiet', 'HEAD').then(
+  trimmedGit(exec, repoPath)('symbolic-ref', '--short', '--quiet', 'HEAD').then(
     (b) => b || null,
     () => null,
   );
@@ -119,11 +121,11 @@ export function localResolver(
       const headSha = await step(async () => {
         const fresh = await snapshotWorkingTree(exec, repoPath, tmpDir);
         if (previous === undefined) return fresh;
-        const tree = (sha: string) => gitIn(exec, repoPath)('rev-parse', `${sha}${TREE}`);
+        const tree = (sha: string) => trimmedGit(exec, repoPath)('rev-parse', `${sha}${TREE}`);
         return (await tree(previous)) === (await tree(fresh)) ? previous : fresh;
       });
       const baseSha = await step(() =>
-        gitIn(exec, repoPath)('merge-base', headSha, `${baseRef}${COMMIT}`),
+        trimmedGit(exec, repoPath)('merge-base', headSha, `${baseRef}${COMMIT}`),
       );
       const branch = await currentBranch(exec, repoPath);
       return { title: `Local changes on ${branch ?? 'detached HEAD'}`, baseSha, headSha };

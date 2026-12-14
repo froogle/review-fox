@@ -2,7 +2,7 @@ import { join } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { checkout, removeWorktree } from '../git/worktrees';
-import { findRepo, type GitHub, type RepoRow } from '../github/github';
+import { type GitHub, knownRepo, type RepoRow } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
@@ -272,8 +272,7 @@ export class SessionStore {
     const busy = this.busy(session);
     if (busy === 'rebasing') throw new RebaseConflict('A rebase is already running');
     if (busy === 'agents') throw new RebaseConflict('Wait for the running agents to finish');
-    const repo = findRepo(this.deps.db, session.repo);
-    if (!repo) throw new Error(`${session.repo} is not a known repo`);
+    const repo = knownRepo(this.deps.db, session.repo);
     const resolver = this.resolver(repo, session, session.headSha);
     const state: RebaseState = {
       status: 'running',

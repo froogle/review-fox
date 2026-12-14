@@ -14,9 +14,9 @@ import {
   updateDraftBody,
 } from '../drafts/drafts';
 import { listChangedFiles } from '../git/diff';
-import type { Session } from '../sessions/session';
+import { type Session, sessionRange } from '../sessions/session';
 import { getSession, hasSession } from '../sessions/sessionStore';
-import { idParam, type RouteContext, sessionRange } from './context';
+import { idParam, type RouteContext } from './context';
 
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)
 // A suppressed draft (#22) only becomes a suggestion again (Restore) before anything else.

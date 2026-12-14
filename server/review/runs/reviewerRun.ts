@@ -2,6 +2,7 @@ import { errorMessage } from '../../../shared/errors';
 import { addDraft, isOnDiff } from '../../drafts/drafts';
 import { type ChangedFile, listChangedFiles } from '../../git/diff';
 import type { Db } from '../../infra/db';
+import { sessionRange } from '../../sessions/session';
 import { type DuplicateLink, matchDuplicates } from '../matching';
 import type { Brief } from '../plan';
 import type { Finding, ReviewResult } from '../reviewers';
@@ -40,12 +41,7 @@ async function saveResult(
   const { id, session } = run;
   const { db, exec } = run.deps;
   // Same range as the diff view: the main repo holds the fetched objects.
-  const changed = await listChangedFiles({
-    exec,
-    cwd: session.repo,
-    baseSha: session.baseSha,
-    headSha: session.headSha,
-  });
+  const changed = await listChangedFiles(sessionRange(exec, session));
   if (run.isStopped()) return;
   db.transaction(() => {
     dropUntouchedSuggestions(db, id);

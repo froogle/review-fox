@@ -2,6 +2,7 @@ import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { gitIn } from '../git/git';
 import type { Exec } from '../infra/exec';
 
 // Rules discovery (spec §5). Everything is read from the BASE commit, never the PR head or
@@ -149,7 +150,7 @@ export async function discoverRules(
   baseSha: string,
   changedPaths: string[] = [],
 ): Promise<DiscoveredRules> {
-  const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
+  const git = gitIn(exec, cwd);
   const paths = (await git('ls-tree', '-r', '--name-only', '-z', baseSha))
     .split('\0')
     .filter(Boolean);
