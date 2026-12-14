@@ -28,7 +28,9 @@
     "audit:security": "npm audit --audit-level=moderate",
     "quality": "npm run format:check && npm run typecheck && npm run lint && npm run deadcode && npm run architecture && npm run duplication && npm run test:coverage && npm run build",
     "validate:release": "npm run quality && npm run audit:security",
-    "smoke:monaco": "node scripts/smokeMonaco.mjs"
+    "smoke": "npm run smoke:monaco && npm run smoke:post-review",
+    "smoke:monaco": "node scripts/smokeMonaco.mjs",
+    "smoke:post-review": "node scripts/smokePostReview.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
