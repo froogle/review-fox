@@ -3199,7 +3199,7 @@ ul.rules-used code {
 }
 /* A control focused behind the pinned buttons scrolls clear of them, with an error showing too. */
 .post-dialog form > :not(.post-actions) * {
-  scroll-margin-bottom: 120px;
+  scroll-margin-bottom: calc(120px * var(--font-scale));
 }
 /* An agent's prompt (#45): a large dialog over the main area, next to the rail. The read-only
    text is greyed out around the editable part. */
