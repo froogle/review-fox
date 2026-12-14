@@ -4,6 +4,7 @@ import { errorMessage } from '../../shared/errors';
 import { postJson, type RebaseResult, type RebaseState, type Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
 import { shortSha } from '../sessionState/sessionWords';
+import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
 
@@ -13,10 +14,10 @@ export function RebaseStatus({ session, rebase }: { session: Session; rebase: Re
   const local = session.kind === 'local';
   if (!state && rebase.error !== null) {
     return (
-      <div role="alert" className="error-state">
-        {local ? 'Could not refresh the snapshot' : 'Could not start the rebase'}
-        <pre>{rebase.error}</pre>
-      </div>
+      <ErrorState
+        title={local ? 'Could not refresh the snapshot' : 'Could not start the rebase'}
+        error={rebase.error}
+      />
     );
   }
   if (!state) return null;

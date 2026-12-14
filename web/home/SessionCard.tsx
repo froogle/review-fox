@@ -3,6 +3,7 @@ import { type JSX, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { type CloseCheck, getJson, postJson, type Session } from '../api';
 import { sessionTitle } from '../sessionState/sessionWords';
+import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 
 // One card in the home screen's Open sessions list (#39): opens the session, and its ✕ closes it
@@ -83,10 +84,7 @@ export function SessionCard({
           </p>
           <Warnings session={session} check={checkData} />
           {state.step === 'error' && (
-            <div role="alert" className="error-state">
-              Could not close the session
-              <pre>{state.error}</pre>
-            </div>
+            <ErrorState title="Could not close the session" error={state.error} />
           )}
           <div className="session-card-actions">
             <button
@@ -107,10 +105,7 @@ export function SessionCard({
       )}
       {state.step === 'error' && !checkData && (
         <div className="session-card-confirm">
-          <div role="alert" className="error-state">
-            Could not check this session before closing
-            <pre>{state.error}</pre>
-          </div>
+          <ErrorState title="Could not check this session before closing" error={state.error} />
           <div className="session-card-actions">
             <button onClick={() => void check()}>Retry</button>
             <button onClick={keep}>Keep</button>

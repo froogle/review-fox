@@ -2,6 +2,7 @@ import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { getJson, postJson, type Session } from '../api';
+import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
 
@@ -84,11 +85,11 @@ export function CreationProgress({ creation }: { creation: SessionCreation }): J
         </ol>
       )}
       {failure !== null && !busy && (
-        <div role="alert" className="error-state">
-          {failedStep ? `Failed at “${failedStep.label}”` : 'Could not start the session'}
-          <pre>{failure}</pre>
-          {session && <button onClick={creation.retry}>Retry</button>}
-        </div>
+        <ErrorState
+          title={failedStep ? `Failed at “${failedStep.label}”` : 'Could not start the session'}
+          error={failure}
+          onRetry={session ? creation.retry : undefined}
+        />
       )}
     </>
   );

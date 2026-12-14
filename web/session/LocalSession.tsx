@@ -3,6 +3,7 @@ import { type JSX, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { getJson, type ReviewExport } from '../api';
 import type { Rebase } from '../sessionState/rebase';
+import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 
 // Local sessions (#32) have no PR, so these replace the GitHub-only parts of the session screen.
@@ -78,12 +79,7 @@ export function ExportReview({
           {state === 'loading' && <Spinner />}
           {state === 'loading' ? 'Building export' : 'Export review…'}
         </button>
-        {error !== null && (
-          <div role="alert" className="error-state">
-            Could not build the export
-            <pre>{error}</pre>
-          </div>
-        )}
+        {error !== null && <ErrorState title="Could not build the export" error={error} />}
       </div>
     );
   }
