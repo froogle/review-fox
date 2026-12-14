@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -64,6 +64,7 @@ interface Api {
   // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
   created?: S[];
   polls?: S[];
+  held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
 }
 
 function stubApi({
@@ -73,12 +74,15 @@ function stubApi({
   prs,
   created = [session],
   polls = [session],
+  held = {},
 }: Api = {}) {
   let posts = 0;
   let gets = 0;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const method = init?.method ?? 'GET';
     const route = `${method} ${url}`;
+    const waiting = held[route];
+    if (waiting) return waiting.response;
     if (route === 'GET /api/repos') {
       if (repos) return repos();
       return Response.json([
@@ -127,10 +131,33 @@ const postedSession = (fetchMock: ReturnType<typeof stubApi>) =>
 const requests = (fetchMock: ReturnType<typeof stubApi>, url: string) =>
   fetchMock.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === 'GET').length;
 
+const closeRequests = (fetchMock: ReturnType<typeof stubApi>) =>
+  fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/close'));
+
+// A response that waits until the test answers it.
+function heldResponse() {
+  let resolve = (_: Response) => {};
+  const response = new Promise<Response>((r) => (resolve = r));
+  return {
+    response,
+    // Resolves once the app has handled the answer.
+    answer: (body: object) =>
+      act(async () => {
+        resolve(Response.json(body));
+        await new Promise((r) => setTimeout(r, 0));
+      }),
+  };
+}
+
 const stepItems = () =>
   within(screen.getByRole('list', { name: 'Creating workspace' }))
     .getAllByRole('listitem')
     .map((li) => [li.textContent, li.className]);
+
+async function resume(name: RegExp) {
+  const open = await screen.findByRole('list', { name: 'Open sessions' });
+  await userEvent.click(within(open).getByRole('button', { name }));
+}
 
 async function pickRepo() {
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
@@ -413,6 +440,108 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(requests(fetchMock, '/api/repos')).toBe(2);
     expect(requests(fetchMock, '/api/sessions')).toBe(2);
+  });
+
+  it('Back leaves a session opened from a repo open and returns to that repo', async () => {
+    const fetchMock = stubApi();
+    render(<App />);
+    await pickRepo();
+    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
+  it('Back leaves a session opened from Open sessions open, and home still lists it', async () => {
+    const fetchMock = stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    const loads = requests(fetchMock, '/api/sessions');
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
+  it('a rebase progress reply that arrives after Back does not reopen the session', async () => {
+    const rebasing = {
+      ...session,
+      rebase: {
+        status: 'running',
+        fromHead: session.headSha,
+        steps: [],
+        error: null,
+        result: null,
+      },
+    };
+    const poll = heldResponse();
+    const fetchMock = stubApi({ sessions: [rebasing], held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(1));
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    await poll.answer(rebasing);
+
+    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it('a close that finishes after Back leaves the session opened since on screen', async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const close = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session, other],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await resume(/^PR #8 Fix bug/);
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    const loads = requests(fetchMock, '/api/sessions');
+
+    await close.answer({ ...session, status: 'closed' });
+
+    expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1); // home's lists still reload
+  });
+
+  it('home ignores an open sessions reply that a newer one has overtaken', async () => {
+    const close = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    // Back's load is sent before the close finishes, but answers after the load the close starts.
+    const stale = heldResponse();
+    const fresh = heldResponse();
+    const loads = [stale, fresh];
+    const answer = fetchMock.getMockImplementation();
+    fetchMock.mockImplementation(async (url, init) => {
+      const next = url === '/api/sessions' ? loads.shift() : undefined;
+      if (next) return next.response;
+      if (!answer) throw new Error('stubApi has no implementation');
+      return answer(url, init);
+    });
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await close.answer({ ...session, status: 'closed' });
+    await fresh.answer([]);
+    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+
+    await stale.answer([session]);
+
+    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
   });
 
   it('resuming a session whose workspace is broken offers to recreate it', async () => {
