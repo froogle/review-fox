@@ -46,6 +46,8 @@ const session = {
 };
 type S = typeof session;
 
+const broken = { ...session, worktreeOk: false };
+
 const creating = {
   ...session,
   title: '',
@@ -141,9 +143,9 @@ function heldResponse() {
   return {
     response,
     // Resolves once the app has handled the answer.
-    answer: (body: object) =>
+    answer: (body: object, status = 200) =>
       act(async () => {
-        resolve(Response.json(body));
+        resolve(Response.json(body, { status }));
         await new Promise((r) => setTimeout(r, 0));
       }),
   };
@@ -567,5 +569,86 @@ describe('sessions', () => {
     expect(
       await screen.findByRole('heading', { name: '#7 Add feature' }, { timeout: 3000 }),
     ).toBeTruthy();
+  });
+
+  it('Back leaves a broken session opened from Open sessions open, and home still lists it', async () => {
+    const fetchMock = stubApi({ sessions: [broken] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
+  it('Back leaves a broken session opened from a repo open and returns to that repo', async () => {
+    const fetchMock = stubApi({ created: [broken] });
+    render(<App />);
+    await pickRepo();
+    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await screen.findByRole('button', { name: 'Recreate workspace' });
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
+  it('a workspace recreated after Back does not open itself', async () => {
+    const creation = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [broken],
+      held: { 'POST /api/sessions': creation },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
+    await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    await creation.answer({ ...session, id: 2 });
+
+    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it('Back while the old session is closing still recreates the workspace, without opening it', async () => {
+    const close = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [broken],
+      created: [{ ...session, id: 2 }],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    expect(postedSession(fetchMock)).toEqual([]);
+
+    await close.answer({ ...broken, status: 'closed' });
+
+    expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
+    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it('Back says the session stays open, except once its workspace is being recreated', async () => {
+    const close = heldResponse();
+    stubApi({ sessions: [broken], held: { 'POST /api/sessions/1/close': close } });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    const tooltip = () => screen.getByRole('button', { name: '← Back' }).getAttribute('title');
+    const staysOpen = 'Leave this session open without recreating its workspace';
+    expect(tooltip()).toBe(staysOpen);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Recreate workspace' }));
+    expect(tooltip()).toBeNull();
+
+    await close.answer({ error: 'disk full' }, 500);
+    expect(screen.getByRole('alert').textContent).toContain('disk full');
+    expect(tooltip()).toBe(staysOpen);
   });
 });

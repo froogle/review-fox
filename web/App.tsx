@@ -91,7 +91,13 @@ export function App(): JSX.Element {
 
   function screen() {
     if (session && !session.worktreeOk)
-      return <RecreateWorkspace session={session} onSession={setSession} />;
+      return (
+        <RecreateWorkspace
+          session={session}
+          onSession={setSession}
+          onLeave={() => leave(session.id)}
+        />
+      );
 
     if (session) {
       return (
