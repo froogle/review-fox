@@ -240,6 +240,7 @@ export function RepoFolders({
   }
 
   async function run(kind: 'save' | 'scan', work: () => Promise<void>) {
+    if (busy !== null) return;
     setBusy(kind);
     setError(null);
     setFound(null);
@@ -304,11 +305,16 @@ export function RepoFolders({
         </label>
         {error && <p role="alert">{error.message}</p>}
         {found !== null && <p role="status">{found}</p>}
+        {/* aria-disabled, not disabled: a disabled button would drop keyboard focus. */}
         <div className="row">
-          <button type="submit" disabled={busy !== null}>
+          <button type="submit" aria-disabled={busy !== null}>
             {busy === 'save' && <Spinner />} Save folders
           </button>
-          <button type="button" disabled={busy !== null} onClick={() => void run('scan', rescan)}>
+          <button
+            type="button"
+            aria-disabled={busy !== null}
+            onClick={() => void run('scan', rescan)}
+          >
             {busy === 'scan' && <Spinner />} Rescan
           </button>
         </div>
