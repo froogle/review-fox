@@ -4,7 +4,15 @@
 //   CHROME=<binary> picks the browser; the first argument is the screenshot directory.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve } from 'node:path';
@@ -39,6 +47,7 @@ export async function openSmokePage(name, api) {
   });
   const server = await serve(outDir, api);
   const profile = join(work, 'chrome');
+  const log = join(work, 'chrome.log');
   const chrome = spawn(
     process.env.CHROME ?? 'chromium',
     [
@@ -48,9 +57,9 @@ export async function openSmokePage(name, api) {
       `--user-data-dir=${profile}`,
       'about:blank',
     ],
-    { stdio: 'ignore' },
+    { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
   );
-  const { ws, send, takeErrors } = await connect(await debuggerUrl(profile));
+  const { ws, send, takeErrors } = await connect(await debuggerUrl(chrome, profile, log));
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
       expression,
@@ -123,8 +132,9 @@ async function serve(outDir, api) {
   return server;
 }
 
-async function debuggerUrl(profile) {
-  for (let i = 0; i < 100; i++) {
+// Waits up to a minute: a first start on a CI machine is slow.
+async function debuggerUrl(chrome, profile, log) {
+  for (let i = 0; i < 600 && chrome.exitCode === null; i++) {
     await sleep(100);
     try {
       const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n', 1)[0];
@@ -135,7 +145,7 @@ async function debuggerUrl(profile) {
       // Not listening yet: try again.
     }
   }
-  throw new Error('Chromium did not start (set CHROME=<binary>)');
+  throw new Error(`Chromium did not start (set CHROME=<binary>):\n${readFileSync(log, 'utf8')}`);
 }
 
 async function connect(url) {
