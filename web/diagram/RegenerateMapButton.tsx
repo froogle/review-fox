@@ -1,9 +1,9 @@
-import { type JSX, useState } from 'react';
+import type { JSX } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import { postJson } from '../api';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
+import { useAction } from '../ui/useAction';
 
 // Spec §7 Caching: re-runs the Cartographer with a fresh base architecture map instead of the
 // cached one. Progress of the run itself shows in the diagram area and the sidebar card.
@@ -14,23 +14,10 @@ export function RegenerateMapButton({
   sessionId: number;
   disabled?: boolean;
 }): JSX.Element {
-  const [pending, setPending] = useState(false);
   const words = useSessionWords();
-  const [error, setError] = useState<string | null>(null);
-
-  const regenerate = async () => {
-    setPending(true);
-    setError(null);
-    try {
-      await postJson(`/api/sessions/${sessionId}/agents/cartographer/run`, {
-        regenerateBaseMap: true,
-      });
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setPending(false);
-    }
-  };
+  const { pending, error, run } = useAction(() =>
+    postJson(`/api/sessions/${sessionId}/agents/cartographer/run`, { regenerateBaseMap: true }),
+  );
 
   return (
     <div className="regenerate-map">
@@ -38,7 +25,7 @@ export function RegenerateMapButton({
         type="button"
         className="btn-subtle"
         disabled={disabled === true || pending}
-        onClick={() => void regenerate()}
+        onClick={() => void run()}
         title={`Rebuild the cached architecture map of the base commit, then map ${words.change} on top of it`}
       >
         {pending && <Spinner />} Regenerate map

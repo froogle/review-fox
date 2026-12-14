@@ -1,8 +1,8 @@
 import { type ReactNode, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import { ApiError, postJson } from '../api';
 import { Spinner } from '../ui/Spinner';
+import { useAction } from '../ui/useAction';
 
 // "Open in terminal" for an agent running in an hc terminal (spec §6.8). Shown only when the
 // server runs agents in hc (GET /api/runner). The server opens `hc attach <name>` in the default
@@ -14,13 +14,8 @@ export function OpenInTerminal({
   sessionId: number;
   agentKey: string;
 }): ReactNode {
-  const [pending, setPending] = useState(false);
   const [command, setCommand] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function open() {
-    setPending(true);
-    setError(null);
+  const { pending, error, run } = useAction(async () => {
     try {
       const data = await postJson<{ command: string }>(
         `/api/sessions/${sessionId}/agents/${agentKey}/terminal`,
@@ -31,15 +26,13 @@ export function OpenInTerminal({
       if (e instanceof ApiError && typeof e.data['command'] === 'string') {
         setCommand(e.data['command']);
       }
-      setError(errorMessage(e));
-    } finally {
-      setPending(false);
+      throw e;
     }
-  }
+  });
 
   return (
     <span className="card-sub" onClick={(e) => e.stopPropagation()}>
-      <button className="btn-subtle" disabled={pending} onClick={() => void open()}>
+      <button className="btn-subtle" disabled={pending} onClick={() => void run()}>
         {pending && <Spinner />}
         Open in terminal
       </button>

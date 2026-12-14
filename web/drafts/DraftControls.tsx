@@ -1,10 +1,10 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import type { Draft } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
+import { useAction } from '../ui/useAction';
 import { ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
 // A draft's body and fix plus its actions: edit, accept/discard (agent drafts) or delete (yours);
@@ -129,19 +129,7 @@ function ActionButton({
   action?: string; // data-action: what the drafts panel's a / d shortcuts click
   children: ReactNode;
 }) {
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  async function run() {
-    setPending(true);
-    setError(null);
-    try {
-      await onClick();
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setPending(false);
-    }
-  }
+  const { pending, error, run } = useAction(onClick);
   return (
     <>
       <button

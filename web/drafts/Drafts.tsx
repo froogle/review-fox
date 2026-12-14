@@ -1,6 +1,5 @@
 import { type CSSProperties, type JSX, type Ref, useEffect, useRef, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import type { Draft, LineRange } from '../api';
 import {
   type DraftsApi,
@@ -12,6 +11,7 @@ import {
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { prefersReducedMotion } from '../ui/prefersReducedMotion';
+import { useAction } from '../ui/useAction';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
 import { firstLine, FollowUpThreadComments } from './ReviewThreadView';
@@ -223,7 +223,7 @@ function SuppressedDraft({
   draft: Draft;
   restore: (id: number) => Promise<void>;
 }): JSX.Element {
-  const [error, setError] = useState<string | null>(null);
+  const { error, run } = useAction(() => restore(d.id));
   const title = splitTitle(d.body).title ?? firstLine(d.body);
   const sev = d.severity ? ` sev-${d.severity}` : '';
   return (
@@ -237,13 +237,7 @@ function SuppressedDraft({
         <span className="muted">Duplicate of </span>
         <DuplicateTarget draft={d} />
       </p>
-      <button
-        className="btn-subtle"
-        onClick={() => {
-          setError(null);
-          restore(d.id).catch((e: unknown) => setError(errorMessage(e)));
-        }}
-      >
+      <button className="btn-subtle" onClick={() => void run()}>
         Restore
       </button>
       {error !== null && <p role="alert">Could not restore: {error}</p>}
