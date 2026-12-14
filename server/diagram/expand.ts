@@ -4,7 +4,7 @@ import { listChangedFiles } from '../git/diff';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { runLabel } from '../sessions/runNames';
-import type { Session } from '../sessions/session';
+import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
 import {
   type Diagram,
@@ -31,8 +31,8 @@ export async function expandNode(
   const node = graph?.nodes.find((n) => n.id === nodeId);
   if (!graph || !node) return undefined;
 
-  const range = { exec, cwd: session.repo, baseSha: session.baseSha, headSha: session.headSha };
-  const changed = new Set((await listChangedFiles(range)).map((f) => f.path));
+  const files = await listChangedFiles(sessionRange(exec, session));
+  const changed = new Set(files.map((f) => f.path));
   const base = await findBaseMap(deps, session);
   if (base) {
     const merged = mergeExpansion(graph, neighbourhood(base.graph, node.id), changed);

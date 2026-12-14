@@ -1,3 +1,6 @@
+import type { DiffRange } from '../git/diff';
+import type { Exec } from '../infra/exec';
+
 // The review session record: the shape stored in the `sessions` table and served by the API,
 // and the pure helpers around it. Kept apart from the session store (sessions.ts) so the modules
 // the store uses (rebase, local sessions, agent runs) can name a session without importing it.
@@ -38,6 +41,14 @@ export interface Session {
 // What a review is of, for prompts: "pull request #7" or "the local changes".
 export const reviewSubject = (s: Pick<Session, 'kind' | 'prNumber'>): string =>
   s.kind === 'local' ? 'the local changes' : `pull request #${s.prNumber}`;
+
+// Diffs run in the main repo (which holds the fetched objects), so they still work after close.
+export const sessionRange = (exec: Exec, s: Session): DiffRange => ({
+  exec,
+  cwd: s.repo,
+  baseSha: s.baseSha,
+  headSha: s.headSha,
+});
 
 // Rebasing a session onto the PR's new head (spec §11), started by the user from the
 // "PR has new commits" banner, or a local session's Refresh snapshot (#32). Stored as JSON in

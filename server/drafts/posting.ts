@@ -1,4 +1,5 @@
-import { findRepo, type GitHub } from '../github/github';
+import { fileAt } from '../git/git';
+import { type GitHub, knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
@@ -169,26 +170,20 @@ function previewFollowUps(db: Db, sessionId: number): PreviewFollowUp[] {
 
 // Git runs in the main repo, which holds the fetched objects (same as diffs).
 export async function previewContext(deps: PostingDeps, session: Session): Promise<PreviewContext> {
-  const repo = findRepo(deps.db, session.repo);
-  if (!repo) throw new Error(`${session.repo} is not a known repo`);
+  const repo = knownRepo(deps.db, session.repo);
   return {
     slug: await deps.github.slug(repo),
     headSha: session.headSha,
     ownPr: await isOwnPr(deps, session),
     followUps: previewFollowUps(deps.db, session.id),
-    readFile: (path) =>
-      deps.exec('git', ['show', `${session.headSha}:${path}`], { cwd: session.repo }).then(
-        (r) => r.stdout,
-        () => null,
-      ),
+    readFile: (path) => fileAt(deps.exec, session.repo, session.headSha, path),
   };
 }
 
 // Whether the session's PR was written by the user `gh` acts as. If either lookup fails the
 // answer is no: approving is then left to GitHub, whose error explains any refusal (#14).
 export async function isOwnPr(deps: PostingDeps, session: Session): Promise<boolean> {
-  const repo = findRepo(deps.db, session.repo);
-  if (!repo) throw new Error(`${session.repo} is not a known repo`);
+  const repo = knownRepo(deps.db, session.repo);
   try {
     const [pr, viewer] = await Promise.all([
       deps.github.pr(repo, session.prNumber),
@@ -264,8 +259,7 @@ export async function postReview(
     })),
     replies: followUps.map((d) => ({ threadNodeId: d.followUp.threadNodeId, body: d.body })),
   };
-  const repo = findRepo(deps.db, session.repo);
-  if (!repo) throw new Error(`${session.repo} is not a known repo`);
+  const repo = knownRepo(deps.db, session.repo);
   const res = await deps.github.postReview(repo, session.prNumber, payload);
   const postedAt = deps.now().toISOString();
   const { lastInsertRowid } = deps.db.transaction(() => {

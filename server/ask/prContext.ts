@@ -1,4 +1,4 @@
-import { findRepo, type GitHub } from '../github/github';
+import { type GitHub, knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
@@ -23,9 +23,7 @@ export async function prContext(
     session.kind === 'local' ? '(none: a review of local changes)' : '(unavailable)';
   if (session.kind === 'pr')
     try {
-      const repo = findRepo(db, session.repo);
-      if (!repo) throw new Error(`${session.repo} is not a known repo`);
-      const pr = await github.pr(repo, session.prNumber);
+      const pr = await github.pr(knownRepo(db, session.repo), session.prNumber);
       description = pr.body || '(empty)';
     } catch {
       // The agent still works without the description.

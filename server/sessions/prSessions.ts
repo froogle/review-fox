@@ -1,3 +1,4 @@
+import { gitIn } from '../git/git';
 import type { GitHub, RepoRow } from '../github/github';
 import type { Exec } from '../infra/exec';
 import type { HeadResolver } from './session';
@@ -12,11 +13,10 @@ export function prResolver(
   repo: RepoRow,
   prNumber: number,
 ): HeadResolver {
-  const git = async (...args: string[]) =>
-    (await deps.exec('git', args, { cwd: repo.path })).stdout.trim();
+  const git = gitIn(deps.exec, repo.path);
   const fetchSha = async (ref: string) => {
     await git('fetch', 'origin', ref);
-    return git('rev-parse', 'FETCH_HEAD');
+    return (await git('rev-parse', 'FETCH_HEAD')).trim();
   };
   return {
     labels: ['Resolving PR', 'Fetching PR head', 'Fetching base branch', 'Computing merge-base'],
@@ -24,7 +24,7 @@ export function prResolver(
       const pr = await step(() => deps.github.pr(repo, prNumber));
       const headSha = await step(() => fetchSha(`refs/pull/${prNumber}/head`));
       const baseTip = await step(() => fetchSha(`refs/heads/${pr.baseRefName}`));
-      const baseSha = await step(() => git('merge-base', baseTip, headSha));
+      const baseSha = await step(async () => (await git('merge-base', baseTip, headSha)).trim());
       return { title: pr.title, baseSha, headSha };
     },
   };

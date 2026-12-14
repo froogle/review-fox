@@ -1,8 +1,9 @@
-import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import type { AgentSpec } from '../agents/runner';
-import { findRepo } from '../github/github';
+import { gitIn } from '../git/git';
+import { removeWorktree } from '../git/worktrees';
+import { knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { readStoredJson } from '../infra/json';
@@ -38,7 +39,7 @@ export async function findBaseMap(
   session: Session,
 ): Promise<BaseMap | undefined> {
   const { db, exec, now } = deps;
-  const repoId = sessionRepoId(db, session);
+  const repoId = knownRepo(db, session.repo).id;
   const rows = db
     .prepare<[number], { baseSha: string; createdAt: string; graph: string }>(
       `SELECT base_sha AS baseSha, created_at AS createdAt, graph_json AS graph FROM architecture_maps
@@ -53,13 +54,13 @@ export async function findBaseMap(
   if (exact) return exact;
 
   const oldest = now().getTime() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
-  const git = (...args: string[]) => exec('git', args, { cwd: session.repo });
+  const git = gitIn(exec, session.repo);
   for (const r of maps) {
     if (Date.parse(r.createdAt) < oldest) break; // newest first: the rest are older still
     try {
       await git('merge-base', '--is-ancestor', r.baseSha, session.baseSha);
       const behind = Number(
-        (await git('rev-list', '--count', `${r.baseSha}..${session.baseSha}`)).stdout.trim(),
+        (await git('rev-list', '--count', `${r.baseSha}..${session.baseSha}`)).trim(),
       );
       if (behind <= MAX_COMMITS_BEHIND) return r;
     } catch {
@@ -69,16 +70,9 @@ export async function findBaseMap(
   return undefined;
 }
 
-// A session's repo row exists for as long as the session does.
-function sessionRepoId(db: Db, session: Session): number {
-  const repo = findRepo(db, session.repo);
-  if (!repo) throw new Error(`No repo row for ${session.repo}`);
-  return repo.id;
-}
-
 // One map per repo + base SHA; Regenerate map replaces it.
 export function saveBaseMap(db: Db, session: Session, graph: Diagram, createdAt: string): void {
-  const repoId = sessionRepoId(db, session);
+  const repoId = knownRepo(db, session.repo).id;
   const nodes = graph.nodes.map((n) => ({ ...n, changed: false })); // nothing is "changed" in a base map
   db.prepare(
     `INSERT INTO architecture_maps (repo_id, base_sha, graph_json, created_at) VALUES (?, ?, ?, ?)
@@ -144,15 +138,11 @@ export async function withBaseCheckout<T>(
   use: (dir: string) => Promise<T>,
 ): Promise<T> {
   const dir = join(home, 'worktrees', `base-map-${tag}`);
-  const git = (...args: string[]) => exec('git', args, { cwd: session.repo });
-  await git('worktree', 'add', '--detach', '--force', dir, session.baseSha);
+  await gitIn(exec, session.repo)('worktree', 'add', '--detach', '--force', dir, session.baseSha);
   try {
     return await use(dir);
   } finally {
-    await git('worktree', 'remove', '--force', dir).catch(() =>
-      rm(dir, { recursive: true, force: true }),
-    );
-    await git('worktree', 'prune').catch(() => {
+    await removeWorktree(exec, session.repo, dir).catch(() => {
       // Best effort: a stale worktree entry is pruned by the next run.
     });
   }

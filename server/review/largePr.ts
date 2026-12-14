@@ -1,6 +1,6 @@
 import { matchesGlob } from 'node:path';
 
-import { type ChangedFile, type DiffRange, listChangedFiles } from '../git/diff';
+import { bothPaths, type ChangedFile, type DiffRange, listChangedFiles } from '../git/diff';
 
 // Large-PR handling (spec §6.5). #10 passes these from .pr-review/config.json.
 export interface LargePrOptions {
@@ -57,7 +57,7 @@ export interface ReviewDiff {
 }
 
 const isExcluded = (f: ChangedFile, globs: string[]) =>
-  globs.some((g) => matchesGlob(f.path, g) || (f.oldPath !== null && matchesGlob(f.oldPath, g)));
+  bothPaths(f).some((p) => globs.some((g) => matchesGlob(p, g)));
 
 async function measure(range: DiffRange, opts: LargePrOptions) {
   const all = await listChangedFiles(range);
@@ -88,9 +88,7 @@ export async function reviewDiff(
   if (size.large) return { size, files, diff: null };
 
   // Excluded files are dropped by literal pathspec, so git never has to agree with our glob matching.
-  const skip = excludedFiles
-    .flatMap((f) => [f.path, ...(f.oldPath === null || f.oldPath === '' ? [] : [f.oldPath])])
-    .map((p) => `:(exclude,literal)${p}`);
+  const skip = excludedFiles.flatMap(bothPaths).map((p) => `:(exclude,literal)${p}`);
   const { stdout } = await range.exec(
     'git',
     ['diff', '-M', '--no-color', '--no-ext-diff', range.baseSha, range.headSha, '--', '.', ...skip],

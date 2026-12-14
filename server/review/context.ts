@@ -3,11 +3,12 @@ import { matchesGlob } from 'node:path';
 import { errorMessage } from '../../shared/errors';
 import type { PromptDiff } from '../agents/runner';
 import { type Draft, listPrHistory } from '../drafts/drafts';
-import { findRepo, type GitHub } from '../github/github';
+import { bothPaths, listChangedFiles } from '../git/diff';
+import { type GitHub, knownRepo } from '../github/github';
 import { getReviewThreads, type ReviewThread, syncReviewThreads } from '../github/reviewThreads';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { reviewSubject, type Session } from '../sessions/session';
+import { reviewSubject, type Session, sessionRange } from '../sessions/session';
 import { largePrOptions, type RepoConfig } from './config';
 import {
   changedFileEntry,
@@ -48,18 +49,13 @@ export async function gatherContext(
   session: Session,
   config: RepoConfig,
 ): Promise<ReviewContext> {
-  const range = {
-    exec,
-    cwd: session.worktreePath,
-    baseSha: session.baseSha,
-    headSha: session.headSha,
-  };
+  const range = { ...sessionRange(exec, session), cwd: session.worktreePath };
   // Both sides of a rename count as changed when scoping nested AGENTS.md/CLAUDE.md; files the
   // large-PR exclusions leave out of review (lockfiles, vendored, generated) don't.
   const { exclusions } = largePrOptions(config);
-  const changedPaths = (await changedPathsBothSides(exec, session)).filter((p) =>
-    exclusions.every((g) => !matchesGlob(p, g)),
-  );
+  const changedPaths = (await listChangedFiles(range))
+    .flatMap(bothPaths)
+    .filter((p) => exclusions.every((g) => !matchesGlob(p, g)));
   const rules = await discoverRules(exec, session.worktreePath, session.baseSha, changedPaths);
   const diff = await reviewDiff(range, largePrOptions(config));
   const history = listPrHistory(db, session.id);
@@ -86,8 +82,7 @@ export async function gatherContext(
     };
   }
 
-  const repo = findRepo(db, session.repo);
-  if (!repo) throw new Error(`No repo row for ${session.repo}`);
+  const repo = knownRepo(db, session.repo);
   const pr = await github.pr(repo, session.prNumber);
   const linkedIssues = [];
   for (const ref of pr.closingIssues.slice(0, 3)) {
@@ -121,19 +116,6 @@ export async function gatherContext(
     diff,
     rules,
   };
-}
-
-// `git diff --name-status -z`: "M\0path\0", or "R100\0old\0new\0" (and C) with two paths.
-async function changedPathsBothSides(exec: Exec, session: Session): Promise<string[]> {
-  const args = ['diff', '-M', '--name-status', '-z', session.baseSha, session.headSha];
-  const tokens = (await exec('git', args, { cwd: session.worktreePath })).stdout.split('\0');
-  const paths: string[] = [];
-  for (let i = 0; i + 1 < tokens.length;) {
-    const n = /^[RC]/.test(tokens[i] ?? '') ? 2 : 1;
-    paths.push(...tokens.slice(i + 1, i + 1 + n));
-    i += 1 + n;
-  }
-  return paths;
 }
 
 // The rules section: how to read the rules, what was cut to fit, then each rule.

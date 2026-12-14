@@ -140,6 +140,13 @@ export function findRepo(db: Db, path: string): RepoRow | undefined {
     .get(path);
 }
 
+// The repo at `path`, which must be there: a session's repo row exists for as long as the session.
+export function knownRepo(db: Db, path: string): RepoRow {
+  const repo = findRepo(db, path);
+  if (!repo) throw new Error(`${path} is not a known repo`);
+  return repo;
+}
+
 const hasSlug = (repo: RepoRow) =>
   repo.owner !== null && repo.owner !== '' && repo.name !== null && repo.name !== '';
 

@@ -19,6 +19,10 @@ export interface ChangedFile {
   hunks: Hunk[];
 }
 
+// A changed file's path, and its old one if it was renamed.
+export const bothPaths = (f: ChangedFile): string[] =>
+  f.oldPath === null ? [f.path] : [f.path, f.oldPath];
+
 export interface FileDiff {
   path: string;
   oldPath: string | null;

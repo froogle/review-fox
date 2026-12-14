@@ -7,6 +7,7 @@ import {
 } from '../diagram/cartographer';
 import type { DiagramOutput } from '../diagram/diagram';
 import type { Draft } from '../drafts/drafts';
+import { fileAt } from '../git/git';
 import type { GitHub } from '../github/github';
 import type { ReviewThread } from '../github/reviewThreads';
 import type { Db } from '../infra/db';
@@ -154,11 +155,7 @@ export async function reviewPlan(
     return context;
   };
   // A head file's contents, or null when it isn't there (read in the main repo, as diffs are).
-  const readHead = (path: string) =>
-    deps.exec('git', ['show', `${session.headSha}:${path}`], { cwd: session.repo }).then(
-      (r) => r.stdout,
-      () => null,
-    );
+  const readHead = (path: string) => fileAt(deps.exec, session.repo, session.headSha, path);
   function brief(agent: Reviewer): Promise<Brief<ReviewResult>>;
   function brief(agent: Cartographer): Promise<Brief<DiagramOutput>>;
   function brief(agent: FollowUpAgent): Promise<FollowUpBrief>;

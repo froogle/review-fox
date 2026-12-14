@@ -1,8 +1,9 @@
 import { type Draft, isOnDiff, listDrafts } from '../drafts/drafts';
-import { type ChangedFile, listChangedFiles } from '../git/diff';
+import { bothPaths, type ChangedFile, listChangedFiles } from '../git/diff';
+import { fileAt } from '../git/git';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import type { RebaseResult, Session } from './session';
+import { type RebaseResult, type Session, sessionRange } from './session';
 
 // Rebasing a session onto the PR's new head (spec §11), started by the user from the
 // "PR has new commits" banner. A local session's Refresh snapshot (#32) is the same with a
@@ -60,13 +61,8 @@ export async function planReanchor(
   baseSha: string,
   headSha: string,
 ): Promise<Reanchor> {
-  const show = async (sha: string, path: string) => {
-    try {
-      return (await exec('git', ['show', `${sha}:${path}`], { cwd })).stdout.split('\n');
-    } catch {
-      return null; // not in that commit
-    }
-  };
+  const show = async (sha: string, path: string) =>
+    (await fileAt(exec, cwd, sha, path))?.split('\n') ?? null;
   const between = new Map<string, ChangedFile[]>();
   const changes = async (from: string) => {
     const known = between.get(from);
@@ -77,17 +73,10 @@ export async function planReanchor(
   };
   const prFiles = await listChangedFiles({ exec, cwd, baseSha, headSha });
   const changedFiles = (await changes(session.headSha)).map((f) => f.path);
-  const oldPrFiles = await listChangedFiles({
-    exec,
-    cwd,
-    baseSha: session.baseSha,
-    headSha: session.headSha,
-  });
-  const both = (fs: ChangedFile[]) =>
-    fs.flatMap((f) => [f.path, ...(f.oldPath === null ? [] : [f.oldPath])]);
-  const prPaths = new Set([...both(prFiles), ...both(oldPrFiles)]);
+  const oldPrFiles = await listChangedFiles(sessionRange(exec, session));
+  const prPaths = new Set([...prFiles, ...oldPrFiles].flatMap(bothPaths));
   const prTouched = (await changes(session.headSha)).some((f) =>
-    both([f]).some((p) => prPaths.has(p)),
+    bothPaths(f).some((p) => prPaths.has(p)),
   );
 
   // A follow-up isn't tied to a diff line (#23): never moved, never flagged.
