@@ -19,6 +19,7 @@ export function App(): JSX.Element {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
   const [current, setCurrent] = useState<Repo | null>(null);
+  const openRequest = useRef(0);
   const [session, setSession] = useState<Session | null>(null);
   const settingsState = useSettings();
 
@@ -54,11 +55,13 @@ export function App(): JSX.Element {
 
   useEffect(loadHome, []);
 
+  // Only the latest click on home may land: a repo or session opened since wins over this one.
   async function open(repo: Repo) {
+    const request = ++openRequest.current;
     await postJson('/api/repos/open', { path: repo.path }).catch(() => {
       // Only records it as recently opened: open the repo even if that fails.
     });
-    setCurrent(repo);
+    if (request === openRequest.current) setCurrent(repo);
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
@@ -83,16 +86,27 @@ export function App(): JSX.Element {
           session={session}
           settings={settings}
           onSession={setSession}
+          // Back to where it was opened from: `current` is only set if that was a repo's screen.
           onClosed={() => {
             setSession(null);
-            setCurrent(null);
             loadHome();
           }}
         />
       );
     }
 
-    if (current) return <RepoStart repo={current} onSession={setSession} />;
+    if (current) {
+      return (
+        <RepoStart
+          repo={current}
+          onSession={setSession}
+          onHome={() => {
+            setCurrent(null);
+            loadHome();
+          }}
+        />
+      );
+    }
 
     return (
       <main className="home">
@@ -107,7 +121,10 @@ export function App(): JSX.Element {
                 <SessionCard
                   key={s.id}
                   session={s}
-                  onOpen={() => setSession(s)}
+                  onOpen={() => {
+                    openRequest.current += 1;
+                    setSession(s);
+                  }}
                   onClosed={() => removeSession(s.id)}
                 />
               ))}
