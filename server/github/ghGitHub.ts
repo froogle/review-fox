@@ -3,9 +3,9 @@ import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
-import { RELEASE_VERSION } from '../../shared/version';
 import { type Exec, failedOutput } from '../infra/exec';
 import { parseJson, stringOrEmpty } from '../infra/json';
+import { RELEASE_VERSION } from '../infra/version';
 import {
   ghArray,
   ghBoolean,
