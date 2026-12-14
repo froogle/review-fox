@@ -3,6 +3,7 @@ import { type JSX, type ReactNode, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { postJson, type RebaseResult, type RebaseState, type Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
+import { shortSha } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
 
@@ -48,7 +49,7 @@ function RebaseFailed({
   return (
     <div role="alert" className="error-state">
       {failed ? `${verb} failed at “${failed.label}”` : `${verb} failed`}. The session is still at{' '}
-      <span className="mono">{state.fromHead.slice(0, 7)}</span>.<pre>{state.error}</pre>
+      <span className="mono">{shortSha(state.fromHead)}</span>.<pre>{state.error}</pre>
       <span className="row">
         <button onClick={() => void rebase.start()} disabled={rebase.busy}>
           {rebase.busy && <Spinner />}
@@ -110,7 +111,7 @@ function RebaseSummary({
   return (
     <p>
       {local ? 'Snapshot refreshed to' : 'Rebased onto'}{' '}
-      <span className="mono">{r.toHead.slice(0, 7)}</span>: {r.reanchored} drafts re-anchored,{' '}
+      <span className="mono">{shortSha(r.toHead)}</span>: {r.reanchored} drafts re-anchored,{' '}
       {r.flagged} flagged{r.flagged > 0 && ' (their lines changed; see the draft queue)'}.{' '}
       {r.changedFiles.length === 0
         ? `No files changed since the old ${old}.`

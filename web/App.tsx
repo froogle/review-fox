@@ -9,6 +9,7 @@ import { ScanFolders } from './home/ScanFolders';
 import { SessionCard } from './home/SessionCard';
 import { SessionView } from './session/SessionView';
 import { SettingsButton, useSettings } from './settings/Settings';
+import { Credit } from './ui/Credit';
 import { UpdateBanner } from './update/UpdateBanner';
 
 export function App(): JSX.Element {
@@ -158,12 +159,7 @@ export function App(): JSX.Element {
           />
         )}
         {repoList()}
-        <p className="credit">
-          © 2026, Peter Wright ·{' '}
-          <a href="https://github.com/froogle/review-fox" target="_blank" rel="noopener noreferrer">
-            GitHub
-          </a>
-        </p>
+        <Credit />
       </main>
     );
   }

@@ -1,6 +1,7 @@
 import { type JSX, useState } from 'react';
 
 import type { AgentRun, Session } from '../api';
+import { shortSha } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 
 // Whether the PR's head has moved since the session's: checked when the dialog opens (not for a
@@ -10,8 +11,6 @@ export type Head =
   | { state: 'moved'; headSha: string }
   | { state: 'same' }
   | { state: 'error'; error: string };
-
-const short = (sha: string) => sha.slice(0, 7);
 
 // Re-run everything's confirm (#33): lists what will run, with the rebase (when the head moved)
 // and rebuilding the base architecture map as options.
@@ -116,7 +115,7 @@ function RefreshPlan({
               checked={doRebase}
               onChange={(e) => onDoRebase(e.target.checked)}
             />{' '}
-            Rebase onto the new commits first ({short(headSha)} → {short(head.headSha)})
+            Rebase onto the new commits first ({shortSha(headSha)} → {shortSha(head.headSha)})
           </label>
         </li>
       );

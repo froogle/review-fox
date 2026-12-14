@@ -37,11 +37,15 @@ export function useSessionEvents(sessionId: number): SessionEvents {
   return shared ?? own;
 }
 
+// A run that has not ended: queued or working.
+export const isActive = (run: AgentRun): boolean =>
+  run.status === 'queued' || run.status === 'working';
+
 // Live from the stream: true while any agent's latest run is queued or working; false until the
 // snapshot arrives. Post review and the Follow-ups tab's threads (#2) wait for it.
 export function useAgentsRunning(sessionId: number): boolean {
   const { runs } = useSessionEvents(sessionId);
-  return (runs ?? []).some((r) => r.status === 'queued' || r.status === 'working');
+  return (runs ?? []).some(isActive);
 }
 
 function useStream(sessionId: number | null): SessionEvents {

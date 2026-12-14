@@ -11,7 +11,7 @@ import {
 } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
-import { useSessionEvents } from '../sessionState/sessionEvents';
+import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { AgentDetail } from './AgentDetail';
 import { colour, formatTokens, STATUS_CLASS, statusLabel, tokenBreakdown } from './agentStatus';
@@ -179,7 +179,7 @@ function AgentCard({
   const map = run.agentKey === 'cartographer'; // draws the diagram; has no findings
   const followUp = run.agentKey === 'follow-up'; // writes follow-ups (#23), not findings
   const status = map && run.status === 'done' ? 'Map ready' : statusLabel(run);
-  const active = run.status === 'queued' || run.status === 'working';
+  const active = isActive(run);
   return (
     <article
       aria-label={run.name}

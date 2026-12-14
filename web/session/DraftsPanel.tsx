@@ -13,8 +13,8 @@ import { PostReview } from '../posting/PostReview';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { keyIsTaken } from '../sessionState/sessionPanels';
+import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
-import { repoName } from './SessionHeader';
 
 // The session's right panel: the draft queue (split into Drafts and Follow-ups tabs when the PR
 // has threads to answer, #80), with posting (or, for a local session, the export) in its footer.
@@ -99,7 +99,7 @@ export function DraftsPanel({
         {session.kind === 'local' ? (
           <ExportReview
             sessionId={session.id}
-            fileName={`review-${repoName(session.repo)}-local-${session.id}.md`}
+            fileName={`review-${baseName(session.repo)}-local-${session.id}.md`}
           />
         ) : (
           <PostReview sessionId={session.id} onPosted={drafts.reload} />

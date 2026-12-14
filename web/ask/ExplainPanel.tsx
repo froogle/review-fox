@@ -8,6 +8,7 @@ import {
   type LineRange,
   streamReply,
 } from '../api';
+import { baseName } from '../ui/baseName';
 import { languageOf, Markdown, type MarkdownJump } from '../ui/Markdown';
 import { AgentProgress } from './AgentProgress';
 
@@ -109,7 +110,7 @@ export function ExplainPanel({
       <div className="explain-head">
         <span className="explain-title">
           <span>
-            Explain <code>{where(path.slice(path.lastIndexOf('/') + 1), range)}</code>
+            Explain <code>{where(baseName(path), range)}</code>
           </span>
           <span className="explain-path faint truncate" title={path}>
             {path}

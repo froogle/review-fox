@@ -15,6 +15,7 @@ import {
 } from '../drafts/ReviewCard';
 import { type DraftsApi, isDecided } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
+import { isActive } from '../sessionState/sessionEvents';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { colour, STATUS_CLASS, statusLabel } from './agentStatus';
@@ -109,12 +110,7 @@ export function AgentDetail({
           </ul>
         </>
       )}
-      <AgentTranscript
-        sessionId={sessionId}
-        runId={run.id}
-        live={live}
-        finished={run.status === 'done' || run.status === 'error'}
-      />
+      <AgentTranscript sessionId={sessionId} runId={run.id} live={live} finished={!isActive(run)} />
       <Rerun sessionId={sessionId} run={run} />
     </section>
   );
@@ -124,7 +120,7 @@ function Rerun({ sessionId, run }: { sessionId: number; run: AgentRun }) {
   const [text, setText] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const active = run.status === 'queued' || run.status === 'working';
+  const active = isActive(run);
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
