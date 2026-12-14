@@ -1,5 +1,5 @@
 import { cleanup, render, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Markdown } from './Markdown';
 
@@ -69,6 +69,19 @@ describe('Markdown', () => {
     if (!button) throw new Error('no jump link');
     button.click();
     expect(jumps).toEqual([['app/x.rb', 17]]);
+  });
+
+  it('keeps a path:line reference inside a link as plain code in that link', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const jump = { canJump: () => true, jumpTo: vi.fn() };
+    const c = render(
+      <Markdown jump={jump}>{'See [the `app/x.rb:17` line](https://example.com/x).'}</Markdown>,
+    ).container;
+    const link = within(c).getByRole('link', { name: 'the app/x.rb:17 line' });
+    expect(within(link).queryByRole('button')).toBeNull();
+    expect(link.getAttribute('href')).toBe('https://example.com/x');
+    expect(logged).not.toHaveBeenCalled(); // React reports a link in a link
+    logged.mockRestore();
   });
 
   it('does not render raw HTML from untrusted content', () => {

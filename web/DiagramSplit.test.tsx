@@ -866,8 +866,8 @@ async function onCanvas() {
   const box = document.querySelector<HTMLElement>('.diagram-flow');
   if (!box) throw new Error('no diagram canvas');
   Object.defineProperties(box, {
-    clientWidth: { value: 800 },
-    clientHeight: { value: 600 },
+    clientWidth: { value: 800, configurable: true },
+    clientHeight: { value: 600, configurable: true },
   });
   await act(async () => {
     window.dispatchEvent(new Event('resize'));
@@ -885,6 +885,27 @@ const centredOn = (id: string, k: number) => {
   const { cx, cy } = centreOf(id);
   return { x: 400 - cx * k, y: 300 - cy * k };
 };
+
+describe('a map hidden under the code (#5)', () => {
+  it('is left as it was framed while it is hidden, and framed again once shown', async () => {
+    const whole = await onCanvas();
+    const box = document.querySelector<HTMLElement>('.diagram-flow');
+    if (!box) throw new Error('no diagram canvas');
+    const resizeTo = (width: number, height: number) => {
+      Object.defineProperties(box, {
+        clientWidth: { value: width, configurable: true },
+        clientHeight: { value: height, configurable: true },
+      });
+    };
+    resizeTo(0, 0);
+    await openNode('App routes');
+    await sleep(700); // longer than a fit and the second one after a reflow
+    expect(viewport().raw).toBe(whole.raw);
+    resizeTo(800, 600);
+    await openNode('App routes'); // closes it: the whole map again
+    expect((await settled()).raw).toBe(whole.raw);
+  });
+});
 
 describe('switching the open node (#49)', () => {
   it('pans to the new node at the zoom set by hand, without a second fit', async () => {

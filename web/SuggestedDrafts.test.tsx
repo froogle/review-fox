@@ -773,6 +773,20 @@ describe('code links toggle the code (#41)', () => {
     },
   );
 
+  it('holding Space on a path:line link uses it once', async () => {
+    const user = userEvent.setup(); // remembers the key held between the calls
+    stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
+    render(<SessionView session={session} onClosed={() => {}} />);
+    const card = await queueItem('auth.js:2');
+
+    const link = () => within(card).getByRole('button', { name: 'auth.js:1' });
+    link().focus();
+    await user.keyboard('[Space>2]');
+    expect(link().getAttribute('aria-expanded')).toBe('false'); // like a button, on release
+    await user.keyboard('[/Space]');
+    expect(link().getAttribute('aria-expanded')).toBe('true');
+  });
+
   it('using a path:line link does not select its draft', async () => {
     stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
     render(<SessionView session={session} onClosed={() => {}} />);
