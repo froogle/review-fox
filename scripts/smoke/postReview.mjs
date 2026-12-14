@@ -80,14 +80,6 @@ async function pressTab() {
   await sleep(200);
 }
 
-const failures = [];
-async function report(name, problems) {
-  const shot = await page.screenshot(`post-review-${name}`);
-  console.log(`${problems.length > 0 ? 'FAIL' : 'ok'}  ${name}  ${shot}`);
-  for (const p of problems) console.log(`      ${p}`);
-  failures.push(...problems);
-}
-
 for (const [width, height] of [
   [1200, 800],
   [600, 700],
@@ -100,26 +92,25 @@ for (const [width, height] of [
     await page.waitFor(`!!${button('Post review…')}`);
     await page.evaluate(`${button('Post review…')}.click()`);
     await page.waitFor(`!!document.querySelector('dialog form')`);
-    await report(`${name}-before`, await page.evaluate(layout));
+    await page.report(`${name}-before`, await page.evaluate(layout));
 
     await page.evaluate(hideReviewType);
     await pressTab();
-    await report(`${name}-tab`, await page.evaluate(focusedReviewType));
+    await page.report(`${name}-tab`, await page.evaluate(focusedReviewType));
 
     await page.evaluate(`document.querySelector('dialog').scrollTop = 0`);
     const errors = page.takeErrors(); // the refused post logs one of its own
     await page.evaluate(`${button('Post review')}.click()`);
     await page.waitFor(`!!document.querySelector('form .steps')`);
-    await report(`${name}-posting`, await page.evaluate(layout));
+    await page.report(`${name}-posting`, await page.evaluate(layout));
 
     github.dispatchEvent(new Event('refuse'));
     await page.waitFor(`!!document.querySelector('form [role=alert]')`);
-    await report(`${name}-failed`, [
+    await page.report(`${name}-failed`, [
       ...(await page.evaluate(layout)),
       ...errors.map((e) => `console: ${e}`),
     ]);
   }
 }
 
-await page.close();
-process.exit(failures.length > 0 ? 1 : 0);
+await page.finish();

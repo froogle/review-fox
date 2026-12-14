@@ -59,6 +59,7 @@ export async function openSmokePage(name, api) {
     ],
     { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
   );
+  process.on('exit', () => chrome.kill()); // also when the check throws
   const { ws, send, takeErrors } = await connect(await debuggerUrl(chrome, profile, log));
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
@@ -70,6 +71,8 @@ export async function openSmokePage(name, api) {
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
+  const shotPrefix = name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  let failed = false;
   return {
     send,
     evaluate,
@@ -94,13 +97,18 @@ export async function openSmokePage(name, api) {
       }
       return value;
     },
-    async screenshot(file) {
-      const path = join(shots, `${file}.png`);
+    // Takes a screenshot and prints how case `name` went; `detail` goes on the same line.
+    async report(name, problems, detail) {
+      const shot = join(shots, `${shotPrefix}-${name}.png`);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
-      writeFileSync(path, Buffer.from(data, 'base64'));
-      return path;
+      writeFileSync(shot, Buffer.from(data, 'base64'));
+      const result = problems.length > 0 ? 'FAIL' : 'ok';
+      console.log([result, name, ...(detail ? [detail] : []), shot].join('  '));
+      for (const p of problems) console.log(`      ${p}`);
+      failed ||= problems.length > 0;
     },
-    async close() {
+    // Closes the browser and the server, and exits with 1 if any case had a problem.
+    async finish() {
       ws.close();
       const exited = once(chrome, 'exit');
       chrome.kill();
@@ -109,6 +117,7 @@ export async function openSmokePage(name, api) {
       server.close();
       rmSync(outDir, { recursive: true });
       rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+      process.exit(failed ? 1 : 0);
     },
   };
 }
