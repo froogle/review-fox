@@ -59,13 +59,21 @@ const creating = {
 interface Api {
   sessions?: S[];
   repos?: () => Response;
+  openRepo?: () => Promise<Response>;
   prs?: () => Response;
   // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
   created?: S[];
   polls?: S[];
 }
 
-function stubApi({ sessions = [], repos, prs, created = [session], polls = [session] }: Api = {}) {
+function stubApi({
+  sessions = [],
+  repos,
+  openRepo,
+  prs,
+  created = [session],
+  polls = [session],
+}: Api = {}) {
   let posts = 0;
   let gets = 0;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
@@ -78,7 +86,8 @@ function stubApi({ sessions = [], repos, prs, created = [session], polls = [sess
         { path: '/dev/other', name: 'other', lastOpened: null },
       ]);
     }
-    if (route === 'POST /api/repos/open') return Response.json({ ok: true });
+    if (route === 'POST /api/repos/open')
+      return openRepo ? openRepo() : Response.json({ ok: true });
     if (route === 'GET /api/sessions') return Response.json(sessions);
     if (route === `GET /api/prs?repo=${encodeURIComponent('/dev/other')}`) {
       if (prs) return prs();
@@ -371,6 +380,24 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
     expect(requests(fetchMock, `/api/prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
+  });
+
+  it('closing a session from the list returns home even if a repo was still opening', async () => {
+    let finishOpening: (r: Response) => void = () => {};
+    stubApi({
+      sessions: [session],
+      openRepo: () => new Promise<Response>((r) => (finishOpening = r)),
+    });
+    render(<App />);
+    const list = await screen.findByRole('list', { name: 'Repos' });
+    await userEvent.click(within(list).getByRole('button', { name: /other/ }));
+    const open = screen.getByRole('list', { name: 'Open sessions' });
+    await userEvent.click(within(open).getByRole('button', { name: /^PR #7 Add feature/ }));
+    finishOpening(Response.json({ ok: true }));
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
   it('All repos goes back home and loads the repos and open sessions again', async () => {
