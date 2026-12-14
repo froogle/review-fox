@@ -137,7 +137,7 @@ export function AgentSidebar({
       )}
       {open && (
         // A drawer over the main area (agents.css .agent-drawer), not stacked under the cards.
-        <div className="agent-drawer">
+        <div className="drawer agent-drawer">
           <button
             className="btn-subtle agent-drawer-close"
             aria-label={`Close ${open.name} details`}

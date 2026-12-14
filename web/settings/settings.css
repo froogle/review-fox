@@ -71,11 +71,6 @@
   align-items: center;
   justify-content: space-between;
 }
-.settings-head h2 {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--text-strong);
-}
 .settings-section {
   padding-top: var(--sp-3);
   margin-top: var(--sp-3);

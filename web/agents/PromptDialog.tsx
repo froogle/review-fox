@@ -54,7 +54,7 @@ export function PromptDialog({
     <div
       role="dialog"
       aria-label={`${name} prompt`}
-      className="panel prompt-dialog stack"
+      className="panel drawer prompt-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
       <h3>{name} prompt</h3>

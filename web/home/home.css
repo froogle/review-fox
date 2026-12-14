@@ -178,15 +178,6 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
   border: 1px solid var(--border);
   border-radius: 0 var(--radius-lg) var(--radius-lg) var(--radius-lg);
 }
-.mode-panel > h2,
-.mode-panel-head > h2 {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--text-strong);
-}
-.mode-panel > h2 {
-  margin-bottom: var(--sp-3);
-}
 /* The PR panel's header row: heading left, the pasted-PR form right. */
 .mode-panel-head {
   display: flex;
