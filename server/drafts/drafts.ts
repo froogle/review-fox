@@ -1,3 +1,4 @@
+import type { Severity } from '../../shared/nodeFindings';
 import type { Hunk } from '../git/diff';
 import { getReviewThreads, type ReviewComment } from '../github/reviewThreads';
 import type { Db } from '../infra/db';
@@ -16,7 +17,7 @@ export interface Draft {
   origin: 'user' | 'agent';
   agentRunId: number | null; // set iff origin is 'agent'
   findingId: number | null; // the agent finding it came from, for agent drafts
-  severity: 'blocker' | 'major' | 'minor' | 'nit' | null; // that finding's severity; null for your drafts
+  severity: Severity | null; // that finding's severity; null for your drafts
   agentKey: string | null; // the agent whose run made it, for agent drafts
   state: 'suggested' | 'accepted' | 'discarded' | 'posted' | 'suppressed';
   file: string;

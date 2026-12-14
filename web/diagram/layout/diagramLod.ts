@@ -1,8 +1,9 @@
-import { type NodeFindings, SEVERITIES } from '../../../shared/nodeFindings';
+import { type NodeFindings, summarise } from '../../../shared/nodeFindings';
 import type { DiagramEdge, Finding } from '../../api';
 import {
   type Arranged,
   type Box,
+  cardBox,
   frame,
   GROUP_PAD,
   type GroupBox,
@@ -140,14 +141,7 @@ function mergeFindings(
   all: (NodeFindings<Finding> | undefined)[],
 ): NodeFindings<Finding> | undefined {
   const byId = new Map(all.flatMap((f) => f?.findings ?? []).map((f) => [f.id, f]));
-  const findings = [...byId.values()].toSorted(
-    (a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity),
-  );
-  const [first] = findings;
-  if (!first) return undefined;
-  const counts = { blocker: 0, major: 0, minor: 0, nit: 0 };
-  for (const f of findings) counts[f.severity]++;
-  return { worst: first.severity, counts, findings };
+  return summarise([...byId.values()]);
 }
 
 // Compact level of detail (#42): a collapsed group is drawn as a small summary box, at most this
@@ -291,13 +285,6 @@ function pack(items: Moved[], top: number, k: number): Map<Moved, number> {
   }
   return out;
 }
-
-const cardBox = (n: { x: number; y: number }): Box => ({
-  x: n.x,
-  y: n.y,
-  width: NODE_WIDTH,
-  height: NODE_HEIGHT,
-});
 
 // How far to move the new layout so the point under the pointer (or the view's centre) stays on
 // the same part of the same thing: the innermost card or group box under it, or the nearest card.

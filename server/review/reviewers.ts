@@ -1,8 +1,8 @@
+import { SEVERITIES, type Severity } from '../../shared/nodeFindings';
 import { outputReader } from '../agents/agentOutput';
 import type { AgentSpec } from '../agents/runner';
 import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../infra/json';
 
-const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const;
 const RULE_SOURCES = ['project', 'default'] as const;
 
 // The §6.4 output contract every reviewer returns (enforced by --json-schema and
@@ -41,8 +41,6 @@ const reviewResultSchema = {
     },
   },
 } as const;
-
-export type Severity = (typeof SEVERITIES)[number];
 
 export interface Finding {
   severity: Severity;

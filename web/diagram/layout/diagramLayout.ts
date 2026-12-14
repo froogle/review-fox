@@ -1,7 +1,8 @@
 import type { ELK, ElkNode } from 'elkjs/lib/elk-api';
 
 import type { Diagram, DiagramGroup, DiagramLayer, DiagramLayout, DiagramNode } from '../../api';
-import { type BlockItem, layoutBlock } from './diagramBlock';
+import { type BlockItem, type Edge, layoutBlock } from './diagramBlock';
+import type { Laned } from './diagramGroups';
 import { resolveLanes } from './diagramLanes';
 
 // Fixed card size for every diagram node; labels longer than this truncate.
@@ -74,7 +75,6 @@ function getElk(): Promise<ELK> {
 const groupKey = (id: string) => `\0group:${id}`;
 
 type Block = ReturnType<typeof layoutBlock>;
-type Laned = DiagramNode & { layer: string };
 
 // Left to right, one lane per layer (ELK partitioning keeps every node in its layer's column,
 // even against a back edge), with each top-level group laid out as one block: its cards and
@@ -148,7 +148,7 @@ const blockSize = (b: Block) => ({
 function layOutBlocks(
   groups: DiagramGroup[],
   nodes: Laned[],
-  edges: { from: string; to: string }[],
+  edges: Edge[],
   itemIn: (id: string, g: string | undefined) => string | null,
 ): Map<string, Block> {
   const blocks = new Map<string, Block>();
@@ -163,7 +163,7 @@ function layOutBlocks(
     for (const n of nodes)
       if (n.group === g) items.push({ id: n.id, width: NODE_WIDTH, height: NODE_HEIGHT });
     if (items.length === 0) return undefined;
-    const inner: { from: string; to: string }[] = [];
+    const inner: Edge[] = [];
     for (const e of edges) {
       const from = itemIn(e.from, g);
       const to = itemIn(e.to, g);
@@ -210,7 +210,7 @@ function topLevelBlocks(
 // The edges between top-level blocks across lanes, once per pair.
 function blockEdges(
   nodes: Laned[],
-  edges: { from: string; to: string }[],
+  edges: Edge[],
   itemIn: (id: string, g: string | undefined) => string | null,
 ): { id: string; sources: string[]; targets: string[] }[] {
   const layerOf = new Map(nodes.map((n) => [n.id, n.layer]));
@@ -256,7 +256,7 @@ export function arrange(auto: AutoLayout, layout: DiagramLayout): Arranged {
   });
   const placedByUser = nodes.filter((n) => layout.positions[n.id] !== undefined);
   const hit = (n: PlacedNode) =>
-    placedByUser.find((m) => m.id !== n.id && boxesOverlap(card(n), card(m)));
+    placedByUser.find((m) => m.id !== n.id && boxesOverlap(cardBox(n), cardBox(m)));
   for (const n of nodes) {
     if (layout.positions[n.id] !== undefined) continue;
     for (let m = hit(n); m; m = hit(n)) n.y = m.y + NODE_HEIGHT + GROUP_GAP;
@@ -264,7 +264,12 @@ export function arrange(auto: AutoLayout, layout: DiagramLayout): Arranged {
   return { nodes, ...frame(nodes, auto.layers, auto.groups) };
 }
 
-const card = (n: PlacedNode): Box => ({ x: n.x, y: n.y, width: NODE_WIDTH, height: NODE_HEIGHT });
+export const cardBox = (n: { x: number; y: number }): Box => ({
+  x: n.x,
+  y: n.y,
+  width: NODE_WIDTH,
+  height: NODE_HEIGHT,
+});
 
 const boxesOverlap = (a: Box, b: Box) =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -308,7 +313,7 @@ function groupBoxes(
       continue;
     }
     const inner = [
-      ...nodes.filter((n) => n.group === g.id).map(card),
+      ...nodes.filter((n) => n.group === g.id).map(cardBox),
       ...groupDefs.filter((c) => c.parent === g.id).flatMap((c) => boxes.get(c.id) ?? []),
     ];
     if (inner.length === 0) continue;
@@ -330,7 +335,7 @@ function laneBoxes(nodes: PlacedNode[], layers: DiagramLayer[], groups: GroupBox
     .map((l) => ({
       ...l,
       s: span([
-        ...nodes.filter((n) => n.layer === l.id).map(card),
+        ...nodes.filter((n) => n.layer === l.id).map(cardBox),
         ...groups.filter((g) => g.layer === l.id),
       ]),
     }))

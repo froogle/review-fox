@@ -1,4 +1,5 @@
 import type { DiagramGroup, DiagramNode, NodeKind } from '../../api';
+import type { Edge } from './diagramBlock';
 
 // Fallback grouping (#28) for maps that came without groups (stored before #23, or a Cartographer
 // that returned none): related nodes in a lane are grouped by the feature their files share (the
@@ -84,8 +85,7 @@ const KIND_NOUN: Record<NodeKind | 'config', string> = {
   config: 'config',
 };
 
-type Laned = DiagramNode & { layer: string };
-type Edge = { from: string; to: string };
+export type Laned = DiagramNode & { layer: string };
 // The feature a node is grouped by and, for UI, the page it belongs to.
 type GroupKey = { feature: string | null; page: string | null };
 
@@ -213,8 +213,7 @@ export function fallbackGroups(
   nodes: Laned[],
   edges: Edge[],
 ): { groups: DiagramGroup[]; nodes: Laned[] } {
-  const byLane = new Map<string, Laned[]>();
-  for (const n of nodes) byLane.set(n.layer, [...(byLane.get(n.layer) ?? []), n]);
+  const byLane = Map.groupBy(nodes, (n) => n.layer);
   const keyOf = new Map<string, GroupKey>();
   for (const lane of byLane.values()) for (const [id, k] of laneKeys(lane, edges)) keyOf.set(id, k);
 
@@ -229,7 +228,7 @@ export function fallbackGroups(
     const g = autoGroup(n, keyOf);
     if (g === null || (count.get(g.id) ?? 0) < 2) return n;
     const { id, feature, page } = g;
-    if (groups.every((h) => h.id !== id)) {
+    if (!keys.has(id)) {
       keys.set(id, { feature, page });
       groups.push({ id, layer: n.layer, label: '' });
     }

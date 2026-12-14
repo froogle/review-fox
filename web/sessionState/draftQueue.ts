@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { SEVERITIES } from '../../shared/nodeFindings';
 import { del, type Draft, getJson, type LineRange, patchJson, postJson } from '../api';
 import { useSessionEvents } from './sessionEvents';
 
@@ -87,13 +88,7 @@ export function useDrafts(sessionId: number): DraftsApi {
 // current draft.
 export type DraftRef = { draftId: number } | { findingId: number };
 
-const RANK: Record<NonNullable<Draft['severity']>, number> = {
-  blocker: 0,
-  major: 1,
-  minor: 2,
-  nit: 3,
-};
-const rank = (d: Draft) => (d.severity ? RANK[d.severity] : 4);
+const rank = (d: Draft) => (d.severity ? SEVERITIES.indexOf(d.severity) : SEVERITIES.length);
 
 // An agent's suggestion you have accepted or discarded (#41): it rolls up out of the way.
 export const isDecided = (d: Draft): boolean => d.origin === 'agent' && d.state !== 'suggested';
