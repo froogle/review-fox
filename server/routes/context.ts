@@ -5,11 +5,10 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import { errorMessage } from '../../shared/errors';
 import type { AgentTerminals } from '../agents/openTerminal';
 import type { AgentRunner } from '../agents/runner';
-import type { GitHub } from '../github/github';
+import { findRepo, type GitHub, type RepoRow } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { AgentRuns } from '../review/runs/agentRuns';
-import { RebaseConflict } from '../sessions/rebase';
 import type { Session } from '../sessions/session';
 import { getSession, type SessionStore } from '../sessions/sessionStore';
 
@@ -34,6 +33,16 @@ export interface RouteContext {
 
 export const idParam = { params: { type: 'object', properties: { id: { type: 'integer' } } } };
 
+// A session's agent, by its key.
+export const agentParams = {
+  params: { type: 'object', properties: { id: { type: 'integer' }, key: { type: 'string' } } },
+};
+
+// A diagram node, or a GitHub review thread by its node id.
+export const nodeParams = {
+  params: { type: 'object', properties: { id: { type: 'integer' }, nodeId: { type: 'string' } } },
+};
+
 // preHandler for the GitHub-only routes (`:id` = a session): a local session has no PR to
 // fetch, rebase onto or post to.
 export const prOnly =
@@ -47,25 +56,42 @@ export const prOnly =
       return reply.code(400).send({ error: 'Not available when reviewing local changes' });
   };
 
-// Starts a rebase (a PR's new commits, a local session's Refresh snapshot): the session with
-// `rebase.status = 'running'`, or 409 while the session is busy.
-export async function startRebase(
-  sessions: SessionStore,
-  session: Session,
-  reply: FastifyReply,
-): Promise<Session | FastifyReply> {
-  try {
-    return await sessions.rebase(session);
-  } catch (e) {
-    if (e instanceof RebaseConflict) return reply.code(409).send({ error: e.message });
-    throw e;
-  }
-}
-
 export const openSession = async (db: Db, id: number): Promise<Session | undefined> => {
   const s = await getSession(db, id);
   return s?.status === 'open' ? s : undefined;
 };
+
+// What the request names doesn't exist: answered with 404 and this message (app.ts).
+export class NotFound extends Error {}
+
+export async function requireSession(db: Db, id: number): Promise<Session> {
+  const session = await getSession(db, id);
+  if (!session) throw new NotFound('No such session');
+  return session;
+}
+
+export async function requireOpenSession(db: Db, id: number): Promise<Session> {
+  const session = await openSession(db, id);
+  if (!session) throw new NotFound('No such open session');
+  return session;
+}
+
+export function requireRepo(db: Db, path: string): RepoRow {
+  const repo = findRepo(db, path);
+  if (!repo) throw new NotFound('Repo not opened');
+  return repo;
+}
+
+// A session with its repo's row.
+export async function requireSessionRepo(
+  db: Db,
+  id: number,
+): Promise<{ session: Session; repo: RepoRow }> {
+  const session = await requireSession(db, id);
+  const repo = findRepo(db, session.repo);
+  if (!repo) throw new NotFound('No such session');
+  return { session, repo };
+}
 
 // The agent a long request waits on (consolidation, explain, expand) is cancelled when the
 // client goes away, the session is closed or the app closes.

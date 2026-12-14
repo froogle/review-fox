@@ -10,7 +10,6 @@ import {
 import { type Draft, listDrafts } from '../drafts/drafts';
 import {
   buildPreviewFromDrafts,
-  DraftsChanged,
   isOwnPr,
   listPostedReviews,
   postReview,
@@ -22,8 +21,14 @@ import {
 } from '../drafts/posting';
 import { GhPostError } from '../github/github';
 import { runLabel } from '../sessions/runNames';
-import { getSession, hasSession } from '../sessions/sessionStore';
-import { idParam, openSession, prOnly, requestSignal, type RouteContext } from './context';
+import {
+  idParam,
+  prOnly,
+  requestSignal,
+  requireOpenSession,
+  requireSession,
+  type RouteContext,
+} from './context';
 
 // Posting (spec §10): the preview is only a proposal; nothing reaches GitHub until the user
 // confirms it with a POST to posted-reviews.
@@ -36,9 +41,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/post-preview',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      const session = await requireSession(db, req.params.id);
       // Drafts a rebase flagged (stale) point at lines of an older head, so they aren't posted;
       // follow-ups are replies in their threads, listed apart in the preview (#24).
       const drafts = listDrafts(db, session.id).filter((d) => !d.stale && d.followUp === null);
@@ -63,8 +67,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       preHandler: pr,
     },
     async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
+      const session = await requireOpenSession(db, req.params.id);
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
@@ -96,8 +99,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/posted-reviews',
     { schema: idParam },
-    async (req, reply) => {
-      if (!hasSession(db, req.params.id)) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      await requireSession(db, req.params.id);
       return listPostedReviews(db, req.params.id);
     },
   );
@@ -148,8 +151,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       },
     },
     async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+      const session = await requireSession(db, req.params.id);
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const { another, ...review } = req.body;
@@ -161,7 +163,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       try {
         return await postReview(postingDeps, session, review);
       } catch (e) {
-        if (e instanceof DraftsChanged) return reply.code(409).send({ error: e.message });
         if (e instanceof GhPostError)
           return reply.code(502).send({ error: `GitHub rejected the review: ${e.message}` });
         throw e;

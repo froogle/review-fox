@@ -1,18 +1,21 @@
 import { join } from 'node:path';
 
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from './agents/limit';
 import type { AgentTerminals } from './agents/openTerminal';
 import type { AgentRunner } from './agents/runner';
+import { DraftsChanged } from './drafts/posting';
 import { ghGitHub, type GitHub, withSlugCache } from './github/github';
 import { openDb } from './infra/db';
 import { type Exec, exec as realExec } from './infra/exec';
+import { ConfigError } from './review/config';
 import { BUILT_IN_AGENTS } from './review/plan';
-import { AgentRuns } from './review/runs/agentRuns';
+import { OverrideError } from './review/promptOverrides';
+import { ActiveRunError, AgentRuns } from './review/runs/agentRuns';
 import { registerAgentRoutes } from './routes/agents';
 import { registerCodeRoutes } from './routes/code';
-import type { RouteContext } from './routes/context';
+import { NotFound, type RouteContext } from './routes/context';
 import { registerDiagramRoutes } from './routes/diagram';
 import { registerDraftRoutes } from './routes/drafts';
 import { registerLocalRoutes } from './routes/local';
@@ -20,6 +23,9 @@ import { registerPostingRoutes } from './routes/posting';
 import { registerRepoRoutes } from './routes/repos';
 import { registerSessionRoutes } from './routes/sessions';
 import { registerUpdateRoutes } from './routes/update';
+import { BadBase } from './sessions/localSessions';
+import { BadPrRef } from './sessions/prSessions';
+import { RebaseConflict } from './sessions/rebase';
 import { SessionStore } from './sessions/sessionStore';
 import { type Launcher, UpdateCheck } from './update/update';
 
@@ -42,12 +48,29 @@ export interface AppOptions {
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
+// Answers a request that threw: an expected error with its status and message, anything else as
+// Fastify does by itself (400 for a request its schema refuses, 500 for the rest).
+function answerError(error: unknown, _req: FastifyRequest, reply: FastifyReply): FastifyReply {
+  if (error instanceof BadPrRef || error instanceof BadBase || error instanceof OverrideError)
+    return reply.code(400).send({ error: error.message });
+  if (error instanceof NotFound) return reply.code(404).send({ error: error.message });
+  if (
+    error instanceof RebaseConflict ||
+    error instanceof ActiveRunError ||
+    error instanceof ConfigError ||
+    error instanceof DraftsChanged
+  )
+    return reply.code(409).send({ error: error.message });
+  return reply.send(error);
+}
+
 export function buildApp(opts: AppOptions): FastifyInstance {
   const now = opts.now ?? (() => new Date());
   const exec = opts.exec ?? realExec;
   // `pr` in POST /api/sessions is a number or a URL/`#7` string: a deliberate union type, which
   // ajv's strict mode otherwise warns about at startup.
   const app = Fastify({ ajv: { customOptions: { allowUnionTypes: true } } });
+  app.setErrorHandler(answerError);
   const db = openDb(opts.home);
   const github = withSlugCache(db, opts.github ?? ghGitHub(exec, join(opts.home, 'tmp')));
   // Every agent (reviewers, Cartographer, consolidation) must start through this one runner: it holds the shared cap.

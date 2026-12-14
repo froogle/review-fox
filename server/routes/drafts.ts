@@ -14,9 +14,8 @@ import {
   updateDraftBody,
 } from '../drafts/drafts';
 import { listChangedFiles } from '../git/diff';
-import { type Session, sessionRange } from '../sessions/session';
-import { getSession, hasSession } from '../sessions/sessionStore';
-import { idParam, type RouteContext } from './context';
+import { sessionRange } from '../sessions/session';
+import { idParam, requireSession, type RouteContext } from './context';
 
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)
 // A suppressed draft (#22) only becomes a suggestion again (Restore) before anything else.
@@ -25,13 +24,6 @@ const SUPPRESSED = 'Restore this draft first';
 // The draft queue (spec §9): suggested drafts from agents and the user's own comments.
 export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, agentRuns } = ctx;
-
-  // Diffs run in the main repo (which holds the fetched objects), so they still work after close.
-  const rangeOf = (s: Session) => sessionRange(exec, s);
-  const diffRange = async (id: number) => {
-    const s = await getSession(db, id);
-    return s && rangeOf(s);
-  };
 
   // The queue shows which agent a suggestion came from (spec §9), and what a suppressed draft
   // repeats (#22).
@@ -45,8 +37,8 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/drafts',
     { schema: idParam },
-    async (req, reply) => {
-      if (!hasSession(db, req.params.id)) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      await requireSession(db, req.params.id);
       return listDrafts(db, req.params.id).map(named);
     },
   );
@@ -73,8 +65,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
       },
     },
     async (req, reply) => {
-      const range = await diffRange(req.params.id);
-      if (!range) return reply.code(404).send({ error: 'No such session' });
+      const range = sessionRange(exec, await requireSession(db, req.params.id));
       const { file, line, body } = req.body;
       const endLine = req.body.endLine ?? line;
       if (endLine < line) return reply.code(400).send({ error: 'endLine is before line' });

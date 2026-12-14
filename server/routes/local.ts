@@ -1,12 +1,11 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
-import { findRepo } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { BadBase, exportMarkdown, localBaseRef, localBases } from '../sessions/localSessions';
+import { exportMarkdown, localBaseRef, localBases } from '../sessions/localSessions';
 import { getSession, type SessionStore } from '../sessions/sessionStore';
-import { idParam, startRebase } from './context';
+import { idParam, requireRepo } from './context';
 
 // GET /api/sessions/:id/export.
 export type ReviewExport = ReturnType<typeof exportMarkdown>;
@@ -27,9 +26,8 @@ export function registerLocalRoutes(
         },
       },
     },
-    async (req, reply) => {
-      const repo = findRepo(db, req.query.repo);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
+    async (req) => {
+      const repo = requireRepo(db, req.query.repo);
       return localBases(exec, repo.path);
     },
   );
@@ -45,18 +43,12 @@ export function registerLocalRoutes(
         },
       },
     },
-    async (req, reply) => {
-      const repo = findRepo(db, req.body.repo);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
-      try {
-        return await sessions.create(repo, {
-          kind: 'local',
-          baseRef: await localBaseRef(exec, repo.path, req.body.base),
-        });
-      } catch (e) {
-        if (e instanceof BadBase) return reply.code(400).send({ error: e.message });
-        throw e;
-      }
+    async (req) => {
+      const repo = requireRepo(db, req.body.repo);
+      return sessions.create(repo, {
+        kind: 'local',
+        baseRef: await localBaseRef(exec, repo.path, req.body.base),
+      });
     },
   );
 
@@ -81,7 +73,7 @@ export function registerLocalRoutes(
       if (session?.status !== 'open' || session.kind !== 'local') {
         return reply.code(404).send({ error: 'No such open local session' });
       }
-      return startRebase(sessions, session, reply);
+      return sessions.rebase(session);
     },
   );
 }

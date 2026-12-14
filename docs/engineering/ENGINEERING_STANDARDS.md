@@ -101,7 +101,8 @@ cases apart; never `(e as Error)`.
 - Throw `Error` objects (or a small subclass when a caller needs to tell the case apart, like
   `RebaseConflict` or `BadPrRef`); keep the original as `cause` when wrapping.
 - Expected failures that callers handle (bad input, a conflict, a missing PR) are subclasses
-  mapped to 4xx in the route; anything else propagates to Fastify, which logs it and answers 500.
+  answered with a 4xx in one place, `answerError` in `server/app.ts`; a route catches one only when
+  its answer needs more than the message. Anything else is left to Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
 - Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) has a
