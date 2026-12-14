@@ -3,8 +3,8 @@ import { type ReactPortal, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { ReviewThread } from '../api';
-import { ReviewThreadView } from '../drafts/ReviewThreadView';
-import { isExpanded, type ThreadDisplay } from './threadDisplay';
+import { DisplayedThread } from './DisplayedThread';
+import type { ThreadDisplay } from './threadDisplay';
 
 // Where a base (LEFT) line lands in the inline diff, which shows only the head editor.
 // A removed line's thread goes after its removed block (Monaco draws that block after head
@@ -140,12 +140,7 @@ export function useThreadZones(
     createPortal(
       <>
         {removedLabels[i] && <div className="rb-thread-removed">On removed line {t.line}</div>}
-        <ReviewThreadView
-          thread={t}
-          expanded={isExpanded(display.state, t.id)}
-          onToggle={() => display.toggle(t.id)}
-          onHide={() => display.hide(t.id)}
-        />
+        <DisplayedThread thread={t} display={display} />
       </>,
       node,
       t.id,

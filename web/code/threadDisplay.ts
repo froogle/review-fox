@@ -54,7 +54,6 @@ function storedMode(): ThreadMode {
 
 export interface ThreadDisplay {
   state: ThreadDisplayState;
-  mode: ThreadMode;
   setMode: (mode: ThreadMode) => void; // remembered across sessions
   toggle: (id: string) => void;
   hide: (id: string) => void;
@@ -70,5 +69,5 @@ export function useThreadDisplay(): ThreadDisplay {
   }, []);
   const toggle = useCallback((id: string) => dispatch({ type: 'toggle', id }), []);
   const hide = useCallback((id: string) => dispatch({ type: 'hide', id }), []);
-  return { state, mode: state.mode, setMode, toggle, hide };
+  return { state, setMode, toggle, hide };
 }

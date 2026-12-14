@@ -58,17 +58,17 @@ describe('useThreadDisplay', () => {
 
   it('defaults to collapsed and remembers the chosen mode', () => {
     const first = renderHook(() => useThreadDisplay());
-    expect(first.result.current.mode).toBe('collapsed');
+    expect(first.result.current.state.mode).toBe('collapsed');
     act(() => first.result.current.setMode('hidden'));
-    expect(first.result.current.mode).toBe('hidden');
+    expect(first.result.current.state.mode).toBe('hidden');
     first.unmount();
 
     const again = renderHook(() => useThreadDisplay());
-    expect(again.result.current.mode).toBe('hidden');
+    expect(again.result.current.state.mode).toBe('hidden');
   });
 
   it('ignores a stored value it does not know', () => {
     localStorage.setItem('review-fox.githubComments', 'bogus');
-    expect(renderHook(() => useThreadDisplay()).result.current.mode).toBe('collapsed');
+    expect(renderHook(() => useThreadDisplay()).result.current.state.mode).toBe('collapsed');
   });
 });

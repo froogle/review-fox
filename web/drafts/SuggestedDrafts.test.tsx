@@ -4,16 +4,17 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
+import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file is open and the line it was asked to reveal.
 vi.mock('../code/DiffEditor', () => ({
-  DiffEditor: (p: { path: string; revealLine?: number }) => (
-    <div data-testid="diff-editor" data-path={p.path} data-reveal={p.revealLine ?? ''} />
+  DiffEditor: (p: { path: string; reveal: Reveal | null }) => (
+    <div data-testid="diff-editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''} />
   ),
-  CodeEditor: (p: { path: string; revealLine?: number }) => (
-    <div data-testid="code-editor" data-path={p.path} data-reveal={p.revealLine ?? ''} />
+  CodeEditor: (p: { path: string; reveal: Reveal | null }) => (
+    <div data-testid="code-editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''} />
   ),
 }));
 

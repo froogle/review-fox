@@ -311,7 +311,7 @@ function ThreadModeSelect({ display }: { display: ThreadDisplay }) {
       <span className="faint">GitHub comments</span>
       <select
         aria-label="Show GitHub comments"
-        value={display.mode}
+        value={display.state.mode}
         onChange={(e) => {
           const picked = THREAD_MODES.find((m) => m === e.target.value);
           if (picked) display.setMode(picked);
