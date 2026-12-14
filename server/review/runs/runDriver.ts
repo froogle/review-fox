@@ -34,7 +34,13 @@ export interface RunControl {
   emit(sessionId: number, e: SessionEvent): void;
 }
 
-export type Outcome<T> = { output: T; model: string | null; usage: Usage } | { error: string };
+interface Success<T> {
+  output: T;
+  model: string | null;
+  usage: Usage;
+}
+
+export type Outcome<T> = Success<T> | { error: string };
 
 export const NO_USAGE: Usage = {
   inputTokens: 0,
@@ -46,9 +52,9 @@ export const NO_USAGE: Usage = {
   costUsd: null,
 };
 
-// One agent run (row `id`) as it is driven: what a reviewer run (reviewerRun.ts) and a
-// Cartographer run (cartographerRun.ts) share. It writes nothing once the server stops or the
-// run's session is closed.
+// One agent run (row `id`) as it is driven: what the reviewer, Cartographer and follow-up runs
+// (reviewerRun.ts, cartographerRun.ts, followUpRun.ts) share. It writes nothing once the server
+// stops or the run's session is closed.
 export class RunDriver {
   constructor(
     private readonly control: RunControl,
@@ -63,7 +69,7 @@ export class RunDriver {
     prior: Usage,
     record: (entry: TranscriptEntry) => void,
   ): Promise<Outcome<T> | undefined> {
-    let result: { output: T; model: string | null; usage: Usage } | undefined;
+    let result: Success<T> | undefined;
     for await (const e of handle.events) {
       if (this.isOver()) return undefined;
       switch (e.type) {
@@ -155,6 +161,45 @@ export class RunDriver {
     );
   }
 
+  // The agent's success. An error fails the run, with `prefix` saying which phase it was.
+  // undefined = the run is over.
+  orFail<T>(outcome: Outcome<T> | undefined, prefix = ''): Success<T> | undefined {
+    if (!outcome || this.isOver()) return undefined;
+    if ('error' in outcome) {
+      this.fail(`${prefix}${outcome.error}`);
+      return undefined;
+    }
+    return outcome;
+  }
+
+  // Ends the run with its result: stores it with the rows `saveRows` writes, all or nothing, then
+  // finishes the run with `note`. `saveRows` returns the run's summary (null = none). A failed
+  // save fails the run.
+  finishWith<T>(
+    { output, model }: Success<T>,
+    saveRows: () => string | null,
+    note: string | null = null,
+  ): void {
+    if (this.isOver()) return;
+    const { db } = this.deps;
+    try {
+      db.transaction(() => {
+        const summary = saveRows();
+        db.prepare(
+          `UPDATE agent_runs SET summary = ?, raw_result = ?, model = COALESCE(?, model) WHERE id = ?`,
+        ).run(summary, JSON.stringify(output), model, this.id);
+      })();
+    } catch (e) {
+      this.failSave(e);
+      return;
+    }
+    this.finish(note);
+  }
+
+  failSave(e: unknown): void {
+    this.fail(`Could not save the result: ${errorMessage(e)}`);
+  }
+
   // The agent's brief, with the rules sent and the model recorded on the run and the user's extra
   // instructions added to the prompt. undefined = the run is over (it failed, or there is nothing
   // to review against, its session was closed, or the server is stopping).
@@ -189,7 +234,7 @@ export class RunDriver {
   }
 
   // Runs one agent to its end, mirroring progress onto the run. Leaves the terminal status to the
-  // caller. undefined = the server is stopping or the session was closed.
+  // caller (orFail, finishWith). undefined = the server is stopping or the session was closed.
   async runAgent<T>(
     spec: AgentSpec<T>,
     prompt: string,

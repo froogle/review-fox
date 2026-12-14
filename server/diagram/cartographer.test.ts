@@ -282,6 +282,23 @@ describe('Cartographer', () => {
     },
   );
 
+  it('fails the run and stores nothing when its map cannot be saved', async () => {
+    const { app, session } = await openSession();
+    const db = openDb(home);
+    db.exec(`CREATE TRIGGER no_diagrams BEFORE INSERT ON session_diagrams
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+
+    const failed = await cartographerRun(app, session.id, 'error');
+    expect(failed.error).toBe('Could not save the result: disk full');
+    expect(
+      db.prepare(`SELECT raw_result AS raw FROM agent_runs WHERE id = ?`).get(failed.id),
+    ).toEqual({ raw: null });
+    expect((await diagram(app, session.id)).statusCode).toBe(404);
+    db.close();
+    await app.close();
+  });
+
   describe('expanding a node (spec §7 "expanded on demand")', () => {
     const expand = (app: App, sessionId: number, nodeId: string) =>
       app.inject({

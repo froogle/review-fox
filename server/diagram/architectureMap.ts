@@ -71,19 +71,20 @@ export async function findBaseMap(
   return undefined;
 }
 
-// One map per repo + base SHA; Regenerate map replaces it.
-export function saveBaseMap(db: Db, session: Session, graph: Diagram, createdAt: string): void {
+// One map per repo + base SHA; Regenerate map replaces it. Returns the map as stored.
+export function saveBaseMap(db: Db, session: Session, output: Diagram, createdAt: string): BaseMap {
   const repoId = knownRepo(db, session.repo).id;
-  const nodes = graph.nodes.map((n) => ({ ...n, changed: false })); // nothing is "changed" in a base map
+  const { baseSha } = session;
+  const graph: Diagram = {
+    ...output,
+    version: MAP_VERSION,
+    nodes: output.nodes.map((n) => ({ ...n, changed: false })), // nothing is "changed" in a base map
+  };
   db.prepare(
     `INSERT INTO architecture_maps (repo_id, base_sha, graph_json, created_at) VALUES (?, ?, ?, ?)
      ON CONFLICT (repo_id, base_sha) DO UPDATE SET graph_json = excluded.graph_json, created_at = excluded.created_at`,
-  ).run(
-    repoId,
-    session.baseSha,
-    JSON.stringify({ ...graph, version: MAP_VERSION, nodes }),
-    createdAt,
-  );
+  ).run(repoId, baseSha, JSON.stringify(graph), createdAt);
+  return { baseSha, createdAt, graph };
 }
 
 const BASE_SYSTEM_PROMPT = `You are building the base architecture map of a repository for the Cartographer, which later draws change-centric maps of pull requests on top of it. You do not review code.

@@ -191,7 +191,13 @@ describe('base architecture map cache', () => {
     expect(second.run.status).toBe('done');
     expect(base.calls).toHaveLength(1);
     expect(slice.calls).toHaveLength(2);
-    expect(slice.calls[1]?.args[1]).toContain('"id":"sqlite"');
+    // It is drawn on the same map as the run that built it: nothing changed, version set.
+    const mapIn = (prompt = '') => prompt.slice(prompt.indexOf('## Base architecture map'));
+    const cachedMap = mapIn(slice.calls[1]?.args[1]);
+    expect(cachedMap).toContain('"id":"sqlite"');
+    expect(cachedMap).toContain('"version":3');
+    expect(cachedMap).not.toContain('"changed":true');
+    expect(mapIn(slicePrompt)).toBe(cachedMap);
     expect(second.run.costUsd).toBeCloseTo(0.00547089, 8);
     await app.close();
   });

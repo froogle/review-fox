@@ -1,55 +1,41 @@
-import { errorMessage } from '../../../shared/errors';
 import { addDraft, isOnDiff } from '../../drafts/drafts';
 import { type ChangedFile, listChangedFiles } from '../../git/diff';
 import type { Db } from '../../infra/db';
 import { sessionRange } from '../../sessions/session';
 import { type DuplicateLink, matchDuplicates } from '../matching';
 import type { ReviewerBrief } from '../plan';
-import type { Finding, ReviewResult } from '../reviewers';
+import type { Finding } from '../reviewers';
 import type { RunDriver } from './runDriver';
 
 // A reviewer's run: one agent, then the matching agent (#22), then its findings stored and turned
 // into suggested drafts, or suppressed ones where they repeat a prior issue.
 export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise<void> {
-  const r = await run.runAgent(brief.spec, brief.prompt, { diff: brief.diff });
+  const r = run.orFail(await run.runAgent(brief.spec, brief.prompt, { diff: brief.diff }));
   if (!r) return;
-  if ('error' in r) {
-    run.fail(r.error);
-    return;
-  }
-  const matched = await matchDuplicates(run, brief.prior, r.output.findings, r.usage);
-  if (!matched) return;
+  const { findings, summary } = r.output;
+  const matched = await matchDuplicates(run, brief.prior, findings, r.usage);
+  if (!matched || run.isOver()) return;
+  const { db, exec } = run.deps;
+  let changed: ChangedFile[];
   // A git failure here (the repo gone, or the server stopping mid-save) must end the run, not
   // escape the detached drive as an unhandled rejection.
   try {
-    await saveResult(run, r.output, r.model, matched.links);
+    // Same range as the diff view: the main repo holds the fetched objects.
+    changed = await listChangedFiles(sessionRange(exec, run.session));
   } catch (e) {
-    run.fail(`Could not save the result: ${errorMessage(e)}`);
+    run.failSave(e);
     return;
   }
-  run.finish(matched.note);
-}
-
-// Stores the result and turns each finding into a suggested draft (spec §6.4, §9).
-async function saveResult(
-  run: RunDriver,
-  result: ReviewResult,
-  model: string | null,
-  duplicates: Map<number, DuplicateLink>,
-) {
-  if (run.isOver()) return;
-  const { id, session } = run;
-  const { db, exec } = run.deps;
-  // Same range as the diff view: the main repo holds the fetched objects.
-  const changed = await listChangedFiles(sessionRange(exec, session));
-  if (run.isOver()) return;
-  db.transaction(() => {
-    dropUntouchedSuggestions(db, id);
-    db.prepare(
-      `UPDATE agent_runs SET summary = ?, raw_result = ?, model = COALESCE(?, model) WHERE id = ?`,
-    ).run(result.summary, JSON.stringify(result), model, id);
-    for (const [i, f] of result.findings.entries()) addFinding(run, f, changed, duplicates.get(i));
-  })();
+  // Each finding becomes a suggested draft (spec §6.4, §9).
+  run.finishWith(
+    r,
+    () => {
+      dropUntouchedSuggestions(db, run.id);
+      for (const [i, f] of findings.entries()) addFinding(run, f, changed, matched.links.get(i));
+      return summary;
+    },
+    matched.note,
+  );
 }
 
 // One finding and the draft it becomes, on the head, on the diff if its lines are: suggested, or

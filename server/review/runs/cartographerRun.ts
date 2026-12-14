@@ -10,7 +10,7 @@ import {
   withBaseCheckout,
 } from '../../diagram/architectureMap';
 import type { Cartographer } from '../../diagram/cartographer';
-import type { Diagram, DiagramOutput } from '../../diagram/diagram';
+import type { DiagramOutput } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
@@ -33,18 +33,18 @@ export async function runCartographer(
   );
   if (!found) return;
   run.update(`step = 'slice'`);
-  const r = await run.runAgent(
-    brief.spec,
-    `${brief.prompt}\n\n${renderBaseMap(found.base, run.session)}`,
-    { prior: found.usage, diff: brief.diff },
+  const r = run.orFail(
+    await run.runAgent(brief.spec, `${brief.prompt}\n\n${renderBaseMap(found.base, run.session)}`, {
+      prior: found.usage,
+      diff: brief.diff,
+    }),
   );
   if (!r) return;
-  if ('error' in r) {
-    run.fail(r.error);
-    return;
-  }
-  saveDiagram(run, r.output, r.model);
-  run.finish();
+  const { db, now } = run.deps;
+  run.finishWith(r, () => {
+    saveSessionDiagram(db, run.session.id, run.id, r.output, now().toISOString());
+    return null;
+  });
 }
 
 // The base map to draw the slice on, with what building it cost (nothing when cached).
@@ -85,39 +85,16 @@ async function buildBaseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  let r;
+  let outcome;
   try {
-    r = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
+    outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
       run.runAgent(spec, prompt, { cwd, name: 'base-map' }),
     );
   } catch (e) {
     run.fail(`Could not check out the base commit: ${errorMessage(e)}`);
     return undefined;
   }
+  const r = run.orFail(outcome, 'Base architecture map failed: ');
   if (!r) return undefined;
-  if ('error' in r) {
-    run.fail(`Base architecture map failed: ${r.error}`);
-    return undefined;
-  }
-  saveBaseMap(db, session, r.output, now().toISOString());
-  const base = await findBaseMap(run.deps, session);
-  if (!base) {
-    run.fail('Could not read back the saved base map');
-    return undefined;
-  }
-  return { base, usage: r.usage };
-}
-
-function saveDiagram(run: RunDriver, graph: Diagram, model: string | null) {
-  if (run.isOver()) return;
-  const { id, session } = run;
-  const { db, now } = run.deps;
-  db.transaction(() => {
-    db.prepare(`UPDATE agent_runs SET raw_result = ?, model = COALESCE(?, model) WHERE id = ?`).run(
-      JSON.stringify(graph),
-      model,
-      id,
-    );
-    saveSessionDiagram(db, session.id, id, graph, now().toISOString());
-  })();
+  return { base: saveBaseMap(db, session, r.output, now().toISOString()), usage: r.usage };
 }
