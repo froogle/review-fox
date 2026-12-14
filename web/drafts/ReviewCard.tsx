@@ -4,6 +4,7 @@ import type { Draft, LineRange } from '../api';
 import { type DraftRef, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
+import { Icon } from '../ui/Icon';
 import { languageOf, Markdown } from '../ui/Markdown';
 
 // The parts of a review card, shared by the drafts (Drafts.tsx) and agent detail's findings.
@@ -35,21 +36,9 @@ export function Chevron({
       aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
       onClick={onToggle}
     >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        aria-hidden
-      >
-        <path
-          d={open ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <Icon size={14} strokeWidth={1.5}>
+        <path d={open ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'} />
+      </Icon>
     </button>
   );
 }
@@ -147,20 +136,10 @@ export function OpenInCodeView({
       title="Open in code view"
       onClick={() => jump.openInCodeView(file, line, draftRef)}
     >
-      <svg
-        width="14"
-        height="14"
-        viewBox="0 0 16 16"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        aria-hidden
-      >
+      <Icon size={14} strokeWidth={1.5}>
         <path d="M6 2.5H2.5V6M10 2.5h3.5V6M6 13.5H2.5V10M10 13.5h3.5V10" />
         <path d="M6.5 6.5 5 8l1.5 1.5M9.5 6.5 11 8l-1.5 1.5" />
-      </svg>
+      </Icon>
     </button>
   );
 }

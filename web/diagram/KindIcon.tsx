@@ -1,6 +1,7 @@
 import type { JSX, ReactNode } from 'react';
 
 import type { NodeKind } from '../api';
+import { Icon } from '../ui/Icon';
 
 // 16px line icons, one per node kind (spec §7 kinds).
 const ICONS: Record<NodeKind, ReactNode> = {
@@ -45,18 +46,8 @@ const ICONS: Record<NodeKind, ReactNode> = {
 
 export function KindIcon({ kind }: { kind: NodeKind }): JSX.Element {
   return (
-    <svg
-      width="16"
-      height="16"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden
-    >
+    <Icon size={16} strokeWidth={1.4}>
       {ICONS[kind]}
-    </svg>
+    </Icon>
   );
 }
