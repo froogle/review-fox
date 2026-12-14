@@ -121,9 +121,9 @@ export default defineConfig(
       'unicorn/prefer-early-return': 'off',
       // Would turn one-line JSDoc (`/** … */`) into a multi-line block; JSDoc stays as written.
       'unicorn/single-line-block-comment-style': 'off',
-      // Array.fromAsync is not in the ES2023 library this project targets.
+      // Array.fromAsync is not in the ES2024 library this project targets.
       'unicorn/prefer-array-from-async': 'off',
-      // Iterator#toArray is not in the ES2023 library either (it fixes to code that doesn't
+      // Iterator#toArray is not in the ES2024 library either (it fixes to code that doesn't
       // type-check); `[...it]` and `Array.from(it, fn)` stay.
       'unicorn/prefer-iterator-to-array': 'off',
       // `process.exit` is how the CLI entry point reports failure; handled per file below.
