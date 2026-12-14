@@ -1,6 +1,7 @@
 import { type CSSProperties, type JSX, type RefObject, useEffect, useRef, useState } from 'react';
 
-import { type Resize, useResizableWidth, useStoredFlag } from '../ui/resizable';
+import { type Resize, useResizableWidth } from '../ui/resizable';
+import { useStoredFlag } from '../ui/stored';
 
 export interface SessionPanels {
   showRail: boolean;

@@ -1,5 +1,7 @@
 import { type JSX, useCallback, useEffect, useState } from 'react';
 
+import { readStored, writeStored } from '../ui/stored';
+
 // Filters on the open-PR list (#37); the server maps them to `gh pr list` flags and qualifiers.
 // An update sets a filter to undefined to clear it.
 interface Filters {
@@ -33,7 +35,7 @@ const filtersKey = (path: string) => `review-fox.prFilters:${path}`;
 function savedFilters(path: string): Filters {
   let saved: unknown;
   try {
-    saved = JSON.parse(localStorage.getItem(filtersKey(path)) ?? '{}');
+    saved = JSON.parse(readStored(filtersKey(path)) ?? '{}');
   } catch {
     return {};
   }
@@ -51,11 +53,7 @@ function savedFilters(path: string): Filters {
 }
 
 function saveFilters(path: string, f: Filters) {
-  try {
-    localStorage.setItem(filtersKey(path), JSON.stringify(f));
-  } catch {
-    // storage blocked: the filters just aren't remembered
-  }
+  writeStored(filtersKey(path), JSON.stringify(f));
 }
 
 function prsUrl(path: string, f: Filters): string {
