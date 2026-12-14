@@ -74,9 +74,7 @@ ul.rules-used code {
   font-weight: 600;
 }
 .rerun-form > textarea {
-  width: 100%;
   min-height: 88px;
-  resize: vertical;
   font-family: var(--font-sans);
   font-size: var(--fs-md);
   line-height: 1.5;
@@ -161,7 +159,6 @@ ul.rules-used code {
 }
 .prompt-editable {
   min-height: 12rem;
-  resize: vertical;
   font-size: var(--fs-read);
   line-height: var(--lh-read);
 }

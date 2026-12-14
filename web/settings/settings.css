@@ -112,10 +112,6 @@
 .settings-section label.row {
   align-items: center;
 }
-.settings-section textarea {
-  width: 100%;
-  resize: vertical;
-}
 .settings-section input[type="number"] {
   width: 64px;
 }

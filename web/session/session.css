@@ -69,9 +69,6 @@ ul.file-rows > li > button small:last-child {
   flex: 0 1000 auto;
   min-width: 0;
 } /* gives way before the title */
-.session-worktree {
-  color: var(--text-faint);
-}
 .session-header .badge {
   flex: none;
 }

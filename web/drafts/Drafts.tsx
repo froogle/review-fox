@@ -188,7 +188,7 @@ export function FollowUpCard({
       data-draft-id={d.id}
       tabIndex={-1}
       aria-current={current || undefined}
-      className={`review-card accent-left draft-${d.state}${current ? ' current' : ''}`}
+      className={`review-card draft-${d.state}${current ? ' current' : ''}`}
     >
       <ReviewCardHead
         badge={<span className="badge origin-follow-up">Follow-up</span>}
@@ -231,7 +231,7 @@ function SuppressedDraft({
   const title = splitTitle(d.body).title ?? firstLine(d.body);
   const sev = d.severity ? ` sev-${d.severity}` : '';
   return (
-    <li className={`review-card accent-left draft-suppressed${sev}`}>
+    <li className={`review-card draft-suppressed${sev}`}>
       <ReviewCardHead badge={<DraftBadge draft={d} />} title={title} state={d.state} />
       <div className="review-card-meta">
         <span>{where(d.file, d)}</span>
@@ -324,7 +324,7 @@ export function DraftCard({
       data-draft-id={d.id}
       tabIndex={-1}
       aria-current={current || undefined}
-      className={`review-card accent-left draft-${d.state}${sev}${current ? ' current' : ''}${onSelect || rolled ? ' selectable' : ''}${rolled ? ' rolled' : ''}`}
+      className={`review-card draft-${d.state}${sev}${current ? ' current' : ''}${onSelect || rolled ? ' selectable' : ''}${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
         // The file:line chip selects too; other buttons, links and edit boxes do their own thing.
         if (
