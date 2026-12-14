@@ -1,6 +1,5 @@
-import { type JSX, type SubmitEvent, useState } from 'react';
+import { type JSX, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
 import { DraftControls } from '../drafts/DraftControls';
@@ -18,6 +17,7 @@ import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
+import { useAction } from '../ui/useAction';
 import { statusClass, statusLabel } from './agentStatus';
 import { AgentTranscript } from './AgentTranscript';
 
@@ -117,28 +117,26 @@ export function AgentDetail({
 
 function Rerun({ sessionId, run }: { sessionId: number; run: AgentRun }) {
   const [text, setText] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const active = isActive(run);
-
-  async function submit(e: SubmitEvent) {
-    e.preventDefault();
-    setPending(true);
-    setError(null);
-    try {
-      await postJson(`/api/sessions/${sessionId}/agents/${run.agentKey}/run`, {
-        extraInstructions: text,
-      });
-      setText('');
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setPending(false);
-    }
-  }
+  const {
+    pending,
+    error,
+    run: rerun,
+  } = useAction(async () => {
+    await postJson(`/api/sessions/${sessionId}/agents/${run.agentKey}/run`, {
+      extraInstructions: text,
+    });
+    setText('');
+  });
 
   return (
-    <form className="rerun-form" onSubmit={(e) => void submit(e)}>
+    <form
+      className="rerun-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        void rerun();
+      }}
+    >
       <label htmlFor={`rerun-${run.id}`}>Extra instructions</label>
       <textarea
         id={`rerun-${run.id}`}

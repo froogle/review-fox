@@ -1,12 +1,12 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
-import { errorMessage } from '../../shared/errors';
 import { postJson, type RebaseResult, type RebaseState, type Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
 import { shortSha } from '../sessionState/sessionWords';
 import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
+import { useAction } from '../ui/useAction';
 
 // Progress while rebasing, the failed step on failure, and the outcome with re-run offers.
 export function RebaseStatus({ session, rebase }: { session: Session; rebase: Rebase }): ReactNode {
@@ -128,24 +128,16 @@ function RerunButton({
   sessionId: number;
   agent: { key: string; name: string };
 }): JSX.Element {
-  const [state, setState] = useState<'idle' | 'pending' | 'started'>('idle');
-  const [error, setError] = useState<string | null>(null);
-  async function rerun() {
-    setState('pending');
-    setError(null);
-    try {
-      await postJson(`/api/sessions/${sessionId}/agents/${agent.key}/run`);
-      setState('started');
-    } catch (e) {
-      setError(errorMessage(e));
-      setState('idle');
-    }
-  }
-  if (state === 'started') return <span className="muted">{agent.name} started</span>;
+  const [started, setStarted] = useState(false);
+  const { pending, error, run } = useAction(async () => {
+    await postJson(`/api/sessions/${sessionId}/agents/${agent.key}/run`);
+    setStarted(true);
+  });
+  if (started) return <span className="muted">{agent.name} started</span>;
   return (
     <>
-      <button disabled={state === 'pending'} onClick={() => void rerun()}>
-        {state === 'pending' && <Spinner />}
+      <button disabled={pending} onClick={() => void run()}>
+        {pending && <Spinner />}
         Re-run {agent.name}
       </button>
       {error !== null && <span role="alert">{error}</span>}
