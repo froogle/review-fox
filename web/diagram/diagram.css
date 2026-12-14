@@ -6,11 +6,9 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  height: 60vh;
-  min-height: 420px;
-  margin: var(--sp-4) 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow: hidden;
 }
 .diagram-message {
@@ -27,12 +25,12 @@
   flex: 1;
   min-height: 0;
 }
-/* Expand (+) sits on the card's bottom edge (the left/right handles are the ports); shown on
-   hover/focus, and always while that node is expanding. */
-.diagram-expand {
+/* Expand (+) and node chat (💬, #42) sit on the card's bottom edge (the left/right handles are
+   the ports); shown on hover/focus, and "+" always while that node is expanding. */
+.diagram-expand,
+.diagram-chat {
   position: absolute;
   bottom: -11px;
-  left: 50%;
   transform: translateX(-50%);
   display: grid;
   place-items: center;
@@ -40,14 +38,21 @@
   height: 22px;
   padding: 0;
   border-radius: 50%;
-  font-family: var(--font-mono);
-  font-size: var(--fs-md);
   line-height: 1;
-  color: var(--text-muted);
   background: var(--surface-raised);
   border-color: var(--border-strong);
   opacity: 0;
   z-index: 1;
+}
+.diagram-expand {
+  left: 50%;
+  font-family: var(--font-mono);
+  font-size: var(--fs-md);
+  color: var(--text-muted);
+}
+.diagram-chat {
+  left: calc(50% + 28px);
+  font-size: var(--fs-xs);
 }
 .react-flow__node:hover .diagram-expand,
 .diagram-expand:focus-visible,
@@ -55,25 +60,6 @@
 .react-flow__node:hover .diagram-chat,
 .diagram-chat:focus-visible {
   opacity: 1;
-}
-/* Node chat (#42): the 💬 beside the "+", styled like it */
-.diagram-chat {
-  position: absolute;
-  bottom: -11px;
-  left: calc(50% + 28px);
-  transform: translateX(-50%);
-  display: grid;
-  place-items: center;
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border-radius: 50%;
-  font-size: var(--fs-xs);
-  line-height: 1;
-  background: var(--surface-raised);
-  border-color: var(--border-strong);
-  opacity: 0;
-  z-index: 1;
 }
 .diagram-expand:has(.spinner) {
   color: var(--status-working);
@@ -160,17 +146,20 @@
   --xy-background-pattern-color: var(--grid-dot);
 }
 .diagram-node {
-  box-sizing: border-box;
+  --glow: 16px 2px;
+  position: relative;
   width: 100%;
   height: 100%;
   font-size: var(--fs-sm);
   cursor: pointer;
 }
-.diagram-node.changed {
+/* The ring and glow of a card or a collapsed group; --glow is the glow's blur and spread. */
+.diagram-node.changed,
+.diagram-summary.changed {
   border-color: var(--accent);
   box-shadow:
     0 0 0 1px var(--accent),
-    0 0 16px 2px var(--accent-bg);
+    0 0 var(--glow) var(--accent-bg);
 }
 .diagram-node.changed .card-icon {
   --c: var(--accent);
@@ -181,14 +170,12 @@
 /* Review findings on a node (#22, web/diagram/FindingBadges.tsx): the worst severity's sev-* class
    replaces the accent ring (the "· changed" sublabel stays); count badges sit on the top edge
    and open a popover listing the findings. */
-.diagram-node {
-  position: relative;
-}
-.diagram-node.has-findings {
+.diagram-node.has-findings,
+.diagram-summary.has-findings {
   border-color: var(--c);
   box-shadow:
     0 0 0 1px var(--c),
-    0 0 16px 2px color-mix(in srgb, var(--c) 30%, transparent);
+    0 0 var(--glow) color-mix(in srgb, var(--c) 30%, transparent);
 }
 .diagram-node.has-findings .card-icon {
   --c: inherit;
@@ -288,7 +275,6 @@ ul.diagram-legend > li + li {
    alternating faint tint and its label at the top; a group is a dashed rounded box around its
    cards with its label in the top-left corner. Labels are sized for the zoomed-out map. */
 .diagram-lane {
-  box-sizing: border-box;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -312,7 +298,6 @@ ul.diagram-legend > li + li {
   text-overflow: ellipsis;
 }
 .diagram-group {
-  box-sizing: border-box;
   width: 100%;
   height: 100%;
   border: 1.5px dashed var(--border-strong);
@@ -474,7 +459,7 @@ ul.diagram-legend > li + li {
   opacity: 0.35;
 }
 .diagram-summary {
-  box-sizing: border-box;
+  --glow: 24px 4px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -492,18 +477,6 @@ ul.diagram-legend > li + li {
 .diagram-summary:hover {
   border-color: var(--text-faint);
   background: var(--surface-hover);
-}
-.diagram-summary.changed {
-  border-color: var(--accent);
-  box-shadow:
-    0 0 0 1px var(--accent),
-    0 0 24px 4px var(--accent-bg);
-}
-.diagram-summary.has-findings {
-  border-color: var(--c);
-  box-shadow:
-    0 0 0 1px var(--c),
-    0 0 24px 4px color-mix(in srgb, var(--c) 30%, transparent);
 }
 .diagram-summary-label {
   max-width: 100%;
@@ -558,7 +531,6 @@ ul.diagram-legend > li + li {
 }
 .diagram-group-collapse:hover,
 .diagram-group-collapse:focus-visible {
-  opacity: 1;
   border-color: var(--border-strong);
   background: var(--surface-raised);
 }
