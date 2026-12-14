@@ -25,10 +25,10 @@ type NodeData = DiagramNode & {
   findingsOpen: false | 'below' | 'above'; // this node's findings list is open (one at a time)
   onToggleFindings: (id: string, above: boolean) => void;
   onCloseFindings: () => void;
-  findings?: NodeFindings<Finding> | undefined;
-  onOpen?: (node: DiagramNode) => void;
-  onExpand?: ((node: DiagramNode) => void) | undefined;
-  onChat?: ((node: DiagramNode) => void) | undefined;
+  findings: NodeFindings<Finding> | undefined;
+  onOpen: (node: DiagramNode) => void;
+  onExpand: (node: DiagramNode) => void;
+  onChat: ((node: DiagramNode) => void) | undefined;
   hasChat: boolean; // the node has a chat thread: its 💬 shows a dot (#45)
 };
 export type ComponentNodeType = Node<NodeData & Record<string, unknown>, 'component'>;
@@ -211,7 +211,7 @@ function ComponentNode({ data }: NodeProps<ComponentNodeType>): JSX.Element {
         aria-label={`Open ${data.label}`}
         aria-current={data.open || undefined}
         title={`${data.label}\n${files}`}
-        onClick={() => data.onOpen?.(node)}
+        onClick={() => data.onOpen(node)}
       >
         <span className="card-icon">
           <KindIcon kind={data.kind} />
@@ -235,17 +235,15 @@ function ComponentNode({ data }: NodeProps<ComponentNodeType>): JSX.Element {
           onJumped={data.onCloseFindings}
         />
       )}
-      {data.onExpand && (
-        <button
-          className="diagram-expand nopan nodrag"
-          aria-label={`Expand neighbours of ${data.label}`}
-          title="Pull in this component's callers and callees"
-          disabled={data.busy}
-          onClick={() => data.onExpand?.(node)}
-        >
-          {data.expanding ? <Spinner /> : '+'}
-        </button>
-      )}
+      <button
+        className="diagram-expand nopan nodrag"
+        aria-label={`Expand neighbours of ${data.label}`}
+        title="Pull in this component's callers and callees"
+        disabled={data.busy}
+        onClick={() => data.onExpand(node)}
+      >
+        {data.expanding ? <Spinner /> : '+'}
+      </button>
       {data.onChat && (
         <button
           className={`diagram-chat nopan nodrag${data.hasChat ? ' has-chat' : ''}`}

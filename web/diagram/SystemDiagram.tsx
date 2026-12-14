@@ -144,7 +144,6 @@ function DiagramView({
           onLayoutChange={userLayout.save}
           refitKey={userLayout.resets}
           findings={findings}
-          loading={<DiagramSteps active={3} />}
           openNodeId={openNodeId}
           onOpen={onOpenNode}
           onExpand={expansion.start}
@@ -169,7 +168,6 @@ function DiagramView({
 // undefined = not connected yet; null = the Cartographer hasn't run in this session.
 type CartographerRun = AgentRun | null | undefined;
 interface StoredDiagram {
-  runId: number;
   graph?: Diagram;
   stale?: boolean;
   error?: string;
@@ -186,15 +184,15 @@ function useStoredDiagram(
   useEffect(() => {
     if (doneRunId === null) return;
     let current = true;
-    setDiagram({ runId: doneRunId });
+    setDiagram({});
     getJson<SessionDiagram>(`/api/sessions/${sessionId}/diagram`).then(
       (d) => {
         if (!current) return;
-        setDiagram({ runId: doneRunId, graph: d.graph, stale: d.stale });
+        setDiagram({ graph: d.graph, stale: d.stale });
         setLayout(d.layout);
       },
       (e: unknown) => {
-        if (current) setDiagram({ runId: doneRunId, error: errorMessage(e) });
+        if (current) setDiagram({ error: errorMessage(e) });
       },
     );
     return () => {
