@@ -13,6 +13,7 @@ import {
   parseJson,
   parseJsonObject,
   readStoredJson,
+  tryParseJsonObject,
 } from './json';
 
 describe('JSON reading', () => {
@@ -32,6 +33,12 @@ describe('JSON reading', () => {
     expect(parseJsonObject('[1]')).toBeUndefined();
     expect(parseJsonObject('null')).toBeUndefined();
     expect(() => parseJsonObject('')).toThrow(SyntaxError);
+  });
+
+  it('reads anything but a JSON object as undefined from tryParseJsonObject', () => {
+    expect(tryParseJsonObject('{"a":1}')).toEqual({ a: 1 });
+    for (const text of ['[1]', 'null', '1', '', '{not json'])
+      expect(tryParseJsonObject(text)).toBeUndefined();
   });
 
   it('reads back stored JSON as written', () => {
