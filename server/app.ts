@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from './agents/limit';
 import type { AgentTerminals } from './agents/openTerminal';
-import { type AgentEvent, type AgentRunner, EventQueue } from './agents/runner';
+import type { AgentRunner } from './agents/runner';
 import { ghGitHub, type GitHub, withSlugCache } from './github/github';
 import { openDb } from './infra/db';
 import { type Exec, exec as realExec } from './infra/exec';
@@ -30,7 +30,7 @@ export interface AppOptions {
   now?: () => Date;
   exec?: Exec;
   github?: GitHub; // default: the gh CLI; tests pass a FakeGitHub
-  runner?: AgentRunner; // built in main.ts (CLI or hc backend); tests pass one over a fake claude
+  runner: AgentRunner; // built in main.ts (CLI or hc backend); tests pass one over a fake claude
   terminals?: AgentTerminals; // only with the hc backend: "Open in terminal"
   runnerFallback?: string | null; // why the CLI backend runs instead of the default hc (chooseRunner)
   // Run the update check once the app is ready (main.ts). Off by default, so tests never reach
@@ -39,19 +39,6 @@ export interface AppOptions {
   // Started by bin/review-fox (main.ts, REVIEW_FOX_LAUNCHER=1): Update & restart can be offered.
   launcher?: Launcher;
 }
-
-// Used when no runner is configured: every run fails straight away.
-const noRunner: AgentRunner = {
-  start: () => {
-    const events = new EventQueue<AgentEvent<never>>();
-    events.push({ type: 'status', status: 'error', error: 'No agent runner configured' });
-    events.end();
-    return { events };
-  },
-  cancel: () => {
-    // Nothing to cancel: every run has already ended.
-  },
-};
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
@@ -64,7 +51,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const db = openDb(opts.home);
   const github = withSlugCache(db, opts.github ?? ghGitHub(exec, join(opts.home, 'tmp')));
   // Every agent (reviewers, Cartographer, consolidation) must start through this one runner: it holds the shared cap.
-  const runner = limitConcurrency(opts.runner ?? noRunner, MAX_CONCURRENT_AGENTS);
+  const runner = limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS);
   const agentRuns = new AgentRuns({
     db,
     exec,

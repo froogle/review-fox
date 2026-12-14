@@ -1,41 +1,37 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import { type Db, openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
 import { getSession } from '../sessions/sessionStore';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import { ConfigError } from './config';
 import { FOLLOW_UP } from './followUp';
 import { reviewPlan } from './plan';
-import type { AgentRun } from './runs/storedRuns';
 
 // The Review plan: a session's agents, repo config and review context, resolved once.
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 // What the last openSession opened, closed after each test.
 let openedDb: Db | undefined;
-let openedApp: ReturnType<typeof buildApp> | undefined;
+let openedApp: FastifyInstance | undefined;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-plan-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(async () => {
   await openedApp?.close();
   openedApp = undefined;
   openedDb?.close();
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const EXTRA = { '.pr-review/reviewers/a11y.md': '# Accessibility\n\nCheck labels.\n' };
@@ -47,10 +43,11 @@ async function openSession(baseFiles: Record<string, string> = EXTRA) {
   });
   github.issues.set('https://x/issues/3', { title: 'Bug', body: 'It breaks' });
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, { baseFiles });
-  const app = buildApp({ appDir: testAppDir, home, roots: [root], github });
+  const { app, session: opened } = await openTestSession(
+    { home, roots: [root], github },
+    fixture.path,
+  );
   openedApp = app;
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const { id } = await createSessionAndWait(app, fixture.path, 7);
   const db = openDb(home);
   openedDb = db;
   const gitCalls: string[][] = [];
@@ -58,8 +55,8 @@ async function openSession(baseFiles: Record<string, string> = EXTRA) {
     gitCalls.push(args);
     return realExec(cmd, args, o);
   };
-  const session = await getSession(db, id);
-  if (!session) throw new Error(`no session ${id}`);
+  const session = await getSession(db, opened.id);
+  if (!session) throw new Error(`no session ${opened.id}`);
   return { app, db, github, exec, gitCalls, session };
 }
 
@@ -174,13 +171,10 @@ describe('POST /api/sessions/:id/review', () => {
     ).json<unknown>();
     expect(started).toHaveLength(6);
     // No runner: each run fails once its brief is made, so all have gathered context by then.
-    for (let i = 0; i < 300; i++) {
-      const runs = (
-        await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/agents` })
-      ).json<AgentRun[]>();
-      if (runs.every((r) => r.status === 'done' || r.status === 'error')) break;
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await waitUntil(async () => {
+      const runs = await listAgents(app, session.id);
+      return runs.every((r) => r.status === 'done' || r.status === 'error');
+    });
     const calls = github.calls.slice(before);
     expect(ops(calls, 'pr')).toBe(1);
     expect(ops(calls, 'reviewThreads')).toBe(1);

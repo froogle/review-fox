@@ -1,33 +1,24 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import {
-  createSessionAndWait,
-  type FixtureRepo,
-  makeFixtureRepo,
-  testAppDir,
-} from '../testing/fixtures';
+import { type FixtureRepo, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let fixture: FixtureRepo;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-prupdates-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'));
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 // `remoteHead` is what GitHub currently reports as the PR head.
@@ -35,15 +26,15 @@ async function openSession(remoteHead: string) {
   const github = fakeGitHub({
     prs: [fakePr({ additions: 1, changedFiles: 1, headSha: remoteHead })],
   });
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github,
-    now: () => new Date('2026-11-28T12:00:00.000Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github,
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+    },
+    fixture.path,
+  );
   return { app, github, session };
 }
 

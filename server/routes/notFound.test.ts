@@ -5,8 +5,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
-import { testAppDir } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 
 // The HTTP contract for things that don't exist: every route answers a missing session, repo,
 // run, diagram or draft with its own status and message, which the UI shows.
@@ -16,7 +15,7 @@ let app: FastifyInstance;
 
 beforeEach(() => {
   tmp = mkdtempSync(join(tmpdir(), 'review-fox-routes-'));
-  app = buildApp({ appDir: testAppDir, home: join(tmp, 'home'), roots: [tmp] });
+  app = testApp({ home: join(tmp, 'home'), roots: [tmp] });
 });
 
 afterEach(async () => {

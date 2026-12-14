@@ -1,20 +1,24 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
-import { buildApp } from '../app';
 import type { DraftView } from '../drafts/drafts';
 import type { ReviewPreview } from '../drafts/posting';
 import { GhPostError, type GhReviewThread, type GhThreadComment } from '../github/github';
 import { openDb } from '../infra/db';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
 import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
-import type { AgentRun } from './runs/storedRuns';
+import {
+  createSessionAndWait,
+  listAgents,
+  makeFixtureRepo,
+  makeTempHome,
+  waitUntil,
+} from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 
 // Pushback and follow-ups (#23), through the server: GitHub threads from FakeGitHub, agents from
 // fakeClaude. The viewer (`gh`'s user) is "me"; the PR is #7, which adds feature.ts.
@@ -22,19 +26,17 @@ import type { AgentRun } from './runs/storedRuns';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let repoPath: string;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-follow-up-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   repoPath = join(root, 'widgets');
   await makeFixtureRepo(tmp, repoPath);
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const sample = loadTranscript('security-sample');
@@ -110,34 +112,32 @@ async function openSession({
     }
     return fakeClaude(script)(cmd, args, opts);
   };
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github,
-    runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
-    now: () => new Date('2026-11-30T12:00:00.000Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repoPath } });
-  const session = await createSessionAndWait(app, repoPath, 7);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github,
+      runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
+      now: () => new Date('2026-11-30T12:00:00.000Z'),
+    },
+    repoPath,
+  );
   return { app, github, hold, session, followUpPrompts, otherPrompts };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
-const agents = async (app: App, id: number) =>
-  (await app.inject({ method: 'GET', url: `/api/sessions/${id}/agents` })).json<AgentRun[]>();
 const followUpRun = async (app: App, id: number) =>
-  (await agents(app, id)).find((r) => r.agentKey === 'follow-up');
+  (await listAgents(app, id)).find((r) => r.agentKey === 'follow-up');
 
 // Until no agent of the session is queued or working.
 async function settle(app: App, id: number) {
   for (let i = 0; i < 300; i++) {
-    const runs = await agents(app, id);
+    const runs = await listAgents(app, id);
     if (runs.length > 0 && runs.every((r) => r.status === 'done' || r.status === 'error')) return;
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error(`runs never settled: ${JSON.stringify(await agents(app, id))}`);
+  throw new Error(`runs never settled: ${JSON.stringify(await listAgents(app, id))}`);
 }
 
 async function runReview(app: App, id: number) {
@@ -398,7 +398,7 @@ describe('pushback and the follow-up agent', () => {
 
       expect((await followUpRun(app, session.id))?.status).toBe('error');
       expect(await followUpsOf(app, session.id)).toEqual([]);
-      const others = (await agents(app, session.id)).filter((r) => r.agentKey !== 'follow-up');
+      const others = (await listAgents(app, session.id)).filter((r) => r.agentKey !== 'follow-up');
       expect(others.every((r) => r.status === 'done')).toBe(true);
       await app.close();
     },
@@ -414,7 +414,7 @@ describe('pushback and the follow-up agent', () => {
     expect(run?.status).toBe('error');
     expect(run?.error).toMatch(/Could not check review threads for pushback: gh: not logged in/);
     expect(followUpPrompts).toEqual([]);
-    const others = (await agents(app, session.id)).filter((r) => r.agentKey !== 'follow-up');
+    const others = (await listAgents(app, session.id)).filter((r) => r.agentKey !== 'follow-up');
     expect(others.length).toBeGreaterThan(0);
     expect(others.every((r) => r.status === 'done')).toBe(true);
     await app.close();
@@ -497,7 +497,7 @@ describe('pushback and the follow-up agent', () => {
     const { app, hold, session, followUpPrompts } = await openSession();
     hold.next = true;
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 200 && !hold.entered; i++) await new Promise((r) => setTimeout(r, 5));
+    await waitUntil(() => hold.entered);
     expect(hold.entered).toBe(true);
 
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
@@ -515,11 +515,10 @@ describe('pushback and the follow-up agent', () => {
     // Plan B reads the PR history, then waits on its thread fetch…
     hold.next = true;
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 200 && !hold.entered; i++) await new Promise((r) => setTimeout(r, 5));
+    await waitUntil(() => hold.entered);
     // …while plan A's follow-up run answers the reply.
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/follow-up/run` });
-    for (let i = 0; i < 300 && (await followUpRun(app, session.id))?.status !== 'done'; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(async () => (await followUpRun(app, session.id))?.status === 'done');
     expect(await followUpsOf(app, session.id)).toHaveLength(1);
 
     hold.release(); // B still sees the reply unanswered, and starts its own follow-up run

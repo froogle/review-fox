@@ -1,34 +1,29 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { request } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import { parseJson, parseJsonObject } from '../infra/json';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { lines, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openTestSession, testApp } from '../testing/testApp';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-explain-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
-
-const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}\n`).join('');
 
 const prGitHub = () =>
   fakeGitHub({
@@ -59,16 +54,16 @@ async function openSession(...scripts: FakeScript[]) {
     pr: (seed) =>
       writeFileSync(join(seed, 'src/long.ts'), lines(100).replace('line 50\n', 'retry(3)\n')),
   });
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github: prGitHub(),
-    runner: createCliRunner({ spawn, userHome: '/home/user' }),
-    now: () => new Date('2026-11-28T10:00:00Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github: prGitHub(),
+      runner: createCliRunner({ spawn, userHome: '/home/user' }),
+      now: () => new Date('2026-11-28T10:00:00Z'),
+    },
+    fixture.path,
+  );
   const explain = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/explain`, payload });
   return { app, spawn, session, explain };
@@ -196,7 +191,7 @@ describe('POST /api/sessions/:id/explain', () => {
     ]);
     await app.close();
 
-    const again = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
+    const again = testApp({ home, roots: [root], github: prGitHub() });
     const res = await again.inject({
       method: 'POST',
       url: `/api/sessions/${session.id}/explain`,
@@ -219,8 +214,7 @@ describe('POST /api/sessions/:id/explain', () => {
     db.prepare('UPDATE explanations SET symbols = NULL').run();
     db.close();
 
-    const again = buildApp({
-      appDir: testAppDir,
+    const again = testApp({
       home,
       roots: [root],
       github: prGitHub(),
@@ -303,11 +297,9 @@ describe('POST /api/sessions/:id/explain', () => {
     });
     req.end(JSON.stringify({ path: 'src/long.ts', line: 1, endLine: 2 }));
     expect(await firstChunk).toContain('"step":"waiting"');
-    for (let i = 0; i < 100 && spawn.calls.length === 0; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length > 0);
     req.destroy();
-    for (let i = 0; i < 100 && spawn.killed.length === 0; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.killed.length > 0);
     expect(spawn.killed).toEqual(['SIGTERM']);
     await app.close();
   });
@@ -315,8 +307,7 @@ describe('POST /api/sessions/:id/explain', () => {
   it('cancels the agent when the session is closed', async () => {
     const { app, spawn, session, explain } = await openSession(hanging);
     const explaining = explain({ path: 'src/long.ts', line: 1, endLine: 2 });
-    for (let i = 0; i < 100 && spawn.calls.length === 0; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length > 0);
     expect(
       (await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` })).statusCode,
     ).toBe(200);
@@ -328,8 +319,7 @@ describe('POST /api/sessions/:id/explain', () => {
   it('cancels a running agent when the app closes', async () => {
     const { app, spawn, explain } = await openSession(hanging);
     const explaining = explain({ path: 'src/long.ts', line: 1, endLine: 2 });
-    for (let i = 0; i < 100 && spawn.calls.length === 0; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length > 0);
     await app.close();
     expect(ndjson((await explaining).body).at(-1)).toEqual({ error: 'Cancelled' });
     expect(spawn.killed).toEqual(['SIGTERM']);
@@ -340,8 +330,7 @@ describe('POST /api/sessions/:id/explain', () => {
     const running = [1, 2, 3, 4, 5].map((n) =>
       explain({ path: 'src/long.ts', line: n, endLine: n }),
     ); // the cap
-    for (let i = 0; i < 200 && spawn.calls.length < 5; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length >= 5);
     const queued = explain({ path: 'src/long.ts', line: 6, endLine: 6 });
     await new Promise((r) => setTimeout(r, 100));
     expect(spawn.calls).toHaveLength(5);

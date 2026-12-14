@@ -1,24 +1,24 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
 import type { AgentRun } from '../review/runs/storedRuns';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession, testApp } from '../testing/testApp';
 import { mergeExpansion } from './expand';
 import type { SessionDiagram } from './sessionDiagram';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let repoPath: string;
 
 // A real haiku run of the Cartographer prompt against review-fox PR #17 (the new-commits banner).
@@ -26,16 +26,13 @@ const cartographerSample = loadTranscript('cartographer-sample');
 const securitySample = loadTranscript('security-sample');
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-carto-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   repoPath = join(root, 'widgets');
   await makeFixtureRepo(tmp, repoPath, 8);
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () =>
@@ -72,26 +69,25 @@ async function openSession(...cartographerScripts: FakeScript[]) {
   // The base architecture map (#20) has its own fake; server/architectureMap.test.ts covers it.
   const base = fakeClaude({ events: cartographerSample });
   const spawn = byPrompt(base, carto, security);
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github: prGitHub(),
-    runner: createCliRunner({ spawn, userHome: '/home/user' }),
-    now: () => new Date('2026-11-28T12:00:00.000Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repoPath } });
-  const session = await createSessionAndWait(app, repoPath, 8);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github: prGitHub(),
+      runner: createCliRunner({ spawn, userHome: '/home/user' }),
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+    },
+    repoPath,
+    8,
+  );
   return { app, carto, session };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
 async function cartographerRun(app: App, sessionId: number, status: string): Promise<AgentRun> {
   for (let i = 0; i < 200; i++) {
-    const runs = (
-      await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/agents` })
-    ).json<AgentRun[]>();
+    const runs = await listAgents(app, sessionId);
     const run = runs.find((r) => r.agentKey === 'cartographer');
     if (run?.status === status) return run;
     await new Promise((r) => setTimeout(r, 10));
@@ -205,7 +201,7 @@ describe('Cartographer', () => {
     const before = (await diagram(first.app, first.session.id)).json<SessionDiagram>();
     await first.app.close();
 
-    const app = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
+    const app = testApp({ home, roots: [root], github: prGitHub() });
     expect((await diagram(app, first.session.id)).json<unknown>()).toEqual(before);
     await app.close();
   });
@@ -337,15 +333,16 @@ describe('Cartographer', () => {
       const security = fakeClaude({ events: securitySample });
       const base = fakeClaude({ events: baseMap });
       const spawn = byPrompt(base, carto, security);
-      const app = buildApp({
-        appDir: testAppDir,
-        home,
-        roots: [root],
-        github: prGitHub(),
-        runner: createCliRunner({ spawn, userHome: '/home/user' }),
-      });
-      await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repoPath } });
-      const session = await createSessionAndWait(app, repoPath, 8);
+      const { app, session } = await openTestSession(
+        {
+          home,
+          roots: [root],
+          github: prGitHub(),
+          runner: createCliRunner({ spawn, userHome: '/home/user' }),
+        },
+        repoPath,
+        8,
+      );
       await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
       await cartographerRun(app, session.id, 'done');
       const before = (await diagram(app, session.id)).json<SessionDiagram>();

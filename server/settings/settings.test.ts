@@ -1,23 +1,23 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
+import { makeTempHome } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import type { Repo } from './repos';
 import type { SettingsResponse } from './settings';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let appDir: string;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-settings-'));
-  home = join(tmp, 'home', '.review-fox');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
+  home = join(home, '.review-fox');
   // The review-fox checkout the server runs from: its package.json holds the version.
   appDir = join(tmp, 'review-fox');
   mkdirSync(appDir);
@@ -28,12 +28,12 @@ const writePackageJson = (json: object) =>
   writeFileSync(join(appDir, 'package.json'), JSON.stringify(json));
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const makeRepo = (path: string) => mkdirSync(join(path, '.git'), { recursive: true });
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 const getSettings = async (app: App) =>
   (await app.inject({ method: 'GET', url: '/api/settings' })).json<SettingsResponse>();
 const put = (app: App, payload: object) =>
@@ -43,7 +43,7 @@ const repoPaths = async (app: App) =>
 
 describe('GET /api/settings', () => {
   it('starts from the defaults, with roots from the server options (REVIEW_FOX_ROOTS)', async () => {
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     expect(await getSettings(app)).toEqual({
       theme: 'navy',
       fontScale: 1,
@@ -61,7 +61,7 @@ describe('GET /api/settings', () => {
     ['not an object', ['1.2.3']],
   ])('fails when package.json has %s', async (_, json) => {
     writePackageJson(json);
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     const res = await app.inject({ method: 'GET', url: '/api/settings' });
     expect(res.statusCode).toBe(500);
     expect(res.json<{ message: string }>().message).toBe(
@@ -73,7 +73,7 @@ describe('GET /api/settings', () => {
 
 describe('PUT /api/settings', () => {
   it('saves a partial update and keeps it across restarts', async () => {
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     const res = await put(app, { theme: 'paper', fontScale: 1.2 });
     expect(res.statusCode).toBe(200);
     expect(res.json()).toEqual({
@@ -86,18 +86,18 @@ describe('PUT /api/settings', () => {
     });
     await app.close();
 
-    const restarted = buildApp({ home, roots: [root], appDir });
+    const restarted = testApp({ home, roots: [root], appDir });
     expect(await getSettings(restarted)).toMatchObject({ theme: 'paper', fontScale: 1.2 });
     await restarted.close();
   });
 
   it('turns update checks off and keeps it across restarts', async () => {
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     const res = await put(app, { checkForUpdates: false });
     expect(res.json()).toMatchObject({ checkForUpdates: false, theme: 'navy' });
     await app.close();
 
-    const restarted = buildApp({ home, roots: [root], appDir });
+    const restarted = testApp({ home, roots: [root], appDir });
     expect(await getSettings(restarted)).toMatchObject({ checkForUpdates: false });
     await put(restarted, { theme: 'paper' });
     expect(await getSettings(restarted)).toMatchObject({ checkForUpdates: false, theme: 'paper' });
@@ -107,11 +107,11 @@ describe('PUT /api/settings', () => {
   it('a saved root wins over the server default roots', async () => {
     const other = join(tmp, 'work');
     mkdirSync(other);
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     await put(app, { roots: [other] });
     await app.close();
 
-    const restarted = buildApp({ home, roots: [root], appDir });
+    const restarted = testApp({ home, roots: [root], appDir });
     expect((await getSettings(restarted)).roots).toEqual([other]);
     await restarted.close();
   });
@@ -124,7 +124,7 @@ describe('PUT /api/settings', () => {
     const file = join(tmp, 'file.txt');
     writeFileSync(file, '');
     const path = given === 'FILE' ? file : given;
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
 
     const res = await put(app, { roots: [root, path] });
 
@@ -146,7 +146,7 @@ describe('PUT /api/settings', () => {
     [{ checkForUpdates: null }, 'checkForUpdates'],
     [{ colour: 'red' }, undefined],
   ])('rejects %j', async (payload, field) => {
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     const res = await put(app, payload);
     expect(res.statusCode).toBe(400);
     expect(res.json<unknown>()).toMatchObject(field === undefined ? {} : { field });
@@ -160,7 +160,7 @@ describe('repo discovery follows the settings', () => {
     const work = join(tmp, 'work');
     makeRepo(join(work, 'one'));
     makeRepo(join(work, 'a', 'b', 'deep'));
-    const app = buildApp({ home, roots: [root], appDir });
+    const app = testApp({ home, roots: [root], appDir });
     expect(await repoPaths(app)).toEqual([join(root, 'alpha')]);
 
     await put(app, { roots: [work], scanDepth: 1 });

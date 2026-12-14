@@ -1,12 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
-import { buildApp } from '../../app';
 import type { DraftView } from '../../drafts/drafts';
 import { type Exec, exec as realExec } from '../../infra/exec';
 import { isJsonObject, parseJson } from '../../infra/json';
@@ -18,12 +17,21 @@ import {
   withUsage,
 } from '../../testing/fakeClaude';
 import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, runGit, testAppDir } from '../../testing/fixtures';
+import {
+  createSessionAndWait,
+  listAgents,
+  makeFixtureRepo,
+  makeTempHome,
+  runGit,
+  waitUntil,
+} from '../../testing/fixtures';
+import { openTestSession, testApp } from '../../testing/testApp';
 import type { AgentRun, StoredEntry } from './storedRuns';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let repoPath: string;
 
 const sample = loadTranscript('security-sample');
@@ -31,10 +39,7 @@ const sample = loadTranscript('security-sample');
 // PR #8 on top of the fixture: main gains a CLAUDE.md, and the PR rewrites it (so we can
 // check rules are read from the base branch) and adds an injectable login handler.
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-review-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   repoPath = join(root, 'widgets');
   await makeFixtureRepo(tmp, repoPath);
   const seed = join(tmp, 'seed');
@@ -53,7 +58,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 function prGitHub() {
@@ -125,26 +130,21 @@ async function openMatchingSession(judge: Judge, ...scripts: FakeScript[]) {
     return fakeClaude(script)(cmd, args, opts);
   };
   const github = prGitHub();
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github,
-    runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
-    now: () => new Date('2026-11-28T12:00:00.000Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repoPath } });
-  const session = await createSessionAndWait(app, repoPath, 8);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github,
+      runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+    },
+    repoPath,
+    8,
+  );
   return { app, spawn, matchPrompts, session, github };
 }
 
-type App = ReturnType<typeof buildApp>;
-
-async function agents(app: App, sessionId: number) {
-  return (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/agents` })).json<
-    AgentRun[]
-  >();
-}
+type App = FastifyInstance;
 
 async function waitFor(
   app: App,
@@ -152,11 +152,13 @@ async function waitFor(
   status: string,
 ): Promise<[AgentRun, ...AgentRun[]]> {
   for (let i = 0; i < 200; i++) {
-    const [latest, ...older] = await agents(app, sessionId);
+    const [latest, ...older] = await listAgents(app, sessionId);
     if (latest?.status === status) return [latest, ...older];
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error(`run never reached ${status}: ${JSON.stringify(await agents(app, sessionId))}`);
+  throw new Error(
+    `run never reached ${status}: ${JSON.stringify(await listAgents(app, sessionId))}`,
+  );
 }
 
 describe('starting a review', () => {
@@ -342,19 +344,20 @@ describe('starting a review', () => {
         throw new Error('fatal: Unable to read current working directory');
       return realExec(cmd, args, opts);
     };
-    const app = buildApp({
-      appDir: testAppDir,
-      home,
-      roots: [root],
-      exec,
-      github: prGitHub(),
-      runner: createCliRunner({
-        spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
-        userHome: '/home/user',
-      }),
-    });
-    await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repoPath } });
-    const session = await createSessionAndWait(app, repoPath, 8);
+    const { app, session } = await openTestSession(
+      {
+        home,
+        roots: [root],
+        exec,
+        github: prGitHub(),
+        runner: createCliRunner({
+          spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
+          userHome: '/home/user',
+        }),
+      },
+      repoPath,
+      8,
+    );
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
 
     const [run] = await waitFor(app, session.id, 'error');
@@ -387,8 +390,8 @@ describe('starting a review', () => {
     await first.app.close();
     expect(first.spawn.killed).toEqual(['SIGTERM']);
 
-    const app = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
-    const [run] = await agents(app, first.session.id);
+    const app = testApp({ home, roots: [root], github: prGitHub() });
+    const [run] = await listAgents(app, first.session.id);
     expect(run).toMatchObject({ status: 'error', error: 'Interrupted by a server restart' });
     await app.close();
   });
@@ -653,7 +656,7 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
     expect(entries.map((e) => e.seq)).toEqual(entries.map((_, i) => i + 1));
     await app.close();
 
-    const again = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
+    const again = testApp({ home, roots: [root], github: prGitHub() });
     expect((await again.inject({ method: 'GET', url })).json<unknown>()).toEqual(entries);
     expect(
       (
@@ -750,7 +753,7 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
       payload: {},
     });
     await waitFor(app, session.id, 'done');
-    expect((await agents(app, session.id))[0]?.id).toBe(rerun.json<AgentRun>().id);
+    expect((await listAgents(app, session.id))[0]?.id).toBe(rerun.json<AgentRun>().id);
 
     const after = (await app.inject({ method: 'GET', url })).json<DraftView[]>();
     // Order-insensitive: both sides sorted the same way.
@@ -832,8 +835,7 @@ describe('prior issues (#21)', () => {
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
     const finished = (runs: AgentRun[]) =>
       runs.length > 0 && runs.every((r) => r.status === 'done' || r.status === 'error');
-    for (let i = 0; i < 500 && !finished(await agents(app, session.id)); i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(async () => finished(await listAgents(app, session.id)));
 
     expect(spawn.calls.length).toBeGreaterThan(1);
     for (const { args } of spawn.calls) {
@@ -1066,7 +1068,7 @@ describe('suppressing duplicate findings (#22)', () => {
     });
     const id = started.json<AgentRun>().id;
     for (let i = 0; i < 200; i++) {
-      const r = (await agents(app, sessionId)).find((x) => x.id === id);
+      const r = (await listAgents(app, sessionId)).find((x) => x.id === id);
       if (r && r.status !== 'queued' && r.status !== 'working') return r;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
@@ -1337,7 +1339,7 @@ describe('suppressing duplicate findings (#22)', () => {
     await run(app, session.id); // a prior issue, but no findings
 
     expect(matchPrompts).toEqual([]);
-    expect((await agents(app, session.id))[0]?.error).toBeNull();
+    expect((await listAgents(app, session.id))[0]?.error).toBeNull();
     await app.close();
   });
 

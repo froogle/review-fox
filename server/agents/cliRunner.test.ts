@@ -12,8 +12,9 @@ import { FOLLOW_UP, followUpSpec } from '../review/followUp';
 import { matchSpec } from '../review/matching';
 import { REVIEWERS, reviewerSpec } from '../review/reviewers';
 import { fakeClaude, loadFixtureSchema, loadTranscript, withResult } from '../testing/fakeClaude';
+import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
-import type { AgentEvent, AgentSpec } from './runner';
+import type { AgentSpec } from './runner';
 
 const spec: AgentSpec = {
   key: 'security',
@@ -24,12 +25,6 @@ const spec: AgentSpec = {
 };
 const input = { cwd: '/work/pr-1', prompt: 'Review this PR.' };
 const sample = loadTranscript('security-sample');
-
-async function collect(events: AsyncIterable<AgentEvent>) {
-  const out: AgentEvent[] = [];
-  for await (const e of events) out.push(e);
-  return out;
-}
 
 // The sample transcript with extra tools reported by its init event.
 const withInitTools = (...extra: string[]) =>

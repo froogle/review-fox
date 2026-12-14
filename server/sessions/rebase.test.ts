@@ -1,31 +1,31 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
-import { buildApp } from '../app';
 import { addDraft as storeDraft, type DraftView } from '../drafts/drafts';
 import type { ReviewPreview } from '../drafts/posting';
 import type { ChangedFile } from '../git/diff';
 import { openDb } from '../infra/db';
-import type { AgentRun } from '../review/runs/storedRuns';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
-  createSessionAndWait,
   type FixtureRepo,
+  listAgents,
   makeFixtureRepo,
+  makeTempHome,
   runGit,
-  testAppDir,
+  waitUntil,
 } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import type { RebaseState, Session } from './session';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let seed: string;
 let fixture: FixtureRepo;
 
@@ -34,18 +34,15 @@ const lines = (n: number, f: (i: number) => string) =>
 const v1 = lines(10, (i) => `export const a${i} = ${i};`);
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-rebase-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   seed = join(tmp, 'seed');
-  mkdirSync(root, { recursive: true });
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, {
     pr: (s) => writeFileSync(join(s, 'feature.ts'), v1),
   });
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 // Pushes a new commit onto the PR branch, like a contributor pushing after review started.
@@ -87,16 +84,16 @@ async function openSession(opts: { scripts?: FakeScript[] } = {}) {
     return spawn(cmd, args, o);
   };
   const github = fakeGitHub({ prs: [fakePr({ additions: 10, changedFiles: 1 })] });
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github,
-    runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
-    now: () => new Date('2026-11-28T12:00:00.000Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github,
+      runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+    },
+    fixture.path,
+  );
   return { app, github, session };
 }
 
@@ -245,13 +242,10 @@ describe('POST /api/sessions/:id/rebase', () => {
     });
     const { app, session } = await openSession({ scripts: [{ events: clean }] });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 300; i++) {
-      const runs = (
-        await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/agents` })
-      ).json<AgentRun[]>();
-      if (runs.length > 1 && runs.every((r) => r.status === 'done')) break;
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await waitUntil(async () => {
+      const runs = await listAgents(app, session.id);
+      return runs.length > 1 && runs.every((r) => r.status === 'done');
+    });
 
     const unchanged = await rebaseAndWait(app, session.id);
     expect(unchanged.rebase.result).toMatchObject({ changedFiles: [], rerun: [] });
@@ -276,13 +270,10 @@ describe('POST /api/sessions/:id/rebase', () => {
     });
     const { app, session } = await openSession({ scripts: [{ events: clean }] });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 300; i++) {
-      const runs = (
-        await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/agents` })
-      ).json<AgentRun[]>();
-      if (runs.length > 1 && runs.every((r) => r.status === 'done')) break;
-      await new Promise((r) => setTimeout(r, 10));
-    }
+    await waitUntil(async () => {
+      const runs = await listAgents(app, session.id);
+      return runs.length > 1 && runs.every((r) => r.status === 'done');
+    });
     // Merging main into the PR brings in main's later.md; the PR's own diff (feature.ts) is unchanged.
     await runGit(seed, 'checkout', 'feature');
     await runGit(seed, 'merge', '--no-edit', 'main');

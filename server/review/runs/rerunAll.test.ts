@@ -1,12 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
-import { buildApp } from '../../app';
 import type { SessionDiagram } from '../../diagram/sessionDiagram';
 import type { DraftView } from '../../drafts/drafts';
 import { fakeClaude, loadTranscript, withResult } from '../../testing/fakeClaude';
@@ -14,9 +12,11 @@ import { fakeGitHub, fakePr } from '../../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
+  listAgents,
   makeFixtureRepo,
-  testAppDir,
+  makeTempHome,
 } from '../../testing/fixtures';
+import { testApp } from '../../testing/testApp';
 import type { AgentRun } from './storedRuns';
 
 // #33 Re-run everything: one action re-runs every reviewer (built-in + extra) and regenerates
@@ -25,16 +25,14 @@ import type { AgentRun } from './storedRuns';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let fixture: FixtureRepo;
 
 const cartographerSample = loadTranscript('cartographer-sample');
 const securitySample = loadTranscript('security-sample');
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-rerun-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   // One per-repo extra reviewer (#19), so "every reviewer" covers extras too.
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 8, {
     baseFiles: { '.pr-review/reviewers/a11y.md': '# Accessibility\n\nCheck labels.\n' },
@@ -42,7 +40,7 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () =>
@@ -80,8 +78,7 @@ function setup() {
       opts,
     );
   };
-  const app = buildApp({
-    appDir: testAppDir,
+  const app = testApp({
     home,
     roots: [root],
     github: prGitHub(),
@@ -90,17 +87,11 @@ function setup() {
   return { app, round, baseCalls, reviewerCalls };
 }
 
-type App = ReturnType<typeof buildApp>;
-
-async function agents(app: App, sessionId: number): Promise<AgentRun[]> {
-  return (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/agents` })).json<
-    AgentRun[]
-  >();
-}
+type App = FastifyInstance;
 
 async function allFinished(app: App, sessionId: number, after = 0) {
   for (let i = 0; i < 500; i++) {
-    const runs = await agents(app, sessionId);
+    const runs = await listAgents(app, sessionId);
     if (
       runs.length > 0 &&
       runs.every((r) => r.id > after && (r.status === 'done' || r.status === 'error'))
@@ -158,7 +149,7 @@ describe('POST /api/sessions/:id/rerun-all', () => {
     });
     expect(res.statusCode).toBe(409);
     expect(res.json<{ error: string }>().error).toMatch(/still running/);
-    expect((await agents(app, session.id)).map((r) => r.agentKey)).toEqual(['security']);
+    expect((await listAgents(app, session.id)).map((r) => r.agentKey)).toEqual(['security']);
 
     expect(
       (await app.inject({ method: 'POST', url: '/api/sessions/999/rerun-all', payload: {} }))

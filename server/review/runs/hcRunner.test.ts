@@ -1,25 +1,16 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createHcRunner } from '../../agents/hcRunner';
-import { buildApp } from '../../app';
 import { exec } from '../../infra/exec';
 import { parseJson } from '../../infra/json';
 import { fakeGitHub, fakePr } from '../../testing/fakeGitHub';
 import { type FakeHc, fakeHc, type HcRun, writeSessionLog } from '../../testing/fakeHc';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../../testing/fixtures';
-import type { AgentRun } from './storedRuns';
+import { listAgents, makeFixtureRepo, makeTempHome } from '../../testing/fixtures';
+import { openTestSession } from '../../testing/testApp';
 
 // The hc backend wired into the app (spec §6.8): runs go through hc terminals named
 // review-<pr>-<reviewer>, and "Open in terminal" attaches to the running one.
@@ -27,18 +18,16 @@ import type { AgentRun } from './storedRuns';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let repoPath: string;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-hc-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   repoPath = join(root, 'widgets');
   await makeFixtureRepo(tmp, repoPath);
 });
 
-afterEach(() => rmSync(tmp, { recursive: true, force: true }));
+afterEach(() => removeTmp());
 
 const prGitHub = () =>
   fakeGitHub({ prs: [fakePr({ author: 'bob', additions: 1, changedFiles: 1 })] });
@@ -62,38 +51,36 @@ async function open(
 ) {
   const hc = fakeHc(onRun);
   const opened: string[] = [];
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github: prGitHub(),
-    runner: createHcRunner({
-      exec: hc.exec,
-      spawn: hc.spawn,
-      userHome,
-      runsDir: join(home, 'runs'),
-    }),
-    ...(withTerminals && {
-      terminals: {
-        open: async (name: string) => {
-          opened.push(name);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github: prGitHub(),
+      runner: createHcRunner({
+        exec: hc.exec,
+        spawn: hc.spawn,
+        userHome,
+        runsDir: join(home, 'runs'),
+      }),
+      ...(withTerminals && {
+        terminals: {
+          open: async (name: string) => {
+            opened.push(name);
+          },
         },
-      },
-    }),
-    ...(runnerFallback !== undefined && { runnerFallback }),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repo } });
-  const session = await createSessionAndWait(app, repo, 7);
+      }),
+      ...(runnerFallback !== undefined && { runnerFallback }),
+    },
+    repo,
+  );
   return { app, hc, opened, session };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
 async function waitFor(app: App, sessionId: number, status: string) {
   for (let i = 0; i < 200; i++) {
-    const runs = (
-      await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/agents` })
-    ).json<AgentRun[]>();
+    const runs = await listAgents(app, sessionId);
     if (runs[0]?.status === status) return runs;
     await new Promise((r) => setTimeout(r, 10));
   }
