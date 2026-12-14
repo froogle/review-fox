@@ -2,7 +2,7 @@ import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 
-import type { SpawnAgent } from '../agents/spawn';
+import type { CloseListener, SpawnAgent } from '../agents/spawn';
 import type { Exec } from '../infra/exec';
 import type { JsonObject } from '../infra/json';
 
@@ -24,18 +24,6 @@ export interface HcRun {
   finished(exitCode: number): void; // emits `finished`
   writeFindings(content: unknown): void;
   eventsExit(): void; // `hc events` exits, as if hc itself stopped
-}
-
-export interface FakeHc {
-  exec: Exec;
-  spawn: SpawnAgent;
-  calls: string[][];
-  terminals: Map<string, FakeTerminal>;
-  openStreams(): number;
-  gitCommonDir: string;
-  onKeys: ((keys: string[]) => void) | undefined; // called after each `hc keys`
-  onSend: ((text: string) => void) | undefined; // called after each `hc send`
-  onKill: ((name: string) => void) | undefined; // called when `hc kill` ends a live program
 }
 
 // The argument at `i`. The fake is only driven by hcRunner, so a missing one is a bug there.
@@ -67,18 +55,18 @@ export function fakeHc(
   onRun: (run: HcRun) => void = () => {},
   existing: FakeTerminal[] = [],
 ): FakeHc {
-  return new FakeHcServer(onRun, existing);
+  return new FakeHc(onRun, existing);
 }
 
-class FakeHcServer implements FakeHc {
+export class FakeHc {
   private readonly streams = new Set<EventStream>();
   private seq = 0;
   readonly calls: string[][] = [];
   readonly terminals: Map<string, FakeTerminal>;
   gitCommonDir = '/repo/.git';
-  onKeys: ((keys: string[]) => void) | undefined;
-  onSend: ((text: string) => void) | undefined;
-  onKill: ((name: string) => void) | undefined;
+  onKeys: ((keys: string[]) => void) | undefined; // called after each `hc keys`
+  onSend: ((text: string) => void) | undefined; // called after each `hc send`
+  onKill: ((name: string) => void) | undefined; // called when `hc kill` ends a live program
 
   readonly exec: Exec = async (cmd, args) => {
     this.calls.push([cmd, ...args]);
@@ -117,7 +105,7 @@ class FakeHcServer implements FakeHc {
   readonly spawn: SpawnAgent = (cmd, args) => {
     this.calls.push([cmd, ...args]);
     const out = new PassThrough();
-    const closeListeners: ((code: number | null, signal: NodeJS.Signals | null) => void)[] = [];
+    const closeListeners: CloseListener[] = [];
     const stream: EventStream = {
       label: argAt(args, args.indexOf('--label') + 1),
       out,
@@ -138,13 +126,11 @@ class FakeHcServer implements FakeHc {
       stdout: out,
       stderr: new PassThrough(),
       kill: () => stream.close(),
-      // `hc events` never fails to start here, so 'error' listeners are never called.
-      once: (
-        ...[event, cb]:
-          | ['close', (code: number | null, signal: NodeJS.Signals | null) => void]
-          | ['error', (err: Error) => void]
-      ) => {
-        if (event === 'close') closeListeners.push(cb);
+      onClose(cb) {
+        closeListeners.push(cb);
+      },
+      onError() {
+        // `hc events` never fails to start here.
       },
     };
   };

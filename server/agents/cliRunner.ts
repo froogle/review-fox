@@ -51,11 +51,11 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
     if (isJsonObject(event)) handleEvent(event, run, liveUsage);
   });
 
-  child.once('error', (err) => {
+  child.onError((err) => {
     exited = true;
     fail(`Could not start claude: ${err.message}`);
   });
-  child.once('close', (code, signal) => {
+  child.onClose((code, signal) => {
     exited = true;
     lines.close();
     if (run.finished) return;
