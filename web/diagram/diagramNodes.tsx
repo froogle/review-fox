@@ -11,40 +11,23 @@ import type { JSX } from 'react';
 import type { NodeFindings } from '../../shared/nodeFindings';
 import type { DiagramNode, Finding } from '../api';
 import { Spinner } from '../ui/Spinner';
+import { useCanvas } from './canvasContext';
 import { FindingBadges } from './FindingBadges';
 import { KindIcon } from './KindIcon';
 import { type GroupBox, type Lane, NODE_HEIGHT, NODE_WIDTH } from './layout/diagramLayout';
-import { type Summary, summaryId } from './layout/diagramLod';
+import type { Summary } from './layout/diagramLod';
 
-// The React Flow nodes of the diagram: lanes, group boxes, collapsed groups and the cards.
+// The React Flow nodes of the diagram: lanes, group boxes, collapsed groups and the cards. What
+// they share (what is open, the callbacks) comes from the canvas (canvasContext.ts).
 
-type NodeData = DiagramNode & {
-  open: boolean;
-  expanding: boolean;
-  busy: boolean; // a node is expanding (one at a time)
-  findingsOpen: false | 'below' | 'above'; // this node's findings list is open (one at a time)
-  onToggleFindings: (id: string, above: boolean) => void;
-  onCloseFindings: () => void;
-  findings: NodeFindings<Finding> | undefined;
-  onOpen: (node: DiagramNode) => void;
-  onExpand: (node: DiagramNode) => void;
-  onChat: ((node: DiagramNode) => void) | undefined;
-  hasChat: boolean; // the node has a chat thread: its 💬 shows a dot (#45)
-};
-export type ComponentNodeType = Node<NodeData & Record<string, unknown>, 'component'>;
-export type LaneNodeType = Node<Lane & { first: boolean } & Record<string, unknown>, 'lane'>;
-export type GroupNodeType = Node<
-  GroupBox & { onCollapse: (id: string) => void } & Record<string, unknown>,
-  'featureGroup'
+export type ComponentNodeType = Node<
+  { node: DiagramNode; findings: NodeFindings<Finding> | undefined },
+  'component'
 >;
+export type LaneNodeType = Node<Lane & { first: boolean } & Record<string, unknown>, 'lane'>;
+export type GroupNodeType = Node<GroupBox & Record<string, unknown>, 'featureGroup'>;
 // A collapsed group (#35): one box standing for everything in it.
-type SummaryData = Summary & {
-  findingsOpen: false | 'below' | 'above';
-  onToggleFindings: (id: string, above: boolean) => void;
-  onCloseFindings: () => void;
-  onExpandGroup: (id: string) => void;
-};
-export type SummaryNodeType = Node<SummaryData & Record<string, unknown>, 'summary'>;
+export type SummaryNodeType = Node<Summary & Record<string, unknown>, 'summary'>;
 export type FlowNode = ComponentNodeType | LaneNodeType | GroupNodeType | SummaryNodeType;
 
 export const nodeTypes = {
@@ -96,6 +79,7 @@ function LaneNode({ data, positionAbsoluteY }: NodeProps<LaneNodeType>): JSX.Ele
 }
 
 function GroupNode({ data }: NodeProps<GroupNodeType>): JSX.Element {
+  const { onCollapseGroup } = useCanvas();
   return (
     <div className="diagram-group">
       <span className="diagram-group-head">
@@ -105,7 +89,7 @@ function GroupNode({ data }: NodeProps<GroupNodeType>): JSX.Element {
           className="diagram-group-collapse nopan nodrag"
           aria-label={`Collapse ${data.label}`}
           title="Show this group as one box"
-          onClick={() => data.onCollapse(data.id)}
+          onClick={() => onCollapseGroup(data.id)}
         >
           −
         </button>
@@ -162,7 +146,8 @@ function Handles({
 
 // A collapsed group (#35): its label (sized to stay legible zoomed out), how many components it
 // holds and how many of them changed, and their findings. Click to open it (and frame it).
-function SummaryNode({ data }: NodeProps<SummaryNodeType>): JSX.Element {
+function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
+  const { onExpandGroup } = useCanvas();
   const changedNote = data.changed > 0 ? ` · ${data.changed} changed` : '';
   const sub = `${data.count} component${data.count === 1 ? '' : 's'}${changedNote}`;
   const findingClass = data.findings ? ` has-findings sev-${data.findings.worst}` : '';
@@ -174,85 +159,63 @@ function SummaryNode({ data }: NodeProps<SummaryNodeType>): JSX.Element {
         className={`diagram-summary nopan${data.changed > 0 ? ' changed' : ''}${findingClass}`}
         aria-label={`Expand ${data.label}`}
         title={`${data.label}: ${sub}`}
-        onClick={() => data.onExpandGroup(data.id)}
+        onClick={() => onExpandGroup(data.id)}
       >
         <span className="diagram-summary-label">{data.label}</span>
         <span className="diagram-summary-sub">{sub}</span>
       </button>
-      {data.findings && (
-        <FindingBadges
-          label={data.label}
-          findings={data.findings}
-          open={data.findingsOpen !== false}
-          above={data.findingsOpen === 'above'}
-          onToggle={(above) => data.onToggleFindings(summaryId(data.id), above)}
-          onJumped={data.onCloseFindings}
-        />
-      )}
+      {data.findings && <FindingBadges id={id} label={data.label} findings={data.findings} />}
     </>
   );
 }
 
-function ComponentNode({ data }: NodeProps<ComponentNodeType>): JSX.Element {
-  const files = data.files.length > 0 ? data.files.join('\n') : 'No files in this repo';
-  const findingClass = data.findings ? ` has-findings sev-${data.findings.worst}` : '';
-  const node: DiagramNode = {
-    id: data.id,
-    label: data.label,
-    kind: data.kind,
-    files: data.files,
-    changed: data.changed,
-  };
+function ComponentNode({ id, data }: NodeProps<ComponentNodeType>): JSX.Element {
+  const { node, findings } = data;
+  const { openNodeId, expandingId, chatNodeIds, onOpen, onExpand, onChat } = useCanvas();
+  const hasChat = chatNodeIds?.has(id) ?? false; // its 💬 shows a dot (#45)
+  const files = node.files.length > 0 ? node.files.join('\n') : 'No files in this repo';
+  const findingClass = findings ? ` has-findings sev-${findings.worst}` : '';
   return (
     <>
       <Handles handles={HANDLES.slice(0, 3)} card />
       <button
-        className={`card diagram-node nopan${data.changed ? ' changed' : ''}${findingClass}`}
-        aria-label={`Open ${data.label}`}
-        aria-current={data.open || undefined}
-        title={`${data.label}\n${files}`}
-        onClick={() => data.onOpen(node)}
+        className={`card diagram-node nopan${node.changed ? ' changed' : ''}${findingClass}`}
+        aria-label={`Open ${node.label}`}
+        aria-current={id === openNodeId || undefined}
+        title={`${node.label}\n${files}`}
+        onClick={() => onOpen(node)}
       >
         <span className="card-icon">
-          <KindIcon kind={data.kind} />
+          <KindIcon kind={node.kind} />
         </span>
         <span className="card-body">
-          <span className="card-label">{data.label}</span>
+          <span className="card-label">{node.label}</span>
           <span className="card-sub">
-            {data.kind}
-            {data.changed && <span className="diagram-changed"> · changed</span>}
+            {node.kind}
+            {node.changed && <span className="diagram-changed"> · changed</span>}
           </span>
         </span>
       </button>
       {/* A sibling of the card button (no nested buttons); its clicks don't open the node. */}
-      {data.findings && (
-        <FindingBadges
-          label={data.label}
-          findings={data.findings}
-          open={data.findingsOpen !== false}
-          above={data.findingsOpen === 'above'}
-          onToggle={(above) => data.onToggleFindings(data.id, above)}
-          onJumped={data.onCloseFindings}
-        />
-      )}
+      {findings && <FindingBadges id={id} label={node.label} findings={findings} />}
       <button
         className="diagram-expand nopan nodrag"
-        aria-label={`Expand neighbours of ${data.label}`}
+        aria-label={`Expand neighbours of ${node.label}`}
         title="Pull in this component's callers and callees"
-        disabled={data.busy}
-        onClick={() => data.onExpand(node)}
+        disabled={expandingId !== null}
+        onClick={() => onExpand(node)}
       >
-        {data.expanding ? <Spinner /> : '+'}
+        {id === expandingId ? <Spinner /> : '+'}
       </button>
-      {data.onChat && (
+      {onChat && (
         <button
-          className={`diagram-chat nopan nodrag${data.hasChat ? ' has-chat' : ''}`}
-          aria-label={`Chat about ${data.label}${data.hasChat ? ' (has a conversation)' : ''}`}
+          className={`diagram-chat nopan nodrag${hasChat ? ' has-chat' : ''}`}
+          aria-label={`Chat about ${node.label}${hasChat ? ' (has a conversation)' : ''}`}
           title="Ask Claude about this component"
-          onClick={() => data.onChat?.(node)}
+          onClick={() => onChat(node)}
         >
           💬
-          {data.hasChat && <span className="dot diagram-chat-dot" aria-hidden />}
+          {hasChat && <span className="dot diagram-chat-dot" aria-hidden />}
         </button>
       )}
       <Handles handles={HANDLES.slice(3)} card />

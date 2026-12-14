@@ -3,8 +3,8 @@ import { type RefObject, useCallback, useEffect, useState } from 'react';
 
 import { modalIsOpen } from '../sessionState/sessionPanels';
 
-interface FindingsOpen {
-  id: string;
+export interface FindingsOpen {
+  id: string; // of the box: a card, or a collapsed group
   above: boolean;
 }
 interface EdgeTipAt {

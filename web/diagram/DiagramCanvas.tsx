@@ -13,30 +13,17 @@ import { type JSX, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import { errorMessage } from '../../shared/errors';
 import type { NodeFindings } from '../../shared/nodeFindings';
 import type { Diagram, DiagramLayout, DiagramNode, Finding } from '../api';
+import { CanvasProvider } from './canvasContext';
 import { DetailControls, ZoomWatch } from './DetailControls';
 import { useFit } from './diagramFit';
-import {
-  boxHandles,
-  type ComponentNodeType,
-  type FlowNode,
-  type GroupNodeType,
-  HANDLES,
-  type LaneNodeType,
-  nodeTypes,
-  type SummaryNodeType,
-} from './diagramNodes';
+import { type FlowNode, nodeTypes } from './diagramNodes';
 import { usePopovers } from './diagramPopovers';
 import { DiagramSteps } from './DiagramSteps';
 import { EdgeTip } from './EdgeTip';
 import { DiagramLegend } from './FindingBadges';
+import { flowNodes } from './flowNodes';
 import { diagramEdges, focusOf, type LinkEnd } from './layout/diagramEdges';
-import {
-  arrange,
-  type AutoLayout,
-  layoutDiagram,
-  NODE_HEIGHT,
-  NODE_WIDTH,
-} from './layout/diagramLayout';
+import { arrange, type AutoLayout, layoutDiagram } from './layout/diagramLayout';
 import {
   collapsedGroups,
   compactMap,
@@ -51,8 +38,8 @@ import {
   initialDetail,
   MIN_FIT_ZOOM,
   MIN_FIT_ZOOM_GROUPED,
-  reanchor,
 } from './layout/mapView';
+import { useAnchor } from './useAnchor';
 import { useTween } from './useTween';
 
 // A press that moves less than this is a click (opens the node), not a drag.
@@ -129,39 +116,17 @@ export function DiagramCanvas({
     () => settled && (drag ? compactMap(settled, collapsed, drag) : compact),
     [settled, collapsed, drag, compact],
   );
-  // When the level of detail changes the map reflows; it is moved so that what is under the
-  // pointer (or the middle of the view) stays where it was on screen. `shift` is added to every
-  // position drawn. Not while our own fit runs: that frames the reflowed map (see fit below).
-  const pointer = useRef<{ x: number; y: number } | null>(null);
+  // Set while our own fit runs (useFit), so the reflow it causes isn't anchored (useAnchor).
   const fitting = useRef<{ until: number; reflowed: boolean } | null>(null);
   // Identifies the set (any fixed order will do).
   const collapsedKey = [...collapsed].toSorted((a, b) => a.localeCompare(b)).join('\0');
-  const [anchor, setAnchor] = useState<{
-    key: string;
-    map: typeof compact;
-    shift: { x: number; y: number };
-  }>({ key: collapsedKey, map: compact, shift: { x: 0, y: 0 } });
-  if (anchor.map !== compact) {
-    const f = flow.current;
-    const el = box.current;
-    const reflowed = anchor.key !== collapsedKey;
-    const ours = fitting.current;
-    const ownFit = ours !== null && performance.now() < ours.until;
-    if (ownFit && reflowed) ours.reflowed = true;
-    let at = null;
-    if (!ownFit && reflowed && f && el) {
-      const r = el.getBoundingClientRect();
-      at = f.screenToFlowPosition(
-        pointer.current ?? { x: r.left + r.width / 2, y: r.top + r.height / 2 },
-      );
-    }
-    setAnchor({
-      key: collapsedKey,
-      map: compact,
-      shift: reanchor(anchor.map, compact, anchor.shift, at),
-    });
-  }
-  const shift = anchor.shift;
+  const { shift, onPointerMove, onPointerLeave } = useAnchor({
+    box,
+    flow,
+    fitting,
+    compact,
+    collapsedKey,
+  });
   const open = useCallback(
     (node: DiagramNode) => {
       if (!dragged.current) onOpen?.(node);
@@ -216,106 +181,52 @@ export function DiagramCanvas({
     setRefits((n) => n + 1);
   };
 
-  const nodes = useMemo<FlowNode[]>(() => {
-    const focusClass = (id: string): { className?: string } =>
-      focus && !focus.has(id) ? { className: 'dimmed' } : {};
-    return [
-      ...(drawn?.lanes ?? []).map((l, i): LaneNodeType => ({
-        id: `lane:${l.id}`,
-        type: 'lane',
-        position: { x: l.x + shift.x, y: l.y + shift.y },
-        width: l.width,
-        height: l.height,
-        draggable: false,
-        zIndex: -2,
-        data: { ...l, first: i === 0 },
-      })),
-      ...(visible?.groups ?? []).map((g): GroupNodeType => ({
-        id: summaryId(g.id),
-        type: 'featureGroup',
-        position: { x: g.x + shift.x, y: g.y + shift.y },
-        width: g.width,
-        height: g.height,
-        draggable: false,
-        zIndex: -1,
-        data: { ...g, onCollapse: collapseGroup },
-      })),
-      ...(visible?.summaries ?? []).map((g): SummaryNodeType => ({
-        id: summaryId(g.id),
-        type: 'summary',
-        position: { x: g.x + shift.x, y: g.y + shift.y },
-        width: g.width,
-        height: g.height,
-        draggable: false,
-        handles: boxHandles(g.width, g.height),
-        ...focusClass(summaryId(g.id)),
-        style: { pointerEvents: 'all' },
-        data: {
-          ...g,
-          findingsOpen:
-            findingsOpen?.id === summaryId(g.id) && (findingsOpen.above ? 'above' : 'below'),
-          onToggleFindings: toggleFindings,
-          onCloseFindings: closeFindings,
-          onExpandGroup: expandGroup,
-        },
-      })),
-      ...(visible?.nodes ?? []).map(({ x, y, ...n }): ComponentNodeType => ({
-        id: n.id,
-        type: 'component',
-        position: { x: x + shift.x, y: y + shift.y },
-        width: NODE_WIDTH,
-        height: NODE_HEIGHT,
-        draggable: true,
-        handles: HANDLES,
-        ...focusClass(n.id),
-        // React Flow turns pointer events off on nodes that aren't selectable; ours have buttons.
-        style: { pointerEvents: 'all' },
-        data: {
-          ...n,
-          open: n.id === openNodeId,
-          expanding: n.id === expandingId,
-          busy: expandingId !== null,
-          findingsOpen: findingsOpen?.id === n.id && (findingsOpen.above ? 'above' : 'below'),
-          onToggleFindings: toggleFindings,
-          onCloseFindings: closeFindings,
-          findings: findings.get(n.id),
-          onOpen: open,
-          onExpand,
-          onChat,
-          hasChat: chatNodeIds?.has(n.id) ?? false,
-        },
-      })),
-    ];
-  }, [
-    drawn,
-    visible,
-    shift,
-    openNodeId,
-    expandingId,
-    open,
-    onExpand,
-    onChat,
-    chatNodeIds,
-    findings,
-    findingsOpen,
-    toggleFindings,
-    closeFindings,
-    focus,
-    collapseGroup,
-    expandGroup,
-  ]);
+  const shared = useMemo(
+    () => ({
+      openNodeId,
+      expandingId,
+      chatNodeIds,
+      findingsOpen,
+      onOpen: open,
+      onExpand,
+      onChat,
+      onToggleFindings: toggleFindings,
+      onCloseFindings: closeFindings,
+      onCollapseGroup: collapseGroup,
+      onExpandGroup: expandGroup,
+    }),
+    [
+      openNodeId,
+      expandingId,
+      chatNodeIds,
+      findingsOpen,
+      open,
+      onExpand,
+      onChat,
+      toggleFindings,
+      closeFindings,
+      collapseGroup,
+      expandGroup,
+    ],
+  );
+  const nodes = useMemo(
+    () => (drawn && visible ? flowNodes(drawn.lanes, visible, shift, findings) : []),
+    [drawn, visible, shift, findings],
+  );
   // Moving between levels of detail, everything glides to its new place (not while dragging).
   const tweened = useTween(nodes, collapsedKey);
   // Each node's size is set, and given as measured too: React Flow holds a fit on nodes until
   // every node is measured, and a node object it hasn't seen counts as unmeasured until its size
   // changes on screen. So a re-frame on nodes runs at once, even when nothing changed size (#64).
+  // Boxes out of focus are dimmed here, so a hover keeps `nodes` and each node's data.
   const shown = useMemo<FlowNode[]>(
     () =>
       (drag ? nodes : tweened).map((n) => ({
         ...n,
+        ...(focus && isBox(n) && !focus.has(n.id) && { className: 'dimmed' }),
         measured: { width: n.width ?? 0, height: n.height ?? 0 },
       })),
-    [drag, nodes, tweened],
+    [drag, nodes, tweened, focus],
   );
 
   // Dragging moves the card live; the drop is saved as the card's position plus the lane and
@@ -365,45 +276,45 @@ export function DiagramCanvas({
     <div
       ref={box}
       className="diagram-flow"
-      onPointerMove={(e) => (pointer.current = { x: e.clientX, y: e.clientY })}
-      onPointerLeave={() => (pointer.current = null)}
+      onPointerMove={onPointerMove}
+      onPointerLeave={onPointerLeave}
     >
-      <ReactFlow
-        nodes={shown}
-        edges={edges}
-        nodeTypes={nodeTypes}
-        onInit={(f) => (flow.current = f)}
-        onNodeDrag={onNodeDrag}
-        onNodeDragStop={onNodeDragStop}
-        nodeDragThreshold={DRAG_THRESHOLD}
-        onNodeMouseEnter={(_, n) =>
-          (n.type === 'component' || n.type === 'summary') && setHovered(n.id)
-        }
-        onNodeMouseLeave={() => setHovered(null)}
-        onEdgeMouseEnter={(e, edge) => showTip(e, edge, false)}
-        onEdgeMouseLeave={leaveEdge}
-        onEdgeClick={(e, edge) => showTip(e, edge, true)}
-        // Only user pans/zooms carry an event; our own refits don't close the popovers.
-        onMoveStart={(e) => {
-          if (!e) return;
-          userMoving.current = true;
-          closePopovers();
-        }}
-        onMoveEnd={() => (userMoving.current = false)}
-        fitView
-        fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1, minZoom: fitFloor }}
-        minZoom={0.2}
-        nodesConnectable={false}
-        elementsSelectable={false}
-        proOptions={{ hideAttribution: true }}
-      >
-        <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-        <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
-        <Panel position="bottom-left">
-          <DiagramLegend />
-        </Panel>
-        <ZoomWatch onZoom={onZoom} />
-      </ReactFlow>
+      <CanvasProvider value={shared}>
+        <ReactFlow
+          nodes={shown}
+          edges={edges}
+          nodeTypes={nodeTypes}
+          onInit={(f) => (flow.current = f)}
+          onNodeDrag={onNodeDrag}
+          onNodeDragStop={onNodeDragStop}
+          nodeDragThreshold={DRAG_THRESHOLD}
+          onNodeMouseEnter={(_, n) => isBox(n) && setHovered(n.id)}
+          onNodeMouseLeave={() => setHovered(null)}
+          onEdgeMouseEnter={(e, edge) => showTip(e, edge, false)}
+          onEdgeMouseLeave={leaveEdge}
+          onEdgeClick={(e, edge) => showTip(e, edge, true)}
+          // Only user pans/zooms carry an event; our own refits don't close the popovers.
+          onMoveStart={(e) => {
+            if (!e) return;
+            userMoving.current = true;
+            closePopovers();
+          }}
+          onMoveEnd={() => (userMoving.current = false)}
+          fitView
+          fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1, minZoom: fitFloor }}
+          minZoom={0.2}
+          nodesConnectable={false}
+          elementsSelectable={false}
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+          <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
+          <Panel position="bottom-left">
+            <DiagramLegend />
+          </Panel>
+          <ZoomWatch onZoom={onZoom} />
+        </ReactFlow>
+      </CanvasProvider>
       {edgeTip && visible && tipEdge && (
         <EdgeTip
           graph={graph}
@@ -416,6 +327,9 @@ export function DiagramCanvas({
     </div>
   );
 }
+
+// What links run between, and hovering focuses: a card or a collapsed group.
+const isBox = (n: FlowNode) => n.type === 'component' || n.type === 'summary';
 
 // ELK's layout of `graph`, run again when it changes (lazily: diagramLayout.ts).
 function useAutoLayout(graph: Diagram): { placed: AutoLayout | null; error: string | null } {
