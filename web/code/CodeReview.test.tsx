@@ -4,6 +4,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Diagram, Draft } from '../api';
 import { SessionView } from '../session/SessionView';
+import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
@@ -19,7 +20,7 @@ vi.mock('./DiffEditor', async () => {
   const { useReviewFocus } = await import('../sessionState/reviewFocus');
   const Fake = (p: {
     path: string;
-    revealLine?: number;
+    reveal: Reveal | null;
     currentDraftId?: number | null;
     onGeometry?: (g: FakeGeometry | null) => void;
     onSelectDraft?: (id: number) => void;
@@ -45,7 +46,7 @@ vi.mock('./DiffEditor', async () => {
       <div
         data-testid="editor"
         data-path={p.path}
-        data-reveal={p.revealLine ?? ''}
+        data-reveal={p.reveal?.line ?? ''}
         data-current={p.currentDraftId ?? ''}
         data-reopen={reopen ? `${reopen.line}-${reopen.endLine}` : ''}
       >

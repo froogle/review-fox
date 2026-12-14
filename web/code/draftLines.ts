@@ -4,6 +4,7 @@ import * as monaco from 'monaco-editor';
 import { useEffect, useRef } from 'react';
 
 import type { Draft, LineRange } from '../api';
+import { linesOf } from '../ask/explainWidget';
 import { draftEdges } from './draftEdges';
 
 // Head-side draft support for the diff editor's head side (or the read-only code editor):
@@ -12,9 +13,9 @@ import { draftEdges } from './draftEdges';
 export function useDraftLines(
   editor: monaco.editor.ICodeEditor | null,
   drafts: Draft[],
-  onSelectLines: ((range: LineRange) => void) | undefined,
-  currentDraftId: number | null = null,
-  onSelectDraft?: (id: number) => void,
+  onSelectLines: (range: LineRange) => void,
+  currentDraftId: number | null,
+  onSelectDraft: (id: number) => void,
 ): void {
   const onSelect = useRef(onSelectLines);
   onSelect.current = onSelectLines;
@@ -28,7 +29,7 @@ export function useDraftLines(
     if (!editor) return;
     const sub = editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
-      if (line === undefined || !onDraft.current) return;
+      if (line === undefined) return;
       const hit = latest.current
         .filter((d) => d.line <= line && line <= d.endLine)
         .toSorted((a, b) => a.endLine - a.line - (b.endLine - b.line))[0];
@@ -42,13 +43,7 @@ export function useDraftLines(
     const sub = editor.onDidChangeCursorSelection((e) => {
       // Only the user's clicks/selections, not cursor resets when the model changes.
       if (e.source !== 'mouse' && e.source !== 'keyboard') return;
-      const s = e.selection;
-      // A drag that ends at column 1 doesn't include that last line.
-      const end =
-        s.endColumn === 1 && s.endLineNumber > s.startLineNumber
-          ? s.endLineNumber - 1
-          : s.endLineNumber;
-      onSelect.current?.({ line: s.startLineNumber, endLine: end });
+      onSelect.current(linesOf(e.selection));
     });
     return () => sub.dispose();
   }, [editor]);

@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn, Diagram, LineRange } from '../api';
 import { SessionView } from '../session/SessionView';
+import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fakes show what each editor was given.
 vi.mock('../code/DiffEditor', () => ({
-  DiffEditor: (p: { path: string; modified: string; revealLine?: number }) => (
-    <div data-testid="diff-editor" data-path={p.path} data-reveal-line={p.revealLine}>
+  DiffEditor: (p: { path: string; modified: string; reveal: Reveal | null }) => (
+    <div data-testid="diff-editor" data-path={p.path} data-reveal-line={p.reveal?.line}>
       {p.modified}
     </div>
   ),

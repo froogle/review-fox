@@ -19,10 +19,10 @@ export interface CodeView {
   chat?: 'open' | 'selected';
 }
 
+// A new object on every jump, so jumping to the same line again re-reveals.
 export interface Reveal {
   file: string;
   line: number;
-  n: number; // bumps on every jump, so jumping to the same line again re-reveals
 }
 
 // What the code side shows (null: closed), and the diagram node it was opened from.
@@ -152,7 +152,7 @@ export function useReviewFocusState(
         setCode({ ...code, active: path, ...(code.chat && { chat: 'open' }) });
       else if (f) setCode(fileTarget(f));
       else setCode({ title: path, tabs: [{ path }], active: path, nodeId: null });
-      setReveal((r) => ({ file: path, line, n: (r?.n ?? 0) + 1 }));
+      setReveal({ file: path, line });
       leave(path);
     };
     const refDraft = (ref?: DraftRef) =>

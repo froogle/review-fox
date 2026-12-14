@@ -9,10 +9,11 @@ import CssWorker from 'monaco-editor/language/css/css.worker.js?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
-import { type JSX, useEffect, useLayoutEffect, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
 
 import type { Draft, LineRange, ReviewThread } from '../api';
 import { useExplainWidget } from '../ask/explainWidget';
+import type { Reveal } from '../sessionState/reviewFocus';
 import { defineDiffTheme, DIFF_THEME, monacoFontSize } from './diffTheme';
 import { useDraftLines } from './draftLines';
 import type { EditorGeometry } from './DraftMargin';
@@ -39,44 +40,40 @@ self.MonacoEnvironment = {
 };
 loader.config({ monaco });
 
+// What both editors take, for the head side (the only side the diff shows).
+export interface EditorProps {
+  path: string;
+  drafts: Draft[]; // this file's drafts, decorated
+  onSelectLines: (range: LineRange) => void; // head lines the user clicked or selected
+  reveal: Reveal | null; // head line to scroll to ("Go to code")
+  // Selection sync (spec §9) and the full-screen view's margin.
+  currentDraftId: number | null; // highlighted more strongly than the other drafts
+  onSelectDraft: (id: number) => void; // a click on a draft's lines
+  onGeometry: (geometry: EditorGeometry | null) => void; // for aligning margin cards
+  sessionId: number; // whose agent answers "Explain selection" (#25)
+}
+
 // Read-only inline diff: the head file with removed base lines interleaved (faint grey) and
 // new code highlighted. Kept as a thin wrapper so tests can mock Monaco at this module boundary.
 // Fills its container's height (the split's code pane).
 export function DiffEditor({
-  path,
   original,
   modified,
   threads,
   threadDisplay,
-  drafts,
-  onSelectLines,
-  revealLine,
-  revealKey,
-  currentDraftId,
-  onSelectDraft,
-  onGeometry,
-  sessionId,
-}: {
-  path: string;
+  ...props
+}: EditorProps & {
   original: string;
   modified: string;
   threads: ReviewThread[]; // existing GitHub review threads, shown under their lines
   threadDisplay: ThreadDisplay; // which of them are expanded (#40)
-  drafts: Draft[]; // this file's drafts, decorated on the head side
-  onSelectLines: (range: LineRange) => void; // head lines the user clicked or selected
-  revealLine?: number | undefined; // head line to scroll to ("Go to code")
-  revealKey?: number | undefined; // changes on every jump, so jumping to the same line again re-reveals
-  sessionId?: number | undefined; // enables "Explain selection" (#25)
-} & DraftSelection): JSX.Element {
+}): JSX.Element {
+  const { path } = props;
   const [editor, setEditor] = useState<monaco.editor.IStandaloneDiffEditor | null>(null);
   const language = languageFor(path);
   useDiffModels(editor);
   const threadZones = useThreadZones(editor, threads, threadDisplay);
-  const head = editor?.getModifiedEditor() ?? null;
-  useDraftLines(head, drafts, onSelectLines, currentDraftId, onSelectDraft);
-  useReveal(head, revealLine, revealKey);
-  useGeometry(head, onGeometry);
-  const explain = useExplainWidget(head, sessionId, path, onSelectLines, editor);
+  const explain = useHeadEditor(editor?.getModifiedEditor() ?? null, props, editor);
   return (
     <>
       <MonacoDiffEditor
@@ -120,32 +117,11 @@ export function DiffEditor({
 }
 
 // Read-only view of a file the PR didn't change (spec §8); lines can still be selected to comment.
-export function CodeEditor({
-  path,
-  content,
-  drafts,
-  onSelectLines,
-  revealLine,
-  revealKey,
-  currentDraftId,
-  onSelectDraft,
-  onGeometry,
-  sessionId,
-}: {
-  path: string;
-  content: string;
-  drafts: Draft[];
-  onSelectLines: (range: LineRange) => void;
-  revealLine?: number | undefined;
-  revealKey?: number | undefined;
-  sessionId?: number | undefined; // enables "Explain selection" (#25)
-} & DraftSelection): JSX.Element {
+export function CodeEditor({ content, ...props }: EditorProps & { content: string }): JSX.Element {
+  const { path } = props;
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const language = languageFor(path);
-  useDraftLines(editor, drafts, onSelectLines, currentDraftId, onSelectDraft);
-  useReveal(editor, revealLine, revealKey);
-  useGeometry(editor, onGeometry);
-  const explain = useExplainWidget(editor, sessionId, path, onSelectLines);
+  const explain = useHeadEditor(editor, props);
   return (
     <>
       <MonacoEditor
@@ -169,11 +145,18 @@ export function CodeEditor({
   );
 }
 
-// Selection sync (spec §9) and the full-screen view's margin.
-interface DraftSelection {
-  currentDraftId?: number | null; // highlighted more strongly than the other drafts
-  onSelectDraft?: (id: number) => void; // a click on a draft's lines
-  onGeometry?: (geometry: EditorGeometry | null) => void; // the head-side editor's, for aligning margin cards
+// What both editors do on the head side. Returns the Explain widget. The reveal comes before the
+// widget, whose Back to Explain then has the last word on the scroll (see explainWidget.tsx).
+function useHeadEditor(
+  editor: monaco.editor.ICodeEditor | null,
+  props: EditorProps,
+  diff?: monaco.editor.IDiffEditor | null, // when `editor` is a diff's head side
+): ReactNode {
+  const { path, drafts, onSelectLines, currentDraftId, onSelectDraft } = props;
+  useDraftLines(editor, drafts, onSelectLines, currentDraftId, onSelectDraft);
+  useReveal(editor, props.reveal);
+  useGeometry(editor, props.onGeometry);
+  return useExplainWidget(editor, props.sessionId, path, onSelectLines, diff);
 }
 
 // @monaco-editor/react disposes the diff's models before the diff editor on unmount, which Monaco
@@ -201,10 +184,10 @@ function useDiffModels(editor: monaco.editor.IStandaloneDiffEditor | null) {
 // Handed up in a layout effect, so the margin has it in the commit that shows the editor.
 function useGeometry(
   editor: monaco.editor.ICodeEditor | null,
-  onGeometry: DraftSelection['onGeometry'],
+  onGeometry: EditorProps['onGeometry'],
 ) {
   useLayoutEffect(() => {
-    if (!editor || !onGeometry) return;
+    if (!editor) return;
     onGeometry(monacoGeometry(editor));
     return () => onGeometry(null);
   }, [editor, onGeometry]);
@@ -228,14 +211,11 @@ function monacoGeometry(editor: monaco.editor.ICodeEditor): EditorGeometry {
   };
 }
 
-function useReveal(
-  editor: monaco.editor.ICodeEditor | null,
-  line: number | undefined,
-  key: number | undefined,
-) {
+// Every jump makes a new `reveal`, so jumping to the same line again scrolls there again.
+function useReveal(editor: monaco.editor.ICodeEditor | null, reveal: Reveal | null) {
   useEffect(() => {
-    if (!editor || line === undefined) return;
-    editor.revealLineInCenter(line);
-    editor.setPosition({ lineNumber: line, column: 1 });
-  }, [editor, line, key]);
+    if (!editor || !reveal) return;
+    editor.revealLineInCenter(reveal.line);
+    editor.setPosition({ lineNumber: reveal.line, column: 1 });
+  }, [editor, reveal]);
 }

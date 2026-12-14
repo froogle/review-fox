@@ -16,8 +16,9 @@ import { ExplainPanel } from './ExplainPanel';
 
 const { BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference;
 
-// Head lines of a selection, as for comments: a drag ending at column 1 doesn't include that line.
-const linesOf = (s: monaco.Selection): LineRange => ({
+// Head lines of a selection, to explain or comment on: a drag ending at column 1 doesn't include
+// that line.
+export const linesOf = (s: monaco.Selection): LineRange => ({
   line: s.startLineNumber,
   endLine:
     s.endColumn === 1 && s.endLineNumber > s.startLineNumber
@@ -36,7 +37,7 @@ const scrollTo = (editor: monaco.editor.ICodeEditor, { line, offset }: ScrollSpo
 
 export function useExplainWidget(
   editor: monaco.editor.ICodeEditor | null,
-  sessionId: number | undefined,
+  sessionId: number,
   path: string,
   onComment: (range: LineRange) => void, // the editor's onSelectLines: shows the comment form
   diff?: monaco.editor.IDiffEditor | null, // when `editor` is a diff's head side
@@ -80,7 +81,7 @@ export function useExplainWidget(
   }, [editor]);
 
   useEffect(() => {
-    if (!editor || sessionId === undefined) return;
+    if (!editor) return;
     const subs = [
       editor.onDidChangeCursorSelection((e) => {
         const s = e.selection;
@@ -102,15 +103,15 @@ export function useExplainWidget(
     return () => {
       for (const s of subs) s.dispose();
     };
-  }, [editor, sessionId]);
+  }, [editor]);
 
   // Back to Explain (#68). Effect order matters here: this runs after the [path] reset above (a
-  // remount's reset would otherwise close the reopened popover), and DiffEditor / CodeEditor call
-  // useReveal before this hook, so on a remount the restored scroll wins over a reveal.
+  // remount's reset would otherwise close the reopened popover), and useHeadEditor (DiffEditor.tsx)
+  // calls useReveal before this hook, so on a remount the restored scroll wins over a reveal.
   // @monaco-editor/react sets the model before onMount, so a non-null editor already has it.
   const { reopen, reopened } = focus;
   useEffect(() => {
-    if (!editor || sessionId === undefined || reopen?.path !== path) return;
+    if (!editor || reopen?.path !== path) return;
     const { selection: sel, scroll } = reopen;
     editor.setSelection(sel);
     scrollTo(editor, scroll);
@@ -128,7 +129,7 @@ export function useExplainWidget(
       selection: sel,
     });
     reopened();
-  }, [editor, diff, sessionId, path, reopen, reopened]);
+  }, [editor, diff, path, reopen, reopened]);
 
   const showButton = selection !== null && !(open && sameRange(open.range, selection.range));
   useContentWidget(
@@ -156,7 +157,7 @@ export function useExplainWidget(
       popoverNode.querySelector<HTMLElement>('[role=dialog]')?.focus({ preventScroll: true });
   }, [open, popoverNode]);
 
-  if (!editor || sessionId === undefined) return null;
+  if (!editor) return null;
   return (
     <>
       {createPortal(

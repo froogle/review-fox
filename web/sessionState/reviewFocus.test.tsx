@@ -92,6 +92,15 @@ describe('review focus', () => {
     expect(focus().code).toEqual({ ...node, active: 'auth.js' });
   });
 
+  it('every jump is a new reveal, so the editor scrolls to the same line again', () => {
+    const { focus } = setup();
+    act(() => focus().jumpTo('auth.js', 2));
+    const first = focus().reveal;
+    act(() => focus().jumpTo('auth.js', 2));
+    expect(focus().reveal).toEqual(first);
+    expect(focus().reveal).not.toBe(first);
+  });
+
   it('follow (Explain’s references) jumps: the same code and line as jumpTo, for each rule', () => {
     const viaJump = setup();
     const viaFollow = setup();

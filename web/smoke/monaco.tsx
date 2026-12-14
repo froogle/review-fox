@@ -8,7 +8,7 @@ import '../styles/themes.css';
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { CodeEditor, DiffEditor } from '../code/DiffEditor';
+import { CodeEditor, DiffEditor, type EditorProps } from '../code/DiffEditor';
 import { useThreadDisplay } from '../code/threadDisplay';
 import { ReviewFocusProvider } from '../sessionState/reviewFocus';
 import { aReviewFocus } from '../testing/builders';
@@ -20,7 +20,16 @@ const modified =
   '# Says hello\nclass Greeter\n  def greet(name, loud: false)\n    msg = "Hello, #{name}"\n    puts loud ? msg.upcase : msg\n  end\nend\n';
 const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n`;
 const noop = () => {
-  // the harness ignores selections
+  // the harness ignores what the editors report
+};
+const head: Omit<EditorProps, 'path'> = {
+  drafts: [],
+  onSelectLines: noop,
+  reveal: null,
+  currentDraftId: null,
+  onSelectDraft: noop,
+  onGeometry: noop,
+  sessionId: 1,
 };
 
 const original2 = `export const a = 1;\n`;
@@ -52,8 +61,7 @@ function Harness() {
             modified={modified}
             threads={[]}
             threadDisplay={display}
-            drafts={[]}
-            onSelectLines={noop}
+            {...head}
           />
         ) : (
           <DiffEditor
@@ -63,22 +71,15 @@ function Harness() {
             modified={modified2}
             threads={[]}
             threadDisplay={display}
-            drafts={[]}
-            onSelectLines={noop}
+            {...head}
           />
         )}
       </div>
       <div data-smoke="code">
         {first ? (
-          <CodeEditor key="add" path="src/add.ts" content={code} drafts={[]} onSelectLines={noop} />
+          <CodeEditor key="add" path="src/add.ts" content={code} {...head} />
         ) : (
-          <CodeEditor
-            key="notes"
-            path="NOTES.md"
-            content={code2}
-            drafts={[]}
-            onSelectLines={noop}
-          />
+          <CodeEditor key="notes" path="NOTES.md" content={code2} {...head} />
         )}
       </div>
     </div>

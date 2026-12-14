@@ -1,15 +1,16 @@
-import { type ComponentProps, type JSX, lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import { type JSX, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { type FileDiff, getJson, type HeadFile, type LineRange, type ReviewThread } from '../api';
 import { CommentForm } from '../drafts/Drafts';
-import { ReviewThreadView } from '../drafts/ReviewThreadView';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { type CodeTab, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
+import type { EditorProps } from './DiffEditor';
+import { DisplayedThread } from './DisplayedThread';
 import { DraftMargin, type EditorGeometry } from './DraftMargin';
-import { isExpanded, type ThreadDisplay, visibleThreads } from './threadDisplay';
+import { type ThreadDisplay, visibleThreads } from './threadDisplay';
 
 // Monaco is large: load it only once a file is opened.
 const DiffEditor = lazy(() => import('./DiffEditor').then((m) => ({ default: m.DiffEditor })));
@@ -89,15 +90,13 @@ export function CodeFileView({
 
   if (diff?.binary || (text && 'binary' in text && text.binary))
     return <p className="code-pane-message">Binary file not shown.</p>;
-  const reveal = focus.reveal?.file === path ? focus.reveal : null;
-  const editor = {
+  const editor: EditorProps = {
     path,
     drafts: fileDrafts,
     onSelectLines: setRange,
-    revealLine: reveal?.line,
-    revealKey: reveal?.n,
+    reveal: focus.reveal?.file === path ? focus.reveal : null,
     currentDraftId: focus.current,
-    onSelectDraft: (id: number) => focus.select({ draftId: id }),
+    onSelectDraft: (id) => focus.select({ draftId: id }),
     onGeometry: setGeometry,
     sessionId,
   };
@@ -159,7 +158,7 @@ function FileEditor({
 }: {
   text: FileText | { error: string } | null;
   diff: CodeTab['diff'];
-  editor: Omit<ComponentProps<typeof CodeEditor>, 'content'>;
+  editor: EditorProps;
   threads: ReviewThread[]; // shown inline, under their lines
   display: ThreadDisplay;
 }) {
@@ -227,12 +226,7 @@ function OutdatedThreads({
           <small>
             {t.side === 'LEFT' ? 'base' : 'head'} line {t.line}
           </small>
-          <ReviewThreadView
-            thread={t}
-            expanded={isExpanded(display.state, t.id)}
-            onToggle={() => display.toggle(t.id)}
-            onHide={() => display.hide(t.id)}
-          />
+          <DisplayedThread thread={t} display={display} />
         </div>
       ))}
     </section>
