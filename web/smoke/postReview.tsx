@@ -6,6 +6,7 @@ import '../styles/themes.css';
 import { createRoot } from 'react-dom/client';
 
 import { PostReview } from '../posting/PostReview';
+import { SessionProviders } from '../testing/sessionProviders';
 
 const scale = new URLSearchParams(location.search).get('scale') ?? '1';
 document.documentElement.style.setProperty('--font-scale', scale);
@@ -13,10 +14,12 @@ document.documentElement.style.setProperty('--font-scale', scale);
 const root = document.querySelector('#root');
 if (!root) throw new Error('the harness page has no #root element');
 createRoot(root).render(
-  <PostReview
-    sessionId={1}
-    onPosted={() => {
-      // the harness never posts a review successfully
-    }}
-  />,
+  <SessionProviders>
+    <PostReview
+      sessionId={1}
+      onPosted={() => {
+        // the harness never posts a review successfully
+      }}
+    />
+  </SessionProviders>,
 );

@@ -4,11 +4,14 @@ import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { SessionProviders } from '../testing/sessionProviders';
 import { AgentSidebar } from './AgentSidebar';
 
 const run = aRun({ status: 'queued' });
 const renderSidebar = () =>
-  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />, {
+    wrapper: SessionProviders,
+  });
 
 let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 

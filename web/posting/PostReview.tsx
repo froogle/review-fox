@@ -26,7 +26,7 @@ export function PostReview({
 }): JSX.Element {
   const [polishMine, setPolishMine] = useState(false);
   const [open, setOpen] = useState(false);
-  const agentsRunning = useAgentsRunning(sessionId);
+  const agentsRunning = useAgentsRunning();
   const [last, setLast] = useState<PostedReview | null>(null);
   useEffect(() => {
     void (async () => {

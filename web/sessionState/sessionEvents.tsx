@@ -11,8 +11,7 @@ import {
 import { type AgentRun, parseApiJson, type SessionEvent, type StoredEntry } from '../api';
 
 // The session's SSE stream (/api/sessions/:id/events): `runs` snapshot, then `run` and
-// `transcript` events. SessionView opens it once and shares it through context; a component
-// rendered on its own (tests) opens its own.
+// `transcript` events. SessionView opens it once and shares it through context.
 export interface SessionEvents {
   runs: AgentRun[] | null; // latest run per agent; null until the snapshot arrives
   live: Record<number, StoredEntry[]>; // live transcript entries per run id
@@ -31,10 +30,10 @@ export function SessionEventsProvider({
   return <Shared.Provider value={useStream(sessionId)}>{children}</Shared.Provider>;
 }
 
-export function useSessionEvents(sessionId: number): SessionEvents {
+export function useSessionEvents(): SessionEvents {
   const shared = useContext(Shared);
-  const own = useStream(shared ? null : sessionId);
-  return shared ?? own;
+  if (!shared) throw new Error('useSessionEvents needs a SessionEventsProvider');
+  return shared;
 }
 
 // A run that has not ended: queued or working.
@@ -43,12 +42,12 @@ export const isActive = (run: AgentRun): boolean =>
 
 // Live from the stream: true while any agent's latest run is queued or working; false until the
 // snapshot arrives. Post review and the Follow-ups tab's threads (#2) wait for it.
-export function useAgentsRunning(sessionId: number): boolean {
-  const { runs } = useSessionEvents(sessionId);
+export function useAgentsRunning(): boolean {
+  const { runs } = useSessionEvents();
   return (runs ?? []).some(isActive);
 }
 
-function useStream(sessionId: number | null): SessionEvents {
+function useStream(sessionId: number): SessionEvents {
   const [runs, setRuns] = useState<AgentRun[] | null>(null);
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});
   const listeners = useRef(new Set<(run: AgentRun) => void>());
@@ -60,7 +59,6 @@ function useStream(sessionId: number | null): SessionEvents {
   });
 
   useEffect(() => {
-    if (sessionId === null) return;
     const es = new EventSource(`/api/sessions/${sessionId}/events`);
     es.addEventListener('runs', (e: MessageEvent<string>) =>
       setRuns(parseApiJson<AgentRun[]>(e.data)),

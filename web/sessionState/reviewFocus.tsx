@@ -258,5 +258,9 @@ export function useReviewFocusState(
 
 const Focus = createContext<ReviewFocus | null>(null);
 export const ReviewFocusProvider = Focus.Provider;
-// Null outside a session (a component rendered on its own): no code to jump to.
-export const useReviewFocus = (): ReviewFocus | null => useContext(Focus);
+
+export function useReviewFocus(): ReviewFocus {
+  const focus = useContext(Focus);
+  if (!focus) throw new Error('useReviewFocus needs a ReviewFocusProvider');
+  return focus;
+}

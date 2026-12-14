@@ -3,9 +3,10 @@ import type * as XyFlow from '@xyflow/react';
 import { afterEach, beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AgentRun, Diagram, DiagramGroup, Draft, Finding } from '../api';
-import { type ReviewFocus, ReviewFocusProvider } from '../sessionState/reviewFocus';
-import { aDraft, aRun } from '../testing/builders';
+import { ReviewFocusProvider } from '../sessionState/reviewFocus';
+import { aDraft, aReviewFocus, aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { SessionProviders } from '../testing/sessionProviders';
 import { SystemDiagram } from './SystemDiagram';
 
 // The real React Flow, recording each `nodes` it is given.
@@ -39,34 +40,6 @@ const edgeEl = (name: string): Element => {
   if (!found) throw new Error(`no edge ${name}`);
   return found;
 };
-
-// What a review focus provides; the diagram only uses canJump and jumpTo.
-const reviewFocus = (over: Partial<ReviewFocus>): ReviewFocus => ({
-  current: null,
-  code: null,
-  reveal: null,
-  full: false,
-  canJump: () => false,
-  select: () => {},
-  jumpTo: () => {},
-  origin: null,
-  follow: () => {},
-  explainJump: () => ({ canJump: () => false, jumpTo: () => {} }),
-  reopen: null,
-  back: () => {},
-  reopened: () => {},
-  dismissBack: () => {},
-  explainStarted: () => {},
-  openInCodeView: () => {},
-  isShowing: () => false,
-  close: () => {},
-  next: () => {},
-  prev: () => {},
-  decide: async () => {},
-  open: () => {},
-  toggleFull: () => {},
-  ...over,
-});
 
 // A Cartographer run, drawing the map unless told otherwise.
 const run = (over: Partial<AgentRun>): AgentRun =>
@@ -134,13 +107,13 @@ const events = () => FakeEventSource.at(0);
 
 describe('SystemDiagram', () => {
   it('waits for the session events before saying anything about the diagram', () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     expect(events().url).toBe('/api/sessions/1/events');
     expect(screen.getByRole('status').textContent).toMatch(/Loading the system diagram/);
   });
 
   it('says how to get a diagram when the Cartographer has not run', () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [security]);
     expect(screen.getByText('No system diagram yet')).toBeTruthy();
     expect(screen.getByText(/Start review/)).toBeTruthy();
@@ -151,7 +124,7 @@ describe('SystemDiagram', () => {
       now: new Date('2026-11-28T12:01:05.000Z'),
       toFake: ['Date', 'setInterval', 'clearInterval'],
     });
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [security, run({ status: 'working' })]);
     const progress = screen.getByRole('status');
     expect(progress.textContent).toMatch(/Mapping the change/);
@@ -164,7 +137,7 @@ describe('SystemDiagram', () => {
   });
 
   it('says when it is building the base architecture map first', () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [run({ status: 'working', step: 'base-map' })]);
     expect(screen.getByRole('status').textContent).toMatch(/Building the base architecture map/);
     events().emit('run', run({ status: 'working', step: 'slice' }));
@@ -172,7 +145,7 @@ describe('SystemDiagram', () => {
   });
 
   it('offers Regenerate map once the Cartographer has finished, not while it runs', async () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [run({ status: 'working' })]);
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /Regenerate map/ }).disabled).toBe(
       true,
@@ -184,7 +157,7 @@ describe('SystemDiagram', () => {
   });
 
   it('renders the stored diagram once the Cartographer is done, with changed nodes marked', async () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [security, run({ status: 'working' })]);
     events().emit('run', run({ status: 'done', verdict: 'clean' }));
 
@@ -199,13 +172,13 @@ describe('SystemDiagram', () => {
   });
 
   it('shows the diagram straight away on resume (Cartographer already done)', async () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
     expect(await screen.findByText('Fastify routes', {}, { timeout: 5000 })).toBeTruthy();
   });
 
   it('shows which step failed when the Cartographer errors', () => {
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [
       run({ status: 'error', error: 'Malformed output: edge a -> b refers to a missing node' }),
     ]);
@@ -217,7 +190,7 @@ describe('SystemDiagram', () => {
 
   it('says so when the stored diagram cannot be loaded', async () => {
     fetchMock.mockImplementation(async () => new Response('boom', { status: 500 }));
-    render(<SystemDiagram sessionId={1} />);
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
     expect((await screen.findByRole('alert')).textContent).toMatch(/Could not load the diagram/);
   });
@@ -267,7 +240,7 @@ describe('SystemDiagram', () => {
       });
 
     it("marks a node with its worst severity and a count per severity, keeping 'changed' visible", async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [cartographer, reviewed]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
 
@@ -284,11 +257,12 @@ describe('SystemDiagram', () => {
 
     it('lists the findings from the badges and jumps to their code', async () => {
       const jumpTo = vi.fn();
-      const jump = reviewFocus({ canJump: (f: string) => f === 'server/app.ts', jumpTo });
+      const jump = aReviewFocus({ canJump: (f: string) => f === 'server/app.ts', jumpTo });
       render(
         <ReviewFocusProvider value={jump}>
           <SystemDiagram sessionId={1} />
         </ReviewFocusProvider>,
+        { wrapper: SessionProviders },
       );
       events().emit('runs', [cartographer, reviewed]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
@@ -310,11 +284,11 @@ describe('SystemDiagram', () => {
     it('keeps its nodes when the page around it re-renders, even with a new review focus', async () => {
       const drafts: Draft[] = [];
       const ui = () => (
-        <ReviewFocusProvider value={reviewFocus({ canJump: () => true, jumpTo: vi.fn() })}>
+        <ReviewFocusProvider value={aReviewFocus({ canJump: () => true, jumpTo: vi.fn() })}>
           <SystemDiagram sessionId={1} drafts={drafts} />
         </ReviewFocusProvider>
       );
-      const { rerender } = render(ui());
+      const { rerender } = render(ui(), { wrapper: SessionProviders });
       events().emit('runs', [cartographer, reviewed]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       const before = flowNodes.length;
@@ -332,7 +306,7 @@ describe('SystemDiagram', () => {
           finding(24, 'blocker', 'web/NewCommitsBanner.tsx', 'XSS in banner'),
         ],
       };
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [cartographer, both]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       const badges = (label: string) =>
@@ -359,7 +333,7 @@ describe('SystemDiagram', () => {
     });
 
     it('leaves Esc to a modal that is open, keeping its findings list (#15)', async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [cartographer, reviewed]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       fireEvent.click(within(node('Fastify routes')).getByRole('button', { name: /findings?:/ }));
@@ -375,7 +349,9 @@ describe('SystemDiagram', () => {
     });
 
     it('updates live as reviewers finish and drafts are discarded', async () => {
-      const { rerender } = render(<SystemDiagram sessionId={1} drafts={[]} />);
+      const { rerender } = render(<SystemDiagram sessionId={1} drafts={[]} />, {
+        wrapper: SessionProviders,
+      });
       events().emit('runs', [
         cartographer,
         { ...reviewed, status: 'working', verdict: null, findings: [] },
@@ -391,7 +367,7 @@ describe('SystemDiagram', () => {
     });
 
     it('shows a legend for the severity colours', async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [cartographer, reviewed]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       const legend = screen.getByRole('list', { name: 'Legend' });
@@ -465,7 +441,7 @@ describe('SystemDiagram', () => {
 
     it('draws the layers as labelled lanes, left to right, and groups as labelled boxes', async () => {
       serve(layered);
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       expect(laneLabels()).toEqual(['Views', 'Controllers', 'Services']);
@@ -477,7 +453,7 @@ describe('SystemDiagram', () => {
     });
 
     it('lays out a map stored before lanes existed in lanes by kind', async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       expect(laneLabels()).toEqual(['UI', 'Controllers', 'External']);
@@ -488,7 +464,7 @@ describe('SystemDiagram', () => {
 
     it('shows Reset layout disabled, saying what it does, before any box was moved (#65)', async () => {
       serve(layered);
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       expect(resetLayout()).toHaveProperty('disabled', true);
@@ -497,7 +473,7 @@ describe('SystemDiagram', () => {
 
     it('enables Reset layout once nodes were moved, and pressing it clears the saved layout', async () => {
       serve(layered, { positions: { 'fdn-calc': { x: 900, y: 300 } }, layers: {}, groups: {} });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       expect(resetLayout()).toHaveProperty('disabled', false);
@@ -516,7 +492,7 @@ describe('SystemDiagram', () => {
 
     it('offers no Reset layout without a map: none drawn yet, or nothing to map (#65)', async () => {
       serve({ nodes: [], edges: [] });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'working' })]);
       expect(screen.queryByRole('button', { name: /Reset layout/ })).toBeNull();
       events().emit('run', run({ status: 'done', verdict: 'clean' }));
@@ -526,7 +502,7 @@ describe('SystemDiagram', () => {
 
     it('offers no Reset layout while the Cartographer re-runs and no map is drawn (#65)', async () => {
       serve(layered);
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       events().emit('run', run({ status: 'working' }));
@@ -536,7 +512,7 @@ describe('SystemDiagram', () => {
 
     it('keeps Reset layout disabled, saying what it forgets, while a reset runs (#65)', async () => {
       serve(layered, { positions: { 'fdn-calc': { x: 900, y: 300 } }, layers: {}, groups: {} });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       fetchMock.mockImplementation(() => new Promise<Response>(() => {}));
@@ -550,7 +526,7 @@ describe('SystemDiagram', () => {
 
     it('says so when the layout cannot be reset', async () => {
       serve(layered, { positions: { 'fdn-calc': { x: 900, y: 300 } }, layers: {}, groups: {} });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
       fetchMock.mockImplementation(async () =>
@@ -589,7 +565,7 @@ describe('SystemDiagram', () => {
 
     it('offers one-click Regenerate on a map that predates layers and groups', async () => {
       serve({ stale: true });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       const banner = await screen.findByText(
         /This map predates layers and groups/,
@@ -621,20 +597,20 @@ describe('SystemDiagram', () => {
           nodes: graph.nodes.map((n) => ({ ...n, layer: 'all' })),
         },
       });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText(/drawn by an older Cartographer/, {}, { timeout: 5000 });
       cleanup();
       FakeEventSource.instances = [];
       serve({ stale: false });
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       expect(screen.queryByText(/This map predates|older Cartographer/)).toBeNull();
     });
 
     it('hovering a node highlights it and its neighbours and dims the rest; the open node stays focused', async () => {
-      const { rerender } = render(<SystemDiagram sessionId={1} />);
+      const { rerender } = render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       expect(dimmed()).toEqual([]);
@@ -652,7 +628,7 @@ describe('SystemDiagram', () => {
     });
 
     it('hovering or clicking a link shows its label, why and the files at both ends', async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
 
@@ -692,7 +668,7 @@ describe('SystemDiagram', () => {
         body: '',
         suggestedFix: null,
       };
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [
         run({ status: 'done', verdict: 'clean' }),
         run({
@@ -720,7 +696,7 @@ describe('SystemDiagram', () => {
     });
 
     it('the legend explains arrows and focus', async () => {
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
       expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(
@@ -799,7 +775,7 @@ describe('SystemDiagram', () => {
             })
           : new Response('not found', { status: 404 }),
       );
-      render(<SystemDiagram sessionId={1} />);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
     };
@@ -854,7 +830,7 @@ describe('SystemDiagram', () => {
             })
           : new Response('not found', { status: 404 }),
       );
-      render(<SystemDiagram sessionId={1} openNodeId="table" />);
+      render(<SystemDiagram sessionId={1} openNodeId="table" />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('Parcels table', {}, { timeout: 5000 });
       fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));

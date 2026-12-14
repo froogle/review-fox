@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Draft } from '../api';
 import { aChangedFile, aDraft } from '../testing/builders';
-import { type ReviewFocus, useReviewFocusState } from './reviewFocus';
+import { type ReviewFocus, useReviewFocus, useReviewFocusState } from './reviewFocus';
 
 const draft = (over: Partial<Draft>): Draft =>
   aDraft({ findingId: 1, severity: 'blocker', file: 'auth.js', line: 2, endLine: 2, ...over });
@@ -43,6 +43,14 @@ const nodeView = {
 };
 
 describe('review focus', () => {
+  it('needs its provider', () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {}); // React logs the error too
+    expect(() => renderHook(() => useReviewFocus())).toThrow(
+      'useReviewFocus needs a ReviewFocusProvider',
+    );
+    vi.restoreAllMocks();
+  });
+
   it('select makes a draft current, by draft or by finding, and leaves the code closed', () => {
     const { focus } = setup();
     act(() => focus().select({ draftId: 3 }));

@@ -89,7 +89,6 @@ export function Location({
   const label = where(file, range);
   const words = useSessionWords();
   const jump = useReviewFocus();
-  if (!jump) return <span className="location">{label}</span>;
   const can = jump.canJump(file);
   const open = jump.isShowing(file, range.line, draftRef);
   let title = `Not one of ${words.changedFiles}`;
@@ -116,7 +115,7 @@ export function Location({
 }
 
 // Icon button beside the file:line chip: opens the full-screen code view at the line, with the
-// draft selected in its margin. Not shown where there's no code view to open.
+// draft selected in its margin.
 export function OpenInCodeView({
   file,
   line,
@@ -125,9 +124,8 @@ export function OpenInCodeView({
   file: string;
   line: number;
   draftRef: DraftRef;
-}): ReactNode {
+}): JSX.Element {
   const jump = useReviewFocus();
-  if (!jump) return null;
   return (
     <button
       type="button"
@@ -146,7 +144,7 @@ export function OpenInCodeView({
 
 // A Markdown body that collapses behind "Show more" when long.
 export function ReviewBody({ text }: { text: string }): ReactNode {
-  const jump = useReviewFocus() ?? undefined;
+  const jump = useReviewFocus();
   const long = text.length > 600 || text.split('\n').length > 12;
   const [open, setOpen] = useState(false);
   if (!text.trim()) return null;

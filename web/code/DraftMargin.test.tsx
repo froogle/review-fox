@@ -5,6 +5,7 @@ import type { Draft } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { aDraft } from '../testing/builders';
 import { FakeGeometry } from '../testing/fakeGeometry';
+import { SessionProviders } from '../testing/sessionProviders';
 import { DraftMargin } from './DraftMargin';
 
 const draft = (id: number, line: number, title: string): Draft =>
@@ -32,6 +33,7 @@ const api: DraftsApi = {
 const show = (geometry: FakeGeometry | null, ds = drafts) =>
   render(
     <DraftMargin geometry={geometry} drafts={ds} api={api} current={null} onSelect={() => {}} />,
+    { wrapper: SessionProviders },
   );
 const margin = () => screen.getByRole('list', { name: 'Drafts by line' });
 const offset = (title: string) => {

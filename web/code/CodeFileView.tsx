@@ -63,7 +63,6 @@ export function CodeFileView({
 }): JSX.Element {
   const { path, diff } = tab;
   const focus = useReviewFocus();
-  if (!focus) throw new Error('CodeFileView needs a review focus');
   const [text, setText] = useState<FileText | { error: string } | null>(null);
   const [range, setRange] = useState<LineRange | null>(null);
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);

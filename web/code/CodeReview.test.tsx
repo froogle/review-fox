@@ -31,10 +31,10 @@ vi.mock('./DiffEditor', async () => {
       // eslint-disable-next-line react-hooks/exhaustive-deps -- like the real editor, hands up its geometry once on mount
     }, []);
     const focus = useReviewFocus();
-    const reopen = focus?.reopen?.path === p.path ? focus.reopen.range : null;
+    const reopen = focus.reopen?.path === p.path ? focus.reopen.range : null;
     const follow = (file: string, line: number) =>
       focus
-        ?.explainJump(() => ({
+        .explainJump(() => ({
           path: p.path,
           range: { line: 10, endLine: 12 },
           selection: { startLineNumber: 10, startColumn: 1, endLineNumber: 12, endColumn: 4 },

@@ -3,7 +3,7 @@ import { type JSX, type ReactNode, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import type { Draft } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
-import { useReviewFocus } from '../sessionState/reviewFocus';
+import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
@@ -12,7 +12,7 @@ import { ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 // shows the title and location.
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
   const [editing, setEditing] = useState<string | null>(null);
-  const setState = useReviewFocus()?.decide ?? drafts.setState;
+  const { decide } = useReviewFocus();
   if (editing !== null) {
     return (
       <DraftEditor
@@ -53,14 +53,14 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
           <ActionButton
             className="btn-primary"
             action="accept"
-            onClick={() => setState(draft.id, 'accepted')}
+            onClick={() => decide(draft.id, 'accepted')}
           >
             Accept
           </ActionButton>
         )}
         <span className="review-card-secondary">
           <button onClick={() => setEditing(draft.body)}>Edit</button>
-          <SecondaryAction draft={draft} drafts={drafts} setState={setState} />
+          <SecondaryAction draft={draft} drafts={drafts} decide={decide} />
         </span>
       </div>
     </>
@@ -71,23 +71,23 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
 function SecondaryAction({
   draft,
   drafts,
-  setState,
+  decide,
 }: {
   draft: Draft;
   drafts: DraftsApi;
-  setState: DraftsApi['setState'];
+  decide: ReviewFocus['decide'];
 }) {
   if (draft.origin === 'user') {
     return <ActionButton onClick={() => drafts.remove(draft.id)}>Delete</ActionButton>;
   }
   if (draft.state === 'suggested') {
     return (
-      <ActionButton action="discard" onClick={() => setState(draft.id, 'discarded')}>
+      <ActionButton action="discard" onClick={() => decide(draft.id, 'discarded')}>
         Discard
       </ActionButton>
     );
   }
-  return <ActionButton onClick={() => setState(draft.id, 'suggested')}>Undo</ActionButton>;
+  return <ActionButton onClick={() => decide(draft.id, 'suggested')}>Undo</ActionButton>;
 }
 
 // Editing a draft's body: Save (while it isn't blank) or Cancel.

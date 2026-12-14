@@ -58,7 +58,7 @@ export function SystemDiagram({
   onMapChange?: () => void; // the map was loaded or changed (the chat list follows it)
   drafts?: Draft[];
 }): JSX.Element {
-  const { runs: latest } = useSessionEvents(sessionId);
+  const { runs: latest } = useSessionEvents();
   const words = useSessionWords();
   const runs = useMemo(() => latest ?? [], [latest]);
   // undefined = not connected yet; null = the Cartographer hasn't run in this session.

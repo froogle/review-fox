@@ -38,9 +38,8 @@ export function CodePane({
   drafts: DraftsApi;
   chat: ChatTurns; // the session's node chats, for the Chat tab
 }): JSX.Element {
-  // The pane is only shown in a session, with code open.
+  // The pane is only shown with code open.
   const focus = useReviewFocus();
-  if (!focus) throw new Error('CodePane needs a review focus');
   const view = focus.code;
   if (!view) throw new Error('CodePane needs open code');
   const full = focus.full;
@@ -177,7 +176,7 @@ function FileNav({ files, active }: { files: ChangedFile[]; active: string }) {
   const focus = useReviewFocus();
   const at = files.findIndex((f) => f.path === active);
   const openFile = (f: ChangedFile | undefined) => {
-    if (f) focus?.open(fileTarget(f));
+    if (f) focus.open(fileTarget(f));
   };
   const step = (by: number) => openFile(files[Math.max(0, Math.min(files.length - 1, at + by))]);
   return (

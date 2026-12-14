@@ -87,19 +87,17 @@ export function FindingBadges({
                   </span>
                 </span>
               </span>
-              {jump && (
-                <button
-                  type="button"
-                  className="btn-subtle"
-                  disabled={!jump.canJump(f.file)}
-                  onClick={() => {
-                    onJumped();
-                    jump.jumpTo(f.file, f.line, { findingId: f.id });
-                  }}
-                >
-                  Go to code
-                </button>
-              )}
+              <button
+                type="button"
+                className="btn-subtle"
+                disabled={!jump.canJump(f.file)}
+                onClick={() => {
+                  onJumped();
+                  jump.jumpTo(f.file, f.line, { findingId: f.id });
+                }}
+              >
+                Go to code
+              </button>
             </li>
           ))}
         </ul>

@@ -4,13 +4,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { SessionProviders } from '../testing/sessionProviders';
 import { AgentSidebar } from './AgentSidebar';
 
 // "Open in terminal" on agent cards when agents run in hc terminals (spec §6.8).
 
 const run = aRun();
 const renderSidebar = () =>
-  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />);
+  render(<AgentSidebar session={aSession()} drafts={aDraftsApi()} rebase={aRebase()} />, {
+    wrapper: SessionProviders,
+  });
 
 let terminals = true;
 let runnerStatus = 200;
