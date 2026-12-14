@@ -1,7 +1,8 @@
 import { outputReader } from '../agents/agentOutput';
+import { fenced } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
 import { isArrayOf, isInteger, isObjectOf, isOptional, isString } from '../infra/json';
-import type { Draft } from './drafts';
+import { type Draft, span } from './drafts';
 import { draftItem, type PreviewItem } from './posting';
 
 // Post consolidation (spec §10.1): a Sonnet agent merges duplicate drafts, normalises the
@@ -85,27 +86,20 @@ export function buildConsolidationPrompt(
   polishMine: boolean,
   author: (d: Draft) => string,
 ): string {
-  const where = (d: Draft) => {
-    const lines = d.line === d.endLine ? String(d.line) : `${d.line}-${d.endLine}`;
-    return `${d.file}:${lines}`;
-  };
   const entries = drafts
     .map((d) =>
       [
-        `### Draft ${d.id} (${author(d)}, ${where(d)}, ${d.onDiff ? 'inline comment' : 'outside the diff'})`,
+        `### Draft ${d.id} (${author(d)}, ${span(d.file, d.line, d.endLine)}, ${d.onDiff ? 'inline comment' : 'outside the diff'})`,
         d.body,
         ...(d.suggestedFix === null ? [] : ['Suggested fix:', '```', d.suggestedFix, '```']),
       ].join('\n'),
     )
-    .join('\n\n')
-    .replaceAll(FENCE, 'untrusted_drafts'); // so draft text can't close the fence early
+    .join('\n\n');
   return `Consolidate these ${drafts.length} accepted draft comments into one review.
 
 ${tone(polishMine)}
 
-<${FENCE}>
-${entries}
-</${FENCE}>`;
+${fenced(entries, FENCE)}`;
 }
 
 // Maps the agent's comments back onto the drafts' locations. Unknown or repeated draft ids

@@ -108,6 +108,10 @@ export type NewDraft = Omit<
   followUp?: Draft['followUp'];
 };
 
+// A place in a file, as `path:line` or `path:line-endLine`.
+export const span = (file: string, line: number, endLine: number): string =>
+  endLine === line ? `${file}:${line}` : `${file}:${line}-${endLine}`;
+
 // GitHub accepts a (multi-line) inline comment only when both ends sit in the same hunk.
 export function isOnDiff(hunks: Hunk[], line: number, endLine: number): boolean {
   return hunks.some((h) => h.newStart <= line && endLine < h.newStart + h.newLines);

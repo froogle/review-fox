@@ -1,3 +1,4 @@
+import { fenced } from '../agents/fence';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { runOnce } from '../agents/runOnce';
 import { listChangedFiles } from '../git/diff';
@@ -103,12 +104,10 @@ function expandPrompt(graph: Diagram, node: DiagramNode): string {
     },
     null,
     1,
-  ).replaceAll(MAP_FENCE, 'untrusted_map');
+  );
   return `Find the neighbours of the \`target\` node inside <${MAP_FENCE}> (its id, label and files), on the map below.
 
-<${MAP_FENCE}>
-${map}
-</${MAP_FENCE}>`;
+${fenced(map, MAP_FENCE)}`;
 }
 
 // `old` plus the items of `more` whose id isn't in it.

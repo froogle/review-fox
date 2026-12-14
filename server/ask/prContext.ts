@@ -4,9 +4,8 @@ import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 
 // What an agent is told about the PR it works on: the description and the diff of some paths.
-// It is written by the PR author, so prompts put it inside `fenced`.
+// It is written by the PR author, so prompts put it inside `fenced` (agents/fence.ts).
 
-export const FENCE = 'untrusted-pr-content';
 const MAX_DIFF_CHARS = 20_000;
 
 export interface PrContext {
@@ -41,11 +40,3 @@ export async function prContext(
   if (diff.length > MAX_DIFF_CHARS) diff = `${diff.slice(0, MAX_DIFF_CHARS)}\n... (diff truncated)`;
   return { description, diff };
 }
-
-// PR-author text between the fence tags, renamed inside (in any case) so it can't open or close
-// a fence.
-const FENCE_IN_TEXT = new RegExp(FENCE, 'gi');
-export const fenced = (untrusted: string): string =>
-  `<${FENCE}>
-${untrusted.replaceAll(FENCE_IN_TEXT, 'untrusted_pr_content')}
-</${FENCE}>`;

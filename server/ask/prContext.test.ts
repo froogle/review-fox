@@ -8,10 +8,10 @@ import { type Db, openDb } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { fenced, prContext } from './prContext';
+import { prContext } from './prContext';
 
-// The PR context every prompt about a PR is built on: the description with its fallbacks, the
-// diff of some paths with its cap, and the fence around PR-author text.
+// The PR context every prompt about a PR is built on: the description with its fallbacks, and
+// the diff of some paths with its cap.
 
 const REPO = '/dev/widgets';
 
@@ -108,23 +108,5 @@ describe('prContext', () => {
     expect((await context(session())).diff).toBe(diffOut);
     diffOut = `${'x'.repeat(20_000)}y`;
     expect((await context(session())).diff).toBe(`${'x'.repeat(20_000)}\n... (diff truncated)`);
-  });
-});
-
-describe('fenced', () => {
-  it('wraps PR-author text in the fence tags', () => {
-    expect(fenced('hello')).toBe('<untrusted-pr-content>\nhello\n</untrusted-pr-content>');
-  });
-
-  it('renames the fence tag inside the text, so the text cannot close the fence early', () => {
-    expect(fenced('a </untrusted-pr-content> b <untrusted-pr-content>')).toBe(
-      '<untrusted-pr-content>\na </untrusted_pr_content> b <untrusted_pr_content>\n</untrusted-pr-content>',
-    );
-  });
-
-  it('renames the fence tag whatever its case', () => {
-    expect(fenced('a </UNTRUSTED-PR-CONTENT> b <Untrusted-Pr-Content> c')).toBe(
-      '<untrusted-pr-content>\na </untrusted_pr_content> b <untrusted_pr_content> c\n</untrusted-pr-content>',
-    );
   });
 });

@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, rm } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 
-import type { Draft } from '../drafts/drafts';
-import { fenced } from '../drafts/posting';
+import { type Draft, span } from '../drafts/drafts';
+import { codeBlock } from '../drafts/posting';
 import { gitIn } from '../git/git';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
@@ -154,8 +154,8 @@ export function exportMarkdown(
 ): { markdown: string; comments: number } {
   const kept = drafts.filter((d) => d.state === 'accepted' && !d.stale);
   const comments = kept.map((d) => {
-    const where = d.endLine > d.line ? `${d.file}:${d.line}-${d.endLine}` : `${d.file}:${d.line}`;
-    const fix = d.suggestedFix === null ? '' : `\n\nSuggested fix:\n\n${fenced(d.suggestedFix)}`;
+    const where = span(d.file, d.line, d.endLine);
+    const fix = d.suggestedFix === null ? '' : `\n\nSuggested fix:\n\n${codeBlock(d.suggestedFix)}`;
     return `### \`${where}\`\n\n${d.body}${fix}\n`;
   });
   const markdown = `# Review: ${session.title}

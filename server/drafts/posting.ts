@@ -3,7 +3,14 @@ import { type GitHub, knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
-import { describeThread, type Draft, type FollowUpThread, listDrafts, markPosted } from './drafts';
+import {
+  describeThread,
+  type Draft,
+  type FollowUpThread,
+  listDrafts,
+  markPosted,
+  span,
+} from './drafts';
 
 // Posting the review (spec §10.2–10.3): a preview built from the accepted drafts, which
 // the user edits, then exactly one GitHub review.
@@ -59,10 +66,7 @@ export interface PreviewContext {
   readFile: (path: string) => Promise<string | null>;
 }
 
-const range = (line: number, endLine: number) =>
-  endLine === line ? String(line) : `${line}-${endLine}`;
-
-export function fenced(code: string, info = ''): string {
+export function codeBlock(code: string, info = ''): string {
   const longest = Math.max(2, ...(code.match(/`+/g) ?? []).map((m) => m.length));
   const fence = '`'.repeat(longest + 1);
   return `${fence}${info}\n${code}\n${fence}`;
@@ -112,17 +116,17 @@ export async function renderPreview(
       path: d.file,
       line: d.line,
       endLine: d.endLine,
-      body: d.suggestion === null ? d.body : `${d.body}\n\n${fenced(d.suggestion, 'suggestion')}`,
+      body:
+        d.suggestion === null ? d.body : `${d.body}\n\n${codeBlock(d.suggestion, 'suggestion')}`,
       draftIds: d.draftIds,
     }));
 
   const offDiff: string[] = [];
   for (const d of items) {
     if (d.onDiff) continue;
-    const where = range(d.line, d.endLine);
     const anchor = d.endLine === d.line ? `L${d.line}` : `L${d.line}-L${d.endLine}`;
     const entry = [
-      `[\`${d.file}:${where}\`](https://github.com/${ctx.slug}/blob/${ctx.headSha}/${d.file}#${anchor})`,
+      `[\`${span(d.file, d.line, d.endLine)}\`](https://github.com/${ctx.slug}/blob/${ctx.headSha}/${d.file}#${anchor})`,
     ];
     const content = await ctx.readFile(d.file);
     if (content !== null) {
@@ -130,10 +134,10 @@ export async function renderPreview(
         .split('\n')
         .slice(d.line - 1, d.endLine)
         .join('\n');
-      if (excerpt) entry.push(fenced(excerpt));
+      if (excerpt) entry.push(codeBlock(excerpt));
     }
     entry.push(d.body);
-    if (d.suggestion !== null) entry.push('', 'Suggested fix:', fenced(d.suggestion));
+    if (d.suggestion !== null) entry.push('', 'Suggested fix:', codeBlock(d.suggestion));
     offDiff.push(entry.join('\n'));
   }
   const offDiffSection =
