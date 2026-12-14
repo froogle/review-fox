@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -945,63 +945,64 @@ describe('switching the open node (#49)', () => {
   });
 });
 
+// Two layers; a group of two components inside a top-level group, and a group of controllers.
+const grouped: Diagram = {
+  version: 3,
+  layers: [
+    { id: 'views', label: 'Views' },
+    { id: 'controllers', label: 'Controllers' },
+  ],
+  groups: [
+    { id: 'ui', label: 'Parcels UI', layer: 'views' },
+    { id: 'page', label: 'Parcels page', layer: 'views', parent: 'ui' },
+    { id: 'ctrls', label: 'Parcel controllers', layer: 'controllers' },
+  ],
+  nodes: [
+    {
+      id: 'show',
+      label: 'Parcel show',
+      kind: 'ui',
+      layer: 'views',
+      group: 'page',
+      files: ['src/app.ts'],
+      changed: true,
+    },
+    {
+      id: 'table',
+      label: 'Parcels table',
+      kind: 'ui',
+      layer: 'views',
+      group: 'page',
+      files: ['src/table.ts'],
+      changed: false,
+    },
+    {
+      id: 'c1',
+      label: 'ParcelController',
+      kind: 'controller',
+      layer: 'controllers',
+      group: 'ctrls',
+      files: ['src/routes.ts'],
+      changed: true,
+    },
+    {
+      id: 'c2',
+      label: 'BulkController',
+      kind: 'controller',
+      layer: 'controllers',
+      group: 'ctrls',
+      files: ['src/bulk.ts'],
+      changed: false,
+    },
+  ],
+  edges: [
+    { from: 'show', to: 'table' },
+    { from: 'c1', to: 'show' },
+    { from: 'c2', to: 'show' },
+  ],
+};
+
 describe('Expand all / Collapse all re-frame the map (#64)', () => {
-  // Two layers; a group of two components inside a top-level group, and a group of controllers.
-  const grouped: Diagram = {
-    version: 3,
-    layers: [
-      { id: 'views', label: 'Views' },
-      { id: 'controllers', label: 'Controllers' },
-    ],
-    groups: [
-      { id: 'ui', label: 'Parcels UI', layer: 'views' },
-      { id: 'page', label: 'Parcels page', layer: 'views', parent: 'ui' },
-      { id: 'ctrls', label: 'Parcel controllers', layer: 'controllers' },
-    ],
-    nodes: [
-      {
-        id: 'show',
-        label: 'Parcel show',
-        kind: 'ui',
-        layer: 'views',
-        group: 'page',
-        files: ['src/app.ts'],
-        changed: true,
-      },
-      {
-        id: 'table',
-        label: 'Parcels table',
-        kind: 'ui',
-        layer: 'views',
-        group: 'page',
-        files: ['src/table.ts'],
-        changed: false,
-      },
-      {
-        id: 'c1',
-        label: 'ParcelController',
-        kind: 'controller',
-        layer: 'controllers',
-        group: 'ctrls',
-        files: ['src/routes.ts'],
-        changed: true,
-      },
-      {
-        id: 'c2',
-        label: 'BulkController',
-        kind: 'controller',
-        layer: 'controllers',
-        group: 'ctrls',
-        files: ['src/bulk.ts'],
-        changed: false,
-      },
-    ],
-    edges: [
-      { from: 'show', to: 'table' },
-      { from: 'c1', to: 'show' },
-      { from: 'c2', to: 'show' },
-    ],
-  };
   // The box drawn boxes span on screen, through the viewport.
   const onScreen = (boxes: ReturnType<typeof boxOf>[]) => {
     const { x, y, k } = viewport();
@@ -1132,5 +1133,88 @@ describe('Expand all / Collapse all re-frame the map (#64)', () => {
     await mapSettled();
     expect(viewport().k).toBeLessThanOrEqual(1);
     expectCentred(boxesOnScreen(['show', 'table', 'c1', 'c2']));
+  });
+});
+
+describe('lane labels stay with their lanes (#12)', () => {
+  // Each lane and its label as drawn, in map units, with the canvas's top edge among them.
+  const drawnLanes = () => {
+    const { y, k } = viewport();
+    const els = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id^="lane:"]')];
+    if (els.length === 0) throw new Error('no lanes drawn');
+    return els.map((el) => {
+      const label = el.querySelector<HTMLElement>('.diagram-lane-label');
+      const offset = /translateY\(([^)]*)px\)/.exec(label?.style.transform ?? '')?.[1];
+      if (offset === undefined) throw new Error('a lane has no placed label');
+      const { top, height } = boxOf(el, 'lane');
+      return { top, height, canvasTop: -y / k, labelTop: top + Number(offset) };
+    });
+  };
+  const lanesSettled = async () => {
+    await settled(() => JSON.stringify(drawnLanes()));
+    return drawnLanes();
+  };
+  // At the lane's top, or just (8) under the canvas's top edge when that is further down.
+  const expectLabelsInPlace = (lanes: ReturnType<typeof drawnLanes>) => {
+    for (const l of lanes) {
+      const at = Math.max(l.top, l.canvasTop + 8);
+      expect(at).toBeLessThan(l.top + l.height - 48); // the lane has room for it there
+      expect(l.labelTop).toBeCloseTo(at, 1);
+    }
+  };
+  const laneTop = (lanes: ReturnType<typeof drawnLanes>) => lanes[0]?.top ?? NaN;
+  // userEvent would move the pointer to the button; these tests choose where the pointer is.
+  const zoom = (way: 'in' | 'out') =>
+    fireEvent.click(screen.getByRole('button', { name: way === 'in' ? /zoom in/i : /zoom out/i }));
+  const summaryCount = () => document.querySelectorAll('.diagram-summary').length;
+  // The grouped map, framed, once a reflow no longer counts as part of the framing (400 ms).
+  async function framed() {
+    diagram = grouped;
+    await onCanvas();
+    await sleep(500);
+    expect(summaryCount()).toBe(0);
+    return lanesSettled();
+  }
+  async function zoomOutUntilCollapsed() {
+    for (let i = 0; i < 6 && summaryCount() < 2; i++) {
+      zoom('out');
+      await lanesSettled();
+    }
+    expect(summaryCount()).toBe(2);
+    return lanesSettled();
+  }
+
+  it('when collapsing the groups moves the map up', async () => {
+    const before = await framed();
+    const after = await zoomOutUntilCollapsed();
+    expect(laneTop(after)).toBeLessThan(laneTop(before) - 1);
+    expectLabelsInPlace(after);
+  });
+
+  it('while the map glides to the new level of detail', async () => {
+    const before = await framed();
+    for (let i = 0; i < 6 && summaryCount() < 2; i++) zoom('out');
+    const frames: ReturnType<typeof drawnLanes>[] = [];
+    for (let i = 0; i < 25; i++) {
+      await sleep(20);
+      frames.push(drawnLanes());
+    }
+    const end = laneTop(await lanesSettled());
+    const partWay = (f: (typeof frames)[number]) =>
+      laneTop(f) < laneTop(before) - 1 && laneTop(f) > end + 1;
+    expect(frames.some(partWay)).toBe(true);
+    for (const f of frames) expectLabelsInPlace(f);
+  });
+
+  it('when collapsing the groups moves the map down, then zoomed fully in', async () => {
+    const before = await framed();
+    const canvas = document.querySelector('.diagram-flow');
+    if (!canvas) throw new Error('no diagram canvas');
+    fireEvent.pointerMove(canvas, { clientX: 400, clientY: 590 });
+    await zoomOutUntilCollapsed();
+    for (let i = 0; i < 8; i++) zoom('in');
+    const closeUp = await lanesSettled();
+    expect(laneTop(closeUp)).toBeGreaterThan(laneTop(before) + 1);
+    expectLabelsInPlace(closeUp);
   });
 });
