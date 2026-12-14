@@ -763,3 +763,212 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
     );
   });
 });
+
+describe('Reply boxes are kept for the session (#7)', () => {
+  const a = thread('PRRT_a', '10');
+  const b = thread('PRRT_b', '20', { path: 'src/other.ts' });
+  const A = 'Thread by me on src/app.ts:2';
+  const B = 'Thread by me on src/other.ts:2';
+
+  beforeEach(() => localStorage.clear());
+
+  // The session screen over a server whose thread list can change (null: it can't be read) and
+  // whose PR always has a newer commit to rebase onto. It opens on the Follow-ups tab.
+  async function openSession(
+    answer: { reply?: () => Promise<Response>; resolve?: () => Promise<Response> } = {},
+  ) {
+    const server: { list: ReviewThreadList | null } = { list: listOf([a, b]) };
+    const sent: string[] = [];
+    let commits = 0;
+    const api = stubApi([], null);
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url === '/api/sessions/1/review-threads' && server.list)
+        return Response.json(server.list);
+      if (url === '/api/sessions/1/files')
+        return Response.json([
+          {
+            path: 'src/app.ts',
+            oldPath: null,
+            status: 'modified',
+            additions: 1,
+            deletions: 1,
+            binary: false,
+            hunks: [],
+          },
+        ]);
+      if (url === '/api/sessions/1/remote-head')
+        return Response.json({ headSha: `new${commits + 1}`, changed: true });
+      if (url === '/api/sessions/1/rebase')
+        return Response.json({ ...prSession, headSha: `new${++commits}` });
+      const action = /\/threads\/PRRT_a\/(reply|resolve)$/.exec(url)?.[1];
+      if (action === 'reply' || action === 'resolve') {
+        sent.push(action);
+        const response = answer[action];
+        if (response) return response();
+      }
+      return api(url, init);
+    });
+    render(<SessionView session={prSession} onClosed={() => {}} />);
+    await openFollowUps();
+    return { server, sent };
+  }
+
+  const openFollowUps = async () =>
+    userEvent.click(await screen.findByRole('tab', { name: /^Follow-ups/ }));
+  const openDrafts = () => userEvent.click(screen.getByRole('tab', { name: /^Drafts/ }));
+  const on = (name: string) => within(screen.getByRole('listitem', { name }));
+  const box = (name: string) =>
+    on(name).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' });
+  const button = (name: string, label: string) =>
+    on(name).getByRole<HTMLButtonElement>('button', { name: label });
+  const noBoxes = () => expect(screen.queryByRole('textbox', { name: 'Your reply' })).toBeNull();
+
+  async function rebase() {
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+    });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebase session' }));
+  }
+
+  it('keeps each thread’s text when switching to Drafts and back', async () => {
+    await openSession();
+    await userEvent.type(box(A), 'Half a');
+    await userEvent.type(box(B), 'Other');
+
+    await openDrafts();
+    noBoxes();
+    await openFollowUps();
+
+    expect(box(A).value).toBe('Half a');
+    expect(box(B).value).toBe('Other');
+  });
+
+  it.each([
+    ['hiding and reopening the drafts panel', /^Drafts/],
+    ['opening and leaving the full-screen code view', 'Code view'],
+  ])('keeps the text after %s', async (_, name) => {
+    await openSession();
+    await userEvent.type(box(A), 'Half a');
+
+    await userEvent.click(screen.getByRole('button', { name }));
+    expect(screen.queryByRole('complementary', { name: 'Drafts' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name }));
+    await openFollowUps();
+
+    expect(box(A).value).toBe('Half a');
+  });
+
+  it('keeps the text when new commits take the tabs away and later ones bring them back', async () => {
+    const { server } = await openSession();
+    await userEvent.type(box(A), 'Half a');
+
+    server.list = null;
+    await rebase();
+    await vi.waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
+    server.list = listOf([a, b]);
+    await rebase();
+    await openFollowUps();
+
+    expect(box(A).value).toBe('Half a');
+  });
+
+  it('keeps Comment and Resolve disabled on coming back mid-send, then empties the box', async () => {
+    const reply = Promise.withResolvers<Response>();
+    const { sent } = await openSession({ reply: () => reply.promise });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+
+    await openDrafts();
+    await openFollowUps();
+    expect(box(A).value).toBe('Done.');
+    expect(button(A, 'Comment').disabled).toBe(true);
+    expect(button(A, 'Resolve').disabled).toBe(true);
+    expect(button(B, 'Resolve').disabled).toBe(false);
+
+    reply.resolve(Response.json({ ...listOf([a, b]), warning: null }));
+    await vi.waitFor(() => expect(box(A).value).toBe(''));
+    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    expect(sent).toEqual(['reply']);
+  });
+
+  it('shows the error, with the text kept, on coming back after a reply failed', async () => {
+    const reply = Promise.withResolvers<Response>();
+    await openSession({ reply: () => reply.promise });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+
+    await openDrafts();
+    await act(async () => reply.resolve(Response.json({ error: 'Not allowed' }, { status: 502 })));
+    await openFollowUps();
+
+    expect((await on(A).findByRole('alert')).textContent).toContain('Not allowed');
+    expect(box(A).value).toBe('Done.');
+    expect(button(A, 'Comment').disabled).toBe(false);
+  });
+
+  it('keeps the warning and Retry resolve after leaving and coming back', async () => {
+    const warning = 'Your reply went into your pending review on GitHub.';
+    await openSession({
+      reply: async () => Response.json({ ...listOf([a, b]), warning }),
+      resolve: async () => Response.json({ error: 'Not allowed' }, { status: 502 }),
+    });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Resolve'));
+    await on(A).findByRole('button', { name: 'Retry resolve' });
+
+    await openDrafts();
+    await openFollowUps();
+
+    expect(
+      on(A)
+        .getAllByRole('alert')
+        .map((e) => e.textContent),
+    ).toEqual([warning, 'Not allowed']);
+    expect(button(A, 'Retry resolve').disabled).toBe(false);
+  });
+
+  it('empties the box of a thread resolved here that left the list, if the thread comes back', async () => {
+    const resolve = Promise.withResolvers<Response>();
+    await openSession({ resolve: () => resolve.promise });
+    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.type(box(A), 'Too late');
+    await userEvent.type(box(B), 'Other');
+
+    await act(async () => resolve.resolve(Response.json(listOf([b]))));
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: A })).toBeNull());
+    expect(box(B).value).toBe('Other');
+    await rebase();
+
+    await screen.findByRole('listitem', { name: A });
+    expect(box(A).value).toBe('');
+    expect(button(A, 'Resolve').disabled).toBe(false);
+    expect(box(B).value).toBe('Other');
+  });
+
+  it('keeps the box of a thread still listed after it was resolved', async () => {
+    const resolve = Promise.withResolvers<Response>();
+    await openSession({ resolve: () => resolve.promise });
+    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.type(box(A), 'Next');
+
+    await act(async () => resolve.resolve(Response.json(listOf([a, b], 'GitHub is down'))));
+
+    await screen.findByText(/GitHub is down/);
+    expect(box(A).value).toBe('Next');
+    expect(button(A, 'Comment').disabled).toBe(false);
+  });
+
+  it('keeps the text of a thread that left the list without being resolved here', async () => {
+    const { server } = await openSession();
+    await userEvent.type(box(A), 'Half a');
+
+    server.list = listOf([b]);
+    await rebase();
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: A })).toBeNull());
+    server.list = listOf([a, b]);
+    await rebase();
+
+    await screen.findByRole('listitem', { name: A });
+    expect(box(A).value).toBe('Half a');
+  });
+});

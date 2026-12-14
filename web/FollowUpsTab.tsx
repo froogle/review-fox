@@ -10,6 +10,7 @@ import {
 } from './api';
 import { type DraftsApi, where } from './draftQueue';
 import { draftCardIn, DraftQueue, FollowUpCard, PublishCount } from './Drafts';
+import { useReplyBox } from './replyBoxes';
 import { decideAndMoveOn, type ReviewFocus, ReviewFocusProvider, stepIn } from './reviewFocus';
 import { FollowUpThreadComments } from './ReviewThreadView';
 import { useAgentsRunning } from './sessionEvents';
@@ -224,6 +225,7 @@ function ThreadToAnswer({
 // resolved); one that failed keeps the text. A resolve that failed after a reply offers Retry
 // resolve, which only resolves. While `waiting` for agents (#2), which may be about to add a
 // follow-up draft to the thread, none of these can be pressed, but the text can still be edited.
+// What the box holds is kept in replyBoxes (#7), so it and a request outlive this component.
 function ThreadBox({
   nodeId,
   url,
@@ -237,32 +239,29 @@ function ThreadBox({
   onThreads: (list: ReviewThreadList) => void;
   onNotice: (text: string) => void;
 }) {
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [retry, setRetry] = useState(false);
+  const { box, update, forget } = useReplyBox(nodeId);
+  const { text, busy, warning, error, retry } = box;
 
   async function run(action: () => Promise<void>) {
-    setBusy(true);
-    setError(null);
-    setRetry(false);
+    update({ busy: true, error: null, retry: false });
     try {
       await action();
     } catch (e) {
-      setError(errorMessage(e));
+      update({ error: errorMessage(e) });
     } finally {
-      setBusy(false);
+      update({ busy: false });
     }
   }
   async function reply(): Promise<ThreadReplyResult> {
     const result = await postJson<ThreadReplyResult>(`${url}/reply`, { body: text });
-    setText('');
-    setWarning(result.warning);
+    update({ text: '', warning: result.warning });
     return result;
   }
   async function resolveOnly(notice: string | null) {
-    onThreads(await postJson<ReviewThreadList>(`${url}/resolve`));
+    const list = await postJson<ReviewThreadList>(`${url}/resolve`);
+    onThreads(list);
+    // Still listed when the threads could not be reloaded (ADR 0005): the box stays.
+    if (list.toAnswer.every((t) => t.nodeId !== nodeId)) forget();
     if (notice !== null) onNotice(notice);
   }
   const comment = () => run(async () => onThreads(await reply()));
@@ -275,7 +274,7 @@ function ThreadBox({
       } catch (e) {
         // Show the posted reply, unless the refetched list no longer holds this thread.
         if (replied.toAnswer.some((t) => t.nodeId === nodeId)) onThreads(replied);
-        setRetry(true);
+        update({ retry: true });
         throw e;
       }
     });
@@ -284,7 +283,7 @@ function ThreadBox({
       try {
         await resolveOnly(warning);
       } catch (e) {
-        setRetry(true);
+        update({ retry: true });
         throw e;
       }
     });
@@ -292,7 +291,11 @@ function ThreadBox({
   const blocked = busy || waiting;
   return (
     <div>
-      <textarea aria-label="Your reply" value={text} onChange={(e) => setText(e.target.value)} />
+      <textarea
+        aria-label="Your reply"
+        value={text}
+        onChange={(e) => update({ text: e.target.value })}
+      />
       <button type="button" disabled={blocked || text.trim() === ''} onClick={() => void comment()}>
         Comment
       </button>
