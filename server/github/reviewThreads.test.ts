@@ -1,29 +1,25 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import { GhPostError, type GhReviewThread, ReplyUnconfirmed } from './github';
 import { getReviewThreads, type ReviewThreadList, type ThreadReplyResult } from './reviewThreads';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-threads-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const comment = (id: string, author: string | null, body: string, minute = 0) =>
@@ -33,9 +29,7 @@ async function openSession(threads: GhReviewThread[]) {
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'));
   const github = fakeGitHub({ prs: [fakePr({ additions: 1, changedFiles: 1 })] });
   github.threads.set(7, threads);
-  const app = buildApp({ appDir: testAppDir, home, roots: [root], github });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession({ home, roots: [root], github }, fixture.path);
   return { app, github, id: session.id };
 }
 

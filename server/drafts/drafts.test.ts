@@ -1,30 +1,25 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import { fakeGitHub } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession, testApp } from '../testing/testApp';
 import type { DraftView } from './drafts';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-drafts-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
-
-const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}\n`).join('');
 
 // PR changes line 2 and line 17 of a 20-line file: hunks cover head lines 1-5 and 14-21.
 async function openSession() {
@@ -36,9 +31,10 @@ async function openSession() {
         lines(20).replace('line 2\n', 'LINE 2\n').replace('line 17\n', 'LINE 17\nextra\n'),
       ),
   });
-  const app = buildApp({ appDir: testAppDir, home, roots: [root], github: fakeGitHub() });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    { home, roots: [root], github: fakeGitHub() },
+    fixture.path,
+  );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
   const listDrafts = async () =>
@@ -134,7 +130,7 @@ describe('drafts', () => {
     await addDraft({ file: 'src/long.txt', line: 2, body: 'c' });
     await app.close();
 
-    const restarted = buildApp({ appDir: testAppDir, home, roots: [root], github: fakeGitHub() });
+    const restarted = testApp({ home, roots: [root], github: fakeGitHub() });
     const res = await restarted.inject({
       method: 'GET',
       url: `/api/sessions/${session.id}/drafts`,

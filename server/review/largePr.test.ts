@@ -1,42 +1,37 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
-import { buildApp } from '../app';
 import type { ChangedFile } from '../git/diff';
 import { exec } from '../infra/exec';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
-  createSessionAndWait,
   type FixtureOptions,
+  lines,
   makeFixtureRepo,
-  testAppDir,
+  makeTempHome,
+  waitUntil,
 } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import { renderReviewDiff, reviewDiff } from './largePr';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-large-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () => fakeGitHub({ prs: [fakePr({ title: 'Big change' })] });
-
-const lines = (n: number, prefix = 'line') =>
-  Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}\n`).join('');
 
 // A PR that writes the given files (path -> content) on the feature branch.
 const writes = (files: Record<string, string>): FixtureOptions => ({
@@ -51,15 +46,16 @@ const writes = (files: Record<string, string>): FixtureOptions => ({
 async function openSession(fixtureOpts: FixtureOptions) {
   const spawn = fakeClaude({ events: loadTranscript('security-sample') });
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, fixtureOpts);
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github: prGitHub(),
-    runner: createCliRunner({ spawn, userHome: '/home/user' }),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  return { app, spawn, session: await createSessionAndWait(app, fixture.path, 7) };
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github: prGitHub(),
+      runner: createCliRunner({ spawn, userHome: '/home/user' }),
+    },
+    fixture.path,
+  );
+  return { app, spawn, session };
 }
 
 describe('GET /api/sessions/:id/size', () => {
@@ -145,7 +141,7 @@ async function reviewPrompt(fixtureOpts: FixtureOptions) {
           c.args[c.args.indexOf('--append-system-prompt') + 1] ?? '',
         ),
     );
-  for (let i = 0; i < 200 && !reviewer(); i++) await new Promise((r) => setTimeout(r, 10));
+  await waitUntil(() => reviewer() !== undefined);
   await app.close();
   const call = reviewer();
   if (!call) throw new Error('the reviewer was never spawned');

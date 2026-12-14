@@ -1,37 +1,39 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import type { Session } from '../sessions/session';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
+  listAgents,
   makeFixtureRepo,
+  makeTempHome,
   settleSession,
-  testAppDir,
 } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import type { PromptView } from './plan';
 import { saveOverride } from './promptOverrides';
-import type { AgentRun } from './runs/storedRuns';
 
 // An agent's prompt as a session would send it (#45): GET /api/sessions/:id/agents/:key/prompt,
 // and the session's repo's prompt override for it: PUT (save) and DELETE (reset) at the same URL.
 
 let tmp: string;
+let home: string;
+let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-prompts-'));
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 // An app whose agent runs are recorded: `specs` holds what each run was started with, leaving
@@ -58,13 +60,10 @@ function recordingApp() {
       cartographer.cancel(handle);
     },
   };
-  const root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
   const pr = { title: 'Change', additions: 1, changedFiles: 1 };
   const github = fakeGitHub({ prs: [fakePr(pr), fakePr({ ...pr, number: 8 })] });
-  const app = buildApp({
-    appDir: testAppDir,
-    home: join(tmp, 'home'),
+  const app = testApp({
+    home,
     roots: [root],
     github,
     runner,
@@ -86,7 +85,7 @@ async function openSession(baseFiles: Record<string, string> = {}) {
   return { app, specs, session: await openPr('widgets', { baseFiles }) };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
 const promptUrl = (id: number, key: string) => `/api/sessions/${id}/agents/${key}/prompt`;
 const readPrompt = (app: App, id: number, key: string) =>
@@ -116,9 +115,7 @@ async function startedWith(specs: AgentSpec[], key: string) {
 // Waits until `key`'s latest run has finished.
 async function settled(app: App, id: number, key: string) {
   for (let i = 0; i < 300; i++) {
-    const runs = (await app.inject({ method: 'GET', url: `/api/sessions/${id}/agents` })).json<
-      AgentRun[]
-    >();
+    const runs = await listAgents(app, id);
     const run = runs.find((r) => r.agentKey === key);
     if (run?.status === 'done' || run?.status === 'error') return;
     await new Promise((r) => setTimeout(r, 10));
@@ -382,7 +379,7 @@ describe('saving a prompt override', () => {
   });
 
   it('throws rather than store nothing for a repo with no repos row', () => {
-    const db = openDb(join(tmp, 'home'));
+    const db = openDb(home);
     expect(() => saveOverride(db, '/nowhere', 'security', override, new Date(0))).toThrow(
       /No repos row/,
     );

@@ -4,12 +4,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type AppOptions, buildApp } from '../app';
+import type { AppOptions } from '../app';
 import { openDb } from '../infra/db';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import { runGit } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import { UpdateCheck, type UpdateStatus } from './update';
 
 // GET /api/update through buildApp: the update check asks GitHub (a FakeGitHub: never the
@@ -46,15 +48,15 @@ const setCurrent = (version: string) =>
   writeFileSync(join(appDir, 'package.json'), JSON.stringify({ name: 'review-fox', version }));
 
 const app = (over: Partial<AppOptions> = {}) =>
-  buildApp({ home, roots: [], appDir, github, now: () => clock, ...over });
+  testApp({ home, roots: [], appDir, github, now: () => clock, ...over });
 
-const getUpdate = async (a: ReturnType<typeof buildApp>) =>
+const getUpdate = async (a: FastifyInstance) =>
   (await a.inject({ method: 'GET', url: '/api/update' })).json<UpdateStatus>();
 
 const checks = () => github.calls.filter((c) => c.op === 'latestRelease').length;
-const putSettings = (a: ReturnType<typeof buildApp>, payload: object) =>
+const putSettings = (a: FastifyInstance, payload: object) =>
   a.inject({ method: 'PUT', url: '/api/settings', payload });
-const skip = (a: ReturnType<typeof buildApp>, payload: object) =>
+const skip = (a: FastifyInstance, payload: object) =>
   a.inject({ method: 'POST', url: '/api/update/skip', payload });
 
 describe('GET /api/update', () => {
@@ -472,7 +474,7 @@ describe('Update & restart', () => {
   afterEach(() => vi.unstubAllEnvs());
 
   const launched = () => app({ launcher: { requestRestart } });
-  const apply = (a: ReturnType<typeof buildApp>, version: string) =>
+  const apply = (a: FastifyInstance, version: string) =>
     a.inject({ method: 'POST', url: '/api/update/apply', payload: { version } });
   // An agent run queued or working in some session (raw rows: no agents run here).
   const agentWorking = () => {
@@ -529,7 +531,7 @@ describe('Update & restart', () => {
 
     // Only the exact release tag on HEAD counts as a Release install.
     describe('held out', () => {
-      const reason = async (a: ReturnType<typeof buildApp>) => {
+      const reason = async (a: FastifyInstance) => {
         const s = await getUpdate(a);
         return { canApply: s.canApply, reason: s.reason };
       };

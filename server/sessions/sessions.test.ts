@@ -1,10 +1,9 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import type { PrSummary } from '../github/github';
 import { openDb } from '../infra/db';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
@@ -12,35 +11,33 @@ import {
   createSessionAndWait,
   type FixtureRepo,
   makeFixtureRepo,
+  makeTempHome,
   runGit,
   settleSession,
-  testAppDir,
 } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import type { Session } from './session';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let fixture: FixtureRepo;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-sessions-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'));
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () =>
   fakeGitHub({ prs: [fakePr({ additions: 12, deletions: 3, changedFiles: 2 })] });
 
 async function openApp(github: FakeGitHub = prGitHub()) {
-  const app = buildApp({
-    appDir: testAppDir,
+  const app = testApp({
     home,
     roots: [root],
     github,
@@ -143,7 +140,7 @@ describe('GET /api/prs', () => {
   });
 });
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
 async function createSession(app: App, pr: string | number) {
   return app.inject({ method: 'POST', url: '/api/sessions', payload: { repo: fixture.path, pr } });
@@ -243,7 +240,7 @@ describe('GET /api/sessions', () => {
     const created = await createAndWait(app, 7);
     await app.close();
 
-    const restarted = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
+    const restarted = testApp({ home, roots: [root], github: prGitHub() });
     const list = await restarted.inject({ method: 'GET', url: '/api/sessions' });
     expect(list.json()).toEqual([created]);
     const one = await restarted.inject({ method: 'GET', url: `/api/sessions/${created.id}` });
@@ -353,7 +350,7 @@ describe('interrupted creation', () => {
     db.close();
     rmSync(join(created.worktreePath, '.git'));
 
-    const restarted = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub() });
+    const restarted = testApp({ home, roots: [root], github: prGitHub() });
     const s = (
       await restarted.inject({ method: 'GET', url: `/api/sessions/${created.id}` })
     ).json<Session>();

@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { startServer } from './start';
 import { testAppDir } from './testing/fixtures';
+import { noRunner } from './testing/testApp';
 
 let tmp: string;
 afterEach(() => rmSync(tmp, { recursive: true, force: true }));
@@ -19,6 +20,7 @@ describe('startServer', () => {
 
     const { app, port } = await startServer({
       appDir: testAppDir,
+      runner: noRunner,
       home: join(tmp, 'home'),
       roots: [],
       webDir,
@@ -38,6 +40,7 @@ describe('startServer', () => {
     tmp = mkdtempSync(join(tmpdir(), 'review-fox-test-'));
     const { app, port } = await startServer({
       appDir: testAppDir,
+      runner: noRunner,
       home: join(tmp, 'home'),
       roots: [],
       webDir: tmp,

@@ -1,25 +1,25 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import { type JsonObject, parseJson, readStoredJson } from '../infra/json';
-import type { AgentRun } from '../review/runs/storedRuns';
 import { fakeClaude, loadTranscript, withResult } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
+  listAgents,
   makeFixtureRepo,
+  makeTempHome,
   runGit,
-  testAppDir,
 } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import type { SessionDiagram } from './sessionDiagram';
 
 // Spec §7 Caching: the base architecture map is cached per repo + base SHA; later sessions
@@ -28,6 +28,7 @@ import type { SessionDiagram } from './sessionDiagram';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let fixture: FixtureRepo;
 
 const cartographerSample = loadTranscript('cartographer-sample');
@@ -60,15 +61,12 @@ const baseGraph = {
 };
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-archmap-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 8);
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () =>
@@ -95,8 +93,7 @@ function setup(baseEvents = withResult(cartographerSample, { structured_output: 
     return security(cmd, args, opts);
   };
   const clock = { now: new Date('2026-11-28T12:00:00.000Z') };
-  const app = buildApp({
-    appDir: testAppDir,
+  const app = testApp({
     home,
     roots: [root],
     github: prGitHub(),
@@ -106,7 +103,7 @@ function setup(baseEvents = withResult(cartographerSample, { structured_output: 
   return { app, base, slice, clock, baseCheckouts };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
 async function open(app: App, pr = 8) {
   await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
@@ -115,9 +112,7 @@ async function open(app: App, pr = 8) {
 
 async function cartographerDone(app: App, sessionId: number, previousRunId = 0) {
   for (let i = 0; i < 300; i++) {
-    const runs = (
-      await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/agents` })
-    ).json<AgentRun[]>();
+    const runs = await listAgents(app, sessionId);
     const run = runs.find((r) => r.agentKey === 'cartographer');
     if (
       run !== undefined &&

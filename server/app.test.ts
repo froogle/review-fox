@@ -1,33 +1,31 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from './app';
 import type { Repo } from './settings/repos';
-import { testAppDir } from './testing/fixtures';
+import { makeTempHome } from './testing/fixtures';
+import { testApp } from './testing/testApp';
 
-let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-test-'));
-  home = join(tmp, 'home', '.review-fox');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ home, root, remove: removeTmp } = makeTempHome());
+  home = join(home, '.review-fox');
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 function makeRepo(path: string) {
   mkdirSync(join(path, '.git'), { recursive: true });
 }
 
-async function listRepos(app: ReturnType<typeof buildApp>) {
+async function listRepos(app: FastifyInstance) {
   const res = await app.inject({ method: 'GET', url: '/api/repos' });
   expect(res.statusCode).toBe(200);
   return res.json<Repo[]>();
@@ -38,7 +36,7 @@ describe('GET /api/repos', () => {
     makeRepo(join(root, 'alpha'));
     makeRepo(join(root, 'work', 'beta'));
     mkdirSync(join(root, 'not-a-repo'));
-    const app = buildApp({ appDir: testAppDir, home, roots: [root] });
+    const app = testApp({ home, roots: [root] });
 
     const repos = await listRepos(app);
 
@@ -50,7 +48,7 @@ describe('GET /api/repos', () => {
   it('rescans on every request: a repo added on disk appears and a removed one is gone', async () => {
     makeRepo(join(root, 'alpha'));
     makeRepo(join(root, 'beta'));
-    const app = buildApp({ appDir: testAppDir, home, roots: [root] });
+    const app = testApp({ home, roots: [root] });
     expect((await listRepos(app)).map((r) => r.name)).toEqual(['alpha', 'beta']);
 
     makeRepo(join(root, 'gamma'));
@@ -65,8 +63,7 @@ describe('POST /api/repos/open', () => {
   it('records last_opened so recently opened repos list first, and persists across restarts', async () => {
     for (const n of ['a', 'b', 'c']) makeRepo(join(root, n));
     const times = ['2026-11-01T10:00:00.000Z', '2026-11-02T10:00:00.000Z'];
-    const app = buildApp({
-      appDir: testAppDir,
+    const app = testApp({
       home,
       roots: [root],
       now: () => {
@@ -86,7 +83,7 @@ describe('POST /api/repos/open', () => {
     }
     await app.close();
 
-    const restarted = buildApp({ appDir: testAppDir, home, roots: [root] });
+    const restarted = testApp({ home, roots: [root] });
     const repos = await listRepos(restarted);
     expect(repos.map((r) => [r.name, r.lastOpened])).toEqual([
       ['b', '2026-11-02T10:00:00.000Z'],
@@ -97,7 +94,7 @@ describe('POST /api/repos/open', () => {
   });
 
   it('rejects a path that is not a discovered repo', async () => {
-    const app = buildApp({ appDir: testAppDir, home, roots: [root] });
+    const app = testApp({ home, roots: [root] });
     const res = await app.inject({
       method: 'POST',
       url: '/api/repos/open',
@@ -110,7 +107,7 @@ describe('POST /api/repos/open', () => {
 
 describe('first run', () => {
   it('creates the app data dir and SQLite database', async () => {
-    const app = buildApp({ appDir: testAppDir, home, roots: [root] });
+    const app = testApp({ home, roots: [root] });
     await app.ready();
     expect(existsSync(join(home, 'review-fox.db'))).toBe(true);
     await app.close();

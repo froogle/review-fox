@@ -1,25 +1,25 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
-import { buildApp } from '../app';
 import { addDraft as insertDraft } from '../drafts/drafts';
 import type { ReviewPreview } from '../drafts/posting';
 import { openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
-import type { AgentRun } from '../review/runs/storedRuns';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
+  listAgents,
   makeFixtureRepo,
+  makeTempHome,
   runGit,
-  testAppDir,
+  waitUntil,
 } from '../testing/fixtures';
+import { testApp } from '../testing/testApp';
 import type { Session } from './session';
 
 // #39 Closing a session from the home screen: running agents are cancelled, the worktree is
@@ -28,18 +28,16 @@ import type { Session } from './session';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 let fixture: FixtureRepo;
 
 beforeEach(async () => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-close-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   fixture = await makeFixtureRepo(tmp, join(root, 'widgets'));
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 // Every agent writes its first events, then keeps running until killed.
@@ -47,8 +45,7 @@ const working = loadTranscript('security-sample').slice(0, 2);
 
 async function setup({ exec, github = fakeGitHub() }: { exec?: Exec; github?: FakeGitHub } = {}) {
   const spawn = fakeClaude({ events: working, hang: true });
-  const app = buildApp({
-    appDir: testAppDir,
+  const app = testApp({
     home,
     roots: [root],
     ...(exec !== undefined && { exec }),
@@ -61,20 +58,9 @@ async function setup({ exec, github = fakeGitHub() }: { exec?: Exec; github?: Fa
 
 type App = Awaited<ReturnType<typeof setup>>['app'];
 
-const agents = async (app: App, id: number): Promise<AgentRun[]> =>
-  (await app.inject({ method: 'GET', url: `/api/sessions/${id}/agents` })).json<AgentRun[]>();
-
-async function until(check: () => Promise<boolean>) {
-  for (let i = 0; i < 500; i++) {
-    if (await check()) return;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error('timed out');
-}
-
 async function startReview(app: App, id: number) {
   await app.inject({ method: 'POST', url: `/api/sessions/${id}/review` });
-  await until(async () => (await agents(app, id)).every((r) => r.status !== 'queued'));
+  await waitUntil(async () => (await listAgents(app, id)).every((r) => r.status !== 'queued'));
 }
 
 describe('POST /api/sessions/:id/close', () => {
@@ -88,7 +74,7 @@ describe('POST /api/sessions/:id/close', () => {
     expect(res.json()).toMatchObject({ status: 'closed' });
     expect(existsSync(session.worktreePath)).toBe(false);
     // Domain has no rules in this repo, so it finished at once; the other four were working.
-    const runs = await agents(app, session.id);
+    const runs = await listAgents(app, session.id);
     const cancelled = runs.filter((r) => r.status === 'error');
     expect(cancelled.map((r) => r.agentKey)).toEqual([
       'security',
@@ -231,7 +217,7 @@ describe('closing a session that is not open', () => {
         payload: { repo: fixture.path, pr: 7 },
       })
     ).json<Session>();
-    await until(
+    await waitUntil(
       async () =>
         (await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).json<Session>().steps[4]
           ?.status === 'active',

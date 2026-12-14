@@ -1,35 +1,30 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentInput, AgentRunner } from '../agents/runner';
-import { buildApp } from '../app';
 import { openDb } from '../infra/db';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { lines, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openTestSession, testApp } from '../testing/testApp';
 import { addDraft as insertDraft, type DraftView, type NewDraft, setDraftState } from './drafts';
 import type { ReviewPreview } from './posting';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-posting-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
-
-const lines = (n: number) => Array.from({ length: n }, (_, i) => `line ${i + 1}\n`).join('');
 
 // Reviews posted to GitHub, in order.
 let github: FakeGitHub;
@@ -73,16 +68,16 @@ async function openSession(...scripts: FakeScript[]) {
         lines(20).replace('line 2\n', 'LINE 2\n').replace('line 17\n', 'LINE 17\nextra\n'),
       ),
   });
-  const app = buildApp({
-    appDir: testAppDir,
-    home,
-    roots: [root],
-    github,
-    runner: recording(createCliRunner({ spawn, userHome: '/home/user' })),
-    now: () => new Date('2026-11-28T10:00:00Z'),
-  });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    {
+      home,
+      roots: [root],
+      github,
+      runner: recording(createCliRunner({ spawn, userHome: '/home/user' })),
+      now: () => new Date('2026-11-28T10:00:00Z'),
+    },
+    fixture.path,
+  );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
   const preview = async () =>
@@ -282,8 +277,7 @@ describe('consolidated preview', () => {
     const { app, session, addDraft, consolidate, preview } = await openSession(hanging);
     await addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 200 && !(await preview()).agentsRunning; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(async () => (await preview()).agentsRunning);
 
     const res = await consolidate();
 
@@ -448,7 +442,7 @@ describe('posting a review', () => {
 
     // Recorded durably: a fresh app over the same home still lists it.
     await app.close();
-    const again = buildApp({ appDir: testAppDir, home, roots: [root], github: fakeGitHub() });
+    const again = testApp({ home, roots: [root], github: fakeGitHub() });
     const list = await again.inject({
       method: 'GET',
       url: `/api/sessions/${session.id}/posted-reviews`,
@@ -460,8 +454,7 @@ describe('posting a review', () => {
   it('refuses to post while a reviewer is still running', async () => {
     const { app, session, preview, post } = await openSession();
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 200 && !(await preview()).agentsRunning; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(async () => (await preview()).agentsRunning);
 
     expect((await preview()).agentsRunning).toBe(true);
     const res = await post({ event: 'COMMENT', body: 'Hi', comments: [], summaryDraftIds: [] });

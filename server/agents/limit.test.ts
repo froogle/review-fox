@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { fakeClaude, loadFixtureSchema, loadTranscript } from '../testing/fakeClaude';
+import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
 import { limitConcurrency } from './limit';
-import type { AgentEvent, AgentHandle, AgentSpec } from './runner';
+import type { AgentSpec } from './runner';
 
 const sample = loadTranscript('security-sample');
 const spec: AgentSpec = {
@@ -16,12 +17,6 @@ const spec: AgentSpec = {
 const input = { cwd: '/work/pr-1', prompt: 'review' };
 const tick = () => new Promise((r) => setTimeout(r, 20));
 
-async function collect(h: AgentHandle) {
-  const out: AgentEvent[] = [];
-  for await (const e of h.events) out.push(e);
-  return out;
-}
-
 describe('limitConcurrency', () => {
   it('runs at most N agents at once and starts the next when one finishes', async () => {
     const spawn = fakeClaude({ events: sample.slice(0, 1), hang: true });
@@ -30,7 +25,7 @@ describe('limitConcurrency', () => {
     const first = runner.start(spec, input);
     const second = runner.start(spec, input);
     const third = runner.start(spec, input);
-    const thirdEvents = collect(third);
+    const thirdEvents = collect(third.events);
     await tick();
     expect(spawn.calls).toHaveLength(2);
 
@@ -55,7 +50,7 @@ describe('limitConcurrency', () => {
 
     runner.cancel(queued);
     // A queued agent says so (the UI shows it is waiting for a slot), then ends without running.
-    expect(await collect(queued)).toEqual([
+    expect(await collect(queued.events)).toEqual([
       { type: 'status', status: 'queued' },
       { type: 'status', status: 'error', error: 'Cancelled' },
     ]);
@@ -68,7 +63,7 @@ describe('limitConcurrency', () => {
   it('passes events through unchanged', async () => {
     const spawn = fakeClaude({ events: sample });
     const runner = limitConcurrency(createCliRunner({ spawn, userHome: '/home/user' }), 1);
-    const events = await collect(runner.start(spec, input));
+    const events = await collect(runner.start(spec, input).events);
     expect(events.at(-1)).toEqual({ type: 'status', status: 'done' });
     expect(events.some((e) => e.type === 'result')).toBe(true);
   });

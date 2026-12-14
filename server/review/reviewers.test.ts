@@ -1,19 +1,19 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 
+import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
-import { buildApp } from '../app';
 import { saveSessionDiagram } from '../diagram/sessionDiagram';
 import type { DraftView } from '../drafts/drafts';
 import { openDb } from '../infra/db';
 import { isJsonObject, parseJson } from '../infra/json';
 import { fakeClaude, type FakeScript, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { createSessionAndWait, makeFixtureRepo, testAppDir } from '../testing/fixtures';
+import { listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import type { AgentRun } from './runs/storedRuns';
 
 // The four built-in reviewers (spec §6.1/§6.2) and per-repo .pr-review/config.json (§5, §6.6, §6.7).
@@ -21,19 +21,17 @@ import type { AgentRun } from './runs/storedRuns';
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 const sample = loadTranscript('security-sample');
 const DOMAIN_RULES = { '.pr-review/rules/domain/money.md': 'Amounts are integer cents.\n' };
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-reviewers-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 const prGitHub = () =>
@@ -73,26 +71,26 @@ async function openSession({
       }
     },
   });
-  const app = buildApp({ appDir: testAppDir, home, roots: [root], github: prGitHub(), runner });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  return { app, spawn, specs, session: await createSessionAndWait(app, fixture.path, 7) };
+  const { app, session } = await openTestSession(
+    { home, roots: [root], github: prGitHub(), runner },
+    fixture.path,
+  );
+  return { app, spawn, specs, session };
 }
 
-type App = ReturnType<typeof buildApp>;
+type App = FastifyInstance;
 
-const agents = async (app: App, id: number) =>
-  (await app.inject({ method: 'GET', url: `/api/sessions/${id}/agents` })).json<AgentRun[]>();
 const runOf = (runs: AgentRun[], key: string) => runs.find((r) => r.agentKey === key);
 
 // Waits until every run in the session has finished (done or error).
 async function settled(app: App, id: number, count: number) {
   for (let i = 0; i < 300; i++) {
-    const runs = await agents(app, id);
+    const runs = await listAgents(app, id);
     if (runs.length === count && runs.every((r) => r.status === 'done' || r.status === 'error'))
       return runs;
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error(`runs never settled: ${JSON.stringify(await agents(app, id))}`);
+  throw new Error(`runs never settled: ${JSON.stringify(await listAgents(app, id))}`);
 }
 
 const arg = (args: string[], flag: string) => args[args.indexOf(flag) + 1];
@@ -331,9 +329,8 @@ describe('.pr-review/config.json', () => {
       scripts: [{ events: sample.slice(0, 1), hang: true }],
     });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
-    for (let i = 0; i < 100 && (await agents(app, session.id))[0]?.status !== 'working'; i++)
-      await new Promise((r) => setTimeout(r, 10));
-    expect((await agents(app, session.id))[0]).toMatchObject({
+    await waitUntil(async () => (await listAgents(app, session.id))[0]?.status === 'working');
+    expect((await listAgents(app, session.id))[0]).toMatchObject({
       status: 'working',
       model: 'sonnet',
     });
@@ -596,11 +593,12 @@ describe('extra reviewers', () => {
       scripts: [{ events: sample.slice(0, 1), hang: true }],
     });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 100 && spawn.calls.length < 5; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length >= 5);
     await new Promise((r) => setTimeout(r, 50));
     expect(spawn.calls).toHaveLength(5);
-    expect((await agents(app, session.id)).filter((r) => r.status === 'queued')).toHaveLength(1);
+    expect((await listAgents(app, session.id)).filter((r) => r.status === 'queued')).toHaveLength(
+      1,
+    );
     await app.close();
   });
 
@@ -610,12 +608,11 @@ describe('extra reviewers', () => {
       scripts: [{ events: sample.slice(0, 1), hang: true }],
     });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    for (let i = 0; i < 100 && spawn.calls.length < 5; i++)
-      await new Promise((r) => setTimeout(r, 10));
+    await waitUntil(() => spawn.calls.length >= 5);
     expect(spawn.calls).toHaveLength(5);
     // A stored diagram to expand (setup only; the Cartographer is still hanging).
     const db = openDb(home);
-    const cartographer = runOf(await agents(app, session.id), 'cartographer');
+    const cartographer = runOf(await listAgents(app, session.id), 'cartographer');
     if (!cartographer) throw new Error('the Cartographer did not start');
     const runId = cartographer.id;
     const graph = {

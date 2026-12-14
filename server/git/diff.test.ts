@@ -1,45 +1,35 @@
-import { mkdirSync, mkdtempSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { buildApp } from '../app';
 import { fakeGitHub } from '../testing/fakeGitHub';
-import {
-  createSessionAndWait,
-  type FixtureOptions,
-  makeFixtureRepo,
-  testAppDir,
-} from '../testing/fixtures';
+import { type FixtureOptions, lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
 import { type DiffRange, listChangedFiles, readHeadFile } from './diff';
 
 let tmp: string;
 let home: string;
 let root: string;
+let removeTmp: () => void;
 
 beforeEach(() => {
-  tmp = mkdtempSync(join(tmpdir(), 'review-fox-diff-'));
-  home = join(tmp, 'home');
-  root = join(tmp, 'develops');
-  mkdirSync(root, { recursive: true });
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
 });
 
 afterEach(() => {
-  rmSync(tmp, { recursive: true, force: true });
+  removeTmp();
 });
 
 // Opens a session on a fixture PR and returns the app plus the session id.
 async function openSession(fixtureOpts?: FixtureOptions) {
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, fixtureOpts);
-  const app = buildApp({ appDir: testAppDir, home, roots: [root], github: fakeGitHub() });
-  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-  const session = await createSessionAndWait(app, fixture.path, 7);
+  const { app, session } = await openTestSession(
+    { home, roots: [root], github: fakeGitHub() },
+    fixture.path,
+  );
   return { app, id: session.id, fixture };
 }
-
-const lines = (n: number, prefix = 'line') =>
-  Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}\n`).join('');
 
 describe('GET /api/sessions/:id/files', () => {
   it('lists an added file with its counts and hunks', async () => {
