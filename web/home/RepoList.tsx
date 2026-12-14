@@ -1,7 +1,7 @@
 import { type JSX, useState } from 'react';
 
-import { fuzzyMatch } from '../../shared/fuzzy';
 import type { Repo } from '../api';
+import { fuzzyMatch } from './fuzzy';
 
 // The scanned repos under a filter box. The filter lives here, so leaving the picker resets it.
 export function RepoList({

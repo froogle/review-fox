@@ -2,11 +2,11 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { errorCode, errorMessage } from '../../shared/errors';
-import { compareVersions, RELEASE_VERSION } from '../../shared/version';
 import type { GitHub, Release } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { isJsonObject, parseJson } from '../infra/json';
+import { isNewer, RELEASE_VERSION } from '../infra/version';
 import { getUpdatePrefs, skipVersion } from '../settings/settings';
 import { readVersion } from './version';
 
@@ -62,8 +62,6 @@ async function readUpdateResult(home: string): Promise<UpdateResult | null> {
     return null;
   }
 }
-
-const newer = (a: string, b: string) => (compareVersions(a, b) ?? 0) > 0;
 
 // Started by bin/review-fox (REVIEW_FOX_LAUNCHER=1): the launcher applies an update when the
 // server asks it to restart. Absent: Update & restart is never offered.
@@ -159,8 +157,8 @@ export class UpdateCheck {
     const current = await readVersion(this.deps.appDir);
     const available =
       latest !== null &&
-      newer(latest.version, current) &&
-      (skippedVersion === null || newer(latest.version, skippedVersion));
+      isNewer(latest.version, current) &&
+      (skippedVersion === null || isNewer(latest.version, skippedVersion));
     // Only an available update is worth the git calls: reason says why *it* can't be applied.
     const reason = available ? await this.ineligibility(current) : null;
     return {

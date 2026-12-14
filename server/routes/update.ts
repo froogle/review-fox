@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { RELEASE_VERSION } from '../../shared/version';
+import { RELEASE_VERSION } from '../infra/version';
 import { ApplyFetchFailed, ApplyRefused, type Launcher, type UpdateCheck } from '../update/update';
 
 const VERSION_BODY = {
