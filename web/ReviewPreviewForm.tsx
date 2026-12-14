@@ -141,7 +141,7 @@ function usePosting(
   return { posting, error, post };
 }
 
-// Posting's progress or failure, and Post review / Cancel.
+// Posting's progress or failure, and Post review / Cancel, pinned to the bottom of the dialog.
 function PostActions({
   posting,
   error,
@@ -154,7 +154,7 @@ function PostActions({
   onCancel: () => void;
 }) {
   return (
-    <>
+    <div className="stack post-actions">
       {posting && (
         <ol className="steps">
           <li className="step-active">
@@ -171,7 +171,7 @@ function PostActions({
           Cancel
         </button>
       </div>
-    </>
+    </div>
   );
 }
 
@@ -287,22 +287,24 @@ function ReviewType({
   const ownPrReason = useId();
   const refused = (ev: ReviewEvent) => ownPr && ev !== 'COMMENT';
   return (
-    <fieldset className="row" disabled={disabled}>
+    <fieldset className="stack" disabled={disabled}>
       <legend>Review type</legend>
-      {EVENTS.map((ev) => (
-        <label key={ev.value}>
-          <input
-            type="radio"
-            name="event"
-            value={ev.value}
-            checked={event === ev.value}
-            disabled={refused(ev.value)}
-            aria-describedby={refused(ev.value) ? ownPrReason : undefined}
-            onChange={() => onChange(ev.value)}
-          />{' '}
-          {ev.label}
-        </label>
-      ))}
+      <div className="row">
+        {EVENTS.map((ev) => (
+          <label key={ev.value}>
+            <input
+              type="radio"
+              name="event"
+              value={ev.value}
+              checked={event === ev.value}
+              disabled={refused(ev.value)}
+              aria-describedby={refused(ev.value) ? ownPrReason : undefined}
+              onChange={() => onChange(ev.value)}
+            />{' '}
+            {ev.label}
+          </label>
+        ))}
+      </div>
       {ownPr && (
         <span id={ownPrReason} className="muted">
           {OWN_PR_REFUSED}
