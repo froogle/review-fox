@@ -15,10 +15,11 @@ import {
   runFiles,
   taskFiles,
 } from './hcClaude';
-import { clearStale, ignoreFailure, runArgs, statusOf, terminalName } from './hcTerminal';
+import { clearStale, endTerminal, hcCommand, runArgs, statusOf, terminalName } from './hcTerminal';
 import { reviewerSettings } from './reviewerPolicy';
 import type { Run } from './runLifecycle';
 import type { AgentInput, AgentSpec } from './runner';
+import { serialQueue } from './serialQueue';
 import { SessionLog } from './sessionLog';
 import type { AgentProcess, SpawnAgent } from './spawn';
 
@@ -58,6 +59,7 @@ export class HcTerminalRun {
   private readonly name: string;
   private readonly files: RunFiles;
   private readonly log: SessionLog;
+  private readonly hc: ReturnType<typeof hcCommand>;
   private events: AgentProcess | undefined;
   private logTimer: NodeJS.Timeout | undefined;
   private launched = false;
@@ -66,7 +68,7 @@ export class HcTerminalRun {
   private nudged = false;
   private releaseTrust: (() => Promise<void>) | undefined;
   // Events are handled one at a time, in order: a done's findings.json is read before the next.
-  private handled: Promise<void> = Promise.resolve();
+  private readonly serially = serialQueue();
 
   constructor(
     private readonly ctx: HcRunnerContext,
@@ -77,10 +79,7 @@ export class HcTerminalRun {
     this.name = terminalName(input.name ?? `review-${spec.key}-${this.id}`);
     this.files = runFiles(ctx.opts.runsDir, this.id);
     this.log = new SessionLog(ctx.paths.projectsDir, this.sessionId, HC_TOOLS);
-  }
-
-  private hc(...args: string[]) {
-    return this.ctx.opts.exec('hc', [...args, '--json']);
+    this.hc = hcCommand(ctx.opts.exec);
   }
 
   // run.finished re-read after an await: the run can end (cancel, timeout) while we wait.
@@ -119,25 +118,25 @@ export class HcTerminalRun {
       }
       if (isJsonObject(msg) && msg['method'] === 'event') {
         const params = isJsonObject(msg['params']) ? msg['params'] : {};
-        this.handled = this.handled
-          .then(() => this.handleEvent(params))
-          .catch((e: unknown) => run.fail(errorMessage(e)));
+        this.serially(() => this.handleEvent(params)).catch((e: unknown) =>
+          run.fail(errorMessage(e)),
+        );
       }
     });
-    events.once('error', (err) => run.fail(`Could not run hc: ${err.message}`));
+    events.onError((err) => run.fail(`Could not run hc: ${err.message}`));
     // After the events already read: a done's findings.json is still being read when hc exits.
-    events.once('close', () => {
-      void this.handled.then(() => run.fail('hc events stopped before the run finished'));
+    events.onClose(() => {
+      void this.serially(() => {
+        run.fail('hc events stopped before the run finished');
+        return Promise.resolve();
+      });
     });
   }
 
   private async cleanup() {
     clearInterval(this.logTimer);
     this.events?.kill('SIGTERM');
-    if (this.launched) {
-      await this.hc('kill', this.name).catch(ignoreFailure);
-      await this.hc('rm', this.name).catch(ignoreFailure);
-    }
+    if (this.launched) await endTerminal(this.ctx.opts.exec, this.name);
     await this.releaseTrust?.(); // after rm: claude has exited, so it can't write the trust back
     await this.log.remove(); // like --no-session-persistence in the CLI backend
     await rm(this.files.dir, { recursive: true, force: true });

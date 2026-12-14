@@ -24,11 +24,12 @@ export function statusOf(holder: JsonObject | undefined): JsonObject | undefined
   return isJsonObject(status) ? status : undefined;
 }
 
-export function ignoreFailure(): void {
+function ignoreFailure(): void {
   // Best-effort hc cleanup: the terminal may be gone already, and a failed kill or rm has no remedy here.
 }
 
-const hcCommand =
+// Runs an hc command with JSON output.
+export const hcCommand =
   (exec: Exec) =>
   (...args: string[]): ReturnType<Exec> =>
     exec('hc', [...args, '--json']);
@@ -42,36 +43,38 @@ async function getTerminal(exec: Exec, name: string): Promise<JsonObject | undef
   }
 }
 
+async function removeTerminal(exec: Exec, name: string): Promise<void> {
+  await hcCommand(exec)('rm', name).catch(ignoreFailure);
+}
+
+// Kills the terminal named `name`, then removes it. Callers check first that it is ours.
+export async function endTerminal(exec: Exec, name: string): Promise<void> {
+  await hcCommand(exec)('kill', name).catch(ignoreFailure);
+  await removeTerminal(exec, name);
+}
+
 // A live terminal named `name` left over from this worktree (`cwd`; server restart) is ours to
 // end; one review-fox did not start there is someone else's.
 export async function clearStale(exec: Exec, name: string, cwd: string): Promise<void> {
-  const hc = hcCommand(exec);
-  let t: JsonObject | undefined;
-  try {
-    t = parseJsonObject((await hc('get', name)).stdout);
-  } catch {
-    return; // not found
-  }
-  if (t?.['state'] !== 'live') {
-    await hc('rm', name).catch(ignoreFailure);
+  const t = await getTerminal(exec, name);
+  if (!t) return; // not found, or hc unavailable
+  if (t['state'] !== 'live') {
+    await removeTerminal(exec, name);
     return;
   }
   if (labelsOf(t)?.['review-fox'] !== '1' || t['cwd'] !== cwd)
     throw new Error(`terminal ${name} is already in use`);
-  await hc('kill', name).catch(ignoreFailure);
-  await hc('rm', name).catch(ignoreFailure);
+  await endTerminal(exec, name);
 }
 
 // Ends and removes the terminal of run `runId` that died with the server, only if it still
 // carries that run's labels.
 export async function endOrphan(exec: Exec, name: string, runId: string): Promise<void> {
-  const hc = hcCommand(exec);
   const t = await getTerminal(exec, name);
   if (!t) return; // gone, or hc unavailable
   const labels = labelsOf(t);
   if (labels?.['review-fox'] !== '1' || labels['review-fox-run'] !== runId) return;
-  if (t['state'] === 'live') await hc('kill', name).catch(ignoreFailure);
-  await hc('rm', name).catch(ignoreFailure);
+  await (t['state'] === 'live' ? endTerminal(exec, name) : removeTerminal(exec, name));
 }
 
 // `hc run` for run `id`'s terminal `name`, in the input's worktree with its labels, running

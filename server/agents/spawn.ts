@@ -1,13 +1,16 @@
 import { spawn } from 'node:child_process';
 import type { Readable } from 'node:stream';
 
+// Called once the child has exited and its output has been read.
+export type CloseListener = (code: number | null, signal: NodeJS.Signals | null) => void;
+
 // How the backends start a long-lived child (claude -p, hc events).
 export interface AgentProcess {
   stdout: Readable;
   stderr: Readable;
   kill(signal?: NodeJS.Signals): void; // kills the whole process group
-  once(event: 'close', cb: (code: number | null, signal: NodeJS.Signals | null) => void): void;
-  once(event: 'error', cb: (err: Error) => void): void;
+  onClose(cb: CloseListener): void;
+  onError(cb: (err: Error) => void): void;
 }
 
 export type SpawnAgent = (
@@ -25,17 +28,6 @@ export const spawnAgent: SpawnAgent = (cmd, args, opts) => {
     detached: true,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
-  function once(
-    event: 'close',
-    cb: (code: number | null, signal: NodeJS.Signals | null) => void,
-  ): void;
-  function once(event: 'error', cb: (err: Error) => void): void;
-  function once(
-    event: 'close' | 'error',
-    cb: ((code: number | null, signal: NodeJS.Signals | null) => void) | ((err: Error) => void),
-  ): void {
-    child.once(event, cb);
-  }
   return {
     stdout: child.stdout,
     stderr: child.stderr,
@@ -46,6 +38,11 @@ export const spawnAgent: SpawnAgent = (cmd, args, opts) => {
         // already gone
       }
     },
-    once,
+    onClose(cb) {
+      child.once('close', cb);
+    },
+    onError(cb) {
+      child.once('error', cb);
+    },
   };
 };
