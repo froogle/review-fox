@@ -4,36 +4,33 @@ import type { JSX, MouseEvent } from 'react';
 import { type NodeFindings, SEVERITIES } from '../../shared/nodeFindings';
 import type { Finding } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
+import { useCanvas } from './canvasContext';
 
 // Popover height (diagram.css ul.finding-popover max-height) plus its offset: when there's less
 // room than this below the node, the list opens above it instead.
 const POPOVER_ROOM = 272;
 
 // Count badges on a diagram node card; click them to list the node's findings, each with Go to
-// code. Only one list is open at a time: DiagramCanvas owns which (`open`, `onToggle`). The list
-// is a NodeToolbar so it stays readable at any canvas zoom. `nodrag nopan nowheel` keep React
-// Flow from treating clicks as canvas gestures, and stopPropagation keeps them from counting as
-// a click on the node.
+// code. Only one list is open at a time: DiagramCanvas owns which, by the box's `id`
+// (canvasContext.ts). The list is a NodeToolbar so it stays readable at any canvas zoom.
+// `nodrag nopan nowheel` keep React Flow from treating clicks as canvas gestures, and
+// stopPropagation keeps them from counting as a click on the node.
 const stop = (e: MouseEvent): void => {
   e.stopPropagation();
 };
 
 export function FindingBadges({
+  id,
   label,
   findings,
-  open,
-  above = false,
-  onToggle,
-  onJumped,
 }: {
+  id: string;
   label: string;
   findings: NodeFindings<Finding>;
-  open: boolean;
-  above?: boolean;
-  onToggle: (above: boolean) => void;
-  onJumped: () => void;
 }): JSX.Element {
   const jump = useReviewFocus();
+  const { findingsOpen, onToggleFindings, onCloseFindings } = useCanvas();
+  const open = findingsOpen?.id === id;
   const shown = SEVERITIES.filter((s) => findings.counts[s] > 0);
   const total = findings.findings.length;
   const counts = shown.map((s) => `${findings.counts[s]} ${s}`).join(', ');
@@ -41,7 +38,8 @@ export function FindingBadges({
   function toggle(e: MouseEvent<HTMLButtonElement>) {
     const canvas = e.currentTarget.closest('.react-flow')?.getBoundingClientRect();
     const node = e.currentTarget.closest('.react-flow__node')?.getBoundingClientRect();
-    onToggle(
+    onToggleFindings(
+      id,
       !!canvas &&
         !!node &&
         canvas.bottom - node.bottom < POPOVER_ROOM &&
@@ -66,7 +64,7 @@ export function FindingBadges({
       </button>
       <NodeToolbar
         isVisible={open}
-        position={above ? Position.Top : Position.Bottom}
+        position={open && findingsOpen.above ? Position.Top : Position.Bottom}
         align="end"
         offset={6}
       >
@@ -92,7 +90,7 @@ export function FindingBadges({
                 className="btn-subtle"
                 disabled={!jump.canJump(f.file)}
                 onClick={() => {
-                  onJumped();
+                  onCloseFindings();
                   jump.jumpTo(f.file, f.line, { findingId: f.id });
                 }}
               >

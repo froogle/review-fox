@@ -45,7 +45,7 @@ export function useFit(inputs: FitInputs): void {
       // Nothing to fit in a hidden canvas (0×0): a fit to it ends in a NaN viewport.
       if (!f || el.clientWidth === 0) return;
       // The zoom changes the level of detail, and so the map: that reflow is framed here, not
-      // anchored (see the anchor in DiagramCanvas).
+      // anchored (see useAnchor).
       // A reflow already under way (Expand all / Collapse all, #64) is framed once more too.
       const prior = fitting.current;
       const reflowing = prior !== null && prior.reflowed && performance.now() < prior.until;
