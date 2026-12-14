@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  type AgentRun,
   type Draft,
   parseApiJson,
   type ReviewThread,
@@ -11,6 +12,7 @@ import {
   type ThreadReplyResult,
 } from './api';
 import { SessionView } from './SessionView';
+import { FakeEventSource } from './testing/fakeEventSource';
 
 // The Follow-ups tab (#80): the threads to answer, read-only, each with its follow-up draft.
 
@@ -636,5 +638,128 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
     tab.focus();
     await userEvent.keyboard('j');
     expect(currentId()).toBe('4');
+  });
+});
+
+describe('Waiting for agents on the Follow-ups tab (#2)', () => {
+  const a = thread('PRRT_a', '10');
+  const b = thread('PRRT_b', '20', { path: 'src/other.ts' });
+  const HINT = 'Waiting for agents to finish';
+
+  beforeEach(() => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+
+  const agentRun = (over: Partial<AgentRun> = {}): AgentRun => ({
+    id: 5,
+    sessionId: 1,
+    agentKey: 'security',
+    name: 'Security',
+    model: 'opus',
+    status: 'working',
+    step: null,
+    verdict: null,
+    summary: null,
+    error: null,
+    startedAt: '2026-11-28T12:00:00.000Z',
+    finishedAt: null,
+    inputTokens: 0,
+    freshInputTokens: null,
+    cacheReadTokens: null,
+    cacheCreationTokens: null,
+    numTurns: null,
+    outputTokens: 0,
+    costUsd: null,
+    findings: [],
+    extraInstructions: null,
+    rulesSent: [],
+    rulesUsed: [],
+    ...over,
+  });
+
+  // Replies post; resolves fail.
+  async function openThreads(drafts: Draft[] = []) {
+    const fetchMock = stubApi(
+      drafts,
+      listOf([a, b]),
+      () => Response.json({ ...listOf([a, b]), warning: null }),
+      () => Response.json({ error: 'Not allowed' }, { status: 502 }),
+    );
+    render(<SessionView session={prSession} onClosed={() => {}} />);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
+    const item = screen.getByRole('listitem', { name: 'Thread by me on src/app.ts:2' });
+    return {
+      fetchMock,
+      item,
+      box: within(item).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' }),
+      button: (name: string) => within(item).getByRole<HTMLButtonElement>('button', { name }),
+    };
+  }
+
+  it.each([
+    ['queued', 'security'],
+    ['working', 'security'],
+    ['working', 'follow-up'],
+  ] as const)(
+    'a %s %s agent disables Comment and Resolve, with a plain-text hint on every thread',
+    async (status, agentKey) => {
+      const { box, button } = await openThreads();
+      FakeEventSource.all.emit('runs', [agentRun({ status, agentKey })]);
+      await userEvent.type(box, 'Done.');
+
+      expect(box.value).toBe('Done.');
+      expect(button('Comment').disabled).toBe(true);
+      expect(button('Resolve').disabled).toBe(true);
+      const hints = screen.getAllByText(HINT);
+      expect(hints).toHaveLength(2);
+      expect(hints.every((h) => h.closest('[role="status"], [aria-live]') === null)).toBe(true);
+    },
+  );
+
+  it('Retry resolve is disabled, with the hint, when an agent starts after a failed resolve', async () => {
+    const { item, box, button } = await openThreads();
+    FakeEventSource.all.emit('runs', [agentRun({ status: 'done' })]);
+    await userEvent.type(box, 'Done.');
+    await userEvent.click(button('Resolve'));
+    await within(item).findByRole('button', { name: 'Retry resolve' });
+    expect(button('Retry resolve').disabled).toBe(false);
+
+    FakeEventSource.all.emit('run', agentRun({ id: 6, status: 'queued' }));
+
+    expect(button('Retry resolve').disabled).toBe(true);
+    expect(within(item).getByText(HINT)).toBeTruthy();
+  });
+
+  it('the buttons unlock by themselves once every agent is done or failed, keeping the typed text', async () => {
+    const { box, button } = await openThreads();
+    const style = agentRun({ id: 6, agentKey: 'style', name: 'Style', status: 'queued' });
+    FakeEventSource.all.emit('runs', [agentRun(), style]);
+    await userEvent.type(box, 'Done.');
+
+    FakeEventSource.all.emit('run', agentRun({ status: 'done', verdict: 'clean' }));
+    expect(button('Comment').disabled).toBe(true); // Style is still queued
+    expect(button('Resolve').disabled).toBe(true);
+
+    FakeEventSource.all.emit('run', { ...style, status: 'error', error: 'Timed out' });
+    expect(button('Comment').disabled).toBe(false);
+    expect(button('Resolve').disabled).toBe(false);
+    expect(screen.queryByText(HINT)).toBeNull();
+    expect(box.value).toBe('Done.');
+
+    await userEvent.clear(box);
+    expect(button('Comment').disabled).toBe(true); // an empty reply still can't be posted
+  });
+
+  it('a follow-up draft can still be accepted while an agent runs', async () => {
+    const { fetchMock, button } = await openThreads([followUp(7, a, 'Fair point')]);
+    FakeEventSource.all.emit('runs', [agentRun()]);
+
+    await userEvent.click(button('Accept'));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts/7',
+      expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'accepted' }) }),
+    );
   });
 });

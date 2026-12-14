@@ -3,15 +3,9 @@ import { type JSX, useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../shared/errors';
 import { getJson, type PostedReview, type ReviewPreview } from './api';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
-import { useSessionEvents } from './sessionEvents';
+import { useAgentsRunning } from './sessionEvents';
 import { Spinner } from './Spinner';
 import { useElapsed } from './useElapsed';
-
-// Live from the session's SSE stream: true while any reviewer is queued or working.
-function useAgentsRunning(sessionId: number): boolean {
-  const { runs } = useSessionEvents(sessionId);
-  return (runs ?? []).some((r) => r.status === 'queued' || r.status === 'working');
-}
 
 function Elapsed() {
   const [start] = useState(() => Date.now());
