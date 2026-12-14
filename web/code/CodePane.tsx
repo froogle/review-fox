@@ -11,7 +11,7 @@ import {
   fileTarget,
   useReviewFocus,
 } from '../sessionState/reviewFocus';
-import { modalIsOpen } from '../sessionState/sessionPanels';
+import { modalIsOpen } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';

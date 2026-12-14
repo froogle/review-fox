@@ -23,13 +23,13 @@ import {
   useReviewFocusState,
 } from '../sessionState/reviewFocus';
 import { SessionEventsProvider } from '../sessionState/sessionEvents';
-import { PanelTabs, useSessionPanels } from '../sessionState/sessionPanels';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import { ResizeHandle } from '../ui/resizable';
 import { DraftsPanel } from './DraftsPanel';
 import { NewCommitsBanner } from './NewCommitsBanner';
 import { RebaseStatus } from './RebaseStatus';
 import { SessionHeader } from './SessionHeader';
+import { PanelTabs, useSessionPanels } from './sessionPanels';
 import { SessionRail } from './SessionRail';
 
 // The session screen (spec §4): a full-viewport shell. Header with the PR; left rail with the

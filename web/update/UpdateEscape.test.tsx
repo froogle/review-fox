@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 
 import type { UpdateStatus } from '../api';
-import { modalIsOpen } from '../sessionState/sessionPanels';
+import { modalIsOpen } from '../sessionState/shortcuts';
 import { UpdateBanner } from './UpdateBanner';
 
 // Real Chrome closes a modal <dialog> on a second Escape even when its cancel event is prevented.

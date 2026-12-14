@@ -17,7 +17,8 @@ import type {
   SessionDiagram,
 } from '../api';
 import { SessionView } from '../session/SessionView';
-import { SettingsButton, useSettings } from '../settings/Settings';
+import { SettingsButton } from '../settings/Settings';
+import { useSettings } from '../settings/useSettings';
 import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
 import { type Expected, layoutProblems, press, waitForSession } from './measureLayout';
 

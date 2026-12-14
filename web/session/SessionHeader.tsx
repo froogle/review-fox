@@ -4,12 +4,12 @@ import type { Draft, Session } from '../api';
 import { postableCount } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
-import { PanelIcon, type SessionPanels } from '../sessionState/sessionPanels';
 import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
 import { Spinner } from '../ui/Spinner';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
+import { PanelIcon, type SessionPanels } from './sessionPanels';
 
 // The session header: Back, the panel toggles, the PR, the code view toggle, the drafts count and
 // Close session. `settings` is the Settings gear, shown at its end.

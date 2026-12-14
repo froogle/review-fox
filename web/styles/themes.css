@@ -1,5 +1,5 @@
 /* Colour themes (#27). One token block per theme, selected by data-theme on <html> (set before
-   first paint by the inline script in web/index.html, then by web/settings/Settings.tsx). Navy is also the
+   first paint by the inline script in web/index.html, then by web/settings/useSettings.ts). Navy is also the
    :root fallback. Swatches in the settings panel carry data-theme too, so they render in their
    own theme. Every block defines every colour token, as #rrggbb only (web/code/diffTheme.ts appends
    alpha for Monaco). Metadata (names, light/dark) lives in shared/themes.ts. Contrast is checked by

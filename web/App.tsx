@@ -6,7 +6,8 @@ import { RecreateWorkspace } from './home/RecreateWorkspace';
 import { RepoStart } from './home/RepoStart';
 import { useHome } from './home/useHome';
 import { SessionView } from './session/SessionView';
-import { SettingsButton, useSettings } from './settings/Settings';
+import { SettingsButton } from './settings/Settings';
+import { useSettings } from './settings/useSettings';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
 

@@ -12,7 +12,7 @@ import {
 import { PostReview } from '../posting/PostReview';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
-import { keyIsTaken } from '../sessionState/sessionPanels';
+import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
 

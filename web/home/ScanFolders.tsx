@@ -1,7 +1,7 @@
 import { type JSX, useState } from 'react';
 
 import type { Repo, Settings } from '../api';
-import { RepoFolders } from '../settings/Settings';
+import { RepoFolders } from '../settings/RepoFolders';
 import { Spinner } from '../ui/Spinner';
 
 // Which folders the list was scanned from; Change opens the Settings folder form in place.
