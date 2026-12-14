@@ -17,11 +17,10 @@ import {
   readHeadFile,
 } from '../git/diff';
 import { GhPostError, ReplyUnconfirmed } from '../github/github';
-import { getReviewThreads } from '../github/reviewThreads';
+import { getReviewThreads, reviewThreadList } from '../github/reviewThreads';
 import { EMPTY_CONFIG, largePrOptions } from '../review/config';
 import { getDiffSize } from '../review/largePr';
 import { reviewPlan } from '../review/plan';
-import { reviewThreadList } from '../review/pushback';
 import { runLabel } from '../sessions/runNames';
 import { sessionRange } from '../sessions/session';
 import {
