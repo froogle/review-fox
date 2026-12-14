@@ -35,7 +35,7 @@ function saveFollowUps(
   model: string | null,
   pushback: Pushback[],
 ) {
-  if (run.isStopped()) return;
+  if (run.isOver()) return;
   const { id, session } = run;
   const { db } = run.deps;
   const answers = resolveFollowUps(output, pushback);

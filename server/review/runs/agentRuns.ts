@@ -1,5 +1,4 @@
 import { errorMessage } from '../../../shared/errors';
-import type { AgentHandle } from '../../agents/runner';
 import { FOLLOW_UP } from '../followUp';
 import type { Agent, Brief, ReviewPlan } from '../plan';
 import { runCartographer } from './cartographerRun';
@@ -21,11 +20,9 @@ export class ActiveRunError extends Error {}
 
 // Starts agent runs, persists their progress in agent_runs/findings, and fans their events out
 // to SSE subscribers. A RunDriver (runDriver.ts) drives each run; this class keeps what they
-// share: the subscribers, the running agents, and whether the server or a session has stopped.
+// share: the subscribers, and the signals that stop a session's runs or all of them.
 export class AgentRuns {
   private readonly listeners = new Map<number, Set<(e: SessionEvent) => void>>();
-  private readonly handles = new Map<number, AgentHandle>();
-  private readonly cancelled = new Set<number>(); // runs of closed sessions: no further writes or agents
   private readonly stop = new AbortController(); // aborted by stopAll
   private readonly sessionAborts = new Map<number, AbortController>(); // aborted by cancelSession
   private readonly control: RunControl;
@@ -40,18 +37,9 @@ export class AgentRuns {
       .run();
     this.control = {
       deps,
-      isStopped: () => this.isStopped(),
-      isCancelled: (id) => this.cancelled.has(id),
       update: (id, sql, ...params) => this.update(id, sql, ...params),
       emit: (sessionId, e) => this.emit(sessionId, e),
-      addHandle: (id, handle) => this.handles.set(id, handle),
-      removeHandle: (id) => this.handles.delete(id),
     };
-  }
-
-  // A method, not a field: stopAll() can abort during any await, and a call is never narrowed.
-  private isStopped(): boolean {
-    return this.stop.signal.aborted;
   }
 
   // A run this class just wrote or read the id of: missing only if the database lost it.
@@ -62,7 +50,7 @@ export class AgentRuns {
   }
 
   private update(id: number, sql: string, ...params: unknown[]) {
-    if (this.isStopped() || this.cancelled.has(id)) return;
+    if (this.stop.signal.aborted) return;
     this.deps.db.prepare(`UPDATE agent_runs SET ${sql} WHERE id = ?`).run(...params, id);
     this.emitRun(id);
   }
@@ -180,10 +168,8 @@ export class AgentRuns {
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);
-    void this.drive(new RunDriver(this.control, id, session), plan, reviewer, {
-      extraInstructions,
-      regenerateBaseMap,
-    });
+    const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
+    void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap });
     return this.existing(id);
   }
 
@@ -195,16 +181,16 @@ export class AgentRuns {
     const signal = this.sessionSignal(plan.session.id);
     try {
       const check = await plan.pushback().catch(() => null);
-      if (check === null || signal.aborted || this.isStopped()) return;
+      if (check === null || signal.aborted) return;
       if ('error' in check || check.threads.length > 0) this.start(plan, FOLLOW_UP);
     } catch (e) {
-      if (e instanceof ActiveRunError || signal.aborted || this.isStopped()) return;
+      if (e instanceof ActiveRunError || signal.aborted) return;
       console.error(`Could not start the follow-up agent: ${errorMessage(e)}`);
     }
   }
 
-  // For agents a request waits on (consolidation, explain, expand), which are not agent runs:
-  // aborts when the session is closed or the server stops.
+  // Aborts when the session is closed or the server stops. For the session's agent runs, and for
+  // agents a request waits on (consolidation, explain, expand).
   sessionSignal(sessionId: number): AbortSignal {
     const session = this.sessionAborts.get(sessionId) ?? new AbortController();
     this.sessionAborts.set(sessionId, session);
@@ -214,15 +200,12 @@ export class AgentRuns {
   // Cancels everything (server shutdown). Rows are left as they are and swept on next start.
   stopAll(): void {
     this.stop.abort();
-    for (const h of this.handles.values()) this.deps.runner.cancel(h);
   }
 
   // Cancels the session's queued/working runs (closing it): each ends as an error at once,
-  // its agent is killed, and the run writes nothing more. Also aborts its sessionSignal.
+  // its agent is killed, and the run writes nothing more. The rows are written before the abort.
   cancelSession(sessionId: number): void {
     const { db, now } = this.deps;
-    this.sessionAborts.get(sessionId)?.abort();
-    this.sessionAborts.delete(sessionId);
     const ids = db
       .prepare<[number], { id: number }>(
         `SELECT id FROM agent_runs WHERE session_id = ? AND status IN ('queued', 'working')`,
@@ -234,9 +217,8 @@ export class AgentRuns {
         `status = 'error', error = 'Cancelled: the session was closed', finished_at = ?`,
         now().toISOString(),
       );
-      this.cancelled.add(id);
-      const handle = this.handles.get(id);
-      if (handle) this.deps.runner.cancel(handle);
     }
+    this.sessionAborts.get(sessionId)?.abort();
+    this.sessionAborts.delete(sessionId);
   }
 }

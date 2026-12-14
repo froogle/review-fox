@@ -61,7 +61,7 @@ async function baseMap(
     run.fail(`Could not read the cached base map: ${errorMessage(e)}`);
     return undefined;
   }
-  if (run.isStopped()) return undefined;
+  if (run.isOver()) return undefined;
   return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec);
 }
 
@@ -84,7 +84,7 @@ async function buildBaseMap(
     run.fail(`Could not list the PR's files: ${errorMessage(e)}`);
     return undefined;
   }
-  if (run.isStopped()) return undefined;
+  if (run.isOver()) return undefined;
   let r;
   try {
     r = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
@@ -109,7 +109,7 @@ async function buildBaseMap(
 }
 
 function saveDiagram(run: RunDriver, graph: Diagram, model: string | null) {
-  if (run.isStopped()) return;
+  if (run.isOver()) return;
   const { id, session } = run;
   const { db, now } = run.deps;
   db.transaction(() => {

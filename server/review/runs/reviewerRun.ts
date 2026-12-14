@@ -37,12 +37,12 @@ async function saveResult(
   model: string | null,
   duplicates: Map<number, DuplicateLink>,
 ) {
-  if (run.isStopped()) return;
+  if (run.isOver()) return;
   const { id, session } = run;
   const { db, exec } = run.deps;
   // Same range as the diff view: the main repo holds the fetched objects.
   const changed = await listChangedFiles(sessionRange(exec, session));
-  if (run.isStopped()) return;
+  if (run.isOver()) return;
   db.transaction(() => {
     dropUntouchedSuggestions(db, id);
     db.prepare(

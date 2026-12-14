@@ -29,14 +29,9 @@ export interface AgentRunsDeps {
 // What a run's driver is given by AgentRuns, which keeps the state every run shares.
 export interface RunControl {
   readonly deps: AgentRunsDeps;
-  isStopped(): boolean; // the server is stopping (stopAll)
-  isCancelled(id: number): boolean; // the run's session was closed (cancelSession)
-  // Writes `sql` to run `id` and streams the run; nothing once stopped or cancelled.
+  // Writes `sql` to run `id` and streams the run; nothing once the server is stopping.
   update(id: number, sql: string, ...params: unknown[]): void;
   emit(sessionId: number, e: SessionEvent): void;
-  // The agent running for run `id`, kept so it can be cancelled until the run lets it go.
-  addHandle(id: number, handle: AgentHandle): void;
-  removeHandle(id: number): void;
 }
 
 export type Outcome<T> = { output: T; model: string | null; usage: Usage } | { error: string };
@@ -59,6 +54,7 @@ export class RunDriver {
     private readonly control: RunControl,
     readonly id: number,
     readonly session: Session,
+    private readonly signal: AbortSignal, // aborts when the session is closed or the server stops
   ) {}
 
   // Reads the agent's events until it ends: working, usage on top of `prior`, transcript entries.
@@ -67,10 +63,9 @@ export class RunDriver {
     prior: Usage,
     record: (entry: TranscriptEntry) => void,
   ): Promise<Outcome<T> | undefined> {
-    const over = () => this.control.isStopped() || this.control.isCancelled(this.id);
     let result: { output: T; model: string | null; usage: Usage } | undefined;
     for await (const e of handle.events) {
-      if (over()) return undefined;
+      if (this.isOver()) return undefined;
       switch (e.type) {
         case 'status': {
           const outcome = statusOutcome(e, result);
@@ -103,7 +98,7 @@ export class RunDriver {
         }
       }
     }
-    return over() ? undefined : ended(result);
+    return this.isOver() ? undefined : ended(result);
   }
 
   // Stores each transcript entry and streams it. seq continues across a run's phases (the
@@ -133,11 +128,13 @@ export class RunDriver {
     return this.control.deps;
   }
 
-  isStopped(): boolean {
-    return this.control.isStopped();
+  // A method, not a field: the signal can abort during any await, and a call is never narrowed.
+  isOver(): boolean {
+    return this.signal.aborted;
   }
 
   update(sql: string, ...params: unknown[]): void {
+    if (this.isOver()) return;
     this.control.update(this.id, sql, ...params);
   }
 
@@ -160,7 +157,7 @@ export class RunDriver {
 
   // The agent's brief, with the rules sent and the model recorded on the run and the user's extra
   // instructions added to the prompt. undefined = the run is over (it failed, or there is nothing
-  // to review against) or the server is stopping.
+  // to review against, its session was closed, or the server is stopping).
   async prepare<B extends Brief<unknown>>(
     brief: () => Promise<B>,
     extraInstructions: string | null,
@@ -187,7 +184,7 @@ export class RunDriver {
       return undefined;
     }
     this.update(`model = ?`, ready.spec.model);
-    if (this.control.isStopped()) return undefined;
+    if (this.isOver()) return undefined;
     return ready;
   }
 
@@ -205,21 +202,23 @@ export class RunDriver {
       diff,
     }: { prior?: Usage; cwd?: string; name?: string; diff?: PromptDiff } = {},
   ): Promise<Outcome<T> | undefined> {
-    const { control, id, session } = this;
-    if (control.isCancelled(id)) return undefined;
-    const handle = control.deps.runner.start(spec, {
+    const { deps, session, signal } = this;
+    if (signal.aborted) return undefined;
+    const handle = deps.runner.start(spec, {
       cwd,
       prompt,
       name: runName(session, name),
       labels: { pr: runLabel(session) },
       ...(diff && { diff }),
     });
-    control.addHandle(id, handle);
-    const record = this.transcriptWriter(spec.key);
+    const cancel = () => {
+      deps.runner.cancel(handle);
+    };
+    signal.addEventListener('abort', cancel, { once: true });
     try {
-      return await this.follow(handle, prior, record);
+      return await this.follow(handle, prior, this.transcriptWriter(spec.key));
     } finally {
-      control.removeHandle(id);
+      signal.removeEventListener('abort', cancel);
     }
   }
 }

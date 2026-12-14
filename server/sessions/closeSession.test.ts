@@ -8,8 +8,9 @@ import { addDraft as insertDraft } from '../drafts/drafts';
 import type { ReviewPreview } from '../drafts/posting';
 import { openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
+import { AgentRuns } from '../review/runs/agentRuns';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
-import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
+import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
@@ -19,7 +20,7 @@ import {
   runGit,
   waitUntil,
 } from '../testing/fixtures';
-import { testApp } from '../testing/testApp';
+import { noRunner, testApp } from '../testing/testApp';
 import type { Session } from './session';
 
 // #39 Closing a session from the home screen: running agents are cancelled, the worktree is
@@ -92,6 +93,47 @@ describe('POST /api/sessions/:id/close', () => {
     });
     expect(spawn.killed).toHaveLength(4);
     await app.close();
+  });
+
+  it("leaves another session's agents running", async () => {
+    await runGit(fixture.path, 'fetch', 'origin', 'refs/pull/7/head');
+    await runGit(fixture.path, 'push', 'origin', 'FETCH_HEAD:refs/pull/8/head');
+    const { app, spawn } = await setup({
+      github: fakeGitHub({ prs: [fakePr(), fakePr({ number: 8 })] }),
+    });
+    const closing = await createSessionAndWait(app, fixture.path, 7);
+    const other = await createSessionAndWait(app, fixture.path, 8);
+    await startReview(app, closing.id);
+    // One agent only: five can run at once, and the closing session has four.
+    await app.inject({ method: 'POST', url: `/api/sessions/${other.id}/agents/security/run` });
+    await waitUntil(async () => (await listAgents(app, other.id))[0]?.status === 'working');
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${closing.id}/close` });
+
+    expect(spawn.killed).toHaveLength(4);
+    expect((await listAgents(app, other.id)).map((r) => r.status)).toEqual(['working']);
+    await app.close();
+  });
+
+  it('gives the session a fresh signal after a close, which a server stop still aborts', () => {
+    const db = openDb(home);
+    const runs = new AgentRuns({
+      db,
+      exec: realExec,
+      github: fakeGitHub(),
+      home,
+      runner: noRunner,
+      now: () => new Date(),
+      names: (key) => key,
+    });
+    const before = runs.sessionSignal(1);
+    runs.cancelSession(1);
+    const after = runs.sessionSignal(1);
+    expect([before.aborted, after.aborted]).toEqual([true, false]);
+
+    runs.stopAll();
+    expect(after.aborted).toBe(true);
+    db.close();
   });
 });
 

@@ -367,6 +367,52 @@ describe('starting a review', () => {
     await app.close();
   });
 
+  it('saves nothing when its session closes while the result is being saved', async () => {
+    // Hold the diff saveResult reads, once the agent has run, until the session has been closed.
+    let agentRan = false;
+    let saving = false;
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const spawn = fakeClaude({ events: sample });
+    const exec: Exec = async (cmd, args, opts) => {
+      const result = await realExec(cmd, args, opts);
+      if (agentRan && cmd === 'git' && args[0] === 'diff') {
+        saving = true;
+        await gate;
+      }
+      return result;
+    };
+    const { app, session } = await openTestSession(
+      {
+        home,
+        roots: [root],
+        exec,
+        github: prGitHub(),
+        runner: createCliRunner({
+          spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
+          userHome: '/home/user',
+        }),
+      },
+      repoPath,
+      8,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    await waitUntil(() => saving);
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    release();
+    await new Promise((r) => setTimeout(r, 50)); // time for a save that should not happen
+
+    const [run] = await listAgents(app, session.id);
+    expect(run).toMatchObject({
+      status: 'error',
+      error: 'Cancelled: the session was closed',
+      summary: null,
+      findings: [],
+    });
+    await app.close();
+  });
+
   it('does not start a second run while one is in progress', async () => {
     const { app, spawn, session } = await openSession({ events: sample.slice(0, 1), hang: true });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
