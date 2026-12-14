@@ -18,6 +18,7 @@ export function App(): JSX.Element {
   const reposRequest = useRef(0);
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
+  const sessionsRequest = useRef(0);
   const [current, setCurrent] = useState<Repo | null>(null);
   const openRequest = useRef(0);
   const [session, setSession] = useState<Session | null>(null);
@@ -47,9 +48,13 @@ export function App(): JSX.Element {
 
   function loadHome() {
     loadRepos();
+    // As in loadRepos, only the latest request may land: a close can finish while one is in flight.
+    const request = ++sessionsRequest.current;
+    const latest = () => request === sessionsRequest.current;
     setSessionsError(null);
-    getJson<Session[]>('/api/sessions').then(setSessions, (e: unknown) =>
-      setSessionsError(errorMessage(e)),
+    getJson<Session[]>('/api/sessions').then(
+      (list) => latest() && setSessions(list),
+      (e: unknown) => latest() && setSessionsError(errorMessage(e)),
     );
   }
 
@@ -62,6 +67,14 @@ export function App(): JSX.Element {
       // Only records it as recently opened: open the repo even if that fails.
     });
     if (request === openRequest.current) setCurrent(repo);
+  }
+
+  // Back to where the session was opened from: `current` is only set if that was a repo's screen.
+  // A reply (a close, rebase progress) can come after the user has left and opened another session,
+  // so it only changes the screen while its own session is on it.
+  function leave(id: number) {
+    setSession((shown) => (shown?.id === id ? null : shown));
+    loadHome();
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
@@ -85,12 +98,9 @@ export function App(): JSX.Element {
         <SessionView
           session={session}
           settings={settings}
-          onSession={setSession}
-          // Back to where it was opened from: `current` is only set if that was a repo's screen.
-          onClosed={() => {
-            setSession(null);
-            loadHome();
-          }}
+          onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
+          onClosed={() => leave(session.id)}
+          onLeave={() => leave(session.id)}
         />
       );
     }

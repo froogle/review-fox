@@ -35,8 +35,9 @@ import { SystemDiagram } from './SystemDiagram';
 // node or file is opened; the draft queue and posting sit in a right panel that can be hidden.
 type SessionViewProps = {
   session: Session;
-  onClosed: () => void;
-  onSession?: (s: Session) => void; // told about changes made here (rebase)
+  onClosed: () => void; // may come after the user has left (a slow close)
+  onLeave?: () => void; // Back: leaves the session open
+  onSession?: (s: Session) => void; // told about changes made here (rebase), also after leaving
   settings?: ReactNode; // the Settings gear, shown at the end of the header
 };
 
@@ -49,7 +50,13 @@ export function SessionView(props: SessionViewProps): JSX.Element {
   );
 }
 
-function SessionLayout({ session: initial, onClosed, onSession, settings }: SessionViewProps) {
+function SessionLayout({
+  session: initial,
+  onClosed,
+  onLeave,
+  onSession,
+  settings,
+}: SessionViewProps) {
   const [session, setSession] = useState(initial);
   const rebase = useRebase(session, (s) => {
     setSession(s);
@@ -83,6 +90,7 @@ function SessionLayout({ session: initial, onClosed, onSession, settings }: Sess
             focus={focus}
             hasFiles={(files ?? []).length > 0}
             drafts={[...drafts.drafts, ...drafts.followUps]} // follow-ups are posted too (#24)
+            onLeave={onLeave}
             onClose={close}
             settings={settings}
           />

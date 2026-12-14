@@ -86,7 +86,7 @@ At startup it prints the localhost URL and, when bound to every interface, each 
 3. review-fox fetches the PR head into a worktree under `~/.review-fox/worktrees/` and starts the reviewers and the Cartographer. At most five agents run at once.
 4. Explore the map, open code, read findings and work through the draft queue. Re-run a reviewer with extra instructions, or **Re-run everything**.
 5. **Post review…**: preview the consolidated review, edit it, pick Comment / Request changes / Approve and confirm.
-6. **Close session** removes the worktree.
+6. **← Back** leaves the session open with its agents running; reopen it from **Open sessions**. **Close session** shuts it down and removes the worktree.
 
 **Reviewing your own changes**: after picking a repo choose **Review my changes**, pick a base (default: the merge-base with the remote's default branch) and start. review-fox snapshots your working tree into a commit object and reviews that; your branch, index, files and stash are never modified. **Refresh snapshot** picks up later edits, and **Export review** gives you the result as Markdown.
 
