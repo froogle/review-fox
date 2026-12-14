@@ -124,7 +124,7 @@ export function OpenInCodeView({
 }: {
   file: string;
   line: number;
-  draftRef?: DraftRef;
+  draftRef: DraftRef;
 }): ReactNode {
   const jump = useReviewFocus();
   if (!jump) return null;

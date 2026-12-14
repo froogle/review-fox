@@ -20,10 +20,13 @@ async function returnToTab(event: 'focus' | 'visibilitychange') {
   });
 }
 
+const renderBanner = () =>
+  render(<NewCommitsBanner sessionId={1} onRebase={() => {}} rebasing={false} />);
+
 describe('NewCommitsBanner', () => {
   it('shows the banner after returning to the tab when the PR head has moved', async () => {
     const fetchMock = stubRemoteHead({ headSha: 'f'.repeat(40), changed: true });
-    render(<NewCommitsBanner sessionId={1} />);
+    renderBanner();
     expect(fetchMock).not.toHaveBeenCalled();
 
     await returnToTab('visibilitychange');
@@ -35,7 +38,7 @@ describe('NewCommitsBanner', () => {
 
   it('checks on window focus too, and shows nothing when the head is unchanged', async () => {
     const fetchMock = stubRemoteHead({ headSha: 'h'.repeat(40), changed: false });
-    render(<NewCommitsBanner sessionId={1} />);
+    renderBanner();
 
     await returnToTab('focus');
 

@@ -34,7 +34,7 @@ export function AgentDetail({
   sessionId: number;
   run: AgentRun;
   live: StoredEntry[];
-  drafts?: DraftsApi | undefined;
+  drafts: DraftsApi;
 }): JSX.Element {
   const jump = useReviewFocus() ?? undefined;
   // The rules the server sent (P2), marking those the model cited; cited ones it wasn't sent
@@ -167,16 +167,8 @@ function Rerun({ sessionId, run }: { sessionId: number; run: AgentRun }) {
 
 // A decided finding (its draft accepted, discarded or suppressed as a repeat) rolls up to one line
 // until opened (#41, #22).
-function FindingItem({
-  finding: f,
-  drafts,
-}: {
-  finding: Finding;
-  drafts?: DraftsApi | undefined;
-}): JSX.Element {
-  const draft = [...(drafts?.drafts ?? []), ...(drafts?.suppressed ?? [])].find(
-    (d) => d.findingId === f.id,
-  );
+function FindingItem({ finding: f, drafts }: { finding: Finding; drafts: DraftsApi }): JSX.Element {
+  const draft = [...drafts.drafts, ...drafts.suppressed].find((d) => d.findingId === f.id);
   const [open, setOpen] = useState(false);
   const title = (draft && splitTitle(draft.body).title) ?? f.title;
   const decided = !!draft && isDecided(draft);
@@ -205,7 +197,7 @@ function FindingItem({
             <Location file={f.file} range={range} />
             <OpenInCodeView file={f.file} line={f.line} draftRef={{ findingId: f.id }} />
           </div>
-          {draft && drafts ? (
+          {draft ? (
             <DraftControls draft={draft} drafts={drafts} />
           ) : (
             <>

@@ -25,6 +25,16 @@ beforeEach(() => {
 });
 
 const session = aSession();
+const renderSession = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 const files = [
   aChangedFile({
@@ -158,14 +168,14 @@ const queueItem = async (text: string) =>
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     expect(FakeEventSource.instances.map((es) => es.url)).toEqual(['/api/sessions/1/events']);
   });
 
   it('accepts, edits and discards suggested drafts; only accepted ones will be posted', async () => {
     const { fetchMock } = stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
 
     const blocker = await queueItem('auth.js:2');
     expect(blocker.textContent).toContain('suggested');
@@ -231,7 +241,7 @@ describe('how a draft reads in the queue', () => {
         body: '**Slow loop**\n\nN+1.',
       }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     expect(items().map((li) => li.querySelector('.badge')?.textContent)).toEqual([
       'blocker',
@@ -243,7 +253,7 @@ describe('how a draft reads in the queue', () => {
 
   it('shows the severity, the title as a heading and the body as Markdown', async () => {
     stubApi([draft({ body: '**SQL injection**\n\nConcatenated `name`.\nUse **bind** params.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const item = await queueItem('auth.js:2');
     expect(item.className).toContain('sev-blocker');
     expect(within(item).getByRole('heading', { name: 'SQL injection' })).toBeTruthy();
@@ -254,7 +264,7 @@ describe('how a draft reads in the queue', () => {
 
   it('shows the suggested fix as its own labelled, highlighted block', async () => {
     stubApi([draft({ suggestedFix: 'Bind it:\n\n```\nconst x = db.query(sql, [name]);\n```' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
     expect(fix.querySelector(':scope pre code')?.className).toContain('language-javascript');
     expect(fix.querySelector('.hljs-keyword')?.textContent).toBe('const');
@@ -262,7 +272,7 @@ describe('how a draft reads in the queue', () => {
 
   it('collapses long bodies behind Show more', async () => {
     stubApi([draft({ body: `**Long**\n\n${'Many words here. '.repeat(80)}` })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const item = await queueItem('auth.js:2');
     const more = within(item).getByRole('button', { name: 'Show more' });
     expect(more.getAttribute('aria-expanded')).toBe('false');
@@ -284,7 +294,7 @@ async function openDetail() {
 describe('agent detail view', () => {
   it('shows the verdict, summary, findings grouped by severity and the rules used', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     const view = await openDetail();
 
@@ -314,7 +324,7 @@ describe('agent detail view', () => {
 
   it('lists the rules the server sent, with scope, truncated/skipped and which the model cited', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     FakeEventSource.all.emit('runs', [
       {
@@ -354,7 +364,7 @@ describe('agent detail view', () => {
 
   it('accepts, edits and discards from the detail view, in step with the queue', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     const view = await openDetail();
     const blockers = within(view).getByRole('region', { name: 'Blocker findings' });
@@ -381,7 +391,7 @@ describe('agent detail view', () => {
 
   it('reloads the drafts when a run finishes', async () => {
     const { api } = stubApi([]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const es = FakeEventSource.all;
     es.emit('runs', [{ ...run, status: 'working', verdict: null, findings: [], rulesUsed: [] }]);
     api.drafts = runDrafts();
@@ -392,7 +402,7 @@ describe('agent detail view', () => {
 
   it('reloads the drafts when a run finishes while the agents rail is hidden', async () => {
     const { api } = stubApi([]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(screen.getByRole('button', { name: 'Agents and files' }));
     expect(screen.queryByRole('complementary', { name: 'Agents' })).toBeNull();
     const es = FakeEventSource.all;
@@ -407,7 +417,7 @@ describe('agent detail view', () => {
 describe('jump to code', () => {
   it('opens the finding’s file at its line from the detail view and the queue', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     const view = await openDetail();
 
@@ -436,7 +446,7 @@ describe('a suppressed finding in the detail view (#22)', () => {
       draft({ state: 'suppressed', duplicateOfThreadId: '11' }),
       ...runDrafts().slice(1),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const view = await openDetail();
     const card = (await within(view).findByText('SQL injection')).closest<HTMLElement>('article');
     if (!card) throw new Error('no finding card');
@@ -462,7 +472,7 @@ describe('rolling up decided drafts', () => {
 
   it('collapses an accepted draft to one line in a folded Decided group; the row opens again', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const blocker = await queueItem('auth.js:2');
     await userEvent.click(within(blocker).getByRole('button', { name: 'Accept' }));
 
@@ -494,7 +504,7 @@ describe('rolling up decided drafts', () => {
 
   it('Undo puts a decided suggestion back in the queue, undecided', async () => {
     const { fetchMock } = stubApi([draft({ state: 'discarded' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(
       within(await draftItem('auth.js:2')).getByRole('button', { name: 'Expand SQL injection' }),
     );
@@ -526,7 +536,7 @@ describe('rolling up decided drafts', () => {
         body: '**Slow**\n\nN+1.',
       }),
     ]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     // Open the blocker's code: the code follows the current draft from here on.
     await userEvent.click(
       within(await queueItem('auth.js:2')).getByRole('button', { name: 'Go to auth.js:2' }),
@@ -559,7 +569,7 @@ describe('rolling up decided drafts', () => {
 
   it('moves on without opening code when none is open', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(
       within(await queueItem('auth.js:2')).getByRole('button', { name: 'Accept' }),
     );
@@ -572,7 +582,7 @@ describe('rolling up decided drafts', () => {
 
   it('rolls up decided findings in the agent detail view too', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await queueItem('auth.js:2');
     const view = await openDetail();
     const blockers = within(view).getByRole('region', { name: 'Blocker findings' });
@@ -610,7 +620,7 @@ describe('keyboard in the drafts panel (#41)', () => {
 
   it('j / k step through the drafts, focusing each', async () => {
     stubApi(threeDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(within(await queueItem('auth.js:2')).getByRole('heading'));
 
     await userEvent.keyboard('j');
@@ -626,7 +636,7 @@ describe('keyboard in the drafts panel (#41)', () => {
 
   it('a accepts and d discards the current draft, moving on each time', async () => {
     const { fetchMock } = stubApi(threeDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     await userEvent.click(within(await queueItem('auth.js:2')).getByRole('heading'));
 
     await userEvent.keyboard('a');
@@ -645,7 +655,7 @@ describe('keyboard in the drafts panel (#41)', () => {
 
   it('does nothing while typing, or when the drafts panel doesn’t have focus', async () => {
     const { fetchMock } = stubApi(threeDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const blocker = await queueItem('auth.js:2');
     await userEvent.click(within(blocker).getByRole('heading'));
     await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
@@ -668,7 +678,7 @@ describe('keyboard in the drafts panel (#41)', () => {
 describe('code links toggle the code (#41)', () => {
   it('the file:line chip opens the code, and closes it when clicked again', async () => {
     stubApi(runDrafts());
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const chip = () => within(queue()).getByRole('button', { name: 'Go to auth.js:2' });
     await queueItem('auth.js:2');
     expect(chip().getAttribute('aria-expanded')).toBe('false');
@@ -691,7 +701,7 @@ describe('code links toggle the code (#41)', () => {
 
   it('a path:line link in a body does the same', async () => {
     stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const link = () => within(queue()).getByRole('button', { name: 'auth.js:1' });
     await queueItem('auth.js:2');
 
@@ -706,7 +716,7 @@ describe('code links toggle the code (#41)', () => {
     'a path:line link works from the keyboard with "%s", without leaving the page',
     async (key) => {
       stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
-      render(<SessionView session={session} onClosed={() => {}} />);
+      renderSession();
       const card = await queueItem('auth.js:2');
       const link = within(card).getByRole('button', { name: 'auth.js:1' });
       expect(link.title).toBe('Open code');
@@ -724,7 +734,7 @@ describe('code links toggle the code (#41)', () => {
   it('holding Space on a path:line link uses it once', async () => {
     const user = userEvent.setup(); // remembers the key held between the calls
     stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const card = await queueItem('auth.js:2');
 
     const link = () => within(card).getByRole('button', { name: 'auth.js:1' });
@@ -737,7 +747,7 @@ describe('code links toggle the code (#41)', () => {
 
   it('using a path:line link does not select its draft', async () => {
     stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const card = await queueItem('auth.js:2');
 
     await userEvent.click(within(card).getByRole('button', { name: 'auth.js:1' }));
@@ -747,7 +757,7 @@ describe('code links toggle the code (#41)', () => {
 
   it('using a path:line link leaves an opened decided draft as it is', async () => {
     stubApi([draft({ state: 'accepted', body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const card = await draftItem('SQL injection');
     await userEvent.click(within(card).getByRole('button', { name: 'Expand SQL injection' }));
 

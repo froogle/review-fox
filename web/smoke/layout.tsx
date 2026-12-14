@@ -247,6 +247,7 @@ function Harness() {
       settings={<SettingsButton {...settings} onRepos={noop} />}
       onLeave={noop}
       onClosed={noop}
+      onSession={noop}
     />
   );
 }

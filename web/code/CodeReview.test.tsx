@@ -186,7 +186,15 @@ function stubApi(initial = drafts) {
 
 async function show(initial = drafts) {
   stubApi(initial);
-  render(<SessionView session={session} onClosed={() => {}} />);
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer, security]);
   await screen.findByText('App routes', {}, { timeout: 5000 });
   await within(queue()).findByText('Open redirect');

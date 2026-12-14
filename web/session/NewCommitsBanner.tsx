@@ -9,11 +9,11 @@ import { Spinner } from '../ui/Spinner';
 export function NewCommitsBanner({
   sessionId,
   onRebase,
-  rebasing = false,
+  rebasing,
 }: {
   sessionId: number;
-  onRebase?: () => void;
-  rebasing?: boolean;
+  onRebase: () => void;
+  rebasing: boolean;
 }): ReactNode {
   const [newHead, setNewHead] = useState<string | null>(null);
 
@@ -39,12 +39,10 @@ export function NewCommitsBanner({
   return (
     <p role="status">
       PR has new commits (now at {shortSha(newHead)}).{' '}
-      {onRebase && (
-        <button onClick={onRebase} disabled={rebasing}>
-          {rebasing && <Spinner />}
-          Rebase session
-        </button>
-      )}
+      <button onClick={onRebase} disabled={rebasing}>
+        {rebasing && <Spinner />}
+        Rebase session
+      </button>
     </p>
   );
 }

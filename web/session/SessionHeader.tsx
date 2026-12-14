@@ -30,14 +30,14 @@ export function SessionHeader({
   focus: ReviewFocus;
   hasFiles: boolean;
   drafts: Draft[];
-  onLeave: (() => void) | undefined;
+  onLeave: () => void;
   onClose: () => Promise<void>;
   settings: ReactNode;
 }): JSX.Element {
   const { showRail } = panels;
   return (
     <header className="session-header">
-      {onLeave && <BackButton onLeave={onLeave} />}
+      <BackButton onLeave={onLeave} />
       <button
         className="panel-toggle"
         aria-label="Agents and files"

@@ -20,10 +20,20 @@ beforeEach(() => {
   });
 });
 const session = aSession();
+const renderSession = () =>
+  render(
+    <SessionView
+      session={session}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
 
 describe('credit (#43)', () => {
   it('shows at the end of the session rail', () => {
-    render(<SessionView session={session} onClosed={() => {}} />);
+    renderSession();
     const rail = screen.getByRole('navigation', { name: 'Session' });
     expect(within(rail).getByText(/© 2026, Peter Wright/)).toBe(rail.lastElementChild);
     const credit = rail.lastElementChild;

@@ -20,19 +20,18 @@ import { PromptDialog } from './PromptDialog';
 import { RerunAll } from './RerunAll';
 
 // Left sidebar (spec §4): one card per agent, kept live over the session's SSE stream
-// (sessionEvents.tsx). Clicking a card toggles its detail view. With `session` + `rebase` (SessionView)
-// the header offers Re-run everything (#33).
+// (sessionEvents.tsx). Clicking a card toggles its detail view. The header offers Re-run
+// everything (#33).
 export function AgentSidebar({
-  sessionId,
-  drafts,
   session,
+  drafts,
   rebase,
 }: {
-  sessionId: number;
-  drafts?: DraftsApi;
-  session?: Session;
-  rebase?: Rebase;
+  session: Session;
+  drafts: DraftsApi;
+  rebase: Rebase;
 }): JSX.Element {
+  const sessionId = session.id;
   const { runs, live } = useSessionEvents(sessionId);
   const [error, setError] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
@@ -82,7 +81,7 @@ export function AgentSidebar({
     <aside aria-label="Agents" className="stack">
       <div className="row agents-head">
         <h2>Agents</h2>
-        {session && rebase && runs !== null && runs.length > 0 && (
+        {runs !== null && runs.length > 0 && (
           <RerunAll session={session} rebase={rebase} runs={runs} />
         )}
       </div>
