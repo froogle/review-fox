@@ -2,15 +2,9 @@ import { createInterface } from 'node:readline';
 
 import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
-import { allowRules, DEFAULT_TOOLS, reviewerSettings } from './reviewerPolicy';
+import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy';
 import { createRunner, type Run } from './runLifecycle';
-import {
-  type AgentInput,
-  type AgentRunner,
-  type AgentSpec,
-  DEFAULT_EFFORT,
-  type Usage,
-} from './runner';
+import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { SpawnAgent } from './spawn';
 
 // The v1 AgentRunner backend: one `claude -p --output-format stream-json` child per run,
@@ -54,7 +48,7 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
       return;
     }
     // Valid JSON that is not an object has no type, so it is ignored like unknown event types.
-    if (isJsonObject(event)) handleEvent(event, spec, run, liveUsage);
+    if (isJsonObject(event)) handleEvent(event, run, liveUsage);
   });
 
   child.once('error', (err) => {
@@ -73,10 +67,10 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
 
 // One stream-json event. Anything but system, assistant, user and result events
 // (thinking_tokens, rate_limit_event, unknown types) is ignored.
-function handleEvent(e: JsonObject, spec: AgentSpec, run: Run, liveUsage: MessageUsage) {
+function handleEvent(e: JsonObject, run: Run, liveUsage: MessageUsage) {
   switch (e['type']) {
     case 'system': {
-      handleSystemEvent(e, spec, run);
+      handleSystemEvent(e, run);
       break;
     }
     case 'assistant':
@@ -94,9 +88,9 @@ function handleEvent(e: JsonObject, spec: AgentSpec, run: Run, liveUsage: Messag
 }
 
 // init (checked before the run counts as working) and permission_denied; other subtypes are ignored.
-function handleSystemEvent(e: JsonObject, spec: AgentSpec, run: Run) {
+function handleSystemEvent(e: JsonObject, run: Run) {
   if (e['subtype'] === 'init') {
-    const problem = checkInit(e, spec);
+    const problem = checkInit(e);
     if (problem !== null) {
       run.fail(`Refusing to run: ${problem}`);
       return;
@@ -150,8 +144,8 @@ function resultError(e: JsonObject): string {
 }
 
 // ADR 0001: the CLI flags change often, so fail closed if the session isn't what we asked for.
-function checkInit(init: JsonObject, spec: AgentSpec): string | null {
-  const toolProblem = checkTools(init['tools'] ?? [], spec);
+function checkInit(init: JsonObject): string | null {
+  const toolProblem = checkTools(init['tools'] ?? []);
   if (toolProblem !== null) return toolProblem;
   const mcpServers = init['mcp_servers'];
   if (Array.isArray(mcpServers) && mcpServers.length > 0) return 'MCP servers are configured';
@@ -163,14 +157,10 @@ function checkInit(init: JsonObject, spec: AgentSpec): string | null {
   return null;
 }
 
-function checkTools(tools: unknown, spec: AgentSpec): string | null {
+function checkTools(tools: unknown): string | null {
   if (!Array.isArray(tools)) return 'the tool list is not a list';
   // EndConversation is a Claude Code built-in that only ends the session (no file, command or network access).
-  const expected = new Set<unknown>([
-    ...(spec.tools ?? DEFAULT_TOOLS),
-    'StructuredOutput',
-    'EndConversation',
-  ]);
+  const expected = new Set<unknown>([...DEFAULT_TOOLS, 'StructuredOutput', 'EndConversation']);
   const extra = tools.filter((t) => !expected.has(t));
   return extra.length > 0 ? `unexpected tools ${extra.map(String).join(', ')}` : null;
 }
@@ -180,27 +170,11 @@ function buildArgs(spec: AgentSpec, input: AgentInput, opts: CliRunnerOptions): 
   return [
     '-p',
     input.prompt,
-    '--model',
-    spec.model,
-    '--effort',
-    spec.effort ?? DEFAULT_EFFORT,
     '--output-format',
     'stream-json',
     '--verbose',
     '--no-session-persistence',
-    '--setting-sources',
-    '',
-    '--strict-mcp-config',
-    '--settings',
-    JSON.stringify(settings),
-    '--tools',
-    (spec.tools ?? DEFAULT_TOOLS).join(','),
-    '--allowedTools',
-    ...allowRules(spec),
-    '--disallowedTools',
-    'Bash(git * --output*)',
-    '--permission-mode',
-    'dontAsk',
+    ...isolationArgs(spec, settings, DEFAULT_TOOLS),
     '--append-system-prompt',
     // How to return the result is the backend's business: -p --json-schema adds StructuredOutput.
     `${spec.systemPrompt}\n\nReturn the result through the StructuredOutput tool.`,

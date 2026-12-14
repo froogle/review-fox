@@ -10,12 +10,13 @@ import {
   claudeArgs,
   claudeEnv,
   type ClaudePaths,
+  HC_TOOLS,
   type RunFiles,
   runFiles,
   taskFiles,
 } from './hcClaude';
 import { clearStale, ignoreFailure, runArgs, statusOf, terminalName } from './hcTerminal';
-import { DEFAULT_TOOLS, reviewerSettings } from './reviewerPolicy';
+import { reviewerSettings } from './reviewerPolicy';
 import type { Run } from './runLifecycle';
 import type { AgentInput, AgentSpec } from './runner';
 import { SessionLog } from './sessionLog';
@@ -75,8 +76,7 @@ export class HcTerminalRun {
   ) {
     this.name = terminalName(input.name ?? `review-${spec.key}-${this.id}`);
     this.files = runFiles(ctx.opts.runsDir, this.id);
-    const tools = [...(spec.tools ?? DEFAULT_TOOLS), 'Write'];
-    this.log = new SessionLog(ctx.paths.projectsDir, this.sessionId, tools);
+    this.log = new SessionLog(ctx.paths.projectsDir, this.sessionId, HC_TOOLS);
   }
 
   private hc(...args: string[]) {

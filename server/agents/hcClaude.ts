@@ -1,7 +1,7 @@
 import { basename, join } from 'node:path';
 
-import { allowRules, DEFAULT_TOOLS } from './reviewerPolicy';
-import { type AgentInput, type AgentSpec, DEFAULT_EFFORT, type PromptDiff } from './runner';
+import { DEFAULT_TOOLS, isolationArgs } from './reviewerPolicy';
+import type { AgentInput, AgentSpec, PromptDiff } from './runner';
 
 // The interactive claude an hc run starts in its terminal (ADR 0002): where claude keeps its
 // files, the run dir it is given, task.md, and its command line (the ADR 0001 flags).
@@ -199,6 +199,9 @@ export function claudeEnv(configDir: string | undefined): string[] {
   ];
 }
 
+// The tools an hc reviewer has: Write is for findings.json only (claudeArgs).
+export const HC_TOOLS = [...DEFAULT_TOOLS, 'Write'];
+
 // ADR 0001 flags for an interactive session: -p only flags (--output-format, --verbose,
 // --no-session-persistence, --json-schema) are dropped; Write is added, allowed for findings.json only.
 // `settings`: the reviewer settings (reviewerPolicy.ts) for the run's worktree.
@@ -209,29 +212,14 @@ export function claudeArgs(
   settings: object,
 ): string[] {
   return [
-    '--model',
-    spec.model,
-    '--effort',
-    spec.effort ?? DEFAULT_EFFORT,
     '--session-id',
     sessionId, // to find its session log (transcript, usage, checks)
-    '--setting-sources',
-    '',
-    '--strict-mcp-config',
     '--no-chrome', // interactive claude otherwise adds the user's Claude in Chrome tools
-    '--settings',
-    JSON.stringify(settings),
-    '--tools',
-    [...(spec.tools ?? DEFAULT_TOOLS), 'Write'].join(','),
-    '--allowedTools',
-    ...allowRules(spec),
-    // `//` = an absolute path in permission rules.
-    `Read(/${files.dir}/**)`,
-    `Edit(/${files.findings})`,
-    '--disallowedTools',
-    'Bash(git * --output*)',
-    '--permission-mode',
-    'dontAsk',
+    ...isolationArgs(spec, settings, HC_TOOLS, [
+      // `//` = an absolute path in permission rules.
+      `Read(/${files.dir}/**)`,
+      `Edit(/${files.findings})`,
+    ]),
     // No StructuredOutput tool in an interactive session: the result is a file (task.md says how).
     '--append-system-prompt',
     `${spec.systemPrompt}\n\nWhen you have finished, write your result to ${files.findings} with the Write tool, as described in ${files.task}.`,

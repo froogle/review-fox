@@ -5,12 +5,6 @@
 
 export type AgentStatus = 'queued' | 'working' | 'done' | 'error';
 
-// The claude CLI's --effort levels.
-export type Effort = 'low' | 'medium' | 'high' | 'xhigh' | 'max';
-
-// Every agent's effort unless its spec sets one (none does).
-export const DEFAULT_EFFORT: Effort = 'medium';
-
 // T: the output type, the one outputSchema describes. ajv's JSONSchemaType<T> could tie the two
 // only for schemas without optional fields (it needs `nullable` on them, which would change the
 // schema the agent is given), so each spec reads its output with a typed guard written next to
@@ -18,16 +12,13 @@ export const DEFAULT_EFFORT: Effort = 'medium';
 export interface AgentSpec<T = unknown> {
   key: string; // e.g. 'security'; later 'performance', 'cartographer', ...
   model: string; // CLI alias or full model id
-  effort?: Effort; // default DEFAULT_EFFORT
   systemPrompt: string;
   outputSchema: object; // JSON Schema the final result must match
   // Reads output that matched the schema as a T, with the checks JSON Schema can't express;
   // a problem = malformed.
   readOutput: (output: unknown) => { output: T } | { problem: string };
-  tools?: string[]; // built-in tools; default read-only set (ADR 0001)
-  allowedTools?: string[]; // permission allow rules; default read + read-only git
-  // Extra shell commands allowed by prefix on top of allowedTools (per-repo opt-in, spec §6.7).
-  // Validated plain commands (server/review/config.ts); the CLI backend makes each `Bash(<cmd>:*)`.
+  // Extra shell commands allowed by prefix on top of read + read-only git (per-repo opt-in, spec
+  // §6.7). Validated plain commands (server/review/config.ts); each becomes `Bash(<cmd>:*)`.
   allowedCommands?: string[];
   timeoutMs?: number; // default 15 min (spec §6.6)
 }
@@ -102,10 +93,6 @@ export class EventQueue<T> implements AsyncIterable<T> {
     this.ended = true;
     if (this.waiting) this.waiting({ value: undefined, done: true });
     this.waiting = null;
-  }
-
-  get isEnded(): boolean {
-    return this.ended;
   }
 
   async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
