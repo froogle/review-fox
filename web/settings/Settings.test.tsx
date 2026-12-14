@@ -531,6 +531,46 @@ describe('picker refresh', () => {
     expect(asked).toBe(3);
   });
 
+  // The browser (and jsdom) takes focus off a disabled button at the next frame, so wait past one.
+  it.each(['Save folders', 'Rescan'])(
+    'keeps keyboard focus on %s while it runs and after, ignoring presses in flight',
+    async (name) => {
+      const api = queued(() => Response.json([repo('alpha')]));
+      let asked = 0;
+      const { puts } = stubApi({}, [], () => {
+        asked += 1;
+        return api.answer();
+      });
+      render(<App />);
+      await userEvent.click(await within(picker()).findByRole('button', { name: 'Change' }));
+      const button = within(picker()).getByRole('button', { name });
+      button.focus();
+
+      const next = held();
+      api.queue.push(next.response);
+      await userEvent.keyboard('{Enter}');
+      await waitFor(() => expect(asked).toBe(2));
+      const saves = puts.length;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(document.activeElement).toBe(button);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+
+      await userEvent.keyboard('{Enter}');
+      await userEvent.type(
+        within(picker()).getByRole('spinbutton', { name: 'Folder depth to search' }),
+        '{Enter}',
+      );
+      button.focus();
+      expect(puts).toHaveLength(saves);
+      expect(asked).toBe(2);
+
+      next.answer(Response.json([repo('alpha')]));
+      await within(picker()).findByText('Found 1 repo');
+      await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'));
+      expect(document.activeElement).toBe(button);
+    },
+  );
+
   it('keeps the old list when a Refresh fails, showing the error with Retry, which keeps it too', async () => {
     const api = queued(() => Response.json([repo('alpha')]));
     stubApi({}, [], api.answer);
