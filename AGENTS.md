@@ -11,7 +11,8 @@ knip, dependency-cruiser, jscpd, tests with coverage thresholds, production buil
 you report a task finished, and report its real result.
 
 UI changes are also seen: run the app (`npm run dev`), open the changed screen, and put before and
-after screenshots in the PR.
+after screenshots in the PR. For layout, or a state that is hard to reach in the app (posting, a
+refused post), use a browser check: `docs/engineering/STYLING.md`, "Browser checks".
 
 ## Before changing code, read
 
