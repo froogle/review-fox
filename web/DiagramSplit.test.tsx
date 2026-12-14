@@ -808,16 +808,18 @@ const viewport = () => {
 };
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // Waits until the viewport (and whatever else `read` shows) has stopped moving, and returns it.
+// Still for 300 ms: a fit on nodes pauses for over 100 ms before it frames them again (useFit).
 async function settled(read = () => '') {
   let last = '';
+  let since = 0;
   await vi.waitFor(
     () => {
       const now = viewport().raw + read();
-      const same = now === last;
+      if (now !== last) since = performance.now();
       last = now;
-      if (!same) throw new Error('still moving');
+      if (performance.now() - since < 300) throw new Error('still moving');
     },
-    { timeout: 3000, interval: 100 },
+    { timeout: 3000, interval: 50 },
   );
   return viewport();
 }
