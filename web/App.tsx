@@ -83,16 +83,27 @@ export function App(): JSX.Element {
           session={session}
           settings={settings}
           onSession={setSession}
+          // Back to where it was opened from: `current` is only set if that was a repo's screen.
           onClosed={() => {
             setSession(null);
-            setCurrent(null);
             loadHome();
           }}
         />
       );
     }
 
-    if (current) return <RepoStart repo={current} onSession={setSession} />;
+    if (current) {
+      return (
+        <RepoStart
+          repo={current}
+          onSession={setSession}
+          onHome={() => {
+            setCurrent(null);
+            loadHome();
+          }}
+        />
+      );
+    }
 
     return (
       <main className="home">

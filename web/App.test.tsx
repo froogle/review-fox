@@ -114,6 +114,10 @@ const postedSession = (fetchMock: ReturnType<typeof stubApi>) =>
       return JSON.parse(body);
     });
 
+// How many times `url` was fetched with GET.
+const requests = (fetchMock: ReturnType<typeof stubApi>, url: string) =>
+  fetchMock.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === 'GET').length;
+
 const stepItems = () =>
   within(screen.getByRole('list', { name: 'Creating workspace' }))
     .getAllByRole('listitem')
@@ -355,6 +359,33 @@ describe('sessions', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('closing a session opened from a repo returns to that repo with its PRs fetched again', async () => {
+    const fetchMock = stubApi();
+    render(<App />);
+    await pickRepo();
+    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
+    expect(requests(fetchMock, `/api/prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
+  });
+
+  it('All repos goes back home and loads the repos and open sessions again', async () => {
+    const fetchMock = stubApi();
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+    expect(requests(fetchMock, '/api/repos')).toBe(1);
+    expect(requests(fetchMock, '/api/sessions')).toBe(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(requests(fetchMock, '/api/repos')).toBe(2);
+    expect(requests(fetchMock, '/api/sessions')).toBe(2);
   });
 
   it('resuming a session whose workspace is broken offers to recreate it', async () => {
