@@ -10,6 +10,9 @@ A task is done when `npm run quality` passes: formatting, `tsc`, ESLint with zer
 knip, dependency-cruiser, jscpd, tests with coverage thresholds, production build. Run it before
 you report a task finished, and report its real result.
 
+UI changes are also seen: run the app (`npm run dev`), open the changed screen, and put before and
+after screenshots in the PR.
+
 ## Before changing code, read
 
 - **Placing code or adding a module**: `docs/engineering/ARCHITECTURE.md` (module map,
