@@ -15,7 +15,7 @@ import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
 import { applyAgentConfig } from '../config';
-import type { Brief } from '../plan';
+import type { CartographerBrief } from '../plan';
 import { NO_USAGE, type RunDriver } from './runDriver';
 
 // A Cartographer run (spec §7): the base map, cached per repo + base SHA and built only when none
@@ -23,7 +23,7 @@ import { NO_USAGE, type RunDriver } from './runDriver';
 export async function runCartographer(
   run: RunDriver,
   agent: Cartographer,
-  brief: Brief<DiagramOutput>,
+  brief: CartographerBrief,
   regenerateBaseMap: boolean,
 ): Promise<void> {
   const found = await baseMap(

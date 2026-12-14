@@ -59,10 +59,11 @@ function parseReviewerFile(key: string, text: string, reserved: string[]): Revie
   if (body.length > MAX_CHARS) body = `${body.slice(0, MAX_CHARS)}\n[truncated]\n`;
 
   return {
+    kind: 'reviewer',
     key,
     name,
     model: EXTRA_REVIEWER_MODEL,
-    focus: `You are the ${name} reviewer, a reviewer this repository defines in ${extraReviewerFile(key)}. Its instructions:\n\n${body.trim()}\n\nRate a finding "blocker" only if those instructions make it mandatory or the change is clearly broken.`,
+    guidance: `You are the ${name} reviewer, a reviewer this repository defines in ${extraReviewerFile(key)}. Its instructions:\n\n${body.trim()}\n\nRate a finding "blocker" only if those instructions make it mandatory or the change is clearly broken.`,
   };
 }
 
