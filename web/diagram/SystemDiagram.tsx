@@ -21,7 +21,7 @@ import {
   getJson,
   type SessionDiagram,
 } from '../api';
-import { useSessionEvents } from '../sessionState/sessionEvents';
+import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { type Expansion, ExpansionStatus, useExpansion } from './diagramExpansion';
@@ -307,12 +307,7 @@ function DiagramBar({
           </button>
         )}
         {/* The stale-map notice carries its own Regenerate button, so don't show a second one. */}
-        {run && !stale && (
-          <RegenerateMapButton
-            sessionId={sessionId}
-            disabled={run.status === 'queued' || run.status === 'working'}
-          />
-        )}
+        {run && !stale && <RegenerateMapButton sessionId={sessionId} disabled={isActive(run)} />}
       </div>
     </div>
   );

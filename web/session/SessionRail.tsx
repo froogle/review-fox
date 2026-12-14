@@ -5,6 +5,7 @@ import type { ChangedFile, Session } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import { fileTarget, type ReviewFocus } from '../sessionState/reviewFocus';
+import { Credit } from '../ui/Credit';
 import { type Resize, ResizeHandle } from '../ui/resizable';
 
 // The session's left rail: the agents, the changed files, and the credit at its foot; its
@@ -38,12 +39,7 @@ export function SessionRail({
           selected={code?.nodeId === null ? code.active : null}
           onSelect={(f) => open(fileTarget(f))}
         />
-        <p className="credit">
-          © 2026, Peter Wright ·{' '}
-          <a href="https://github.com/froogle/review-fox" target="_blank" rel="noopener noreferrer">
-            GitHub
-          </a>
-        </p>
+        <Credit />
       </nav>
       <ResizeHandle resize={resize} label="Resize agents and files" className="rail-resize" />
     </>

@@ -1,3 +1,5 @@
+import { baseName } from '../ui/baseName';
+
 // Monaco language id for a repo path, for the languages our repos use. Passed explicitly to every
 // editor because @monaco-editor/react's DiffEditor otherwise creates its models as plain "text".
 // ERB has no Monaco grammar, so it is highlighted as HTML. Undefined = let Monaco guess from the
@@ -36,7 +38,7 @@ const BY_EXTENSION: Record<string, string> = {
 const BY_NAME: Record<string, string> = { Gemfile: 'ruby', Rakefile: 'ruby' };
 
 export function languageFor(path: string): string | undefined {
-  const name = path.slice(path.lastIndexOf('/') + 1);
+  const name = baseName(path);
   const byName = BY_NAME[name];
   if (byName !== undefined) return byName;
   const dot = name.lastIndexOf('.');

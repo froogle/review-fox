@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
 import { getJson, type RemoteHead } from '../api';
+import { shortSha } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 
 // Spec §11: when the user returns to the tab, check whether the PR head moved.
@@ -37,7 +38,7 @@ export function NewCommitsBanner({
   if (newHead === null) return null;
   return (
     <p role="status">
-      PR has new commits (now at {newHead.slice(0, 7)}).{' '}
+      PR has new commits (now at {shortSha(newHead)}).{' '}
       {onRebase && (
         <button onClick={onRebase} disabled={rebasing}>
           {rebasing && <Spinner />}

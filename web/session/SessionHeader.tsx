@@ -5,7 +5,8 @@ import { postableCount } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { PanelIcon, type SessionPanels } from '../sessionState/sessionPanels';
-import { sessionTitle } from '../sessionState/sessionWords';
+import { sessionTitle, shortSha } from '../sessionState/sessionWords';
+import { baseName } from '../ui/baseName';
 import { Spinner } from '../ui/Spinner';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
@@ -127,15 +128,12 @@ function SessionTitle({ session }: { session: Session }) {
       </h1>
       <LargePrBadge key={session.headSha} sessionId={session.id} />
       <span className="session-meta mono faint truncate" title={session.worktreePath}>
-        {repoName(session.repo)} · {session.baseSha.slice(0, 7)}..
-        {session.headSha.slice(0, 7)} · <span>{session.worktreePath}</span>
+        {baseName(session.repo)} · {shortSha(session.baseSha)}..
+        {shortSha(session.headSha)} · <span>{session.worktreePath}</span>
       </span>
     </>
   );
 }
-
-export const repoName = (path: string): string =>
-  path.split('/').findLast((part) => part !== '') ?? path;
 
 function CloseButton({ onClose }: { onClose: () => Promise<void> }) {
   const [pending, setPending] = useState(false);

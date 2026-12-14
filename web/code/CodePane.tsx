@@ -12,6 +12,7 @@ import {
   useReviewFocus,
 } from '../sessionState/reviewFocus';
 import { modalIsOpen } from '../sessionState/sessionPanels';
+import { baseName } from '../ui/baseName';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { CodeFileView } from './CodeFileView';
@@ -149,7 +150,7 @@ function BackBar({
   onBack: () => void;
   onDismiss: () => void;
 }) {
-  const name = origin.path.slice(origin.path.lastIndexOf('/') + 1);
+  const name = baseName(origin.path);
   return (
     <div className="explain-back">
       <button

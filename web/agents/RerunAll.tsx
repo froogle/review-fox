@@ -11,6 +11,8 @@ import {
   type SessionStep,
 } from '../api';
 import type { Rebase } from '../sessionState/rebase';
+import { isActive } from '../sessionState/sessionEvents';
+import { shortSha } from '../sessionState/sessionWords';
 import { Step } from '../ui/Step';
 import { type Head, RerunDialog } from './RerunDialog';
 
@@ -38,9 +40,6 @@ const whileRunning =
   (p: Phase): Phase =>
     p.kind === 'running' ? { ...p, ...update(p) } : p;
 
-const short = (sha: string) => sha.slice(0, 7);
-const terminal = (r: AgentRun) => r.status === 'done' || r.status === 'error';
-
 export function RerunAll({
   session,
   rebase,
@@ -59,7 +58,7 @@ export function RerunAll({
     if (!local) checkHead();
   }
 
-  const active = runs.some((r) => !terminal(r));
+  const active = runs.some(isActive);
   const busy = phase.kind === 'running' && !finished(phase, runs) && phase.error === null;
 
   return (
@@ -215,13 +214,13 @@ function refreshSummary(local: boolean, fromHead: string, r: RebaseResult): stri
   const refreshed = local ? 'Snapshot refreshed to' : 'Rebased onto';
   return local && r.toHead === fromHead
     ? 'No changes since the last snapshot'
-    : `${refreshed} ${short(r.toHead)}: ${r.reanchored} drafts re-anchored, ${r.flagged} flagged`;
+    : `${refreshed} ${shortSha(r.toHead)}: ${r.reanchored} drafts re-anchored, ${r.flagged} flagged`;
 }
 
 // A started run counts as finished once it (or a later run of the same agent) has ended.
 function counts(started: AgentRun[], runs: AgentRun[]) {
   const latest = started.map((s) => runs.find((r) => r.agentKey === s.agentKey && r.id >= s.id));
-  const ended = latest.filter((r): r is AgentRun => !!r && terminal(r));
+  const ended = latest.filter((r): r is AgentRun => !!r && !isActive(r));
   return {
     finished: ended.length,
     failed: ended.filter((r) => r.status === 'error').length,

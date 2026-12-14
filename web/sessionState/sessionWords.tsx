@@ -38,3 +38,6 @@ export const useSessionWords = (): SessionWords => sessionWords(useContext(Sessi
 // "#7 Add feature", or just the title for a local session.
 export const sessionTitle = (s: Session): string =>
   s.kind === 'local' ? s.title : `#${s.prNumber} ${s.title}`;
+
+// A commit as the UI shows it: the first 7 characters.
+export const shortSha = (sha: string): string => sha.slice(0, 7);
