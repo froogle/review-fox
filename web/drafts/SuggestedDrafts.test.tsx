@@ -94,6 +94,7 @@ const run = aRun({
     { name: 'CLAUDE.md', source: 'project' },
     { name: 'OWASP basics', source: 'default' },
   ],
+  rulesSent: [{ name: 'CLAUDE.md', source: 'project' }],
 });
 
 const runDrafts = () => [
@@ -293,7 +294,7 @@ async function openDetail() {
 }
 
 describe('agent detail view', () => {
-  it('shows the verdict, summary, findings grouped by severity and the rules used', async () => {
+  it('shows the verdict, summary, findings grouped by severity and the rules sent and cited', async () => {
     stubApi(runDrafts());
     renderSession();
     await queueItem('auth.js:2');
@@ -311,12 +312,11 @@ describe('agent detail view', () => {
     expect(blockers.textContent).toContain('SQL injection');
     expect(blockers.textContent).toContain('auth.js:2');
 
-    const rules = within(view).getByRole('list', { name: 'Rules used' });
-    expect(
-      within(rules)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['CLAUDE.md project', 'OWASP basics default']);
+    const sent = within(view).getByRole('list', { name: 'Rules sent' });
+    expect(within(sent).getByRole('listitem').textContent).toBe('CLAUDE.md project cited');
+    expect(within(view).getByRole('heading', { name: 'Also cited' })).toBeTruthy();
+    const cited = within(view).getByRole('list', { name: 'Rules used' });
+    expect(within(cited).getByRole('listitem').textContent).toBe('OWASP basics default');
 
     // Clicking the card again closes it.
     await userEvent.click(screen.getByRole('article', { name: 'Security' }));
