@@ -48,7 +48,7 @@
   scroll-margin-bottom: calc(120px * var(--font-scale));
 }
 
-/* Post-review text boxes grow to fit their text (JS fallback in PostReview.tsx). */
+/* Post-review text boxes grow to fit their text, up to a cap, then scroll. */
 textarea.autogrow {
   field-sizing: content;
   min-height: 4lh;

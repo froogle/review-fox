@@ -2,18 +2,6 @@ import { type Dispatch, type JSX, type ReactNode, type SetStateAction, useState 
 
 import { Markdown } from '../ui/Markdown';
 
-// Grow a text box to fit its text (CSS `field-sizing: content` does this natively where supported;
-// this covers the rest). Capped by the CSS max-height, after which it scrolls.
-function fitToContent(el: HTMLTextAreaElement | null) {
-  const native =
-    typeof CSS !== 'undefined' &&
-    typeof CSS.supports === 'function' &&
-    CSS.supports('field-sizing', 'content');
-  if (!el || native) return;
-  el.style.height = 'auto';
-  el.style.height = `${el.scrollHeight}px`;
-}
-
 // A review text box with a Write/Preview switch; Preview shows the text rendered as Markdown.
 export function MarkdownField({
   heading,
@@ -46,14 +34,10 @@ export function MarkdownField({
       ) : (
         <textarea
           className="autogrow"
-          ref={fitToContent}
           aria-label={label}
           value={value}
           disabled={disabled}
-          onChange={(e) => {
-            fitToContent(e.target);
-            onChange(e.target.value);
-          }}
+          onChange={(e) => onChange(e.target.value)}
         />
       )}
     </div>

@@ -409,14 +409,8 @@ describe('PostReview', () => {
       '**Comments outside the diff**',
     );
 
-    // The text box grows to fit its text. jsdom's CSS.supports says yes to everything, so pretend
-    // field-sizing is unsupported to exercise the JS fallback.
-    const supports = vi.spyOn(CSS, 'supports').mockReturnValue(false);
-    const box = screen.getByLabelText<HTMLTextAreaElement>('Review summary');
-    expect(box.classList.contains('autogrow')).toBe(true);
-    await user.type(box, '\nmore');
-    expect(box.style.height).toMatch(/px$/);
-    supports.mockRestore();
+    // The text box grows to fit its text, through CSS.
+    expect(screen.getByLabelText('Review summary').classList.contains('autogrow')).toBe(true);
 
     // Clicking Preview a second time closes the preview again.
     await user.click(screen.getByRole('button', { name: 'Preview Review summary' }));
