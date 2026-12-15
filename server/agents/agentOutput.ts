@@ -1,6 +1,6 @@
 import { Ajv, type ValidateFunction } from 'ajv';
 
-import type { Guard } from '../json';
+import type { Guard } from '../infra/json';
 import type { AgentSpec } from './runner';
 
 // An agent's output: the runners check it against its spec's outputSchema, then read it with the

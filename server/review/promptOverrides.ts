@@ -1,4 +1,4 @@
-import type { Db } from '../db';
+import type { Db } from '../infra/db';
 import { MAX_CHARS } from './extraReviewers'; // the same limit as an extra reviewer's file
 
 // Prompt overrides (#45): a repo's replacement for an agent's editable prompt part, stored in

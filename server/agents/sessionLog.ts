@@ -3,8 +3,8 @@ import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 
 import { errorCode } from '../../shared/errors';
-import { pathExists } from '../files';
-import { isJsonObject, type JsonObject, parseJson } from '../json';
+import { pathExists } from '../infra/files';
+import { isJsonObject, type JsonObject, tryParseJsonObject } from '../infra/json';
 import { messageEntries, MessageUsage } from './claudeMessages';
 import type { AgentEvent, Usage } from './runner';
 import { serialQueue } from './serialQueue';
@@ -100,13 +100,8 @@ export class SessionLog {
       const events: AgentEvent<never>[] = [];
       const lines = await this.newLines();
       for (const line of lines) {
-        let e: unknown;
-        try {
-          e = parseJson(line);
-        } catch {
-          continue;
-        }
-        if (!isJsonObject(e)) continue; // no type: nothing to check or show
+        const e = tryParseJsonObject(line);
+        if (e === undefined) continue; // no type: nothing to check or show
         const problem = this.check(e);
         if (problem !== null) return { events, problem };
         this.toEvents(e, events);

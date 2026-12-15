@@ -1,5 +1,7 @@
 # Remediation plan
 
+> A record of past work: its file paths and counts are from that time, not the code as it is now.
+
 The plan for the engineering overhaul that starts from [BASELINE.md](BASELINE.md). The overriding
 constraint is that the app keeps working exactly as before: the HTTP API, SSE events, CLI flags,
 environment variables, `.pr-review/` format and SQLite schema do not change.

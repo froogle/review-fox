@@ -1,0 +1,168 @@
+import type { AgentRun, ChangedFile, Draft, ReviewThread, Session } from '../api';
+import type { DraftsApi } from '../sessionState/draftQueue';
+import type { Rebase } from '../sessionState/rebase';
+import type { ReviewFocus } from '../sessionState/reviewFocus';
+
+// Full API objects for the web tests: plain defaults, with what the test is about in `over`.
+
+// An open PR session.
+export const aSession = (over: Partial<Session> = {}): Session => ({
+  id: 1,
+  kind: 'pr',
+  repo: '/dev/other',
+  prNumber: 7,
+  title: 'Add feature',
+  baseSha: 'b'.repeat(40),
+  headSha: 'h'.repeat(40),
+  worktreePath: '/home/.review-fox/worktrees/other-7',
+  status: 'open',
+  createdAt: '2026-11-28T12:00:00.000Z',
+  closedAt: null,
+  steps: [],
+  error: null,
+  worktreeOk: true,
+  rebase: null,
+  baseRef: null,
+  prUrl: null,
+  ...over,
+});
+
+// A reviewer's suggestion, still to be decided.
+export const aDraft = (over: Partial<Draft> = {}): Draft => ({
+  id: 1,
+  sessionId: 1,
+  origin: 'agent',
+  agentRunId: 5,
+  findingId: null,
+  severity: 'major',
+  agentKey: 'security',
+  agentName: 'Security',
+  state: 'suggested',
+  file: 'src/app.ts',
+  line: 1,
+  endLine: 1,
+  body: '**Title**\n\nBody.',
+  suggestedFix: null,
+  anchoredSha: 'h'.repeat(40),
+  onDiff: true,
+  stale: false,
+  githubCommentId: null,
+  duplicateOfDraftId: null,
+  duplicateOfThreadId: null,
+  followUp: null,
+  duplicateOf: null,
+  thread: null,
+  ...over,
+});
+
+// A reviewer at work, with nothing to show yet.
+export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
+  id: 1,
+  sessionId: 1,
+  agentKey: 'security',
+  name: 'Security',
+  model: 'opus',
+  status: 'working',
+  step: null,
+  verdict: null,
+  startedAt: '2026-11-28T12:00:00.000Z',
+  finishedAt: null,
+  inputTokens: 0,
+  freshInputTokens: null,
+  cacheReadTokens: null,
+  cacheCreationTokens: null,
+  numTurns: null,
+  outputTokens: 0,
+  costUsd: null,
+  summary: null,
+  error: null,
+  extraInstructions: null,
+  findings: [],
+  rulesUsed: [],
+  rulesSent: [],
+  ...over,
+});
+
+export const aChangedFile = (over: Partial<ChangedFile> = {}): ChangedFile => ({
+  path: 'src/app.ts',
+  oldPath: null,
+  status: 'modified',
+  additions: 1,
+  deletions: 1,
+  binary: false,
+  hunks: [],
+  ...over,
+});
+
+// An unresolved thread on a line of the PR's version of the file.
+export const aThread = (over: Partial<ReviewThread> = {}): ReviewThread => ({
+  id: '1',
+  nodeId: 'PRRT_1',
+  resolved: false,
+  fileLevel: false,
+  path: 'src/app.ts',
+  line: 1,
+  startLine: null,
+  side: 'RIGHT',
+  outdated: false,
+  comments: [
+    {
+      id: '1',
+      author: 'octocat',
+      body: 'Why?',
+      createdAt: '2026-11-27T10:00:00Z',
+      url: 'https://github.com/acme/widgets/pull/7#discussion_r1',
+    },
+  ],
+  ...over,
+});
+
+// An empty draft queue that takes every change and does nothing with it.
+export const aDraftsApi = (): DraftsApi => ({
+  drafts: [],
+  suppressed: [],
+  followUps: [],
+  restore: () => Promise.resolve(),
+  loadError: null,
+  reload: () => {},
+  add: () => Promise.resolve(),
+  edit: () => Promise.resolve(),
+  setState: () => Promise.resolve(),
+  remove: () => Promise.resolve(),
+});
+
+// No rebase under way.
+export const aRebase = (): Rebase => ({
+  busy: false,
+  error: null,
+  start: () => Promise.resolve(),
+  dismiss: () => Promise.resolve(),
+});
+
+// A review focus with nothing current, no code open and nowhere to jump to.
+export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
+  current: null,
+  code: null,
+  reveal: null,
+  full: false,
+  canJump: () => false,
+  select: () => {},
+  jumpTo: () => {},
+  origin: null,
+  follow: () => {},
+  explainJump: () => ({ canJump: () => false, jumpTo: () => {} }),
+  reopen: null,
+  back: () => {},
+  reopened: () => {},
+  dismissBack: () => {},
+  explainStarted: () => {},
+  openInCodeView: () => {},
+  isShowing: () => false,
+  close: () => {},
+  next: () => {},
+  prev: () => {},
+  decide: async () => {},
+  open: () => {},
+  toggleFull: () => {},
+  ...over,
+});

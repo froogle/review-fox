@@ -1,12 +1,15 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 
-import type { Db } from '../db';
-import { listDrafts } from '../drafts';
-import type { Exec } from '../exec';
-import { findRepo } from '../github';
-import { BadBase, exportMarkdown, localBaseRef, localBases } from '../localSessions';
-import { getSession, type SessionStore } from '../sessions';
-import { idParam, startRebase } from './context';
+import { listDrafts } from '../drafts/drafts';
+import { exportMarkdown } from '../drafts/exportMarkdown';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import { localBaseRef, localBases } from '../sessions/localSessions';
+import { getSession, type SessionStore } from '../sessions/sessionStore';
+import { idParam, requireRepo } from './context';
+
+// GET /api/sessions/:id/export.
+export type ReviewExport = ReturnType<typeof exportMarkdown>;
 
 // Routes for local sessions (#32).
 export function registerLocalRoutes(
@@ -24,9 +27,8 @@ export function registerLocalRoutes(
         },
       },
     },
-    async (req, reply) => {
-      const repo = findRepo(db, req.query.repo);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
+    async (req) => {
+      const repo = requireRepo(db, req.query.repo);
       return localBases(exec, repo.path);
     },
   );
@@ -42,25 +44,19 @@ export function registerLocalRoutes(
         },
       },
     },
-    async (req, reply) => {
-      const repo = findRepo(db, req.body.repo);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
-      try {
-        return await sessions.create(repo, {
-          kind: 'local',
-          baseRef: await localBaseRef(exec, repo.path, req.body.base),
-        });
-      } catch (e) {
-        if (e instanceof BadBase) return reply.code(400).send({ error: e.message });
-        throw e;
-      }
+    async (req) => {
+      const repo = requireRepo(db, req.body.repo);
+      return sessions.create(repo, {
+        kind: 'local',
+        baseRef: await localBaseRef(exec, repo.path, req.body.base),
+      });
     },
   );
 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/export',
     { schema: idParam },
-    async (req, reply) => {
+    async (req, reply): Promise<ReviewExport | FastifyReply> => {
       const session = await getSession(db, req.params.id);
       if (session?.kind !== 'local')
         return reply.code(404).send({ error: 'No such local session' });
@@ -78,7 +74,7 @@ export function registerLocalRoutes(
       if (session?.status !== 'open' || session.kind !== 'local') {
         return reply.code(404).send({ error: 'No such open local session' });
       }
-      return startRebase(sessions, session, reply);
+      return sessions.rebase(session);
     },
   );
 }

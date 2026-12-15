@@ -1,0 +1,134 @@
+/* ---------- Markdown (web/ui/Markdown.tsx) ---------- */
+
+.markdown {
+  font-size: var(--fs-read);
+  line-height: var(--lh-read);
+  max-width: 72ch;
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown p,
+.markdown ul,
+.markdown ol,
+.markdown blockquote,
+.markdown table {
+  margin: 0 0 var(--sp-3);
+}
+.markdown ul,
+.markdown ol {
+  padding-left: var(--sp-5);
+}
+.markdown li + li {
+  margin-top: var(--sp-1);
+}
+.markdown li::marker {
+  color: var(--text-faint);
+}
+.markdown strong {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.markdown h1,
+.markdown h2,
+.markdown h3,
+.markdown h4 {
+  font-size: 1em;
+  color: var(--text-strong);
+  margin: var(--sp-4) 0 var(--sp-2);
+}
+
+/* Inline code: its own colour and a quiet pill, flowing with the text (Markdown.tsx adds <wbr>
+   after separators so long identifiers wrap within the line). */
+.markdown :not(pre) > code,
+.markdown-inline code {
+  font-size: 0.87em;
+  color: var(--code-text);
+  background: var(--code-bg);
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 0.1em 0.35em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+/* File references (bare paths in prose, path:line) */
+.markdown code.ref,
+.markdown .ref-link code {
+  color: var(--code-symbol);
+}
+.ref-link:hover {
+  text-decoration: none; /* only the code in it is underlined */
+}
+.ref-link:hover code {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown blockquote {
+  padding-left: var(--sp-3);
+  border-left: 2px solid var(--border-strong);
+  color: var(--text-muted);
+}
+.markdown pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.markdown pre code {
+  font-size: var(--fs-sm);
+}
+.md-image {
+  color: var(--text-muted);
+  font-style: italic;
+}
+/* Long bodies are clamped until "Show more". */
+.markdown.clamped {
+  max-height: 12em;
+  overflow: hidden;
+  mask-image: linear-gradient(to bottom, #000 65%, transparent);
+}
+
+/* highlight.js tokens, from the palette */
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-meta .hljs-keyword {
+  color: var(--accent-strong);
+}
+.hljs-string,
+.hljs-regexp,
+.hljs-addition {
+  color: var(--added);
+}
+.hljs-number,
+.hljs-literal,
+.hljs-symbol {
+  color: var(--sev-minor);
+}
+.hljs-title,
+.hljs-title.function_,
+.hljs-section {
+  color: var(--text-strong);
+  font-weight: 600;
+}
+.hljs-built_in,
+.hljs-type,
+.hljs-title.class_,
+.hljs-attr,
+.hljs-attribute {
+  color: var(--sev-major);
+}
+.hljs-comment,
+.hljs-quote {
+  color: var(--text-faint);
+  font-style: italic;
+}
+.hljs-deletion {
+  color: var(--removed);
+}
+.hljs-variable,
+.hljs-params,
+.hljs-property {
+  color: var(--text);
+}

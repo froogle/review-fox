@@ -18,13 +18,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 const TS = ['**/*.ts', '**/*.tsx'];
-const TESTS = [
-  '**/*.test.ts',
-  '**/*.test.tsx',
-  'server/testing/**',
-  'web/testing/**',
-  'web/testSetup.ts',
-];
+const TESTS = ['**/*.test.ts', '**/*.test.tsx', 'server/testing/**', 'web/testing/**'];
 // Code that runs as a process of its own (startup, CLI, build scripts), where synchronous
 // filesystem calls and reading the environment are legitimate.
 const PROCESS_ENTRIES = [
@@ -36,7 +30,7 @@ const PROCESS_ENTRIES = [
 ];
 // Server modules that run only at process startup, before the server listens: the only server
 // code where synchronous filesystem calls are allowed (n/no-sync below).
-const SERVER_STARTUP = ['server/main.ts', 'server/db.ts'];
+const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 
 export default defineConfig(
   globalIgnores([

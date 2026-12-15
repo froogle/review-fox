@@ -1,10 +1,10 @@
-// Prints the WCAG contrast of every theme's checked token pairs (web/contrast.ts) and exits 1 on
+// Prints the WCAG contrast of every theme's checked token pairs (web/styles/contrast.ts) and exits 1 on
 // any failure. Run: npx tsx scripts/checkContrast.ts [--all]  (--all also lists passing pairs)
 import { readFileSync } from 'node:fs';
 
-import { checkThemes, parseThemes } from '../web/contrast';
+import { checkThemes, parseThemes } from '../web/styles/contrast';
 
-const css = readFileSync(new URL('../web/themes.css', import.meta.url), 'utf8');
+const css = readFileSync(new URL('../web/styles/themes.css', import.meta.url), 'utf8');
 const results = checkThemes(parseThemes(css));
 const all = process.argv.includes('--all');
 let failed = 0;

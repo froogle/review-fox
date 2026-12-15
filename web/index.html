@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>review-fox</title>
     <script>
-      // Apply the cached theme and text size before first paint (web/Settings.tsx writes the cache).
+      // Apply the cached theme and text size before first paint (web/settings/useSettings.ts writes the cache).
       try {
         var s = JSON.parse(localStorage.getItem('review-fox.settings') || '{}');
         if (typeof s.theme === 'string') document.documentElement.dataset.theme = s.theme;

@@ -8,20 +8,22 @@ import {
   nodeChatSpec,
   saveExchange,
   threadNodeIds,
-} from '../nodeChat';
-import { expandNode } from '../review/expand';
-import { runLabel } from '../review/runNames';
+} from '../ask/nodeChat';
+import { expandNode } from '../diagram/expand';
 import {
   type DiagramLayout,
   diagramLayoutSchema,
   getSessionDiagram,
   saveDiagramLayout,
-} from '../review/sessionDiagram';
-import { getSession } from '../sessions';
+} from '../diagram/sessionDiagram';
+import { agentInput } from '../sessions/runNames';
 import {
   idParam,
+  nodeParams,
   openSession,
   requestSignal,
+  requireOpenSession,
+  requireSession,
   type RouteContext,
   streamAgentReply,
 } from './context';
@@ -93,23 +95,13 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  const threadParams = {
-    schema: {
-      params: {
-        type: 'object',
-        properties: { id: { type: 'integer' }, nodeId: { type: 'string' } },
-      },
-    },
-  };
-
   // The nodes of the current map that have a chat thread (#45); none without a map; still
   // readable after the session is closed.
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/diagram/chat',
     { schema: idParam },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      const session = await requireSession(db, req.params.id);
       return { nodeIds: threadNodeIds(db, session.id) };
     },
   );
@@ -118,10 +110,9 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
   // still readable after the session is closed.
   app.get<{ Params: { id: number; nodeId: string } }>(
     '/api/sessions/:id/diagram/chat/:nodeId',
-    threadParams,
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+    { schema: nodeParams },
+    async (req) => {
+      const session = await requireSession(db, req.params.id);
       return { turns: listTurns(db, session.id, req.params.nodeId), headSha: session.headSha };
     },
   );
@@ -148,8 +139,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
       },
     },
     async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
+      const session = await requireOpenSession(db, req.params.id);
       const { nodeId, message } = req.body;
       const thread = `${session.id}:${nodeId}`;
       if (running.has(thread))
@@ -163,7 +153,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
           return await reply.code(404).send({ error: 'No such diagram node' });
 
         await streamAgentReply(reply, async (onStatus) => {
-          const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+          const input = agentInput(session, prompt);
           const { answer } = await runOnce(runner, nodeChatSpec(), input, { signal, onStatus });
           saveExchange(db, session, nodeId, { question: message, answer }, now());
           return { answer };
@@ -178,10 +168,9 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
   // on it, as that turn's question and answer would be stored after the clear.
   app.delete<{ Params: { id: number; nodeId: string } }>(
     '/api/sessions/:id/diagram/chat/:nodeId',
-    threadParams,
+    { schema: nodeParams },
     async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
+      const session = await requireOpenSession(db, req.params.id);
       if (running.has(`${session.id}:${req.params.nodeId}`))
         return reply.code(409).send({ error: 'A question about this node is still running' });
       clearThread(db, session.id, req.params.nodeId);

@@ -1,11 +1,13 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { FastifyInstance } from 'fastify';
 
-import { exec } from '../exec';
-import type { Session } from '../session';
+import { exec } from '../infra/exec';
+import type { AgentRun } from '../review/runs/storedRuns';
+import type { Session } from '../sessions/session';
 
 const git = (cwd: string, ...args: string[]) =>
   exec(
@@ -23,6 +25,32 @@ const git = (cwd: string, ...args: string[]) =>
       cwd,
     },
   ).then((r) => r.stdout.trim());
+
+export interface TempHome {
+  tmp: string;
+  home: string; // the app's data dir, not created yet
+  root: string; // an empty scan root
+  remove: () => void;
+}
+
+// A temp dir laid out like a user's machine, for one test.
+export function makeTempHome(): TempHome {
+  const tmp = mkdtempSync(join(tmpdir(), 'review-fox-test-'));
+  const root = join(tmp, 'develops');
+  mkdirSync(root);
+  return {
+    tmp,
+    home: join(tmp, 'home'),
+    root,
+    remove: () => {
+      rmSync(tmp, { recursive: true, force: true });
+    },
+  };
+}
+
+// The text of a file of `n` lines: "line 1", "line 2", …
+export const lines = (n: number, prefix = 'line'): string =>
+  Array.from({ length: n }, (_, i) => `${prefix} ${i + 1}\n`).join('');
 
 export interface FixtureRepo {
   path: string;
@@ -108,4 +136,27 @@ export async function createSessionAndWait(
   const res = await app.inject({ method: 'POST', url: '/api/sessions', payload: { repo, pr } });
   if (res.statusCode !== 200) throw new Error(`POST /api/sessions -> ${res.statusCode}`);
   return settleSession(app, res.json<Session>().id);
+}
+
+// The session's agent runs (GET /api/sessions/:id/agents).
+export async function listAgents(app: Injector, id: number): Promise<AgentRun[]> {
+  return (await app.inject({ method: 'GET', url: `/api/sessions/${id}/agents` })).json<
+    AgentRun[]
+  >();
+}
+
+// Polls until `check` holds; throws when it never does.
+export async function waitUntil(check: () => boolean | Promise<boolean>): Promise<void> {
+  for (let i = 0; i < 500; i++) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('waitUntil: the condition never held');
+}
+
+// Every event of a run, once it has ended.
+export async function collect<T>(events: AsyncIterable<T>): Promise<T[]> {
+  const out: T[] = [];
+  for await (const e of events) out.push(e);
+  return out;
 }

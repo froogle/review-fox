@@ -1,4 +1,4 @@
-// Measures the session view as drawn, for scripts/smokeLayout.mjs: each thing a reviewer would
+// Measures the session view as drawn, for scripts/smoke/layout.mjs: each thing a reviewer would
 // see as broken (a control outside its pane or covered, a card cut off, panels overlapping) is
 // one line of the result.
 

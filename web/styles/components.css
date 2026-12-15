@@ -1,0 +1,471 @@
+/* ---------- Tables ---------- */
+
+table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: var(--fs);
+}
+th,
+td {
+  text-align: left;
+  padding: var(--sp-1) var(--sp-2);
+  border-bottom: 1px solid var(--border);
+}
+th {
+  color: var(--text-muted);
+  font-weight: 500;
+}
+tbody tr:hover {
+  background: var(--surface);
+}
+
+/* ---------- Status / alerts ---------- */
+
+[role="status"],
+[role="alert"] {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  border: 1px solid;
+}
+[role="status"] {
+  color: var(--status-working);
+  border-color: color-mix(in srgb, var(--status-working) 45%, transparent);
+  background: color-mix(in srgb, var(--status-working) 10%, transparent);
+}
+[role="alert"] {
+  color: var(--status-blocker);
+  border-color: color-mix(in srgb, var(--status-blocker) 45%, transparent);
+  background: color-mix(in srgb, var(--status-blocker) 10%, transparent);
+}
+
+/* ---------- Scrollbars ---------- */
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 5px;
+  border: 2px solid var(--bg);
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ---------- Utilities ---------- */
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: var(--fs-sm);
+}
+.muted {
+  color: var(--text-muted);
+}
+.faint {
+  color: var(--text-faint);
+}
+
+/* Layout helpers */
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+}
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Bordered panel (sidebar card, draft queue, thread) */
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: var(--sp-2) var(--sp-3);
+}
+
+/* Native modal <dialog>, on a .panel: its frame and the dimmed page behind it. */
+.modal {
+  padding: var(--sp-4);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: 0 12px 40px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+.modal::backdrop {
+  background: color-mix(in srgb, var(--shadow) 45%, transparent);
+}
+
+/* Side drawer: full height over the main area, next to the rail. */
+.drawer {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--rail-fit);
+  overflow: auto;
+  background: var(--surface);
+  border-right: 1px solid var(--border-strong);
+  box-shadow: 12px 0 32px color-mix(in srgb, var(--shadow) 35%, transparent);
+}
+
+/* Headings of dialogs and panels. `dialog` makes the post dialog's rule outweigh .markdown h3
+   (markdown.css, loaded later) for the headings inside the comments it shows. */
+.rerun-dialog h3,
+.prompt-dialog h3,
+dialog.post-dialog h3,
+.settings-head h2,
+.mode-panel > h2,
+.mode-panel-head > h2 {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--text-strong);
+}
+.mode-panel > h2 {
+  margin-bottom: var(--sp-3); /* here, not in home.css: that loads first, so it would lose */
+}
+
+/* Node card (agent cards, diagram nodes): icon tile + label + sublabel.
+   <div class="card status-working">
+     <span class="card-icon">S</span>
+     <span class="card-body"><span class="card-label">Security</span><span class="card-sub">12k tokens · $0.04</span></span>
+   </div>
+   A colour class (status-*, sev-*) tints the icon tile and the card edge;
+   aria-current marks the selected one. Works on <button> too. */
+.card {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: var(--sp-2) var(--sp-3) var(--sp-2) var(--sp-2);
+  background: var(--surface-raised);
+  border: 1px solid var(--c, var(--border));
+  border-color: color-mix(in srgb, var(--c, var(--border)) 55%, var(--border));
+  border-radius: var(--radius-lg);
+  color: var(--text);
+  text-align: left;
+  min-width: 0;
+}
+button.card:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+.card[aria-current] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+.card-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--c, var(--text-muted)) 18%, var(--surface-hover));
+  color: var(--c, var(--text));
+  font-weight: 600;
+}
+.card-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.card-label {
+  font-weight: 600;
+  color: var(--text-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-sub {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* A note on a finished run, e.g. its duplicate check failed (#22). */
+.card-sub.card-warning {
+  color: var(--status-working);
+}
+
+/* Small pill. Colour it with a status-* / sev-* / on-diff / off-diff class. */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  line-height: 18px;
+  color: var(--c, var(--text-muted));
+  background: color-mix(in srgb, var(--c, var(--text-muted)) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--c, var(--text-muted)) 40%, transparent);
+}
+
+/* Status dot; colour via the same classes. */
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--c, var(--text-muted));
+  flex: none;
+}
+
+/* Colour classes: set --c, used by .badge, .dot and .accent-left */
+.status-working {
+  --c: var(--status-working);
+}
+.status-pass {
+  --c: var(--status-pass);
+}
+.status-blocker {
+  --c: var(--status-blocker);
+}
+.status-error {
+  --c: var(--status-error);
+}
+.sev-blocker {
+  --c: var(--sev-blocker);
+}
+.sev-major {
+  --c: var(--sev-major);
+}
+.sev-minor {
+  --c: var(--sev-minor);
+}
+.sev-nit {
+  --c: var(--sev-nit);
+}
+.on-diff {
+  --c: var(--on-diff);
+}
+.off-diff {
+  --c: var(--off-diff);
+}
+
+/* Left colour bar for cards/rows, e.g. <div class="panel accent-left status-working"> */
+.accent-left {
+  box-shadow: inset 3px 0 0 var(--c, var(--border-strong));
+}
+
+/* ---------- Loading, empty and error states ---------- */
+
+/* Spinner: render via <Spinner /> (web/ui/Spinner.tsx). Inherits currentColor. */
+.spinner {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  vertical-align: -1px;
+  animation: spin 0.7s linear infinite;
+  flex: none;
+}
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Step progress:
+   <ol class="steps">
+     <li class="step-done">Fetch PR head</li>
+     <li class="step-active"><Spinner /> Add worktree</li>
+     <li class="step-pending">Load files</li>
+   </ol>
+   step-failed marks the failing step (put the error text in or after it). */
+.steps {
+  list-style: none;
+  padding: 0;
+  margin: var(--sp-2) 0 var(--sp-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-1);
+}
+.steps > li {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-faint);
+}
+.steps > li::before {
+  content: "";
+  box-sizing: border-box;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong);
+  font-size: var(--fs-sm);
+  line-height: 12px;
+  text-align: center;
+}
+.steps > li.step-active {
+  color: var(--text-strong);
+}
+.steps > li.step-active::before {
+  display: none;
+} /* the Spinner is the marker */
+.steps > li.step-active > .spinner {
+  color: var(--status-working);
+}
+.steps > li.step-done {
+  color: var(--text-muted);
+}
+.steps > li.step-done::before {
+  content: "✓";
+  border: 0;
+  color: var(--status-pass);
+}
+.steps > li.step-failed {
+  color: var(--status-blocker);
+}
+.steps > li.step-failed::before {
+  content: "✕";
+  border: 0;
+}
+
+/* Skeleton rows: placeholder bars while a list loads. Repeat <div class="skeleton" />
+   (inside a .panel or a labelled list's <li>). */
+.skeleton {
+  height: 12px;
+  margin: 9px var(--sp-3);
+  border-radius: var(--radius-sm);
+  background: linear-gradient(
+    90deg,
+    var(--surface-raised) 0%,
+    var(--surface-hover) 50%,
+    var(--surface-raised) 100%
+  );
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.skeleton:nth-child(3n + 2) {
+  width: 70%;
+}
+.skeleton:nth-child(3n) {
+  width: 45%;
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* Empty state: say what is missing and what to do next. <strong> is the headline line. */
+.empty-state {
+  padding: var(--sp-5) var(--sp-4);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  text-align: center;
+}
+.empty-state strong {
+  display: block;
+  color: var(--text);
+  margin-bottom: var(--sp-1);
+}
+
+/* Error state block (static). For errors that should be announced use role="alert" (same look). */
+.error-state {
+  padding: var(--sp-2) var(--sp-3);
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--status-blocker) 45%, transparent);
+  background: color-mix(in srgb, var(--status-blocker) 10%, transparent);
+  color: var(--status-blocker);
+}
+.error-state pre {
+  margin: var(--sp-2) 0 0;
+  color: var(--text);
+}
+
+/* Reduced motion: no animation. The spinner stays as a static arc, so always pair it with text. */
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* "(c) 2026, Peter Wright" credit (#43): centred, last in the rail and pushed to its bottom; centred at
+   the foot of the home screen, whose padding keeps it clear of the content above. */
+.credit {
+  margin: auto 0 0;
+  color: var(--text-muted);
+  font-size: var(--fs-xs);
+  text-align: center;
+}
+main.home {
+  position: relative;
+  flex: 1 0 auto;
+  padding-bottom: calc(var(--sp-4) * 2 + var(--fs-xs) * 1.5);
+}
+main.home > .credit {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--sp-4);
+}
+.credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.credit a:hover,
+.credit a:focus-visible {
+  color: var(--accent);
+}
+
+/* Resize handles (web/ui/resizable.tsx): an 8px hit area, a 2px accent line on hover/focus/drag. */
+.resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 8px;
+  z-index: 2;
+  cursor: col-resize;
+  touch-action: none;
+}
+.resize-handle::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 2px;
+  background: transparent;
+}
+.resize-handle:hover::after,
+.resize-handle:focus-visible::after,
+.resize-handle[data-dragging]::after {
+  background: var(--accent);
+}
+.resize-handle:focus-visible {
+  outline: none;
+}
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  padding: 3px;
+  line-height: 0;
+}

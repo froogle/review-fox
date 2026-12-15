@@ -1,6 +1,12 @@
 import { errorCode, errorMessage } from '../../shared/errors';
-import type { Exec } from '../exec';
-import { isJsonObject, type JsonObject, parseJsonObject, stringOrEmpty } from '../json';
+import { type Exec, failedOutput } from '../infra/exec';
+import {
+  isJsonObject,
+  type JsonObject,
+  parseJsonObject,
+  stringOrEmpty,
+  tryParseJsonObject,
+} from '../infra/json';
 
 // Which AgentRunner backend main.ts builds (spec §6.8, ADR 0002). REVIEW_FOX_RUNNER=cli|hc decides;
 // unset, it is hc when `hc` is on PATH, its server answers and its terminals can start claude, else
@@ -63,7 +69,7 @@ const cannot = (problem: string) => `hc terminals cannot start claude (${problem
 // stderr in base64), or an `error` object when hc itself could not run it. Only a failure of
 // claude itself points at claude's PATH.
 function claudeCheckFallback(output: string): string | null {
-  const result = objectOrUndefined(output);
+  const result = tryParseJsonObject(output);
   const error = hcError(result);
   if (error !== undefined) return cannot(error);
   if (result?.['code'] === undefined) return cannot('no result from hc exec');
@@ -83,15 +89,10 @@ function claudeCheckFallback(output: string): string | null {
 // What went wrong when `hc exec` itself failed (execFile rejected): hc's `error` message on its
 // stdout, else the first non-empty line of its stderr, else the error's own first line.
 function hcExecProblem(e: unknown): string {
-  const failed = isJsonObject(e) ? e : {};
-  const stderrLine = stringOrEmpty(failed['stderr'])
-    .split('\n')
-    .find((line) => line.trim() !== '');
+  const { stdout, stderr } = failedOutput(e);
+  const stderrLine = stderr.split('\n').find((line) => line.trim() !== '');
   return (
-    hcError(objectOrUndefined(stringOrEmpty(failed['stdout']))) ??
-    stderrLine ??
-    errorMessage(e).split('\n', 1)[0] ??
-    ''
+    hcError(tryParseJsonObject(stdout)) ?? stderrLine ?? errorMessage(e).split('\n', 1)[0] ?? ''
   );
 }
 
@@ -100,13 +101,4 @@ function hcError(result: JsonObject | undefined): string | undefined {
   const error = result?.['error'];
   if (!isJsonObject(error)) return undefined;
   return typeof error['message'] === 'string' ? error['message'] : 'hc exec reported an error';
-}
-
-// Untrusted text that should hold a JSON object; anything else, invalid JSON included, is undefined.
-function objectOrUndefined(text: string): JsonObject | undefined {
-  try {
-    return parseJsonObject(text);
-  } catch {
-    return undefined;
-  }
 }

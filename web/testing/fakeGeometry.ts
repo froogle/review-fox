@@ -1,6 +1,6 @@
 import { act } from '@testing-library/react';
 
-import type { EditorGeometry } from '../DraftMargin';
+import type { EditorGeometry } from '../code/DraftMargin';
 
 // Stands in for Monaco's head editor beside the draft margin: fixed-height lines and a scroll
 // position the test moves by hand.

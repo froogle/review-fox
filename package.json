@@ -19,7 +19,7 @@
     "lint:advisory": "eslint --config eslint.advisory.config.js .",
     "deadcode": "knip",
     "architecture": "depcruise server web shared scripts",
-    "architecture:graph": "depcruise server web shared --include-only \"^(server|web|shared)/\" --exclude \"\\.test\\.tsx?$|/testing/\" --collapse \"^(server/[^/]+|web|shared)\" --output-type mermaid --output-to reports/architecture.mmd",
+    "architecture:graph": "depcruise server web shared --include-only \"^(server|web|shared)/\" --exclude \"\\.test\\.tsx?$|/testing/\" --collapse \"^(server/[^/]+|web/[^/]+|shared)\" --output-type mermaid --output-to reports/architecture.mmd",
     "architecture:report": "depcruise server web shared scripts --output-type err-html --output-to reports/architecture.html",
     "duplication": "jscpd server web shared scripts",
     "test": "vitest run",
@@ -29,9 +29,9 @@
     "quality": "npm run format:check && npm run typecheck && npm run lint && npm run deadcode && npm run architecture && npm run duplication && npm run test:coverage && npm run build",
     "validate:release": "npm run quality && npm run audit:security",
     "smoke": "npm run smoke:monaco && npm run smoke:post-review && npm run smoke:layout",
-    "smoke:monaco": "node scripts/smokeMonaco.mjs",
-    "smoke:post-review": "node scripts/smokePostReview.mjs",
-    "smoke:layout": "node scripts/smokeLayout.mjs"
+    "smoke:monaco": "node scripts/smoke/monaco.mjs",
+    "smoke:post-review": "node scripts/smoke/postReview.mjs",
+    "smoke:layout": "node scripts/smoke/layout.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",

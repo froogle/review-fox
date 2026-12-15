@@ -1,31 +1,37 @@
 import type { FastifyInstance } from 'fastify';
 
 import { runOnce } from '../agents/runOnce';
-import { getFileDiff, isSafeRepoPath, lineCount, listChangedFiles, readHeadFile } from '../diff';
-import { discardFollowUps } from '../drafts';
 import {
   buildExplainPrompt,
   cachedExplanation,
   checkSymbols,
   explainSpec,
   saveExplanation,
-} from '../explain';
-import { findRepo, GhPostError, ReplyUnconfirmed } from '../github';
+} from '../ask/explain';
+import { discardFollowUps } from '../drafts/drafts';
+import {
+  getFileDiff,
+  isSafeRepoPath,
+  lineCount,
+  listChangedFiles,
+  readHeadFile,
+} from '../git/diff';
+import { GhPostError, ReplyUnconfirmed } from '../github/github';
+import { getReviewThreads, reviewThreadList } from '../github/reviewThreads';
 import { EMPTY_CONFIG, largePrOptions } from '../review/config';
 import { getDiffSize } from '../review/largePr';
 import { reviewPlan } from '../review/plan';
-import { reviewThreadList } from '../review/pushback';
-import { runLabel } from '../review/runNames';
-import { getReviewThreads } from '../reviewThreads';
-import type { Session } from '../session';
-import { getSession } from '../sessions';
+import { agentInput } from '../sessions/runNames';
+import { sessionRange } from '../sessions/session';
 import {
   idParam,
-  openSession,
+  nodeParams,
   prOnly,
   requestSignal,
+  requireOpenSession,
+  requireSession,
+  requireSessionRepo,
   type RouteContext,
-  sessionRange,
   streamAgentReply,
 } from './context';
 
@@ -38,20 +44,11 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
   const { db, exec, github, now, runner, agentRuns } = ctx;
   const pr = prOnly(db);
 
-  // Diffs run in the main repo (which holds the fetched objects), so they still work after close.
-  const rangeOf = (s: Session) => sessionRange(exec, s);
-  const diffRange = async (id: number) => {
-    const s = await getSession(db, id);
-    return s && rangeOf(s);
-  };
-
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/files',
     { schema: idParam },
-    async (req, reply) => {
-      const range = await diffRange(req.params.id);
-      if (!range) return reply.code(404).send({ error: 'No such session' });
-      return listChangedFiles(range);
+    async (req) => {
+      return listChangedFiles(sessionRange(exec, await requireSession(db, req.params.id)));
     },
   );
 
@@ -59,32 +56,30 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/size',
     { schema: idParam },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      const session = await requireSession(db, req.params.id);
       const { config } = await reviewPlan(ctx, session);
       return getDiffSize(
-        rangeOf(session),
+        sessionRange(exec, session),
         largePrOptions(config.ok ? config.config : EMPTY_CONFIG),
       );
     },
   );
 
+  const pathQuery = {
+    ...idParam,
+    querystring: {
+      type: 'object',
+      required: ['path'],
+      properties: { path: { type: 'string' } },
+    },
+  };
+
   app.get<{ Params: { id: number }; Querystring: { path: string } }>(
     '/api/sessions/:id/diff',
-    {
-      schema: {
-        ...idParam,
-        querystring: {
-          type: 'object',
-          required: ['path'],
-          properties: { path: { type: 'string' } },
-        },
-      },
-    },
+    { schema: pathQuery },
     async (req, reply) => {
-      const range = await diffRange(req.params.id);
-      if (!range) return reply.code(404).send({ error: 'No such session' });
+      const range = sessionRange(exec, await requireSession(db, req.params.id));
       return (
         (await getFileDiff(range, req.query.path)) ??
         reply.code(404).send({ error: 'File not in this PR' })
@@ -95,19 +90,9 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
   // Any file at the PR head, for the read-only code view of unchanged diagram nodes (spec §8).
   app.get<{ Params: { id: number }; Querystring: { path: string } }>(
     '/api/sessions/:id/file',
-    {
-      schema: {
-        ...idParam,
-        querystring: {
-          type: 'object',
-          required: ['path'],
-          properties: { path: { type: 'string' } },
-        },
-      },
-    },
+    { schema: pathQuery },
     async (req, reply) => {
-      const range = await diffRange(req.params.id);
-      if (!range) return reply.code(404).send({ error: 'No such session' });
+      const range = sessionRange(exec, await requireSession(db, req.params.id));
       if (!isSafeRepoPath(req.query.path))
         return reply.code(400).send({ error: 'Path must be relative to the repo root' });
       return (
@@ -121,23 +106,13 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/review-threads',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      const repo = session && findRepo(db, session.repo);
-      if (!session || !repo) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      const { session, repo } = await requireSessionRepo(db, req.params.id);
       return reviewThreadList({ db, github }, repo, session);
     },
   );
 
   // The thread routes (#81, #82): a thread of a PR session, by its GitHub node id.
-  const threadParams = {
-    type: 'object',
-    properties: { id: { type: 'integer' }, nodeId: { type: 'string' } },
-  } as const;
-  const sessionRepo = async (id: number) => {
-    const session = await getSession(db, id);
-    return { session, repo: session && findRepo(db, session.repo) };
-  };
   const hasThread = (sessionId: number, nodeId: string) =>
     getReviewThreads(db, sessionId).some((t) => t.nodeId === nodeId);
 
@@ -149,7 +124,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
     '/api/sessions/:id/threads/:nodeId/reply',
     {
       schema: {
-        params: threadParams,
+        ...nodeParams,
         body: {
           type: 'object',
           required: ['body'],
@@ -160,8 +135,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
     async (req, reply) => {
       const { nodeId } = req.params;
-      const { session, repo } = await sessionRepo(req.params.id);
-      if (!session || !repo) return reply.code(404).send({ error: 'No such session' });
+      const { session, repo } = await requireSessionRepo(db, req.params.id);
       if (req.body.body.trim() === '') return reply.code(400).send({ error: 'The reply is empty' });
       if (!hasThread(session.id, nodeId)) return reply.code(404).send({ error: 'No such thread' });
       let warning: string | null = null;
@@ -183,13 +157,12 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
   app.post<{ Params: { id: number; nodeId: string } }>(
     '/api/sessions/:id/threads/:nodeId/resolve',
     {
-      schema: { params: threadParams },
+      schema: nodeParams,
       preHandler: pr,
     },
     async (req, reply) => {
       const { nodeId } = req.params;
-      const { session, repo } = await sessionRepo(req.params.id);
-      if (!session || !repo) return reply.code(404).send({ error: 'No such session' });
+      const { session, repo } = await requireSessionRepo(db, req.params.id);
       if (!hasThread(session.id, nodeId)) return reply.code(404).send({ error: 'No such thread' });
       try {
         await github.resolveThread(repo, nodeId);
@@ -222,12 +195,11 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
       },
     },
     async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
+      const session = await requireOpenSession(db, req.params.id);
       const sel = req.body;
       if (!isSafeRepoPath(sel.path))
         return reply.code(400).send({ error: 'Path must be relative to the repo root' });
-      const file = await readHeadFile(rangeOf(session), sel.path);
+      const file = await readHeadFile(sessionRange(exec, session), sel.path);
       const content = file?.content;
       if (typeof content !== 'string')
         return reply.code(404).send({ error: 'No such text file at the PR head' });
@@ -243,9 +215,12 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
 
       const prompt = await buildExplainPrompt({ db, exec, github }, session, sel, content);
       await streamAgentReply(reply, async (onStatus) => {
-        const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+        const input = agentInput(session, prompt);
         const out = await runOnce(runner, explainSpec(), input, { signal, onStatus });
-        const answer = { ...out, symbols: await checkSymbols(rangeOf(session), out.symbols) };
+        const answer = {
+          ...out,
+          symbols: await checkSymbols(sessionRange(exec, session), out.symbols),
+        };
         saveExplanation(db, session, sel, answer, now());
         return { ...answer, cached: false };
       });

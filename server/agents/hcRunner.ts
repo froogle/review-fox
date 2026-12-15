@@ -2,7 +2,7 @@ import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
-import { readStoredJson } from '../json';
+import { readStoredJson } from '../infra/json';
 import { restoreTrust, trustLedger } from './claudeTrust';
 import { claudePaths } from './hcClaude';
 import { type HcRunnerContext, type HcRunnerOptions, HcTerminalRun, type RunRecord } from './hcRun';

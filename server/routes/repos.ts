@@ -1,16 +1,16 @@
 import type { FastifyInstance } from 'fastify';
 
-import { findRepo, type PrFilters } from '../github';
-import { listRepos, openRepo } from '../repos';
+import type { PrFilters } from '../github/github';
+import { listRepos, openRepo } from '../settings/repos';
 import {
   getSettings,
   type Settings,
   SettingsError,
   type SettingsResponse,
   updateSettings,
-} from '../settings';
-import { readVersion } from '../version';
-import type { RouteContext } from './context';
+} from '../settings/settings';
+import { readVersion } from '../update/version';
+import { requireRepo, type RouteContext } from './context';
 
 // Settings, the repos under the scan roots, and a repo's open PRs: everything before a session.
 export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -77,11 +77,16 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
         },
       },
     },
-    async (req, reply) => {
+    async (req) => {
       const { repo: path, mine, requested, assigned, draft, reviewed, q } = req.query;
-      const repo = findRepo(db, path);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
-      return github.openPrs(repo, { mine, requested, assigned, draft, reviewed, q });
+      return github.openPrs(requireRepo(db, path), {
+        mine,
+        requested,
+        assigned,
+        draft,
+        reviewed,
+        q,
+      });
     },
   );
 }

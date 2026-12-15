@@ -1,11 +1,29 @@
 import type { FastifyInstance } from 'fastify';
 
-import { listDrafts } from '../drafts';
-import { findRepo } from '../github';
-import { BadPrRef, parsePrRef } from '../prSessions';
-import { RebaseConflict } from '../rebase';
-import { getSession, listOpenSessions } from '../sessions';
-import { idParam, openSession, prOnly, type RouteContext, startRebase } from './context';
+import { listDrafts } from '../drafts/drafts';
+import { parsePrRef } from '../sessions/prSessions';
+import { listOpenSessions } from '../sessions/sessionStore';
+import {
+  idParam,
+  prOnly,
+  requireOpenSession,
+  requireRepo,
+  requireSession,
+  requireSessionRepo,
+  type RouteContext,
+} from './context';
+
+// GET /api/sessions/:id/close-check: what closing would lose.
+export interface CloseCheck {
+  unsentDrafts: number;
+  runningAgents: string[]; // their names
+}
+
+// GET /api/sessions/:id/remote-head: the PR's head on GitHub now.
+export interface RemoteHead {
+  headSha: string;
+  changed: boolean; // since the session's own head
+}
 
 // Creating, listing, closing and rebasing review sessions (spec §3, §11).
 export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): void {
@@ -23,31 +41,19 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
         },
       },
     },
-    async (req, reply) => {
-      const repo = findRepo(db, req.body.repo);
-      if (!repo) return reply.code(404).send({ error: 'Repo not opened' });
-      try {
-        return await sessions.create(repo, {
-          kind: 'pr',
-          prNumber: parsePrRef(req.body.pr, await github.slug(repo)),
-        });
-      } catch (e) {
-        if (e instanceof BadPrRef) return reply.code(400).send({ error: e.message });
-        throw e;
-      }
+    async (req) => {
+      const repo = requireRepo(db, req.body.repo);
+      return sessions.create(repo, {
+        kind: 'pr',
+        prNumber: parsePrRef(req.body.pr, await github.slug(repo)),
+      });
     },
   );
 
   app.get('/api/sessions', () => listOpenSessions(db));
 
-  app.get<{ Params: { id: number } }>(
-    '/api/sessions/:id',
-    { schema: idParam },
-    async (req, reply) => {
-      return (
-        (await getSession(db, req.params.id)) ?? reply.code(404).send({ error: 'No such session' })
-      );
-    },
+  app.get<{ Params: { id: number } }>('/api/sessions/:id', { schema: idParam }, (req) =>
+    requireSession(db, req.params.id),
   );
 
   // What closing would lose, for the confirm (#39): accepted drafts not yet sent (posted ones are
@@ -56,9 +62,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/close-check',
     { schema: idParam },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+    async (req): Promise<CloseCheck> => {
+      const session = await requireSession(db, req.params.id);
       const accepted = listDrafts(db, session.id).filter((d) => d.state === 'accepted').length;
       const running = agentRuns
         .latest(session.id)
@@ -81,10 +86,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/remote-head',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      const repo = session && findRepo(db, session.repo);
-      if (!session || !repo) return reply.code(404).send({ error: 'No such session' });
+    async (req): Promise<RemoteHead> => {
+      const { session, repo } = await requireSessionRepo(db, req.params.id);
       const { headSha } = await github.pr(repo, session.prNumber);
       return { headSha, changed: headSha !== session.headSha };
     },
@@ -95,10 +98,9 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.post<{ Params: { id: number } }>(
     '/api/sessions/:id/rebase',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
-      return startRebase(sessions, session, reply);
+    async (req) => {
+      const session = await requireOpenSession(db, req.params.id);
+      return sessions.rebase(session);
     },
   );
 
@@ -106,14 +108,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     '/api/sessions/:id/rebase',
     { schema: idParam },
     async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
-      try {
-        sessions.dismissRebase(session);
-      } catch (e) {
-        if (e instanceof RebaseConflict) return reply.code(409).send({ error: e.message });
-        throw e;
-      }
+      const session = await requireSession(db, req.params.id);
+      sessions.dismissRebase(session);
       return reply.code(204).send();
     },
   );

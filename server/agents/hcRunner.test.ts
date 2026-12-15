@@ -11,15 +11,16 @@ import { dirname, join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { consolidationSpec } from '../consolidation';
-import { explainSpec } from '../explain';
-import { isJsonObject, type JsonObject, parseJson, parseJsonObject } from '../json';
-import { baseMapSpec } from '../review/architectureMap';
-import { CARTOGRAPHER, cartographerSpec } from '../review/cartographer';
-import { expandSpec } from '../review/expand';
+import { explainSpec } from '../ask/explain';
+import { baseMapSpec } from '../diagram/architectureMap';
+import { CARTOGRAPHER, cartographerSpec } from '../diagram/cartographer';
+import { expandSpec } from '../diagram/expand';
+import { consolidationSpec } from '../drafts/consolidation';
+import { isJsonObject, type JsonObject, parseJson, parseJsonObject } from '../infra/json';
 import { REVIEWERS, reviewerSpec } from '../review/reviewers';
 import { loadFixtureSchema } from '../testing/fakeClaude';
 import { type FakeHc, fakeHc, type HcRun, writeSessionLog } from '../testing/fakeHc';
+import { collect, waitUntil } from '../testing/fixtures';
 import { DIFF_PART_BYTES } from './hcClaude';
 import { createHcRunner, recoverHcRuns } from './hcRunner';
 import type { AgentEvent, AgentInput, AgentSpec } from './runner';
@@ -50,12 +51,6 @@ const good = {
   ],
   rulesUsed: [],
 };
-
-async function collect(events: AsyncIterable<AgentEvent>) {
-  const out: AgentEvent[] = [];
-  for await (const e of events) out.push(e);
-  return out;
-}
 
 function setup(
   onRun: (run: HcRun) => void,
@@ -483,7 +478,7 @@ describe('hc AgentRunner', () => {
       const { dir, diffs } = await runWith(diffInput([a], fileDiff(a.path)));
       expect(Object.keys(diffs)).toHaveLength(1);
       // The run dir goes in the cleanup after the last event.
-      for (let i = 0; i < 100 && existsSync(dir); i++) await new Promise((r) => setTimeout(r, 10));
+      await waitUntil(() => !existsSync(dir));
       expect(existsSync(dir)).toBe(false);
     });
   });

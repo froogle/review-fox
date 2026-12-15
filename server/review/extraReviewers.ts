@@ -1,4 +1,5 @@
-import type { Exec } from '../exec';
+import { gitIn } from '../git/git';
+import type { Exec } from '../infra/exec';
 import type { Reviewer } from './reviewers';
 
 // Per-repo extra reviewers (spec §6.1): every `.pr-review/reviewers/<key>.md` at the BASE
@@ -27,7 +28,7 @@ export async function discoverExtraReviewers(
   baseSha: string,
   reserved: string[],
 ): Promise<ExtraReviewers> {
-  const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
+  const git = gitIn(exec, cwd);
   const paths = (await git('ls-tree', '--name-only', '-z', `${baseSha}:${DIR}`).catch(() => ''))
     .split('\0')
     .filter((p) => p.endsWith('.md'));
@@ -58,10 +59,11 @@ function parseReviewerFile(key: string, text: string, reserved: string[]): Revie
   if (body.length > MAX_CHARS) body = `${body.slice(0, MAX_CHARS)}\n[truncated]\n`;
 
   return {
+    kind: 'reviewer',
     key,
     name,
     model: EXTRA_REVIEWER_MODEL,
-    focus: `You are the ${name} reviewer, a reviewer this repository defines in ${extraReviewerFile(key)}. Its instructions:\n\n${body.trim()}\n\nRate a finding "blocker" only if those instructions make it mandatory or the change is clearly broken.`,
+    guidance: `You are the ${name} reviewer, a reviewer this repository defines in ${extraReviewerFile(key)}. Its instructions:\n\n${body.trim()}\n\nRate a finding "blocker" only if those instructions make it mandatory or the change is clearly broken.`,
   };
 }
 

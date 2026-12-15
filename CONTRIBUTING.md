@@ -63,21 +63,21 @@ generated notes. A tag that fails gets no release: fix the problem and cut the n
 
 ## Conventions
 
-- **Tests**: `*.test.ts` under `server/`, `shared/` and `scripts/` run in node; `*.test.tsx` under `web/` run in jsdom. Server tests go through HTTP (`buildApp(...).inject`) against a temp `home` dir; UI tests stub `fetch`.
-- **Migrations**: append a SQL string to `migrations` in `server/db.ts`. Applied in order, tracked by `PRAGMA user_version`. Never edit a shipped one.
-- **External commands**: take an `Exec` (from `server/exec.ts`) as a dependency, never call `child_process` directly, so tests can pass a stub.
+- **Tests**: `*.test.ts` under `server/`, `shared/` and `scripts/` run in node; `*.test.tsx` under `web/` run in jsdom. Server tests go through HTTP (`testApp(...).inject`, `server/testing/testApp.ts`) against a temp `home` dir; UI tests stub `fetch`.
+- **Migrations**: append a SQL string to `migrations` in `server/infra/db.ts`. Applied in order, tracked by `PRAGMA user_version`. Never edit a shipped one.
+- **External commands**: take an `Exec` (from `server/infra/exec.ts`) as a dependency, never call `child_process` directly, so tests can pass a stub.
 - **Config/time**: pass `home`, `roots`, `now` into `buildApp`; don't read env or the clock inside modules.
 - **Everything else** (TypeScript rules, untrusted data, errors, suppressions, dependencies): [docs/engineering/ENGINEERING_STANDARDS.md](docs/engineering/ENGINEERING_STANDARDS.md).
 
 ## Where things are documented
 
-| Document                                                                               | What it covers                                                |
-| -------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| [docs/engineering/ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md)                   | the shape of the app, dependency rules, adding a module       |
-| [docs/engineering/MODULES.md](docs/engineering/MODULES.md)                             | behaviour that spans several files                            |
-| [docs/engineering/STYLING.md](docs/engineering/STYLING.md)                             | UI tokens, classes, themes and Monaco setup                   |
-| [docs/engineering/ENGINEERING_STANDARDS.md](docs/engineering/ENGINEERING_STANDARDS.md) | TypeScript rules, untrusted data, errors, tests, suppressions |
-| [GLOSSARY.md](GLOSSARY.md)                                                             | the domain vocabulary; use its terms in names                 |
-| [docs/adr/](docs/adr/)                                                                 | decisions with lasting consequences                           |
-| [docs/SPEC.md](docs/SPEC.md)                                                           | the original product specification                            |
-| [AGENTS.md](AGENTS.md)                                                                 | instructions for coding agents working on this repo           |
+| Document                                                                               | What it covers                                                                  |
+| -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| [docs/engineering/ARCHITECTURE.md](docs/engineering/ARCHITECTURE.md)                   | the shape of the app, dependency rules, adding a module, shared pieces to reuse |
+| [docs/engineering/MODULES.md](docs/engineering/MODULES.md)                             | behaviour that spans several files                                              |
+| [docs/engineering/STYLING.md](docs/engineering/STYLING.md)                             | UI tokens, classes, themes and Monaco setup                                     |
+| [docs/engineering/ENGINEERING_STANDARDS.md](docs/engineering/ENGINEERING_STANDARDS.md) | TypeScript rules, untrusted data, errors, tests, suppressions                   |
+| [GLOSSARY.md](GLOSSARY.md)                                                             | the domain vocabulary; use its terms in names                                   |
+| [docs/adr/](docs/adr/)                                                                 | decisions with lasting consequences                                             |
+| [docs/SPEC.md](docs/SPEC.md)                                                           | the original product specification                                              |
+| [AGENTS.md](AGENTS.md)                                                                 | instructions for coding agents working on this repo                             |

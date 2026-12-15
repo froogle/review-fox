@@ -1,5 +1,7 @@
 # Remediation report
 
+> A record of past work: its file paths and counts are from that time, not the code as it is now.
+
 The outcome of the engineering overhaul planned in [REMEDIATION_PLAN.md](REMEDIATION_PLAN.md),
 measured against [BASELINE.md](BASELINE.md). Branch `engineering-overhaul`, ten commits on top
 of `architecture-deepening` (`1f503da`).

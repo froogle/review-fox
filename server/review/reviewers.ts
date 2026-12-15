@@ -1,8 +1,8 @@
+import { SEVERITIES, type Severity } from '../../shared/nodeFindings';
 import { outputReader } from '../agents/agentOutput';
 import type { AgentSpec } from '../agents/runner';
-import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../json';
+import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from '../infra/json';
 
-const SEVERITIES = ['blocker', 'major', 'minor', 'nit'] as const;
 const RULE_SOURCES = ['project', 'default'] as const;
 
 // The §6.4 output contract every reviewer returns (enforced by --json-schema and
@@ -41,8 +41,6 @@ const reviewResultSchema = {
     },
   },
 } as const;
-
-export type Severity = (typeof SEVERITIES)[number];
 
 export interface Finding {
   severity: Severity;
@@ -83,38 +81,43 @@ const isReviewResult = isObjectOf<ReviewResult>({
 });
 
 export interface Reviewer {
+  kind: 'reviewer';
   key: string;
   name: string;
   model: string; // spec §6.2 default; .pr-review/config.json can override it per repo
-  focus: string; // reviewer-specific part of the system prompt
+  guidance: string; // the editable part of its prompt: what it looks for
 }
 
 // Built-in reviewers (spec §6.1), in sidebar order. Data only: extra per-repo reviewers (#19)
 // are more entries of the same shape.
 export const REVIEWERS: Reviewer[] = [
   {
+    kind: 'reviewer',
     key: 'security',
     name: 'Security',
     model: 'opus',
-    focus: `You are the Security reviewer. Look for vulnerabilities the change introduces or exposes: injection (SQL, command, path, template), broken authentication or authorization, secrets in code, unsafe deserialization, SSRF, XSS, insecure crypto or randomness, missing input validation at trust boundaries, and dependency or supply-chain risks. Rate a finding "blocker" only if it is exploitable or leaks secrets.`,
+    guidance: `You are the Security reviewer. Look for vulnerabilities the change introduces or exposes: injection (SQL, command, path, template), broken authentication or authorization, secrets in code, unsafe deserialization, SSRF, XSS, insecure crypto or randomness, missing input validation at trust boundaries, and dependency or supply-chain risks. Rate a finding "blocker" only if it is exploitable or leaks secrets.`,
   },
   {
+    kind: 'reviewer',
     key: 'performance',
     name: 'Performance',
     model: 'sonnet',
-    focus: `You are the Performance reviewer. Look for performance problems the change introduces: needless quadratic or worse algorithms on data that can grow, N+1 queries, missing indexes or pagination, unbounded memory use or result sets, blocking I/O on hot or async paths, missing caching where it obviously matters, repeated expensive work, and front-end costs (bundle size, needless re-renders, layout thrash). Only report what plausibly matters at this project's scale. Rate a finding "blocker" only for a clear outage or severe regression risk.`,
+    guidance: `You are the Performance reviewer. Look for performance problems the change introduces: needless quadratic or worse algorithms on data that can grow, N+1 queries, missing indexes or pagination, unbounded memory use or result sets, blocking I/O on hot or async paths, missing caching where it obviously matters, repeated expensive work, and front-end costs (bundle size, needless re-renders, layout thrash). Only report what plausibly matters at this project's scale. Rate a finding "blocker" only for a clear outage or severe regression risk.`,
   },
   {
+    kind: 'reviewer',
     key: 'standards',
     name: 'Code Quality / Standards',
     model: 'sonnet',
-    focus: `You are the Code Quality / Standards reviewer. Check the change against the project's own conventions, linters and formatter configs first, then general code quality: naming, structure, duplication, dead code, error handling, readability, and missing or weak tests for new behaviour. Never flag something the project's own tool configs explicitly allow or turn off. Rate a finding "blocker" only if it breaks a rule the project states as mandatory.`,
+    guidance: `You are the Code Quality / Standards reviewer. Check the change against the project's own conventions, linters and formatter configs first, then general code quality: naming, structure, duplication, dead code, error handling, readability, and missing or weak tests for new behaviour. Never flag something the project's own tool configs explicitly allow or turn off. Rate a finding "blocker" only if it breaks a rule the project states as mandatory.`,
   },
   {
+    kind: 'reviewer',
     key: 'domain',
     name: 'Domain Rules',
     model: 'opus',
-    focus: `You are the Domain Rules reviewer. Check the change against the project's domain rules (from .pr-review/rules/domain/): business invariants, terminology, workflows and constraints specific to this product. Report only violations of rules you were given, citing the rule; do not invent general advice. Rate a finding "blocker" if the change breaks a stated domain invariant.`,
+    guidance: `You are the Domain Rules reviewer. Check the change against the project's domain rules (from .pr-review/rules/domain/): business invariants, terminology, workflows and constraints specific to this product. Report only violations of rules you were given, citing the rule; do not invent general advice. Rate a finding "blocker" if the change breaks a stated domain invariant.`,
   },
 ];
 
@@ -133,7 +136,7 @@ export function reviewerSpec(r: Reviewer): AgentSpec<ReviewResult> {
   return {
     key: r.key,
     model: r.model,
-    systemPrompt: `${r.focus}\n${COMMON}`,
+    systemPrompt: `${r.guidance}\n${COMMON}`,
     outputSchema: reviewResultSchema,
     readOutput: outputReader(isReviewResult),
   };

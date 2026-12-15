@@ -4,8 +4,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import type { Exec } from '../exec';
-import { parseJsonObject } from '../json';
+import type { Exec } from '../infra/exec';
+import { parseJsonObject } from '../infra/json';
 import { trustLedger } from './claudeTrust';
 
 // `git rev-parse --git-common-dir` in any worktree: the main repo /repo.

@@ -45,7 +45,7 @@ code compile.
   over flags plus optional fields; `switch` over a union handles every member
   (`switch-exhaustiveness-check`).
 - **Latest action wins.** State set after an `await` first checks that no newer user action has
-  replaced it (see `reposRequest` in `web/App.tsx`).
+  replaced it: `useLatest` (`web/ui/useLatest.ts`), as in `web/home/useHome.ts`.
 - **Exported functions declare their return type** (`explicit-module-boundary-types`). React
   components return `ReactNode` (or `JSX.Element` when they always render).
 - **Type-only imports** use `import type` / inline `type` specifiers.
@@ -56,14 +56,14 @@ code compile.
 
 Validate data where it enters the process; trust it after that.
 
-| Source                                                              | How to read it                                                                           |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                         |
-| Agent output (`findings.json`, stream-json `structured_output`)     | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`     |
-| `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                          |
-| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/json.ts`) then narrow the fields used           |
-| localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; parse-then-narrow for localStorage |
-| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/json.ts`): the one sanctioned unchecked cast                |
+| Source                                                              | How to read it                                                                                                                   |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                                                                 |
+| Agent output (`findings.json`, stream-json `structured_output`)     | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`                                             |
+| `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                                                                  |
+| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/infra/json.ts`) then narrow the fields used                                             |
+| localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; `readStored` (`web/ui/stored.ts`), then parse and narrow, for localStorage |
+| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/infra/json.ts`): the one sanctioned unchecked cast                                                  |
 
 `catch (e)` variables are `unknown`: use `errorMessage(e)` (`shared/errors.ts`) for the
 message, `errorCode(e)` for a Node error's `code` (`'ENOENT'`), `e instanceof SomeError` to tell
@@ -73,14 +73,14 @@ cases apart; never `(e as Error)`.
 
 - Built-in modules are imported with the `node:` prefix.
 - External commands go through an `Exec` / `SpawnAgent` / `SpawnDetached` passed in as a
-  dependency (`server/exec.ts`), never `child_process` directly, so tests can substitute them.
+  dependency (`server/infra/exec.ts`), never `child_process` directly, so tests can substitute them.
   Arguments are passed as an array (no shell).
 - `process.env` is read only in `server/main.ts` (and scripts); everything else receives
   configuration as parameters. The clock (`now`) and the home directory are parameters too.
 - Every promise is awaited, returned, or explicitly handled (`no-floating-promises`). Background
   work is started with `void task().catch(handle)` or `.then(ok, fail)`, never left dangling.
 - Asynchronous fs (`node:fs/promises`) in the server. Synchronous fs is allowed only at process
-  startup (`server/main.ts`, `server/db.ts`, exempt by path in `eslint.config.js`), in scripts and
+  startup (`server/main.ts`, `server/infra/db.ts`, exempt by path in `eslint.config.js`), in scripts and
   in tests; `n/no-sync` enforces this in `npm run lint`. Where async reads or writes of one file
   must not overlap (a session log read by offset, `~/.claude.json`), run them through
   `serialQueue` (`server/agents/serialQueue.ts`).
@@ -88,8 +88,8 @@ cases apart; never `(e as Error)`.
 ## Naming and files
 
 - Files: `PascalCase.tsx` for React components, `camelCase.ts` for everything else.
-  Tests sit beside the code as `<name>.test.ts(x)`; shared test doubles in `server/testing/` and
-  `web/testing/`.
+  Tests sit beside the code as `<name>.test.ts(x)`; shared test doubles and helpers in
+  `server/testing/`, `web/testing/` and `scripts/testing/`.
 - Types and interfaces `PascalCase`; values and functions `camelCase`; module-level constants
   that are fixed configuration `UPPER_SNAKE_CASE`.
 - Use the vocabulary in `GLOSSARY.md` (session, draft, finding, run, reviewer, Cartographer, …).
@@ -101,7 +101,8 @@ cases apart; never `(e as Error)`.
 - Throw `Error` objects (or a small subclass when a caller needs to tell the case apart, like
   `RebaseConflict` or `BadPrRef`); keep the original as `cause` when wrapping.
 - Expected failures that callers handle (bad input, a conflict, a missing PR) are subclasses
-  mapped to 4xx in the route; anything else propagates to Fastify, which logs it and answers 500.
+  answered with a 4xx in one place, `answerError` in `server/app.ts`; a route catches one only when
+  its answer needs more than the message. Anything else is left to Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
 - Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) has a
@@ -110,12 +111,22 @@ cases apart; never `(e as Error)`.
 
 ## Tests
 
-- Vitest. Server tests (`server/**/*.test.ts`, node) go through HTTP with `buildApp(...).inject`
-  against a temp `home` and real git fixtures (`server/testing/fixtures.ts`), with fakes for
-  `claude`, `gh` and `hc`. UI tests (`web/**/*.test.tsx`, jsdom) stub `fetch`. Script tests
+- Vitest. Server tests (`server/**/*.test.ts`, node) go through HTTP with `testApp(...).inject`
+  (`server/testing/testApp.ts`) against a temp `home` and real git fixtures
+  (`server/testing/fixtures.ts`), with fakes for `claude`, `gh` and `hc`. UI tests (`web/**/*.test.tsx`, jsdom) stub `fetch`. Script tests
   (`scripts/**/*.test.ts`, node) run a shell script as a subprocess in a temp clone, with stub
   commands on `PATH` and their own `HOME`, so they never act on the real checkout. The Vite
   config tests (`scripts/vite*.test.ts`) instead run Vite in-process with the app's own config.
+- A test that only needs a session open starts from `openTestSession`; wait with `waitUntil`, not a
+  fixed sleep.
+- Web tests build API objects with `web/testing/builders.ts` (`aSession`, `aDraft`, `aRun`, `aThread`,
+  …), passing only what the test is about. One part of a session is rendered inside
+  `SessionProviders` (`web/testing/sessionProviders.tsx`); `streamed` (`web/testing/streamed.ts`) is
+  a streamed reply to feed line by line.
+- `web/testing/testSetup.ts` fills in what jsdom lacks (`matchMedia`, `ResizeObserver`, …), so the app
+  never checks for a browser feature just for the tests. It also unmounts and removes stubbed
+  globals after every web test; a test file's own `afterEach` is only for its extras
+  (localStorage, timers).
 - Read inject responses with the server's own type: `res.json<Session>()`, or
   `res.json<unknown>()` when the value only goes to `expect`.
 - Test behaviour through public interfaces, not private helpers. A test that needs to reach
@@ -162,7 +173,7 @@ The security model is in the README. In code:
   (`server/agents/reviewerPolicy.ts`); never add a bypass mode.
 - Rules, prompts and config are read from the PR's **base** commit.
 - Paths from requests are checked with `isSafeRepoPath` before they reach git or the filesystem.
-- PR text, code and agent output are untrusted: prompts fence them, the UI renders them with
+- PR text, code and agent output are untrusted: prompts fence them (`fenced`, `server/agents/fence.ts`), the UI renders them with
   `<Markdown>` (no raw HTML, no images).
 - Secrets never go in the repository, logs or agent prompts.
 
@@ -174,8 +185,8 @@ The security model is in the README. In code:
 - `npm run lint:advisory` adds maintainability metrics (cognitive complexity 15, cyclomatic
   complexity 10, 50-line functions, 300-line files, nesting depth 3, 4 parameters) and the React
   Compiler readiness rules. Findings are prompts to look, not
-  failures; don't add helpers or parameter objects only to satisfy a number. The current counts,
-  and the findings left on purpose, are in REMEDIATION_REPORT.md; a change should not raise them.
+  failures; don't add helpers or parameter objects only to satisfy a number. A change should not
+  raise the count: compare it before and after.
   A split that pays its way leaves parts named after what they do (a component, a hook, a step).
 
 ## Suppressions
@@ -187,8 +198,8 @@ A suppression is a last resort, and must be:
 - **Explained**: `-- reason` after the directive (enforced by `eslint-comments/require-description`).
 - **Live**: unused directives fail the lint (`reportUnusedDisableDirectives`).
 
-`@ts-ignore` and `@ts-nocheck` are banned; `@ts-expect-error` needs a description. Current
-suppressions are listed in REMEDIATION_REPORT.md.
+`@ts-ignore` and `@ts-nocheck` are banned; `@ts-expect-error` needs a description. Search for
+`eslint-disable` to see the current suppressions.
 
 ## Architecture rules
 

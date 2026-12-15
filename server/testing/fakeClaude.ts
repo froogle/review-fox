@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { PassThrough } from 'node:stream';
 
-import type { SpawnAgent } from '../agents/spawn';
-import { isJsonObject, type JsonObject, parseJsonObject } from '../json';
+import type { CloseListener, SpawnAgent } from '../agents/spawn';
+import { isJsonObject, type JsonObject, parseJsonObject } from '../infra/json';
 
 const FIXTURES = new URL('../../test/fixtures/claude/', import.meta.url);
 
@@ -66,7 +66,6 @@ export function fakeClaude(
   const calls: SpawnCall[] = [];
   const killed: NodeJS.Signals[] = [];
   const spawn: SpawnAgent = (cmd, args, opts) => {
-    type CloseListener = (code: number | null, signal: NodeJS.Signals | null) => void;
     const script = scripts[Math.min(calls.length, scripts.length - 1)];
     if (!script) throw new Error('fakeClaude needs at least one script');
     calls.push({ cmd, args, cwd: opts.cwd, env: opts.env });
@@ -100,9 +99,11 @@ export function fakeClaude(
         killed.push(signal);
         close(null, signal);
       },
-      // The fake never fails to start, so 'error' listeners are never called.
-      once: (...[event, cb]: ['close', CloseListener] | ['error', (err: Error) => void]) => {
-        if (event === 'close') closeListeners.push(cb);
+      onClose(cb) {
+        closeListeners.push(cb);
+      },
+      onError() {
+        // The fake never fails to start.
       },
     };
   };

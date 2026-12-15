@@ -1,9 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { isObjectOf, isString } from '../json';
+import { isObjectOf, isString } from '../infra/json';
+import { collect } from '../testing/fixtures';
 import { outputReader } from './agentOutput';
 import { createRunner, type Run } from './runLifecycle';
-import type { AgentEvent, AgentSpec } from './runner';
+import type { AgentSpec } from './runner';
 
 const spec: AgentSpec = {
   key: 'security',
@@ -26,12 +27,6 @@ const usage = {
   numTurns: 1,
   costUsd: null,
 };
-
-async function collect(events: AsyncIterable<AgentEvent>) {
-  const out: AgentEvent[] = [];
-  for await (const e of events) out.push(e);
-  return out;
-}
 
 // Starts one run and hands back its Run, as a backend would see it.
 function start(s: AgentSpec = spec) {

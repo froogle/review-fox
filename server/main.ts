@@ -10,9 +10,9 @@ import { createHcRunner, recoverHcRuns } from './agents/hcRunner';
 import { xdgTerminals } from './agents/openTerminal';
 import { spawnAgent } from './agents/spawn';
 import { type CliOptions, parseOptions, reachableUrls, USAGE } from './cliOptions';
-import { exec, spawnDetached } from './exec';
+import { exec, spawnDetached } from './infra/exec';
 import { startServer } from './start';
-import { readVersion } from './version';
+import { readVersion } from './update/version';
 
 const env = process.env;
 let options: CliOptions;

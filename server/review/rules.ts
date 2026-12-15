@@ -2,7 +2,8 @@ import { readdir, readFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import type { Exec } from '../exec';
+import { gitIn } from '../git/git';
+import type { Exec } from '../infra/exec';
 
 // Rules discovery (spec §5). Everything is read from the BASE commit, never the PR head or
 // worktree, so a PR can't rewrite its own rules (ADR 0001).
@@ -72,10 +73,12 @@ const DEFAULTS: Record<string, Rule[]> = Object.fromEntries(
   ),
 );
 
+// The folder a repo path is in, with its trailing slash; '' at the root.
+export const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/') + 1);
+
 // A nested AGENTS.md/CLAUDE.md governs its directory subtree (Claude Code convention). Only those
 // above a changed file are used, nearest (deepest) first. `changedPaths` should include both sides
 // of a rename.
-const dirOf = (p: string) => p.slice(0, p.lastIndexOf('/') + 1);
 const depthOf = (p: string) => p.split('/').length;
 
 function scopedAgentFiles(paths: string[], changedPaths: string[]): string[] {
@@ -119,7 +122,7 @@ function withinBudget(agentFiles: Rule[]): { scoped: Rule[]; skipped: string[] }
   const skipped: string[] = [];
   let left = NESTED_BUDGET;
   for (const r of agentFiles) {
-    const scope = r.name.slice(0, r.name.lastIndexOf('/') + 1);
+    const scope = dirOf(r.name);
     if (left <= 0) skipped.push(r.name);
     else if (r.content.length <= left) scoped.push({ ...r, scope });
     else
@@ -149,7 +152,7 @@ export async function discoverRules(
   baseSha: string,
   changedPaths: string[] = [],
 ): Promise<DiscoveredRules> {
-  const git = async (...args: string[]) => (await exec('git', args, { cwd })).stdout;
+  const git = gitIn(exec, cwd);
   const paths = (await git('ls-tree', '-r', '--name-only', '-z', baseSha))
     .split('\0')
     .filter(Boolean);

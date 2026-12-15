@@ -2,12 +2,14 @@ import type { FastifyInstance } from 'fastify';
 
 import { OWN_PR_REFUSED } from '../../shared/review';
 import { AgentRunError, runOnce } from '../agents/runOnce';
-import { applyConsolidation, buildConsolidationPrompt, consolidationSpec } from '../consolidation';
-import { type Draft, listDrafts } from '../drafts';
-import { GhPostError } from '../github';
 import {
-  buildPreviewFromDrafts,
-  DraftsChanged,
+  applyConsolidation,
+  buildConsolidationPrompt,
+  consolidationSpec,
+} from '../drafts/consolidation';
+import { type Draft, isPostable, listDrafts } from '../drafts/drafts';
+import {
+  draftItem,
   isOwnPr,
   listPostedReviews,
   postReview,
@@ -16,10 +18,17 @@ import {
   renderPreview,
   REVIEW_EVENTS,
   type ReviewEvent,
-} from '../posting';
-import { runLabel } from '../review/runNames';
-import { getSession, hasSession } from '../sessions';
-import { idParam, openSession, prOnly, requestSignal, type RouteContext } from './context';
+} from '../drafts/posting';
+import { GhPostError } from '../github/github';
+import { agentInput } from '../sessions/runNames';
+import {
+  idParam,
+  prOnly,
+  requestSignal,
+  requireOpenSession,
+  requireSession,
+  type RouteContext,
+} from './context';
 
 // Posting (spec §10): the preview is only a proposal; nothing reaches GitHub until the user
 // confirms it with a POST to posted-reviews.
@@ -32,14 +41,14 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/post-preview',
     { schema: idParam, preHandler: pr },
-    async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
-      // Drafts a rebase flagged (stale) point at lines of an older head, so they aren't posted;
-      // follow-ups are replies in their threads, listed apart in the preview (#24).
-      const drafts = listDrafts(db, session.id).filter((d) => !d.stale && d.followUp === null);
-      const preview = await buildPreviewFromDrafts(
-        drafts,
+    async (req) => {
+      const session = await requireSession(db, req.params.id);
+      // The drafts as they are: used when there is nothing to consolidate, and as the fallback when
+      // consolidation fails.
+      const drafts = listDrafts(db, session.id).filter(isPostable);
+      const preview = await renderPreview(
+        drafts.map(draftItem),
+        '',
         await previewContext(postingDeps, session),
       );
       return { ...preview, agentsRunning: agentRuns.running(session.id) };
@@ -59,22 +68,19 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       preHandler: pr,
     },
     async (req, reply) => {
-      const session = await openSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such open session' });
+      const session = await requireOpenSession(db, req.params.id);
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
       // Follow-ups are never consolidated: not merged, rewritten or mentioned (#23).
-      const drafts = listDrafts(db, session.id).filter(
-        (d) => d.state === 'accepted' && !d.stale && d.followUp === null,
-      );
+      const drafts = listDrafts(db, session.id).filter(isPostable);
       const previewCtx = await previewContext(postingDeps, session);
       if (drafts.length === 0) return renderPreview([], '', previewCtx);
 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
       const prompt = buildConsolidationPrompt(drafts, req.body?.polishMine ?? false, author);
-      const input = { cwd: session.worktreePath, prompt, labels: { pr: runLabel(session) } };
+      const input = agentInput(session, prompt);
       let result;
       try {
         result = await runOnce(runner, consolidationSpec(), input, {
@@ -92,8 +98,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/posted-reviews',
     { schema: idParam },
-    async (req, reply) => {
-      if (!hasSession(db, req.params.id)) return reply.code(404).send({ error: 'No such session' });
+    async (req) => {
+      await requireSession(db, req.params.id);
       return listPostedReviews(db, req.params.id);
     },
   );
@@ -144,8 +150,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       },
     },
     async (req, reply) => {
-      const session = await getSession(db, req.params.id);
-      if (!session) return reply.code(404).send({ error: 'No such session' });
+      const session = await requireSession(db, req.params.id);
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const { another, ...review } = req.body;
@@ -157,7 +162,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       try {
         return await postReview(postingDeps, session, review);
       } catch (e) {
-        if (e instanceof DraftsChanged) return reply.code(409).send({ error: e.message });
         if (e instanceof GhPostError)
           return reply.code(502).send({ error: `GitHub rejected the review: ${e.message}` });
         throw e;

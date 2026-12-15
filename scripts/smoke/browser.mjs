@@ -1,0 +1,201 @@
+// Shared by the browser checks (monaco.mjs, postReview.mjs, layout.mjs): production-builds a harness
+// page from web/smoke/ with the app's Vite config, serves it, and drives it in headless Chromium
+// over CDP. jsdom has no layout, so anything measured in pixels is checked this way.
+//   CHROME=<binary> picks the browser; the first argument is the screenshot directory.
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { extname, join, resolve } from 'node:path';
+
+import { build } from 'vite';
+
+const TYPES = {
+  '.html': 'text/html',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.ttf': 'font/ttf',
+};
+
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Opens web/smoke/<name>.html. `api(req, path)` answers the page's /api/ requests with
+// `{ status?, json }`, or a promise of it to hold the answer back.
+export async function openSmokePage(name, api) {
+  const root = resolve(import.meta.dirname, '../..');
+  const work = mkdtempSync(join(tmpdir(), `smoke-${name}-`));
+  const shots = resolve(process.argv[2] ?? join(work, 'screenshots'));
+  mkdirSync(shots, { recursive: true });
+  const outDir = join(work, 'dist');
+  await build({
+    configFile: join(root, 'vite.config.ts'),
+    logLevel: 'error',
+    build: {
+      outDir,
+      emptyOutDir: true,
+      rollupOptions: { input: join(root, `web/smoke/${name}.html`) },
+    },
+  });
+  const server = await serve(outDir, api);
+  const profile = join(work, 'chrome');
+  const log = join(work, 'chrome.log');
+  const chrome = spawn(
+    process.env.CHROME ?? 'chromium',
+    [
+      '--headless=new',
+      '--no-sandbox',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      'about:blank',
+    ],
+    { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
+  );
+  process.on('exit', () => chrome.kill()); // also when the check throws
+  const { ws, send, takeErrors } = await connect(await debuggerUrl(chrome, profile, log));
+  const evaluate = async (expression) => {
+    const { result, exceptionDetails } = await send('Runtime.evaluate', {
+      expression,
+      returnByValue: true,
+      awaitPromise: true,
+    });
+    if (exceptionDetails)
+      throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
+    return result.value;
+  };
+  const shotPrefix = name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+  let failed = false;
+  return {
+    send,
+    evaluate,
+    takeErrors, // what the page logged or threw since the last call
+    open: (query) =>
+      send('Page.navigate', {
+        url: `http://127.0.0.1:${server.address().port}/smoke/${name}.html?${query}`,
+      }),
+    resize: (width, height) =>
+      send('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 1,
+        mobile: false,
+      }),
+    // Polls `expression` until it is truthy, or 15 s pass; returns its last value.
+    async waitFor(expression) {
+      let value;
+      for (let i = 0; !value && i < 150; i++) {
+        await sleep(100);
+        value = await evaluate(expression);
+      }
+      return value;
+    },
+    // Takes a screenshot and prints how case `name` went; `detail` goes on the same line.
+    async report(name, problems, detail) {
+      const shot = join(shots, `${shotPrefix}-${name}.png`);
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(shot, Buffer.from(data, 'base64'));
+      const result = problems.length > 0 ? 'FAIL' : 'ok';
+      console.log([result, name, ...(detail ? [detail] : []), shot].join('  '));
+      for (const p of problems) console.log(`      ${p}`);
+      failed ||= problems.length > 0;
+    },
+    // Closes the browser and the server, and exits with 1 if any case had a problem.
+    async finish() {
+      ws.close();
+      const exited = once(chrome, 'exit');
+      chrome.kill();
+      await exited;
+      server.closeAllConnections();
+      server.close();
+      rmSync(outDir, { recursive: true });
+      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
+      process.exit(failed ? 1 : 0);
+    },
+  };
+}
+
+async function serve(outDir, api) {
+  const server = createServer(async (req, res) => {
+    const path = decodeURIComponent(new URL(req.url, 'http://127.0.0.1').pathname);
+    if (api && path.startsWith('/api/')) {
+      const { status = 200, json } = await api(req, path);
+      return res
+        .writeHead(status, { 'content-type': 'application/json' })
+        .end(JSON.stringify(json));
+    }
+    const file = join(outDir, path);
+    if (!file.startsWith(outDir) || !existsSync(file)) return res.writeHead(404).end();
+    res
+      .writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' })
+      .end(readFileSync(file));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  return server;
+}
+
+// Waits up to a minute: a first start on a CI machine is slow.
+async function debuggerUrl(chrome, profile, log) {
+  for (let i = 0; i < 600 && chrome.exitCode === null; i++) {
+    await sleep(100);
+    try {
+      const port = readFileSync(join(profile, 'DevToolsActivePort'), 'utf8').split('\n', 1)[0];
+      const pages = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json();
+      const url = pages.find((t) => t.type === 'page')?.webSocketDebuggerUrl;
+      if (url) return url;
+    } catch {
+      // Not listening yet: try again.
+    }
+  }
+  throw new Error(`Chromium did not start (set CHROME=<binary>):\n${readFileSync(log, 'utf8')}`);
+}
+
+async function connect(url) {
+  const ws = new WebSocket(url);
+  await new Promise((r) => ws.addEventListener('open', r));
+  const pending = new Map();
+  let errors = [];
+  ws.addEventListener('message', (m) => {
+    const d = JSON.parse(m.data);
+    if (d.id && pending.has(d.id)) {
+      pending.get(d.id)(d.result);
+      pending.delete(d.id);
+    }
+    const error = pageError(d);
+    if (error !== null && !error.includes('favicon')) errors.push(error);
+  });
+  let id = 0;
+  const send = (method, params = {}) =>
+    new Promise((r) => {
+      const i = ++id;
+      pending.set(i, r);
+      ws.send(JSON.stringify({ id: i, method, params }));
+    });
+  await send('Runtime.enable');
+  await send('Log.enable');
+  const takeErrors = () => {
+    const taken = errors;
+    errors = [];
+    return taken;
+  };
+  return { ws, send, takeErrors };
+}
+
+// The exception, console error or warning, or log error a DevTools message reports; null if none.
+function pageError(d) {
+  if (d.method === 'Runtime.exceptionThrown')
+    return d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text;
+  if (d.method === 'Runtime.consoleAPICalled' && ['error', 'warning'].includes(d.params.type))
+    return d.params.args.map((a) => a.value ?? a.description).join(' ');
+  if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error')
+    return `${d.params.entry.text} ${d.params.entry.url ?? ''}`;
+  return null;
+}

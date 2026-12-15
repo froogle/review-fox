@@ -11,34 +11,41 @@ const DEFAULT_ALLOWED_TOOLS = [
   'Bash(git blame:*)',
 ];
 
-// The --allowedTools values: the spec's rules (default read + read-only git), plus its opt-in commands.
-export function allowRules(spec: AgentSpec): string[] {
+// The claude flags both backends start a reviewer with. `tools`: the built-in tools that exist at
+// all. `extraRules`: allow rules on top of the read-only ones and the spec's opt-in commands.
+export function isolationArgs(
+  spec: AgentSpec,
+  settings: object,
+  tools: string[],
+  extraRules: string[] = [],
+): string[] {
   return [
-    ...(spec.allowedTools ?? DEFAULT_ALLOWED_TOOLS),
+    '--model',
+    spec.model,
+    '--effort',
+    'medium',
+    '--setting-sources',
+    '',
+    '--strict-mcp-config',
+    '--settings',
+    JSON.stringify(settings),
+    '--tools',
+    tools.join(','),
+    // Takes every value up to the next flag, so one must follow it.
+    '--allowedTools',
+    ...DEFAULT_ALLOWED_TOOLS,
     ...(spec.allowedCommands ?? []).map((c) => `Bash(${c}:*)`),
+    ...extraRules,
+    '--disallowedTools',
+    'Bash(git * --output*)',
+    '--permission-mode',
+    'dontAsk',
   ];
-}
-
-export interface ReviewerSettings {
-  disableAllHooks: true;
-  claudeMdExcludes: string[];
-  sandbox: {
-    enabled: true;
-    failIfUnavailable: true;
-    autoAllowBashIfSandboxed: false;
-    allowUnsandboxedCommands: false;
-    filesystem: { denyWrite: string[] };
-    network: { allowedDomains: string[] };
-  };
 }
 
 // The --settings JSON from ADR 0001. `configDir` = CLAUDE_CONFIG_DIR,
 // which holds the user's own CLAUDE.md instead of ~/.claude when set.
-export function reviewerSettings(
-  worktree: string,
-  userHome: string,
-  configDir?: string,
-): ReviewerSettings {
+export function reviewerSettings(worktree: string, userHome: string, configDir?: string): object {
   return {
     disableAllHooks: true,
     claudeMdExcludes: [

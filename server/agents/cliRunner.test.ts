@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
 
-import { consolidationSpec } from '../consolidation';
-import { explainSpec } from '../explain';
-import { isJsonObject, parseJson, parseJsonObject } from '../json';
-import { nodeChatSpec } from '../nodeChat';
-import { baseMapSpec } from '../review/architectureMap';
-import { CARTOGRAPHER, cartographerSpec } from '../review/cartographer';
+import { explainSpec } from '../ask/explain';
+import { nodeChatSpec } from '../ask/nodeChat';
+import { baseMapSpec } from '../diagram/architectureMap';
+import { CARTOGRAPHER, cartographerSpec } from '../diagram/cartographer';
+import { expandSpec } from '../diagram/expand';
+import { consolidationSpec } from '../drafts/consolidation';
+import { isJsonObject, parseJson, parseJsonObject } from '../infra/json';
 import { applyAgentConfig } from '../review/config';
-import { expandSpec } from '../review/expand';
 import { FOLLOW_UP, followUpSpec } from '../review/followUp';
 import { matchSpec } from '../review/matching';
 import { REVIEWERS, reviewerSpec } from '../review/reviewers';
 import { fakeClaude, loadFixtureSchema, loadTranscript, withResult } from '../testing/fakeClaude';
+import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
-import type { AgentEvent, AgentSpec } from './runner';
+import type { AgentSpec } from './runner';
 
 const spec: AgentSpec = {
   key: 'security',
@@ -24,12 +25,6 @@ const spec: AgentSpec = {
 };
 const input = { cwd: '/work/pr-1', prompt: 'Review this PR.' };
 const sample = loadTranscript('security-sample');
-
-async function collect(events: AsyncIterable<AgentEvent>) {
-  const out: AgentEvent[] = [];
-  for await (const e of events) out.push(e);
-  return out;
-}
 
 // The sample transcript with extra tools reported by its init event.
 const withInitTools = (...extra: string[]) =>

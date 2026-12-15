@@ -1,5 +1,7 @@
 # Engineering baseline
 
+> A record of past work: its file paths and counts are from that time, not the code as it is now.
+
 Measured on 2026-11-28 at commit `1f503da` (branch `architecture-deepening`, PR #44), before any
 change made by the engineering overhaul. Every number below comes from a command that was run;
 "not measured" means no measurement existed.

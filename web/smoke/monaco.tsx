@@ -1,15 +1,17 @@
-// Harness page for scripts/smokeMonaco.mjs: the real DiffEditor and CodeEditor on fixed Ruby and
+// Harness page for scripts/smoke/monaco.mjs: the real DiffEditor and CodeEditor on fixed Ruby and
 // TypeScript files, so a headless browser can check syntax colours and diff tinting in a build.
 // `window.smokeSwitch()` swaps both editors to the other file, remounting them by key as CodePane
 // does, so the smoke run can check that switching files logs nothing.
-import '../styles.css';
-import '../themes.css';
+import '../styles/index.css';
+import '../styles/themes.css';
 
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
-import { CodeEditor, DiffEditor } from '../DiffEditor';
-import { useThreadDisplay } from '../threadDisplay';
+import { CodeEditor, DiffEditor, type EditorProps } from '../code/DiffEditor';
+import { useThreadDisplay } from '../code/threadDisplay';
+import { ReviewFocusProvider } from '../sessionState/reviewFocus';
+import { aReviewFocus } from '../testing/builders';
 
 // Ruby, so `#{…}` is Ruby interpolation: plain strings, not template literals.
 const original =
@@ -18,7 +20,16 @@ const modified =
   '# Says hello\nclass Greeter\n  def greet(name, loud: false)\n    msg = "Hello, #{name}"\n    puts loud ? msg.upcase : msg\n  end\nend\n';
 const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n`;
 const noop = () => {
-  // the harness ignores selections
+  // the harness ignores what the editors report
+};
+const head: Omit<EditorProps, 'path'> = {
+  drafts: [],
+  onSelectLines: noop,
+  reveal: null,
+  currentDraftId: null,
+  onSelectDraft: noop,
+  onGeometry: noop,
+  sessionId: 1,
 };
 
 const original2 = `export const a = 1;\n`;
@@ -50,8 +61,7 @@ function Harness() {
             modified={modified}
             threads={[]}
             threadDisplay={display}
-            drafts={[]}
-            onSelectLines={noop}
+            {...head}
           />
         ) : (
           <DiffEditor
@@ -61,22 +71,15 @@ function Harness() {
             modified={modified2}
             threads={[]}
             threadDisplay={display}
-            drafts={[]}
-            onSelectLines={noop}
+            {...head}
           />
         )}
       </div>
       <div data-smoke="code">
         {first ? (
-          <CodeEditor key="add" path="src/add.ts" content={code} drafts={[]} onSelectLines={noop} />
+          <CodeEditor key="add" path="src/add.ts" content={code} {...head} />
         ) : (
-          <CodeEditor
-            key="notes"
-            path="NOTES.md"
-            content={code2}
-            drafts={[]}
-            onSelectLines={noop}
-          />
+          <CodeEditor key="notes" path="NOTES.md" content={code2} {...head} />
         )}
       </div>
     </div>
@@ -85,4 +88,8 @@ function Harness() {
 
 const root = document.querySelector('#root');
 if (!root) throw new Error('the harness page has no #root element');
-createRoot(root).render(<Harness />);
+createRoot(root).render(
+  <ReviewFocusProvider value={aReviewFocus()}>
+    <Harness />
+  </ReviewFocusProvider>,
+);

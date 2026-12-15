@@ -2,7 +2,7 @@
 // The architecture these rules encode is described in docs/engineering/ARCHITECTURE.md.
 // This file is CommonJS because dependency-cruiser loads its config with require().
 
-const TEST_CODE = String.raw`(^|/)[^/]+\.test\.tsx?$|^server/testing/|^web/testing/|^web/testSetup\.ts$|^test/`;
+const TEST_CODE = String.raw`(^|/)[^/]+\.test\.tsx?$|^server/testing/|^web/testing/|^test/`;
 const NOT_PRODUCTION = String.raw`${TEST_CODE}|^web/smoke/|^scripts/|\.config\.(js|ts|cjs)$|\.d\.ts$`;
 
 /** @type {import('dependency-cruiser').IConfiguration} */
@@ -34,7 +34,7 @@ module.exports = {
           String.raw`\.config\.(js|ts|cjs)$`,
           String.raw`^\.dependency-cruiser\.cjs$`,
           '^scripts/',
-          String.raw`^web/testSetup\.ts$`,
+          String.raw`^web/testing/testSetup\.ts$`,
           '^web/smoke/',
         ],
       },
@@ -94,6 +94,48 @@ module.exports = {
       to: { path: '^server/', dependencyTypesNot: ['type-only'] },
     },
 
+    // Inside web/: App -> home and session -> the features -> sessionState -> ui.
+    {
+      name: 'web-ui-is-foundational',
+      severity: 'error',
+      comment: 'web/ui/ holds widgets any screen can use; it knows no feature.',
+      from: { path: '^web/ui/', pathNot: TEST_CODE },
+      to: { path: '^web/', pathNot: String.raw`^web/ui/|^web/api\.ts$` },
+    },
+    {
+      name: 'web-session-state-below-features',
+      severity: 'error',
+      comment:
+        'web/sessionState/ is what the features of a session share; it imports none of them.',
+      from: { path: '^web/sessionState/', pathNot: TEST_CODE },
+      to: { path: '^web/', pathNot: String.raw`^web/(sessionState|ui)/|^web/api\.ts$` },
+    },
+    {
+      name: 'web-features-stay-apart',
+      severity: 'error',
+      comment:
+        'A feature of the session screen does not import another, except drafts/ (cards and threads) and ask/ (Explain, Chat). Share through sessionState/ or ui/.',
+      from: { path: '^web/(agents|ask|code|diagram|drafts|posting)/', pathNot: TEST_CODE },
+      to: {
+        path: '^web/(agents|code|diagram|home|posting|session|settings|update)/',
+        pathNot: '^web/$1/',
+      },
+    },
+    {
+      name: 'web-screens-are-used-by-app-only',
+      severity: 'error',
+      comment: 'web/home/ and web/session/ are whole screens: only App puts them together.',
+      from: { path: '^web/([^/]+)/', pathNot: `${TEST_CODE}|^web/smoke/` },
+      to: { path: '^web/(home|session)/', pathNot: '^web/$1/' },
+    },
+    {
+      name: 'web-app-is-the-top',
+      severity: 'error',
+      comment: 'Only startup and tests import App.',
+      from: { path: '^web/', pathNot: String.raw`^web/main\.tsx$|${TEST_CODE}` },
+      to: { path: String.raw`^web/(App|main)\.tsx$` },
+    },
+
     // Inside the server: the agent runner is infrastructure below the review features.
     {
       name: 'agents-below-review',
@@ -101,9 +143,31 @@ module.exports = {
       comment:
         'server/agents/ runs agents and knows nothing about reviews; server/review/ builds on it.',
       from: { path: '^server/agents/', pathNot: TEST_CODE },
-      to: {
-        path: String.raw`^server/(review|routes)/|^server/(app|sessions|localSessions|rebase|posting|drafts)\.ts$`,
-      },
+      to: { path: '^server/', pathNot: '^server/(agents|infra)/' },
+    },
+    {
+      name: 'server-foundations',
+      severity: 'error',
+      comment:
+        'server/infra/, server/git/ and server/github/ are what the features are built on; they import no feature.',
+      from: { path: '^server/(infra|git|github)/', pathNot: TEST_CODE },
+      to: { path: '^server/', pathNot: '^server/(infra|git|github)/' },
+    },
+    {
+      name: 'infra-is-the-bottom',
+      severity: 'error',
+      comment:
+        'server/infra/ (database, commands, files, JSON) imports nothing else from the server.',
+      from: { path: '^server/infra/', pathNot: TEST_CODE },
+      to: { path: '^server/', pathNot: '^server/infra/' },
+    },
+    {
+      name: 'diagram-below-review',
+      severity: 'error',
+      comment:
+        'server/diagram/ is the map and the agents that draw it; server/review/ runs them, not the other way round.',
+      from: { path: '^server/diagram/', pathNot: TEST_CODE },
+      to: { path: '^server/review/' },
     },
     {
       name: 'routes-are-the-top',
