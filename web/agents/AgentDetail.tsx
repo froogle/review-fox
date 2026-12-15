@@ -56,7 +56,7 @@ export function AgentDetail({
       )}
       {run.summary !== null && run.summary !== '' && (
         <Markdown className="agent-summary" jump={jump}>
-          {legacyBullets(run.summary)}
+          {run.summary}
         </Markdown>
       )}
       {SEVERITIES.map((sev) => {
@@ -210,9 +210,3 @@ function FindingItem({ finding: f, drafts }: { finding: Finding; drafts: DraftsA
     </article>
   );
 }
-
-// Summaries from before they were asked for as Markdown put bullets inline: "Lead. - a - b".
-const legacyBullets = (s: string): string =>
-  !s.includes('\n') && (s.match(/ - (?=\S)/g)?.length ?? 0) >= 2
-    ? s.replaceAll(/ - (?=\S)/g, '\n- ')
-    : s;

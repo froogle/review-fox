@@ -119,10 +119,10 @@ describe('agent detail content', () => {
     expect(detail.querySelector('details')).toBeNull();
   });
 
-  it('renders the summary as Markdown, including older summaries with inline " - " bullets', async () => {
+  it('renders the summary as Markdown', async () => {
     const { detail } = await openDetail({
       ...done,
-      summary: 'All fine. - **Lookup:** one query. - **Badge:** uses `providers`.',
+      summary: 'All fine.\n\n- **Lookup:** one query.\n- **Badge:** uses `providers`.',
     });
     const items = within(detail)
       .getAllByRole('listitem')
