@@ -10,7 +10,7 @@ import {
   withBaseCheckout,
 } from '../../diagram/architectureMap';
 import type { Cartographer } from '../../diagram/cartographer';
-import type { DiagramOutput } from '../../diagram/diagram';
+import type { Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
@@ -51,7 +51,7 @@ export async function runCartographer(
 // undefined = the run is over or the server is stopping.
 async function baseMap(
   run: RunDriver,
-  spec: AgentSpec<DiagramOutput>,
+  spec: AgentSpec<Diagram>,
   regenerate: boolean,
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   let base: BaseMap | undefined;
@@ -68,7 +68,7 @@ async function baseMap(
 // Runs the base-map agent in a temporary checkout of the base commit and caches its map.
 async function buildBaseMap(
   run: RunDriver,
-  spec: AgentSpec<DiagramOutput>,
+  spec: AgentSpec<Diagram>,
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   const { db, exec, home, now } = run.deps;
   const { session } = run;

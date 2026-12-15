@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Diagram, DiagramNode, NodeKind } from '../../api';
-import { fdnLayered, fdnLegacy, fdnNested, withId } from '../../testing/diagramFixtures';
+import { fdnLayered, fdnNested, fdnUngrouped, withId } from '../../testing/diagramFixtures';
 import {
   arrange,
   type Arranged,
@@ -14,7 +14,7 @@ import {
 
 const node = (
   id: string,
-  layer?: string,
+  layer: string,
   group?: string,
   kind: NodeKind = 'service',
 ): DiagramNode => ({
@@ -22,8 +22,8 @@ const node = (
   label: id,
   kind,
   files: [],
+  layer,
   changed: false,
-  ...(layer !== undefined && { layer }),
   ...(group !== undefined && { group }),
 });
 
@@ -124,27 +124,6 @@ describe('layoutDiagram + arrange: lanes and groups (#23)', () => {
       const later = cards.slice(i + 1);
       for (const d of later) expect(overlaps(c, d)).toBe(false);
     }
-  });
-
-  it('lays out a map stored before layers existed in lanes by kind, in a fixed order', async () => {
-    const a = await arranged({
-      nodes: [
-        node('db', undefined, undefined, 'db'),
-        node('page', undefined, undefined, 'ui'),
-        node('svc'),
-        node('api', undefined, undefined, 'external'),
-      ],
-      edges: [
-        { from: 'page', to: 'svc' },
-        { from: 'svc', to: 'db' },
-      ],
-    });
-    expect(a.lanes.map((l) => l.label)).toEqual(['UI', 'Services', 'Data', 'External']);
-    expect(a.groups).toEqual([]);
-    const x = (id: string) => withId(a.nodes, id).x;
-    expect(x('page')).toBeLessThan(x('svc'));
-    expect(x('svc')).toBeLessThan(x('db'));
-    expect(x('db')).toBeLessThan(x('api'));
   });
 });
 
@@ -258,7 +237,7 @@ describe("the user's layout (dragging nodes)", () => {
   });
 });
 
-describe('maps without groups get groups from their files (#28)', () => {
+describe('maps the Cartographer gave no groups get groups from their files (#28)', () => {
   const members = (a: Arranged) =>
     a.groups.map((g) => ({
       label: g.label,
@@ -270,21 +249,8 @@ describe('maps without groups get groups from their files (#28)', () => {
     }));
   const groupOf = (a: Arranged, id: string) => members(a).find((g) => g.ids.includes(id));
 
-  it('puts locales, config and assets in a Config & i18n lane, not UI', async () => {
-    const a = await arranged(fdnLegacy);
-    expect(a.lanes.map((l) => l.label)).toEqual([
-      'UI',
-      'Controllers',
-      'Services',
-      'Models',
-      'External',
-      'Config & i18n',
-    ]);
-    expect(withId(a.nodes, 'locales').layer).toBe(a.lanes.at(-1)?.id);
-  });
-
   it('groups UI nodes by the page they belong to, and the rest by shared folder or name', async () => {
-    const a = await arranged(fdnLegacy);
+    const a = await arranged(fdnUngrouped);
     // The FDN show page: its views, the panel and everything the parcels table renders.
     expect(groupOf(a, 'fdn-show-views')).toMatchObject({
       label: 'FDN show page',
@@ -343,7 +309,7 @@ describe('maps without groups get groups from their files (#28)', () => {
   });
 
   it('names each group by its feature and what its cards are, so groups of one feature read apart (#42)', async () => {
-    const a = await arranged(fdnLegacy);
+    const a = await arranged(fdnUngrouped);
     expect(a.groups.map((g) => g.label).toSorted(byCodeUnit)).toEqual(
       ['FDN UI', 'FDN controllers', 'FDN models', 'FDN services', 'FDN show page'].toSorted(
         byCodeUnit,
@@ -384,8 +350,8 @@ describe('maps without groups get groups from their files (#28)', () => {
     );
   });
 
-  it('never overlaps two cards (fdn-legacy: ParcelStatusBadge and the row-expand Stimulus controller)', async () => {
-    const a = await arranged(fdnLegacy);
+  it('never overlaps two cards (fdn-ungrouped: ParcelStatusBadge and the row-expand Stimulus controller)', async () => {
+    const a = await arranged(fdnUngrouped);
     for (const [i, n] of a.nodes.entries()) {
       const later = a.nodes.slice(i + 1);
       for (const m of later)
@@ -394,7 +360,7 @@ describe('maps without groups get groups from their files (#28)', () => {
   });
 
   it('orders a group top to bottom along its edges, callers above what they use', async () => {
-    const a = await arranged(fdnLegacy);
+    const a = await arranged(fdnUngrouped);
     const y = (id: string) => withId(a.nodes, id).y;
     expect(y('fdn-show-views')).toBeLessThan(y('fdn-show-panel'));
     expect(y('fdn-show-panel')).toBeLessThan(y('fdn-parcels-table'));
@@ -415,7 +381,7 @@ describe('cards inside a group are laid out as a small graph, not one column (#3
   const at = (a: Arranged, id: string) => withId(a.nodes, id);
 
   it('lays out a group with internal edges in rows: callers above, the cards they use side by side below', async () => {
-    const a = await arranged(fdnLegacy);
+    const a = await arranged(fdnUngrouped);
     const show = a.nodes.filter((n) => n.group === at(a, 'fdn-show-views').group);
     expect(show.length).toBeGreaterThanOrEqual(4);
     expect(new Set(show.map((n) => n.x)).size).toBeGreaterThan(1);
@@ -429,7 +395,7 @@ describe('cards inside a group are laid out as a small graph, not one column (#3
     for (const c of children) expect(c.y).toBeGreaterThan(at(a, 'fdn-parcels-table').y);
     expect(new Set(children.map((c) => c.y)).size).toBeLessThanOrEqual(2);
     // Every link inside a group is short: at most two rows down (stacked, some were 5 rows).
-    for (const e of fdnLegacy.edges) {
+    for (const e of fdnUngrouped.edges) {
       const [f, t] = [at(a, e.from), at(a, e.to)];
       if ((f.group ?? '') === '' || f.group !== t.group) continue;
       expect(Math.abs(t.y - f.y), `${e.from} -> ${e.to}`).toBeLessThanOrEqual(2 * ROW);
@@ -484,7 +450,6 @@ describe('nested groups (#35)', () => {
     expect(contains(box(a, 'logistics-ui'), box(a, 'fdn-index-page'))).toBe(true);
     expect(contains(box(a, 'shipping-services'), box(a, 'fdn-show'))).toBe(true);
     expect(box(a, 'fdn-parcels').parent).toBe('fdn-show-page');
-    if (!fdnNested.groups) throw new Error('fdn-nested has no groups');
     const parentOf = new Map(fdnNested.groups.map((g) => [g.id, g.parent]));
     for (const n of a.nodes) {
       for (let g = n.group; g !== undefined && g !== ''; g = parentOf.get(g))

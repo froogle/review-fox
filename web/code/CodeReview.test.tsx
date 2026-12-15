@@ -84,11 +84,14 @@ const changed = (path: string) =>
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
 
 const graph: Diagram = {
+  layers: [{ id: 'controller', label: 'Controllers' }],
+  groups: [],
   nodes: [
     {
       id: 'app',
       label: 'App routes',
       kind: 'controller',
+      layer: 'controller',
       files: ['src/app.ts', 'src/routes.ts'],
       changed: true,
     },

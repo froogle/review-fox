@@ -10,14 +10,7 @@ import type { Exec } from '../infra/exec';
 import { readStoredJson } from '../infra/json';
 import type { Session } from '../sessions/session';
 import { type Cartographer, LAYERS_AND_GROUPS } from './cartographer';
-import {
-  type Diagram,
-  type DiagramOutput,
-  diagramSchema,
-  MAP_VERSION,
-  mapIsStale,
-  readDiagram,
-} from './diagram';
+import { type Diagram, diagramSchema, MAP_VERSION, mapIsStale, readDiagram } from './diagram';
 
 // Spec §7 Caching: a whole-repo architecture map, built once per repo + base SHA and reused by
 // later sessions, whose Cartographer then only computes the change-centric slice on top of it.
@@ -25,7 +18,7 @@ import {
 // "Stale": a cached map is reusable for a new base SHA when it was built for that SHA, or for an
 // ancestor of it at most MAX_COMMITS_BEHIND commits back and no older than MAX_AGE_DAYS. Anything
 // else (older, further behind, diverged history, objects gone) builds a fresh map, and so does a
-// map that predates the current map contract (mapIsStale: no layers, or an older version).
+// map that predates the current map contract (mapIsStale: an older version, or none at all).
 const MAX_COMMITS_BEHIND = 50;
 const MAX_AGE_DAYS = 14;
 
@@ -105,7 +98,7 @@ ${LAYERS_AND_GROUPS}
 Later maps reuse these layer and group ids, so take the time to get them right: survey the folder structure and the framework's conventions first.`;
 
 // Separate from the slice spec: different prompt, same graph format, same model.
-export function baseMapSpec(c: Cartographer): AgentSpec<DiagramOutput> {
+export function baseMapSpec(c: Cartographer): AgentSpec<Diagram> {
   return {
     key: c.key,
     model: c.model,

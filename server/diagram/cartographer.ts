@@ -1,5 +1,5 @@
 import type { AgentSpec } from '../agents/runner';
-import { type DiagramOutput, diagramSchema, readDiagram } from './diagram';
+import { type Diagram, diagramSchema, readDiagram } from './diagram';
 
 // The Cartographer (spec §7): maps the components a PR touches plus 1–2 hops of their
 // callers/callees, as a graph the UI lays out with ELK. It runs on the same AgentRunner as
@@ -57,7 +57,7 @@ Node fields: \`id\` a short unique slug; \`label\` the component's name; \`kind\
 ${LAYERS_AND_GROUPS}
 Reuse the base map's layers and groups (same ids, same order); add a layer or group only for something the PR adds that fits none of them.`;
 
-export function cartographerSpec(c: Cartographer): AgentSpec<DiagramOutput> {
+export function cartographerSpec(c: Cartographer): AgentSpec<Diagram> {
   return {
     key: c.key,
     model: c.model,

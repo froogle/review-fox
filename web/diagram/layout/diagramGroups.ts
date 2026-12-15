@@ -1,10 +1,9 @@
 import type { DiagramGroup, DiagramNode, NodeKind } from '../../api';
 import type { Edge } from './diagramBlock';
 
-// Fallback grouping (#28) for maps that came without groups (stored before #23, or a Cartographer
-// that returned none): related nodes in a lane are grouped by the feature their files share (the
-// deepest folder that isn't a framework folder, or the file's own name), and UI nodes further by
-// the page they belong to (show_view.rb, index_view.rb, ...). Only 2+ nodes make a group.
+// Fallback grouping (#28) for maps that came without groups (a Cartographer that returned none):
+// related nodes in a lane are grouped by the feature their files share (the deepest folder that
+// isn't a framework folder, or the file's own name), and UI nodes further by the page they belong to (show_view.rb, index_view.rb, ...). Only 2+ nodes make a group.
 
 // Folders that say what kind of file it is, not which feature it belongs to.
 const GENERIC = new Set(
@@ -24,7 +23,7 @@ const PAGE_ACTIONS = new Set(['show', 'index', 'new', 'edit']);
 const CONFIG_PATH =
   /(^|\/)(config|locales?|i18n|l10n|translations?|assets|public|static|generated)\//;
 
-export const isConfigNode = (n: DiagramNode): boolean =>
+const isConfigNode = (n: DiagramNode): boolean =>
   n.files.length > 0 && n.files.every((f) => CONFIG_PATH.test(f));
 
 const stem = (path: string) => path.split('/').at(-1)?.split('.', 1)[0] ?? '';
@@ -85,14 +84,13 @@ const KIND_NOUN: Record<NodeKind | 'config', string> = {
   config: 'config',
 };
 
-export type Laned = DiagramNode & { layer: string };
 // The feature a node is grouped by and, for UI, the page it belongs to.
 type GroupKey = { feature: string | null; page: string | null };
 
 const pageKey = (k: GroupKey) => `${k.feature}\0${k.page}`;
 
 // Each node's feature; a feature named after another one in the lane joins it (order_item -> order).
-function laneFeatures(lane: Laned[]): Map<string, string | null> {
+function laneFeatures(lane: DiagramNode[]): Map<string, string | null> {
   const feature = new Map(lane.map((n) => [n.id, featureOf(n)]));
   const features = new Set(feature.values());
   for (const [id, f] of feature) {
@@ -107,7 +105,7 @@ function laneFeatures(lane: Laned[]): Map<string, string | null> {
 // in its lane that uses it is on that one page (and it belongs to the same feature, or none of its
 // own). Returns whether a node joined one.
 function joinRenderingPages(
-  lane: Laned[],
+  lane: DiagramNode[],
   edges: Edge[],
   keyOf: (id: string) => GroupKey,
 ): boolean {
@@ -132,7 +130,7 @@ function joinRenderingPages(
 }
 
 // The feature and page of each node in one lane.
-function laneKeys(lane: Laned[], edges: Edge[]): Map<string, GroupKey> {
+function laneKeys(lane: DiagramNode[], edges: Edge[]): Map<string, GroupKey> {
   const feature = laneFeatures(lane);
   const keys = new Map(
     lane.map((n): [string, GroupKey] => [
@@ -159,7 +157,7 @@ function laneKeys(lane: Laned[], edges: Edge[]): Map<string, GroupKey> {
 }
 
 // The group a node falls in, if it has a feature.
-function autoGroup(n: Laned, keyOf: Map<string, GroupKey>) {
+function autoGroup(n: DiagramNode, keyOf: Map<string, GroupKey>) {
   const k = keyOf.get(n.id);
   if (!k) throw new Error(`node ${n.id} was not seen in its lane`);
   if (k.feature === null) return null;
@@ -172,7 +170,7 @@ function autoGroup(n: Laned, keyOf: Map<string, GroupKey>) {
 function groupLabel(
   g: DiagramGroup,
   keys: Map<string, { feature: string; page: string | null }>,
-  nodes: Laned[],
+  nodes: DiagramNode[],
   spelt: boolean,
 ): string {
   const key = keys.get(g.id);
@@ -194,7 +192,7 @@ function groupLabel(
 function labelGroups(
   groups: DiagramGroup[],
   keys: Map<string, { feature: string; page: string | null }>,
-  nodes: Laned[],
+  nodes: DiagramNode[],
 ): void {
   const label = (g: DiagramGroup, spelt: boolean) => groupLabel(g, keys, nodes, spelt);
   const clash = (g: DiagramGroup, l: string) =>
@@ -210,9 +208,9 @@ function labelGroups(
 }
 
 export function fallbackGroups(
-  nodes: Laned[],
+  nodes: DiagramNode[],
   edges: Edge[],
-): { groups: DiagramGroup[]; nodes: Laned[] } {
+): { groups: DiagramGroup[]; nodes: DiagramNode[] } {
   const byLane = Map.groupBy(nodes, (n) => n.layer);
   const keyOf = new Map<string, GroupKey>();
   for (const lane of byLane.values()) for (const [id, k] of laneKeys(lane, edges)) keyOf.set(id, k);

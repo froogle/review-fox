@@ -53,11 +53,18 @@ const security = run({
 });
 
 const graph: Diagram = {
+  layers: [
+    { id: 'ui', label: 'UI' },
+    { id: 'controller', label: 'Controllers' },
+    { id: 'external', label: 'External' },
+  ],
+  groups: [],
   nodes: [
     {
       id: 'banner',
       label: 'NewCommitsBanner',
       kind: 'ui',
+      layer: 'ui',
       files: ['web/NewCommitsBanner.tsx'],
       changed: true,
     },
@@ -65,10 +72,18 @@ const graph: Diagram = {
       id: 'app',
       label: 'Fastify routes',
       kind: 'controller',
+      layer: 'controller',
       files: ['server/app.ts'],
       changed: true,
     },
-    { id: 'gh', label: 'GitHub via gh', kind: 'external', files: [], changed: false },
+    {
+      id: 'gh',
+      label: 'GitHub via gh',
+      kind: 'external',
+      layer: 'external',
+      files: [],
+      changed: false,
+    },
   ],
   edges: [
     {
@@ -452,13 +467,6 @@ describe('SystemDiagram', () => {
       expect(document.querySelectorAll('.diagram-lane.separated')).toHaveLength(2);
     });
 
-    it('lays out a map stored before lanes existed in lanes by kind', async () => {
-      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
-      events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
-      await screen.findByText('Fastify routes', {}, { timeout: 5000 });
-      expect(laneLabels()).toEqual(['UI', 'Controllers', 'External']);
-    });
-
     const resetLayout = () => screen.getByRole('button', { name: /Reset layout/ });
     const nothingMoved = 'Drag boxes to rearrange the map. This puts them back.';
 
@@ -491,7 +499,7 @@ describe('SystemDiagram', () => {
     });
 
     it('offers no Reset layout without a map: none drawn yet, or nothing to map (#65)', async () => {
-      serve({ nodes: [], edges: [] });
+      serve({ layers: [], groups: [], nodes: [], edges: [] });
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'working' })]);
       expect(screen.queryByRole('button', { name: /Reset layout/ })).toBeNull();
@@ -563,12 +571,12 @@ describe('SystemDiagram', () => {
         (n) => n.querySelector('.card-label')?.textContent,
       );
 
-    it('offers one-click Regenerate on a map that predates layers and groups', async () => {
+    it('offers one-click Regenerate on a map drawn by an older Cartographer', async () => {
       serve({ stale: true });
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       const banner = await screen.findByText(
-        /This map predates layers and groups/,
+        /no page groups, config lane or link reasons/,
         {},
         { timeout: 5000 },
       );
@@ -588,15 +596,8 @@ describe('SystemDiagram', () => {
       );
     });
 
-    it('says an older layered map was drawn by an older Cartographer; no banner on a current map', async () => {
-      serve({
-        stale: true,
-        graph: {
-          ...graph,
-          layers: [{ id: 'all', label: 'All' }],
-          nodes: graph.nodes.map((n) => ({ ...n, layer: 'all' })),
-        },
-      });
+    it('says an older map was drawn by an older Cartographer; no banner on a current map', async () => {
+      serve({ stale: true });
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText(/drawn by an older Cartographer/, {}, { timeout: 5000 });
@@ -606,7 +607,7 @@ describe('SystemDiagram', () => {
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       done();
       await screen.findByText('Fastify routes', {}, { timeout: 5000 });
-      expect(screen.queryByText(/This map predates|older Cartographer/)).toBeNull();
+      expect(screen.queryByText(/older Cartographer/)).toBeNull();
     });
 
     it('hovering a node highlights it and its neighbours and dims the rest; the open node stays focused', async () => {

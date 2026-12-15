@@ -321,7 +321,6 @@ const staleMap = (run: CartographerRun, diagram: StoredDiagram | null): Diagram 
     : null;
 
 function staleNotice(stale: Diagram): string {
-  if (!stale.layers) return 'This map predates layers and groups.';
   return stale.version === 2
     ? 'This map was drawn by an older Cartographer: no high-level groups to see when zoomed out.'
     : 'This map was drawn by an older Cartographer: no page groups, config lane or link reasons.';

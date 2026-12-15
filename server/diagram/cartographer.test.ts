@@ -154,7 +154,7 @@ describe('Cartographer', () => {
       label: 'gh pr view --json headRefOid',
     });
     // Architectural lanes, user-facing first, and feature groups inside them (#23), nested (#35).
-    expect(graph.layers?.map((l) => l.id)).toEqual(['web', 'api', 'services', 'data', 'external']);
+    expect(graph.layers.map((l) => l.id)).toEqual(['web', 'api', 'services', 'data', 'external']);
     expect(graph.groups).toEqual([
       { id: 'web-app', label: 'Web app', layer: 'web' },
       { id: 'session-shell', label: 'Session shell', layer: 'web', parent: 'web-app' },
@@ -389,7 +389,7 @@ describe('Cartographer', () => {
         changed: true,
       });
       // Existing layers keep their order; new ones are added after them.
-      expect(graph.layers?.map((l) => l.id)).toEqual([
+      expect(graph.layers.map((l) => l.id)).toEqual([
         'web',
         'api',
         'services',
@@ -398,7 +398,7 @@ describe('Cartographer', () => {
         'flags',
       ]);
       expect(graph.groups).toEqual([
-        ...(before.graph.groups ?? []),
+        ...before.graph.groups,
         { id: 'flagging', label: 'Flagging', layer: 'flags' },
       ]);
       expect(graph.edges).toHaveLength(before.graph.edges.length + 2);
@@ -602,34 +602,6 @@ describe('Cartographer', () => {
     });
   });
 
-  it('keeps a map stored before layers existed layer-free when expanding it, so it still renders by kind', () => {
-    const legacy = {
-      groups: [{ id: 'old', label: 'Old', layer: 'web' }],
-      nodes: [{ id: 'a', label: 'A', kind: 'ui' as const, files: [], changed: false }],
-      edges: [],
-    };
-    const extra = {
-      layers: [{ id: 'web', label: 'Web' }],
-      groups: [{ id: 'g', label: 'G', layer: 'web' }],
-      nodes: [
-        {
-          id: 'b',
-          label: 'B',
-          kind: 'service' as const,
-          layer: 'web',
-          group: 'g',
-          files: [],
-          changed: false,
-        },
-      ],
-      edges: [{ from: 'a', to: 'b' }],
-    };
-    expect(mergeExpansion(legacy, extra, new Set())).toEqual({
-      nodes: [...legacy.nodes, { id: 'b', label: 'B', kind: 'service', files: [], changed: false }],
-      edges: [{ from: 'a', to: 'b' }],
-    });
-  });
-
   it('marks a stored diagram that predates the current map contract as stale (#28)', async () => {
     const { app, session } = await openSession();
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
@@ -638,9 +610,6 @@ describe('Cartographer', () => {
     expect(fresh.stale).toBe(false);
 
     const db = openDb(home);
-    const { layers: _l, groups: _g, version: _v, ...legacy } = fresh.graph;
-    db.prepare('UPDATE session_diagrams SET graph_json = ?').run(JSON.stringify(legacy));
-    expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
     const { version: _v2, ...unversioned } = fresh.graph;
     db.prepare('UPDATE session_diagrams SET graph_json = ?').run(JSON.stringify(unversioned));
     expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
@@ -650,6 +619,19 @@ describe('Cartographer', () => {
     );
     expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
     db.close();
+    await app.close();
+  });
+
+  it('treats a stored diagram without layers and groups as no diagram yet', async () => {
+    const { app, session } = await openSession();
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const fresh = (await diagram(app, session.id)).json<SessionDiagram>();
+    const { layers: _l, groups: _g, version: _v, ...legacy } = fresh.graph;
+    const db = openDb(home);
+    db.prepare('UPDATE session_diagrams SET graph_json = ?').run(JSON.stringify(legacy));
+    db.close();
+    expect((await diagram(app, session.id)).statusCode).toBe(404);
     await app.close();
   });
 
