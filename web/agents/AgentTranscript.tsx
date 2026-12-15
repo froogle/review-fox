@@ -25,7 +25,7 @@ export function AgentTranscript({
   for (const e of [...(stored ?? []), ...live]) bySeq.set(e.seq, e.entry);
   const entries = [...bySeq].toSorted(([a], [b]) => a - b);
 
-  // Runs from before transcripts were stored have none.
+  // A run that ended before the agent said anything (failed to start, skipped for lack of rules).
   if (finished && stored && entries.length === 0)
     return <p className="faint">No transcript stored for this run.</p>;
 
