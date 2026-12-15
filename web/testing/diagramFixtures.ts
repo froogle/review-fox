@@ -1,6 +1,6 @@
 import fdnLayeredJson from '../../test/fixtures/diagrams/fdn-layered.json';
-import fdnLegacyJson from '../../test/fixtures/diagrams/fdn-legacy.json';
 import fdnNestedJson from '../../test/fixtures/diagrams/fdn-nested.json';
+import fdnUngroupedJson from '../../test/fixtures/diagrams/fdn-ungrouped.json';
 import type { Diagram, DiagramNode, NodeKind } from '../api';
 
 // The stored diagram fixtures in test/fixtures/diagrams, and lookups the diagram tests share.
@@ -27,8 +27,8 @@ const diagram = (
 
 // The same map as a current Cartographer draws it: layers and page/feature groups.
 export const fdnLayered = diagram(fdnLayeredJson);
-// A map as stored before #23 (no layers or groups): FDN pages.
-export const fdnLegacy = diagram(fdnLegacyJson);
+// FDN pages in lanes by kind, from a Cartographer that returned no groups.
+export const fdnUngrouped = diagram(fdnUngroupedJson);
 // ... and with nested groups (#35): Logistics UI > FDN show page > Parcels table; Shipping services >
 // FDN show, Shipco; FDN controllers, FDN records, Parcels & customers at the top level; locales and
 // WUI ungrouped.

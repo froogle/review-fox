@@ -1,5 +1,5 @@
-// WCAG 2 contrast over the theme token blocks in web/styles/themes.css (#27). Used by web/styles/themes.test.tsx
-// and scripts/checkContrast.ts. Pure: takes the CSS text.
+// WCAG 2 contrast over the theme token blocks in web/styles/themes.css (#27). Used by web/styles/themes.test.tsx.
+// Pure: takes the CSS text.
 
 import { INSERTED_LINE_ALPHA, INSERTED_TEXT_ALPHA } from '../code/diffWash';
 

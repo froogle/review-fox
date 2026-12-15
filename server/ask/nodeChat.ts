@@ -153,8 +153,8 @@ function conversation(turns: ChatTurn[]): string {
 }
 
 function describeNode(graph: Diagram, node: DiagramNode): string {
-  const group = graph.groups?.find((g) => g.id === node.group);
-  const layer = graph.layers?.find((l) => l.id === node.layer);
+  const group = graph.groups.find((g) => g.id === node.group);
+  const layer = graph.layers.find((l) => l.id === node.layer);
   return [
     `- Name: ${node.label}`,
     `- Kind: ${node.kind}`,

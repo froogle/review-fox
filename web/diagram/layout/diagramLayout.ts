@@ -2,7 +2,6 @@ import type { ELK, ElkNode } from 'elkjs/lib/elk-api';
 
 import type { Diagram, DiagramGroup, DiagramLayer, DiagramLayout, DiagramNode } from '../../api';
 import { type BlockItem, type Edge, layoutBlock } from './diagramBlock';
-import type { Laned } from './diagramGroups';
 import { resolveLanes } from './diagramLanes';
 
 // Fixed card size for every diagram node; labels longer than this truncate.
@@ -124,7 +123,7 @@ export async function layoutDiagram(diagram: Diagram): Promise<AutoLayout> {
 // The item a node is in at the level of group `g` (undefined = top level): the node itself,
 // or the sub-group of `g` it is (somewhere) inside.
 function nesting(
-  nodes: Laned[],
+  nodes: DiagramNode[],
   parentOf: Map<string, string>,
 ): (id: string, g: string | undefined) => string | null {
   const groupOf = new Map(nodes.map((n) => [n.id, n.group]));
@@ -147,7 +146,7 @@ const blockSize = (b: Block) => ({
 // sub-groups, laid out along the edges between them.
 function layOutBlocks(
   groups: DiagramGroup[],
-  nodes: Laned[],
+  nodes: DiagramNode[],
   edges: Edge[],
   itemIn: (id: string, g: string | undefined) => string | null,
 ): Map<string, Block> {
@@ -181,7 +180,7 @@ function layOutBlocks(
 function topLevelBlocks(
   layers: DiagramLayer[],
   groups: DiagramGroup[],
-  nodes: Laned[],
+  nodes: DiagramNode[],
   blocks: Map<string, Block>,
 ): ElkNode[] {
   const partition = new Map(layers.map((l, i) => [l.id, i]));
@@ -209,7 +208,7 @@ function topLevelBlocks(
 
 // The edges between top-level blocks across lanes, once per pair.
 function blockEdges(
-  nodes: Laned[],
+  nodes: DiagramNode[],
   edges: Edge[],
   itemIn: (id: string, g: string | undefined) => string | null,
 ): { id: string; sources: string[]; targets: string[] }[] {

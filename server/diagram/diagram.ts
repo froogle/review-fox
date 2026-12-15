@@ -20,7 +20,7 @@ export interface DiagramNode {
   id: string;
   label: string;
   kind: NodeKind; // picks the icon
-  layer?: string; // the architectural lane it sits in (#23); absent on maps stored before lanes
+  layer: string; // the architectural lane it sits in (#23)
   group?: string; // a feature group inside that lane
   files: string[];
   changed: boolean;
@@ -51,24 +51,20 @@ export interface DiagramEdge {
 
 // The map contract's version, stamped on every stored map (session diagrams and cached base
 // maps). 2 = #28: config/i18n layer, page/feature groups and a `why` per edge. 3 = #35: nested
-// groups (high-level screens and services with finer sub-groups). A stored map
-// without layers, or with an older version, is stale: a cached base map is rebuilt on the next
-// run and an old session diagram offers Regenerate.
+// groups (high-level screens and services with finer sub-groups). A stored map with an older
+// version is stale: a cached base map is rebuilt on the next run and an old session diagram
+// offers Regenerate. One stored without layers and groups is not read at all (isDiagram).
 export const MAP_VERSION = 3;
 
-export const mapIsStale = (graph: Diagram): boolean =>
-  !graph.layers || (graph.version ?? 1) < MAP_VERSION;
+export const mapIsStale = (graph: Diagram): boolean => (graph.version ?? 1) < MAP_VERSION;
 
 export interface Diagram {
   version?: number; // set when stored, not by the agent
-  layers?: DiagramLayer[]; // absent on maps stored before lanes; the UI then derives lanes from kinds
-  groups?: DiagramGroup[];
+  layers: DiagramLayer[];
+  groups: DiagramGroup[];
   nodes: DiagramNode[];
   edges: DiagramEdge[];
 }
-
-// A diagram as an agent returns it (diagramSchema): layers and groups are always there.
-export type DiagramOutput = Diagram & { layers: DiagramLayer[]; groups: DiagramGroup[] };
 
 export const diagramSchema = {
   type: 'object',
@@ -150,7 +146,7 @@ const isNode = isObjectOf<DiagramNode>({
   id: isString,
   label: isString,
   kind: isOneOf(NODE_KINDS),
-  layer: isOptional(isString),
+  layer: isString,
   group: isOptional(isString),
   files: isArrayOf(isString),
   changed: isBoolean,
@@ -161,7 +157,8 @@ const isEdge = isObjectOf<DiagramEdge>({
   label: isOptional(isString),
   why: isOptional(isString),
 });
-const isDiagramOutput = isObjectOf<DiagramOutput>({
+// Also reads a stored map: one stored before layers and groups existed fails it.
+export const isDiagram = isObjectOf<Diagram>({
   version: isOptional(isNumber), // never in agent output: the schema has no `version`
   layers: isArrayOf(isLayer),
   groups: isArrayOf(isGroup),
@@ -173,7 +170,7 @@ const isDiagramOutput = isObjectOf<DiagramOutput>({
 // layer, every group in a declared layer, a grouped node in a declared group, and a group's
 // parent a declared group in the same layer with no cycle. An expansion (`partial`) may name a
 // parent that is only on the map; mergeExpansion drops it if it isn't there either.
-function checkLayers(d: DiagramOutput, partial = false): string | null {
+function checkLayers(d: Diagram, partial = false): string | null {
   const layers = new Set<string>();
   for (const l of d.layers) {
     if (layers.has(l.id)) return `duplicate layer id "${l.id}"`;
@@ -226,8 +223,7 @@ function checkNodePlaces(
   layerOf: Map<string, string>,
 ): string | null {
   for (const n of nodes) {
-    if (n.layer === undefined || !layers.has(n.layer))
-      return `node "${n.id}" is in an undeclared layer "${n.layer}"`;
+    if (!layers.has(n.layer)) return `node "${n.id}" is in an undeclared layer "${n.layer}"`;
     if (n.group === undefined) continue;
     if (!layerOf.has(n.group)) return `node "${n.id}" is in an undeclared group "${n.group}"`;
   }
@@ -235,7 +231,7 @@ function checkNodePlaces(
 }
 
 // What JSON Schema can't say: ids are unique, edges join existing nodes, layers/groups add up.
-function checkDiagram(d: DiagramOutput): string | null {
+function checkDiagram(d: Diagram): string | null {
   const ids = new Set<string>();
   for (const n of d.nodes) {
     if (ids.has(n.id)) return `duplicate node id "${n.id}"`;
@@ -248,7 +244,7 @@ function checkDiagram(d: DiagramOutput): string | null {
 
 // A grouped node sits in its group's layer. Agents sometimes give a node the layer its role
 // suggests and the group its folder suggests (a service class under app/models/); the group wins.
-function inGroupLayers(d: DiagramOutput): DiagramOutput {
+function inGroupLayers(d: Diagram): Diagram {
   const layerOf = new Map(d.groups.map((g) => [g.id, g.layer]));
   const nodes = d.nodes.map((n) => {
     const layer = n.group === undefined ? undefined : layerOf.get(n.group);
@@ -258,14 +254,12 @@ function inGroupLayers(d: DiagramOutput): DiagramOutput {
 }
 
 const placingNodes =
-  (read: AgentSpec<DiagramOutput>['readOutput']): AgentSpec<DiagramOutput>['readOutput'] =>
+  (read: AgentSpec<Diagram>['readOutput']): AgentSpec<Diagram>['readOutput'] =>
   (output) =>
-    read(isDiagramOutput(output) ? inGroupLayers(output) : output);
+    read(isDiagram(output) ? inGroupLayers(output) : output);
 
 // Reads a whole map an agent returned (the Cartographer's slice, a base map).
-export const readDiagram = placingNodes(outputReader(isDiagramOutput, checkDiagram));
+export const readDiagram = placingNodes(outputReader(isDiagram, checkDiagram));
 
 // Reads an expansion: not checkDiagram, since its edges may point at nodes already on the map.
-export const readExpansion = placingNodes(
-  outputReader(isDiagramOutput, (d) => checkLayers(d, true)),
-);
+export const readExpansion = placingNodes(outputReader(isDiagram, (d) => checkLayers(d, true)));

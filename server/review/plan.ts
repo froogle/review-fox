@@ -5,7 +5,7 @@ import {
   cartographerSpec,
   cartographerTask,
 } from '../diagram/cartographer';
-import type { DiagramOutput } from '../diagram/diagram';
+import type { Diagram } from '../diagram/diagram';
 import type { Draft } from '../drafts/drafts';
 import { fileAt } from '../git/git';
 import type { GitHub } from '../github/github';
@@ -58,7 +58,7 @@ export interface Brief<T> {
 export type ReviewerBrief = Brief<ReviewResult> & { prior: PriorIssues };
 
 // `config`: the Cartographer's entry in the repo config, which the base map's agent runs with too.
-export type CartographerBrief = Brief<DiagramOutput> & { config: ReviewerConfig | undefined };
+export type CartographerBrief = Brief<Diagram> & { config: ReviewerConfig | undefined };
 
 // What a follow-up run is started with (#23): its brief and the threads it answers.
 export type FollowUpBrief = Brief<FollowUpOutput> & { pushback: Pushback[] };
@@ -133,7 +133,7 @@ export async function reviewPlan(
   );
   const agentOf = (key: string) => [...agents, FOLLOW_UP].find((a) => a.key === key);
   // An agent's spec with its repo config entry applied: what its runs are started with.
-  const specOf = (agent: Agent): AgentSpec<ReviewResult | DiagramOutput | FollowUpOutput> => {
+  const specOf = (agent: Agent): AgentSpec<ReviewResult | Diagram | FollowUpOutput> => {
     if (!config.ok) throw new ConfigError(config.error);
     const entry = config.config.reviewers[agent.key];
     switch (agent.kind) {

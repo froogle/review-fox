@@ -11,7 +11,6 @@ import {
   type Diagram,
   type DiagramEdge,
   type DiagramNode,
-  type DiagramOutput,
   diagramSchema,
   readExpansion,
 } from './diagram';
@@ -71,7 +70,7 @@ Return only what is new: up to 8 nodes that are not on the map yet, plus edges t
 
 Put each new node in one of the map's layers (and one of its groups when it belongs there), and list in \`layers\` and \`groups\` every layer and group your nodes use, copied from the map (with its \`parent\`). Add a new layer or group only if none fits; a new group may name a map group as its \`parent\`.`;
 
-export function expandSpec(): AgentSpec<DiagramOutput> {
+export function expandSpec(): AgentSpec<Diagram> {
   return {
     key: 'cartographer-expand',
     model: 'haiku',
@@ -89,8 +88,8 @@ function expandPrompt(graph: Diagram, node: DiagramNode): string {
   const map = JSON.stringify(
     {
       target: { id: node.id, label: node.label, files: node.files },
-      layers: graph.layers ?? [],
-      groups: graph.groups ?? [],
+      layers: graph.layers,
+      groups: graph.groups,
       nodes: graph.nodes.map((n) => ({
         id: n.id,
         label: n.label,
@@ -109,7 +108,7 @@ ${fenced(map, MAP_FENCE)}`;
 }
 
 // `old` plus the items of `more` whose id isn't in it.
-const union = <T extends { id: string }>(old: T[], more: T[] = []): T[] => [
+const union = <T extends { id: string }>(old: T[], more: T[]): T[] => [
   ...old,
   ...more.filter((x) => old.every((o) => o.id !== x.id)),
 ];
@@ -117,28 +116,23 @@ const union = <T extends { id: string }>(old: T[], more: T[] = []): T[] => [
 // Adds the expansion's new nodes and edges. Existing nodes win over repeats; edges must join
 // known nodes and are added once per from/to pair. A new node is "changed" iff the PR changed
 // one of its files (the agent doesn't see the PR). Layers and groups: existing ones win and keep
-// their order, new ones are appended. A map stored before layers existed stays layer-free (the
-// UI lays it out by kind), since lanes for only the new nodes would be misleading.
+// their order, new ones are appended.
 export function mergeExpansion(graph: Diagram, extra: Diagram, changedPaths: Set<string>): Diagram {
-  const { layers, groups: oldGroups, ...rest } = graph;
-  const layered = layers !== undefined;
   const ids = new Set(graph.nodes.map((n) => n.id));
   const nodes = [...graph.nodes];
   for (const n of extra.nodes) {
     if (ids.has(n.id)) continue;
     ids.add(n.id);
-    const { layer: _layer, group: _group, ...unlayered } = n;
-    nodes.push({ ...(layered ? n : unlayered), changed: n.files.some((f) => changedPaths.has(f)) });
+    nodes.push({ ...n, changed: n.files.some((f) => changedPaths.has(f)) });
   }
   const edges = mergeEdges(graph.edges, extra.edges, ids);
-  if (layers === undefined) return { ...rest, nodes, edges };
   // A new group keeps its parent only if that group is on the merged map, in the same layer.
-  const groups = union(oldGroups ?? [], extra.groups);
+  const groups = union(graph.groups, extra.groups);
   const layerOf = new Map(groups.map((g) => [g.id, g.layer]));
   const fixed = groups.map(({ parent, ...g }) =>
     parent !== undefined && layerOf.get(parent) === g.layer ? { ...g, parent } : g,
   );
-  return { ...rest, layers: union(layers, extra.layers), groups: fixed, nodes, edges };
+  return { ...graph, layers: union(graph.layers, extra.layers), groups: fixed, nodes, edges };
 }
 
 // `old` plus the edges of `more` that join two of `ids`, not a node to itself, once per from/to pair.
@@ -160,6 +154,6 @@ export function neighbourhood(map: Diagram, nodeId: string): Diagram {
   const edges = map.edges.filter((e) => e.from === nodeId || e.to === nodeId);
   const ids = new Set(edges.flatMap((e) => [e.from, e.to]));
   const nodes = map.nodes.filter((n) => ids.has(n.id) && n.id !== nodeId);
-  const groups = (map.groups ?? []).filter((g) => nodes.some((n) => n.group === g.id));
-  return { ...(map.layers !== undefined && { layers: map.layers }), groups, nodes, edges };
+  const groups = map.groups.filter((g) => nodes.some((n) => n.group === g.id));
+  return { layers: map.layers, groups, nodes, edges };
 }

@@ -1,6 +1,6 @@
 import type { Db } from '../infra/db';
 import { readStoredJson } from '../infra/json';
-import { type Diagram, MAP_VERSION, mapIsStale } from './diagram';
+import { type Diagram, isDiagram, MAP_VERSION, mapIsStale } from './diagram';
 
 // A session's diagram in `session_diagrams`: the map of its latest successful Cartographer run,
 // expansions merged in, and the user's layout of it.
@@ -58,6 +58,8 @@ export function saveSessionDiagram(
   ).run(sessionId, runId, JSON.stringify({ ...graph, version: MAP_VERSION }), createdAt);
 }
 
+// undefined also for a map stored before layers and groups existed: the session has no map yet,
+// and the user can generate one.
 export function getSessionDiagram(db: Db, sessionId: number): SessionDiagram | undefined {
   const row = db
     .prepare<[number], { runId: number; createdAt: string; graph: string; layout: string | null }>(
@@ -66,7 +68,8 @@ export function getSessionDiagram(db: Db, sessionId: number): SessionDiagram | u
     )
     .get(sessionId);
   if (!row) return undefined;
-  const graph = readStoredJson<Diagram>(row.graph);
+  const graph = readStoredJson<unknown>(row.graph);
+  if (!isDiagram(graph)) return undefined;
   return {
     ...row,
     graph,

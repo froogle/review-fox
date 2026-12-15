@@ -14,6 +14,7 @@ import { errorMessage } from '../../shared/errors';
 import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
 import {
   type AgentRun,
+  ApiError,
   type Diagram,
   type DiagramLayout,
   type DiagramNode,
@@ -88,7 +89,7 @@ export function SystemDiagram({
     if (graph) onMapChange?.();
   }, [graph, onMapChange]);
 
-  const progress = mapProgress(run, diagram, words.touch);
+  const progress = mapProgress(sessionId, run, diagram, words.touch);
   return (
     <section aria-label="System diagram" className="canvas diagram">
       <DiagramBar
@@ -173,6 +174,7 @@ type CartographerRun = AgentRun | null | undefined;
 interface StoredDiagram {
   graph?: Diagram;
   stale?: boolean;
+  missing?: boolean; // the run finished but left no map to draw (e.g. one saved before layers)
   error?: string;
 }
 
@@ -195,7 +197,12 @@ function useStoredDiagram(
         setLayout(d.layout);
       },
       (e: unknown) => {
-        if (current) setDiagram({ error: errorMessage(e) });
+        if (!current) return;
+        setDiagram(
+          e instanceof ApiError && e.status === 404
+            ? { missing: true }
+            : { error: errorMessage(e) },
+        );
       },
     );
     return () => {
@@ -208,6 +215,7 @@ function useStoredDiagram(
 // What the main area shows until there is a map to draw (null once there is): the Cartographer's
 // progress, its failure, or why there is no map.
 function mapProgress(
+  sessionId: number,
   run: CartographerRun,
   diagram: StoredDiagram | null,
   touch: string,
@@ -244,16 +252,25 @@ function mapProgress(
       />
     );
   }
-  return diagramProgress(diagram);
+  return diagramProgress(sessionId, diagram);
 }
 
-// After the Cartographer's run: loading its diagram, a failure to, or an empty map.
-function diagramProgress(diagram: StoredDiagram | null): JSX.Element | null {
+// After the Cartographer's run: loading its diagram, a failure to, no map, or an empty map.
+function diagramProgress(sessionId: number, diagram: StoredDiagram | null): JSX.Element | null {
   if (diagram?.error !== undefined && diagram.error !== '') {
     return (
       <div role="alert" className="diagram-message">
         <DiagramSteps active={2} failed />
         Could not load the diagram ({diagram.error}).
+      </div>
+    );
+  }
+  if (diagram?.missing === true) {
+    return (
+      <div className="empty-state diagram-message">
+        <strong>No map yet</strong>
+        There is no map to show for this session. Generate one with Regenerate map.
+        <RegenerateMapButton sessionId={sessionId} />
       </div>
     );
   }
@@ -307,8 +324,11 @@ function DiagramBar({
             {userLayout.resetting && <Spinner />} Reset layout
           </button>
         )}
-        {/* The stale-map notice carries its own Regenerate button, so don't show a second one. */}
-        {run && !stale && <RegenerateMapButton sessionId={sessionId} disabled={isActive(run)} />}
+        {/* The stale-map notice and the no-map message carry their own Regenerate button, so
+            don't show a second one. */}
+        {run && !stale && diagram?.missing !== true && (
+          <RegenerateMapButton sessionId={sessionId} disabled={isActive(run)} />
+        )}
       </div>
     </div>
   );
@@ -321,7 +341,6 @@ const staleMap = (run: CartographerRun, diagram: StoredDiagram | null): Diagram 
     : null;
 
 function staleNotice(stale: Diagram): string {
-  if (!stale.layers) return 'This map predates layers and groups.';
   return stale.version === 2
     ? 'This map was drawn by an older Cartographer: no high-level groups to see when zoomed out.'
     : 'This map was drawn by an older Cartographer: no page groups, config lane or link reasons.';

@@ -38,7 +38,7 @@ export function AgentDetail({
 }): JSX.Element {
   const jump = useReviewFocus();
   // The rules the server sent (P2), marking those the model cited; cited ones it wasn't sent
-  // (a general checklist, or runs from before rulesSent was stored) are listed after them.
+  // (a general checklist) are listed after them.
   const sent = run.rulesSent;
   const cited = new Set(run.rulesUsed.map((r) => r.name));
   const citedOnly = run.rulesUsed.filter((r) => sent.every((s) => s.name !== r.name));
@@ -56,7 +56,7 @@ export function AgentDetail({
       )}
       {run.summary !== null && run.summary !== '' && (
         <Markdown className="agent-summary" jump={jump}>
-          {legacyBullets(run.summary)}
+          {run.summary}
         </Markdown>
       )}
       {SEVERITIES.map((sev) => {
@@ -99,8 +99,8 @@ export function AgentDetail({
       )}
       {citedOnly.length > 0 && (
         <>
-          <h4>{sent.length > 0 ? 'Also cited' : 'Rules used'}</h4>
-          <ul aria-label="Rules used" className="rows rules-used">
+          <h4>Also cited</h4>
+          <ul aria-label="Also cited" className="rows rules-used">
             {citedOnly.map((r) => (
               <li key={`${r.source}:${r.name}`}>
                 <code>{r.name}</code> <span className={`badge rule-${r.source}`}>{r.source}</span>
@@ -210,9 +210,3 @@ function FindingItem({ finding: f, drafts }: { finding: Finding; drafts: DraftsA
     </article>
   );
 }
-
-// Summaries from before they were asked for as Markdown put bullets inline: "Lead. - a - b".
-const legacyBullets = (s: string): string =>
-  !s.includes('\n') && (s.match(/ - (?=\S)/g)?.length ?? 0) >= 2
-    ? s.replaceAll(/ - (?=\S)/g, '\n- ')
-    : s;

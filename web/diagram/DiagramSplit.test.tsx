@@ -40,16 +40,29 @@ const changed = (path: string) =>
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
 
 const graph: Diagram = {
+  layers: [
+    { id: 'controller', label: 'Controllers' },
+    { id: 'service', label: 'Services' },
+  ],
+  groups: [],
   nodes: [
     // Changed node: two changed files plus one the PR didn't touch.
     {
       id: 'app',
       label: 'App routes',
       kind: 'controller',
+      layer: 'controller',
       files: ['src/app.ts', 'src/routes.ts', 'src/types.ts'],
       changed: true,
     },
-    { id: 'util', label: 'Util', kind: 'service', files: ['src/util.ts'], changed: false },
+    {
+      id: 'util',
+      label: 'Util',
+      kind: 'service',
+      layer: 'service',
+      files: ['src/util.ts'],
+      changed: false,
+    },
   ],
   edges: [{ from: 'app', to: 'util' }],
 };
@@ -328,9 +341,11 @@ describe('expanding a node (spec §7)', () => {
     expect(jsonBody(call[1])).toEqual({ nodeId: 'util' });
 
     const grown: Diagram = {
+      ...graph,
+      layers: [...graph.layers, { id: 'db', label: 'Data' }],
       nodes: [
         ...graph.nodes,
-        { id: 'cache', label: 'Cache', kind: 'db', files: [], changed: false },
+        { id: 'cache', label: 'Cache', kind: 'db', layer: 'db', files: [], changed: false },
       ],
       edges: [...graph.edges, { from: 'util', to: 'cache' }],
     };
@@ -359,9 +374,11 @@ describe('expanding a node (spec §7)', () => {
         createdAt: '2026-11-28T12:01:00.000Z',
         layout: { positions: {}, layers: {}, groups: {} },
         graph: {
+          ...graph,
+          layers: [...graph.layers, { id: 'db', label: 'Data' }],
           nodes: [
             ...graph.nodes,
-            { id: 'cache', label: 'Cache', kind: 'db', files: [], changed: false },
+            { id: 'cache', label: 'Cache', kind: 'db', layer: 'db', files: [], changed: false },
           ],
           edges: [...graph.edges, { from: 'util', to: 'cache' }],
         },
@@ -489,11 +506,13 @@ describe('chatting about a node (#42)', () => {
 
   it("💬 on another changed node shows only that node's file tabs, and its tab shows its file (#63)", async () => {
     diagram = {
+      ...graph,
       nodes: [
         {
           id: 'routes',
           label: 'Routes',
           kind: 'controller',
+          layer: 'controller',
           files: ['src/routes.ts'],
           changed: true,
         },
@@ -501,6 +520,7 @@ describe('chatting about a node (#42)', () => {
           id: 'app',
           label: 'App',
           kind: 'service',
+          layer: 'service',
           files: ['src/app.ts', 'src/types.ts'],
           changed: true,
         },
@@ -527,13 +547,23 @@ describe('chatting about a node (#42)', () => {
         createdAt: '2026-11-28T12:01:00.000Z',
         layout: { positions: {}, layers: {}, groups: {} },
         graph: {
+          ...graph,
+          layers: [...graph.layers, { id: 'db', label: 'Data' }],
           nodes: [
             ...graph.nodes,
-            { id: 'cache', label: 'Cache', kind: 'db', files: ['src/cache.ts'], changed: false },
+            {
+              id: 'cache',
+              label: 'Cache',
+              kind: 'db',
+              layer: 'db',
+              files: ['src/cache.ts'],
+              changed: false,
+            },
             {
               id: 'store',
               label: 'Store',
               kind: 'db',
+              layer: 'db',
               files: ['src/store.ts', 'src/schema.ts'],
               changed: false,
             },
@@ -574,9 +604,18 @@ describe('chatting about a node (#42)', () => {
 
   it('💬 on a node with no files, after another node was open, shows only the Chat tab (#63)', async () => {
     diagram = {
+      ...graph,
+      layers: [...graph.layers, { id: 'external', label: 'External' }],
       nodes: [
         ...graph.nodes,
-        { id: 'queue', label: 'Queue', kind: 'external', files: [], changed: false },
+        {
+          id: 'queue',
+          label: 'Queue',
+          kind: 'external',
+          layer: 'external',
+          files: [],
+          changed: false,
+        },
       ],
       edges: [...graph.edges, { from: 'app', to: 'queue' }],
     };
