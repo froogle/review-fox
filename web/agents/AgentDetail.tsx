@@ -100,7 +100,7 @@ export function AgentDetail({
       {citedOnly.length > 0 && (
         <>
           <h4>Also cited</h4>
-          <ul aria-label="Rules used" className="rows rules-used">
+          <ul aria-label="Also cited" className="rows rules-used">
             {citedOnly.map((r) => (
               <li key={`${r.source}:${r.name}`}>
                 <code>{r.name}</code> <span className={`badge rule-${r.source}`}>{r.source}</span>

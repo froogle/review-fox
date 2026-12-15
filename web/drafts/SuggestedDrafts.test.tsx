@@ -315,7 +315,7 @@ describe('agent detail view', () => {
     const sent = within(view).getByRole('list', { name: 'Rules sent' });
     expect(within(sent).getByRole('listitem').textContent).toBe('CLAUDE.md project cited');
     expect(within(view).getByRole('heading', { name: 'Also cited' })).toBeTruthy();
-    const cited = within(view).getByRole('list', { name: 'Rules used' });
+    const cited = within(view).getByRole('list', { name: 'Also cited' });
     expect(within(cited).getByRole('listitem').textContent).toBe('OWASP basics default');
 
     // Clicking the card again closes it.
@@ -355,7 +355,7 @@ describe('agent detail view', () => {
       'app/AGENTS.md project app/ skipped',
     ]);
     // Cited rules the server didn't send (a general checklist) are listed on their own.
-    const cited = within(view).getByRole('list', { name: 'Rules used' });
+    const cited = within(view).getByRole('list', { name: 'Also cited' });
     expect(
       within(cited)
         .getAllByRole('listitem')

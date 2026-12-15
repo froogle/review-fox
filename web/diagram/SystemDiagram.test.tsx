@@ -210,6 +210,17 @@ describe('SystemDiagram', () => {
     expect((await screen.findByRole('alert')).textContent).toMatch(/Could not load the diagram/);
   });
 
+  it('offers to regenerate, not an error, when the finished run left no map it can draw', async () => {
+    fetchMock.mockImplementation(async () =>
+      Response.json({ error: 'No diagram yet' }, { status: 404 }),
+    );
+    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+    events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
+    expect(await screen.findByText('No map yet')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getAllByRole('button', { name: /Regenerate map/ })).toHaveLength(1);
+  });
+
   describe('review findings on nodes', () => {
     const finding = (
       id: number,
