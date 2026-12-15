@@ -3,7 +3,7 @@
    :root fallback. Swatches in the settings panel carry data-theme too, so they render in their
    own theme. Every block defines every colour token, as #rrggbb only (web/code/diffTheme.ts appends
    alpha for Monaco). Metadata (names, light/dark) lives in shared/themes.ts. Contrast is checked by
-   web/styles/themes.test.tsx (`npx tsx scripts/checkContrast.ts` prints the table). Adding a colour
+   web/styles/themes.test.tsx. Adding a colour
    token = add it to every block. Loaded after index.css (web/main.tsx), so these win over its :root. */
 
 /* Navy (dark) */

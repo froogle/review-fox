@@ -1,6 +1,5 @@
 // Advisory maintainability metrics (`npm run lint:advisory`). Not part of the mandatory gate:
-// a function over these limits is a prompt to look, not a defect. Findings that remain on
-// purpose are listed in docs/engineering/REMEDIATION_REPORT.md.
+// a function over these limits is a prompt to look, not a defect.
 import { defineConfig } from 'eslint/config';
 import reactHooks from 'eslint-plugin-react-hooks';
 
