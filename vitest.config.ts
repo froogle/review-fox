@@ -33,8 +33,7 @@ export default defineConfig({
         '**/*.d.ts',
       ],
       reporter: ['text-summary', 'json-summary', 'html', 'lcov'],
-      // The floor is the coverage measured at the end of the engineering overhaul, at or above the
-      // baseline in docs/engineering/BASELINE.md.
+      // The floor is the coverage measured at the end of the engineering overhaul.
       // Raise these when coverage rises; never lower them.
       thresholds: {
         lines: 91.2,

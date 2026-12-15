@@ -13,7 +13,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `data-theme` sits on `<html>`; an element with its own `data-theme` (the settings swatches) renders in that theme
 - A new colour token goes in **every** block.
 - `--shadow` is the box-shadow colour (black on dark themes, a slate on light ones), used as `color-mix(in srgb, var(--shadow) N%, transparent)`; no stylesheet hard-codes a colour or falls back on a defined token (checked in `web/styles/themes.test.tsx`).
-- `npm test` checks WCAG AA contrast for text, status, severity, diff and code tokens on their surfaces (`web/styles/contrast.ts`), including the code colours and draft outlines on the diff editor's inserted-line wash and the changed-characters wash stacked on it, blended at the alphas in `web/code/diffWash.ts` (the single source of the wash alphas, as Monaco paints them); `npx tsx scripts/checkContrast.ts [--all]` prints the numbers
+- `npm test` checks WCAG AA contrast for text, status, severity, diff and code tokens on their surfaces (`web/styles/contrast.ts`), including the code colours and draft outlines on the diff editor's inserted-line wash and the changed-characters wash stacked on it, blended at the alphas in `web/code/diffWash.ts` (the single source of the wash alphas, as Monaco paints them). The contrast check lives in that test (`web/styles/themes.test.tsx`).
 - Size tokens stay in `web/styles/base.css` `:root`.
 - **Font scale**: `--font-scale` (on `<html>`, 0.8–1.5) multiplies every `--fs-*` token (and `--fs-read`); Monaco's `fontSize` follows it. Sizes written as raw px don't scale, so use the `--fs-*` tokens for text, and multiply a length that has to fit text by `--font-scale`: `calc(120px * var(--font-scale))`.
 
