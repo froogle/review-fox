@@ -1,7 +1,8 @@
 // Layout smoke check (#5, #78): production-builds web/smoke/layout.html (the real session view on
 // a made-up PR) and measures it in headless Chromium at the window widths, text sizes and rail
-// widths it must work at (docs/engineering/STYLING.md, Supported width): the drafts list, the map
-// (alone and beside the code) and the full-screen code view. Fails on any control outside its
+// widths it must work at (docs/engineering/STYLING.md, Supported width): the drafts list (with a
+// draft expanded to show its code), the map (alone and beside the code) and the full-screen code
+// view. Only one editor may be mounted. Fails on any control outside its
 // pane or covered, any cut-off card, overlapping panels, and any logged error.
 //   npm run smoke:layout [-- <screenshot dir>]     CHROME=<binary> to pick the browser
 import { openSmokePage, sleep } from './browser.mjs';
@@ -11,10 +12,12 @@ const NODE = 'Open Summary'; // a map box with three files
 const MAP = 'Diagram'; // the Comments | Diagram switch
 const DRAFT_CODE = 'Open in code view'; // on the first draft card
 const OPEN_RAIL = 'Show agents and files'; // closed on entering the code view
+const DRAFT = 'The delivery options are sorted again on every render'; // the first draft card's title
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
 const FULL = { code: true, full: true, map: 'hidden' };
+const EXPANDED = { ...LIST, expanded: true };
 
 // Each case starts from a fresh page, except one with `resize`: that goes on from the last.
 // `drag` moves the rail's edge by that many px first.
@@ -23,6 +26,23 @@ const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
   { name: '1280-list', width: 1280, clicks: [], expect: LIST },
   { name: '1024-list-large-text', width: 1024, query: 'scale=1.5', clicks: [], expect: LIST },
+  // A draft expanded, with its code under it (#80); then in the full-screen code view and back.
+  { name: '1024-list-expanded', width: 1024, clicks: [DRAFT], expect: EXPANDED },
+  { name: '1280-list-expanded', width: 1280, clicks: [DRAFT], expect: EXPANDED },
+  {
+    name: '1024-list-expanded-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [DRAFT],
+    expect: EXPANDED,
+  },
+  { name: '1024-expanded-full-file', width: 1024, clicks: [DRAFT, 'Open full file'], expect: FULL },
+  {
+    name: '1024-expanded-full-file-back',
+    width: 1024,
+    clicks: [DRAFT, 'Open full file', '✕ Back to drafts'],
+    expect: EXPANDED,
+  },
   // The map, alone and beside a box's code.
   { name: '1024-map', width: 1024, clicks: [MAP], expect: { map: 'alone' } },
   {

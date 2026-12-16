@@ -24,6 +24,7 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
 // highlighted and scrolled into view whenever it changes. `followUps`: the follow-ups its own
 // section shows (default all; the Drafts tab leaves out those listed on the Follow-ups tab, #80).
 // `count`: whether it shows the publish count (the tabs show it above themselves instead, #80).
+// Clicking a draft expands it to show its code, or closes it when its code shows (#80).
 export function DraftQueue({
   drafts,
   followUps = drafts.followUps,
@@ -33,7 +34,7 @@ export function DraftQueue({
   followUps?: Draft[];
   count?: boolean;
 }): JSX.Element {
-  const { current, select } = useReviewFocus();
+  const { current, expanded, expand } = useReviewFocus();
   const { undecided, yours, decided, posted } = queueOrder(drafts.drafts);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -49,7 +50,13 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) => select({ draftId: x.id })}
+      onSelect={(x) =>
+        expand(
+          expanded?.draftId === x.id && expanded.show === 'code'
+            ? null
+            : { draftId: x.id, show: 'code' },
+        )
+      }
     />
   );
   return (

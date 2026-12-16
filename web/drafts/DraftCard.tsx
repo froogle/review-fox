@@ -51,10 +51,11 @@ export function DraftCard({
       aria-current={current || undefined}
       className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
-        // The file:line chip selects too; other buttons, links and edit boxes do their own thing.
+        // Buttons (the file:line chip selects by itself), links, edit boxes and the code or the
+        // diagram under an expanded draft do their own thing.
         if (
           e.target instanceof Element &&
-          e.target.closest('a, textarea, input, button:not(.location)')
+          e.target.closest('a, textarea, input, button, .draft-expanded, .draft-diagram')
         ) {
           return;
         }

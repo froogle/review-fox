@@ -121,10 +121,11 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `--rail-w` is the chosen width (set inline once resized); anything placed by the rail's width uses `--rail-fit`, the same width capped to the window. `--margin-w` is the code view's draft margin.
 - Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
 - `.review-card.current` marks the current draft; on narrow cards the badges sit above the title
+- `.draft-expanded` is what an expanded draft shows inside its card (clicks in it don't select the card); `.draft-code` is its code (#80), with `.draft-code-bar` (Open full file) over the editor, `--code-rows` lines tall
 
 ## Supported width
 
-The session view works from **1024px** wide with the rail open, at up to 150% text (#5): the drafts list, the map with a box's code beside it, and the full-screen code view (#78). All of it is CSS, with no resize code.
+The session view works from **1024px** wide with the rail open, at up to 150% text (#5): the drafts list (with a draft expanded to show its code, #80), the map with a box's code beside it, and the full-screen code view (#78). All of it is CSS, with no resize code.
 
 - The main area keeps 480px and the rail at least 200 (the minimums in `web/session/sessionPanels.tsx`). The saved rail width is left alone, so it comes back in a wide window. Under 680px the area below the session header scrolls sideways.
 - A main area under 600px (a rail saved wide) can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).

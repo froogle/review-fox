@@ -351,3 +351,31 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* The code under an expanded draft (#80): `--code-rows` (set by DraftCode) lines tall, at Monaco's
+   line height (1.35 x its 14px font, which follows the font scale); the editor scrolls the rest. */
+.draft-code {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  cursor: auto;
+}
+.draft-code-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--sp-1);
+  border-bottom: 1px solid var(--border);
+}
+.draft-code .code-editor-row {
+  flex: none;
+  min-height: 0;
+}
+.draft-code .code-editor {
+  height: calc(var(--code-rows) * 19px * var(--font-scale));
+}
+.draft-code .code-below {
+  max-height: none;
+}

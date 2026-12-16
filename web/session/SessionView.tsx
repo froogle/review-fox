@@ -210,9 +210,20 @@ function SessionMain({
     () => [...drafts.drafts, ...drafts.suppressed],
     [drafts.drafts, drafts.suppressed],
   );
+  const threads = threadList?.threads ?? NO_THREADS;
   const expandedBody = useCallback<ExpandedBody>(
-    (draft, show) => <ExpandedDraft draft={draft} show={show} drafts={diagramDrafts} />,
-    [diagramDrafts],
+    (draft, show) => (
+      <ExpandedDraft
+        draft={draft}
+        show={show}
+        drafts={diagramDrafts}
+        sessionId={sessionId}
+        files={files ?? NO_FILES}
+        threads={threads}
+        api={drafts}
+      />
+    ),
+    [diagramDrafts, sessionId, files, threads, drafts],
   );
   return (
     <main
@@ -243,7 +254,7 @@ function SessionMain({
         <CodePane
           sessionId={sessionId}
           files={files ?? []}
-          threads={threadList?.threads ?? NO_THREADS}
+          threads={threads}
           drafts={drafts}
           chat={chat}
         />
@@ -294,6 +305,7 @@ function useReloadOnNewHead(headSha: string, reloadDrafts: () => void, open: Rev
 }
 
 const NO_THREADS: ReviewThread[] = [];
+const NO_FILES: ChangedFile[] = [];
 const IGNORE_CODE_AT = () => {
   // No URL to write.
 };

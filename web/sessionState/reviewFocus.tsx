@@ -69,7 +69,9 @@ export interface ReviewFocus {
   // code only opens full-screen, and leaving the code view closes it.
   split: boolean;
   expanded: Expanded | null;
-  expand: (to: Expanded | null) => void; // only one draft is expanded at a time
+  // Expands a draft (it becomes current), or with null closes the one expanded; only one draft
+  // is expanded at a time. j / k and deciding move it along (#80).
+  expand: (to: Expanded | null) => void;
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
   select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
@@ -179,6 +181,7 @@ export function useReviewFocusState(
     };
     const moveTo = (d: Draft | null) => {
       setCurrent(d?.id ?? null);
+      setExpanded((e) => e && d && { ...e, draftId: d.id });
       if (!d) return;
       if (code) show(d.file, d.line);
       setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
@@ -224,7 +227,10 @@ export function useReviewFocusState(
       full,
       split,
       expanded,
-      expand: setExpanded,
+      expand(to) {
+        setExpanded(to);
+        if (to) setCurrent(to.draftId);
+      },
       canJump,
       select,
       jumpTo,
