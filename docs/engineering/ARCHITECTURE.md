@@ -106,8 +106,9 @@ anything that changes independently.
 ## Web modules
 
 One folder per feature, with its stylesheet and tests beside the code. At the top are only the entry
-points (`index.html`, `main.tsx`), `App.tsx` (which screen shows; it also holds the home lists and the settings, so they outlive a
-screen) and `api.ts`.
+points (`index.html`, `main.tsx`), `App.tsx` (which screen shows, read from and written to the URL
+by `ui/route.ts`; it also holds the home lists and the settings, so they outlive a screen) and
+`api.ts`.
 
 | Folder               | What lives there                                                                                                                                                                                                                                                                               |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -151,6 +152,7 @@ Look here before writing one of these again.
 | Loading, failed, in progress                     | `Skeleton`, `ErrorState`, `Spinner`, `Step`, `useElapsed`                                     |
 | An outline icon, a resizable panel, Markdown     | `Icon`, `useResizableWidth` + `ResizeHandle` (`resizable.tsx`), `Markdown`                    |
 | A path's last part, a motion check               | `baseName`, `prefersReducedMotion`                                                            |
+| A screen's URL                                   | `useRoute()`, `currentRoute` (`route.ts`); a `Route` names the screen, not its URL text       |
 | The session's events, the current draft and code | `useSessionEvents`, `useReviewFocus` (`web/sessionState/`); both throw without their provider |
 | A keyboard shortcut in a session                 | `keyIsTaken` first (`web/sessionState/shortcuts.ts`)                                          |
 

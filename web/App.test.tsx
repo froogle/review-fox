@@ -1,10 +1,19 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Session } from './api';
 import { App } from './App';
-import { aSession } from './testing/builders';
+import type { Reveal } from './sessionState/reviewFocus';
+import { aChangedFile, aSession } from './testing/builders';
+
+// Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
+vi.mock('./code/DiffEditor', () => {
+  const Fake = (p: { path: string; reveal: Reveal | null }) => (
+    <div data-testid="editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''} />
+  );
+  return { DiffEditor: Fake, CodeEditor: Fake };
+});
 
 const LABELS = [
   'Resolving PR',
@@ -51,6 +60,7 @@ interface Api {
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
+  more?: Record<string, () => Response>; // other routes, by route
 }
 
 function stubApi({
@@ -61,6 +71,7 @@ function stubApi({
   created = [session],
   polls = [session],
   held = {},
+  more = {},
 }: Api = {}) {
   let posts = 0;
   let gets = 0;
@@ -69,6 +80,8 @@ function stubApi({
     const route = `${method} ${url}`;
     const waiting = held[route];
     if (waiting) return waiting.response;
+    const other = more[route];
+    if (other) return other();
     if (route === 'GET /api/repos') {
       if (repos) return repos();
       return Response.json([
@@ -634,5 +647,143 @@ describe('sessions', () => {
     await close.answer({ error: 'disk full' }, 500);
     expect(screen.getByRole('alert').textContent).toContain('disk full');
     expect(tooltip()).toBe(staysOpen);
+  });
+});
+
+// Leaves the app and loads it again at the same URL, as a browser refresh does.
+function reload() {
+  cleanup();
+  render(<App />);
+}
+
+// The browser's Back button.
+const browserBack = () =>
+  act(async () => {
+    window.history.back();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+describe('URLs', () => {
+  it("a repo's page has a URL: a reload stays on it", async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
+  });
+
+  it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
+    const fetchMock = stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    expect(window.location.hash).toBe('#/session/1');
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions/1')).toBe(1);
+  });
+
+  it('Back goes to the previous screen in the app: from a session to its repo, then home', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('a reloaded session that is left with Back in the app goes home', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
+  });
+
+  it.each([
+    ['an unknown', '#/session/99', 'There is no session 99.'],
+    ['a closed', '#/session/1', 'Session 1 was closed.'],
+  ])('%s session URL says so plainly and offers the repo list', async (_, hash, says) => {
+    window.history.replaceState(null, '', hash);
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(says);
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('Back to a session closed since says it was closed', async () => {
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+    await pickRepo();
+    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    await screen.findByRole('heading', { name: 'other' });
+
+    await browserBack();
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+  });
+
+  describe('the full-screen code view', () => {
+    const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+    const withFiles = () =>
+      stubApi({
+        sessions: [session],
+        more: {
+          'GET /api/sessions/1/files': () => Response.json(files),
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/b.ts')}`]: () =>
+            Response.json({ base: 'a', head: 'b', binary: false }),
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
+            Response.json({ base: 'a', head: 'b', binary: false }),
+        },
+      });
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    const editor = () => screen.findByTestId('editor');
+
+    it('opening its URL opens that file at that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=20');
+      withFiles();
+      render(<App />);
+
+      expect((await editor()).dataset['path']).toBe('src/b.ts');
+      expect((await editor()).dataset['reveal']).toBe('20');
+      expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('entering it writes its URL; a reload stays in it and Back leaves it', async () => {
+      withFiles();
+      render(<App />);
+      await resume(/^PR #7 Add feature/);
+      await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+
+      await userEvent.click(codeView());
+      await editor();
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=1');
+
+      reload();
+      expect((await editor()).dataset['path']).toBe('src/app.ts');
+      expect(codeView().getAttribute('aria-pressed')).toBe('true');
+
+      await browserBack();
+      await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
+      expect(window.location.hash).toBe('#/session/1');
+      expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
   });
 });

@@ -117,6 +117,7 @@ describe('repo screen modes', () => {
     await userEvent.click(tab('Review my changes'));
     const stored = Object.keys(localStorage);
     cleanup();
+    window.history.replaceState(null, '', '/'); // start again at the repo list
 
     await openRepo();
     expect(tab('Open a PR').getAttribute('aria-selected')).toBe('true');
