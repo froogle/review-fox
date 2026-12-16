@@ -2,7 +2,7 @@ import { type JSX, useEffect, useRef } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, postableCount, queueOrder, where } from '../sessionState/draftQueue';
-import { useReviewFocus } from '../sessionState/reviewFocus';
+import { toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import { useAction } from '../ui/useAction';
@@ -51,13 +51,7 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) =>
-        expand(
-          expanded?.draftId === x.id && expanded.show === 'code'
-            ? null
-            : { draftId: x.id, show: 'code' },
-        )
-      }
+      onSelect={(x) => expand(toggled(expanded, { draftId: x.id, show: 'code' }))}
     />
   );
   return (

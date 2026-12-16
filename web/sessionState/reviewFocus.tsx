@@ -58,6 +58,10 @@ export interface Expanded {
   show: 'code' | 'diagram';
 }
 
+// What `to` pressed leaves expanded: `to`, or nothing when it is already what shows.
+export const toggled = (expanded: Expanded | null, to: Expanded): Expanded | null =>
+  expanded?.draftId === to.draftId && expanded.show === to.show ? null : to;
+
 // The review focus (spec §9): the current draft, and where the code is showing. Chosen from the
 // diagram, the drafts list or the code, and shown in all three.
 export interface ReviewFocus {
