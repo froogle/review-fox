@@ -12,6 +12,7 @@ import {
 } from '../api';
 import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
+import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
 import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
@@ -53,13 +54,16 @@ type SessionViewProps = {
 };
 
 // The session's SSE stream is opened here, above everything that reads it (the drafts included).
-// The reply boxes are held here too, above the drafts list (#7).
+// The reply boxes are held here too, above the drafts list (#7), and the session's map, shared by
+// the full map and a draft's diagram (#81).
 export function SessionView(props: SessionViewProps): JSX.Element {
   return (
     <SessionEventsProvider sessionId={props.session.id}>
-      <ReplyBoxesProvider>
-        <SessionLayout {...props} />
-      </ReplyBoxesProvider>
+      <SessionMapProvider sessionId={props.session.id}>
+        <ReplyBoxesProvider>
+          <SessionLayout {...props} />
+        </ReplyBoxesProvider>
+      </SessionMapProvider>
     </SessionEventsProvider>
   );
 }
@@ -216,11 +220,11 @@ function SessionMain({
       <ExpandedDraft
         draft={draft}
         show={show}
-        drafts={diagramDrafts}
+        drafts={drafts}
+        badgeDrafts={diagramDrafts}
         sessionId={sessionId}
         files={files ?? NO_FILES}
         threads={threads}
-        api={drafts}
       />
     ),
     [diagramDrafts, sessionId, files, threads, drafts],
