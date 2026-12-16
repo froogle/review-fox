@@ -148,6 +148,7 @@ describe('reviewing local changes', () => {
 
     expect(await screen.findByText('0 of 0 drafts will be exported')).toBeTruthy();
     expect(screen.queryByText(/will be posted/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Diagram' }));
     expect(await screen.findByText(/the components these changes touch/)).toBeTruthy();
     expect(screen.queryByText(/this PR/)).toBeNull();
   });

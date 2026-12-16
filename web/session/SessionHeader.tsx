@@ -1,7 +1,6 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
-import type { Draft, Session } from '../api';
-import { postableCount } from '../sessionState/draftQueue';
+import type { Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { sessionTitle, shortSha } from '../sessionState/sessionWords';
@@ -11,15 +10,13 @@ import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
 
-// The session header: Back, the panel toggles, the PR, the code view toggle, the drafts count and
-// Close session. `settings` is the Settings gear, shown at its end.
+// The session header: Back, the rail toggle, the PR, the code view toggle and Close session. `settings` is the Settings gear, shown at its end.
 export function SessionHeader({
   session,
   rebase,
   panels,
   focus,
   hasFiles,
-  drafts,
   onLeave,
   onClose,
   settings,
@@ -29,7 +26,6 @@ export function SessionHeader({
   panels: SessionPanels;
   focus: ReviewFocus;
   hasFiles: boolean;
-  drafts: Draft[];
   onLeave: () => void;
   onClose: () => Promise<void>;
   settings: ReactNode;
@@ -45,13 +41,12 @@ export function SessionHeader({
         onClick={panels.toggleRail}
         title={`${showRail ? 'Hide' : 'Show'} the agents and changed files ([)`}
       >
-        <PanelIcon side="left" />
+        <PanelIcon />
       </button>
       <SessionTitle session={session} />
       <span className="grow" />
       {session.kind === 'local' && <RefreshSnapshotButton rebase={rebase} />}
       <CodeViewToggle focus={focus} hasFiles={hasFiles} />
-      <DraftsToggle panels={panels} drafts={drafts} />
       <CloseButton onClose={onClose} />
       {settings}
     </header>
@@ -79,27 +74,9 @@ function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boo
       aria-pressed={full}
       disabled={!full && !focus.code && !hasFiles}
       onClick={focus.toggleFull}
-      title={full ? 'Back to the diagram (Esc)' : 'Full-screen code with drafts beside their lines'}
+      title={full ? 'Leave the code view (Esc)' : 'Full-screen code with drafts beside their lines'}
     >
       Code view
-    </button>
-  );
-}
-
-// Shows or hides the drafts panel; its badge counts the drafts that would be posted, of all.
-function DraftsToggle({ panels, drafts }: { panels: SessionPanels; drafts: Draft[] }) {
-  const { showDrafts } = panels;
-  return (
-    <button
-      aria-pressed={showDrafts}
-      onClick={panels.toggleDrafts}
-      title={`${showDrafts ? 'Hide' : 'Show'} the draft queue (])`}
-    >
-      <PanelIcon side="right" />
-      Drafts{' '}
-      <span className="badge">
-        {postableCount(drafts)}/{drafts.length}
-      </span>
     </button>
   );
 }

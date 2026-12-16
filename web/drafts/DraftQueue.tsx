@@ -33,7 +33,7 @@ export function DraftQueue({
   followUps?: Draft[];
   count?: boolean;
 }): JSX.Element {
-  const { current, jumpTo } = useReviewFocus();
+  const { current, select } = useReviewFocus();
   const { undecided, yours, decided, posted } = queueOrder(drafts.drafts);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -49,7 +49,7 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) => jumpTo(x.file, x.line, { draftId: x.id })}
+      onSelect={(x) => select({ draftId: x.id })}
     />
   );
   return (

@@ -21,7 +21,7 @@ import { draftCardIn, DraftQueue, PublishCount } from './DraftQueue';
 import { FollowUpCard } from './FollowUpCard';
 import { FollowUpThreadComments } from './ReviewThreadView';
 
-// Whether the drafts panel splits into Drafts and Follow-ups tabs (#80): on a PR session with
+// Whether the drafts list splits into Drafts and Follow-ups tabs (#80): on a PR session with
 // threads to answer, or when they could not be refreshed (the tab shows why).
 export const hasFollowUpsTab = (list: ReviewThreadList | null): list is ReviewThreadList =>
   list !== null && (list.toAnswer.length > 0 || list.error !== null);
@@ -78,7 +78,7 @@ interface ThreadActions {
   onNotice: (text: string) => void;
 }
 
-// The drafts panel's two tabs (#80), under the publish count, which stays in view on both. Drafts
+// The drafts list's two tabs (#80), under the publish count, which stays in view on both. Drafts
 // is today's queue without the follow-ups whose thread is listed; those show under their thread on
 // the Follow-ups tab, in its own review focus (useFollowUpsFocus).
 export function DraftsTabs({

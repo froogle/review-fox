@@ -24,7 +24,8 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
-const renderSession = () =>
+// The session, switched to its map (#78).
+const renderSession = () => {
   render(
     <SessionView
       session={session}
@@ -34,6 +35,8 @@ const renderSession = () =>
       onSession={() => {}}
     />,
   );
+  fireEvent.click(screen.getByRole('button', { name: 'Diagram' }));
+};
 
 const changed = (path: string) =>
   aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1 }] });
@@ -237,6 +240,7 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
       endLine: 3,
       body: 'Why is this here?',
     });
+    await userEvent.click(screen.getByRole('button', { name: /^Comments/ }));
     const item = await within(screen.getByRole('list', { name: 'Draft queue' })).findByRole(
       'listitem',
     );

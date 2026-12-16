@@ -1,11 +1,12 @@
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
-import { aChangedFile, aPr, aRepoPrs, aSession } from './testing/builders';
+import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
+import { FakeEventSource } from './testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
 vi.mock('./code/DiffEditor', () => {
@@ -809,5 +810,156 @@ describe('URLs', () => {
       expect(window.location.hash).toBe('#/session/1');
       expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     });
+  });
+});
+
+describe('the session screen (#78)', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {}; // jsdom has none; the list scrolls to the current draft
+  });
+  const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+  const suggestions = [
+    aDraft({ id: 1, line: 3, endLine: 3, body: '**First**\n\nOne.' }),
+    aDraft({ id: 2, file: 'src/b.ts', line: 8, endLine: 8, body: '**Second**\n\nTwo.' }),
+  ];
+  const diagram = {
+    runId: 4,
+    createdAt: '2026-11-28T12:01:00.000Z',
+    layout: { positions: {}, layers: {}, groups: {} },
+    graph: {
+      layers: [{ id: 'controller', label: 'Controllers' }],
+      groups: [],
+      nodes: [
+        {
+          id: 'app',
+          label: 'App routes',
+          kind: 'controller',
+          layer: 'controller',
+          files: ['src/app.ts'],
+          changed: true,
+        },
+      ],
+      edges: [],
+    },
+  };
+  const diff = () => Response.json({ base: 'a', head: 'b', binary: false });
+  function withDrafts() {
+    const drafts = suggestions.map((d) => ({ ...d }));
+    return stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json(files),
+        'GET /api/sessions/1/drafts': () => Response.json(drafts),
+        'GET /api/sessions/1/diagram': () => Response.json(diagram),
+        'GET /api/sessions/1/diagram/chat': () => Response.json({ nodeIds: [] }),
+        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: diff,
+        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/b.ts')}`]: diff,
+        'PATCH /api/sessions/1/drafts/1': () => {
+          const d = drafts[0];
+          if (d) d.state = 'accepted';
+          return Response.json(d);
+        },
+      },
+    });
+  }
+  const open = async () => {
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    return screen.findByRole('list', { name: 'Draft queue' });
+  };
+  const main = () => screen.getByRole('main');
+  const card = (title: string) =>
+    within(screen.getByRole('list', { name: 'Draft queue' }))
+      .getByRole('heading', { name: title })
+      .closest('li');
+  const switchTo = (name: 'Comments' | 'Diagram') =>
+    userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', {
+        name: (accessible) => accessible.startsWith(name),
+      }),
+    );
+
+  it('fills the main area with the drafts list, its tabs and the Post footer; there is no side panel', async () => {
+    withDrafts();
+    const queue = await open();
+    expect(main().contains(queue)).toBe(true);
+    expect(within(main()).getByRole('button', { name: /Post review/ })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Drafts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Drafts/ })).toBeNull();
+    expect(screen.getByRole('navigation', { name: 'Session' })).toBeTruthy();
+  });
+
+  it('Diagram shows the map in the main area; Comments brings the list back with the same draft current', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('Second') ?? document.body).getByRole('heading', { name: 'Second' }),
+    );
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+
+    await switchTo('Diagram');
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status: 'done' })]);
+    expect(await screen.findByText('App routes', {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
+
+    await switchTo('Comments');
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('clicking a draft selects it without opening code; its location chip opens the full-screen code view', async () => {
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('heading', { name: 'First' }),
+    );
+    expect(screen.queryByTestId('editor')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:3' }));
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('3');
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=3');
+
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(screen.queryByTestId('editor')).toBeNull();
+  });
+
+  it('a changed file in the rail opens the full-screen code view at that file', async () => {
+    withDrafts();
+    await open();
+    const list = screen.getByRole('list', { name: 'Changed files' });
+    await userEvent.click(within(list).getByRole('button', { name: /src\/b\.ts/ }));
+
+    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
+  });
+
+  it('j / k move through the list and a accepts the current draft', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('heading', { name: 'First' }),
+    );
+    await userEvent.keyboard('j');
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+    await userEvent.keyboard('k');
+    expect(card('First')?.getAttribute('aria-current')).toBe('true');
+
+    await userEvent.keyboard('a');
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === '/api/sessions/1/drafts/1' && init?.method === 'PATCH',
+        ),
+      ).toBe(true),
+    );
+    expect(screen.queryByTestId('editor')).toBeNull();
   });
 });

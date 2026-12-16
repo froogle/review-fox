@@ -261,7 +261,7 @@ export function DiagramCanvas({
   );
 
   // Re-frame after a new layout, when a node is opened or closed, after Expand all / Collapse
-  // all, and whenever the canvas resizes (the split, the drafts panel, the window): the open node
+  // all, and whenever the canvas resizes (the split, the rail, the window): the open node
   // with its direct neighbours, or the whole map. Both keys only grow, so their sum changes
   // whenever either does.
   const fitFloor =
