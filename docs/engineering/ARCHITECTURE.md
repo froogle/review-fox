@@ -213,8 +213,9 @@ On `onReady` the session store resumes creations and rebases a restart interrupt
 
 **Reviewing a PR.** `POST /api/sessions` → `SessionStore.create` runs the head resolver
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
-steps the UI polls. `POST /api/sessions/:id/review` resolves the review plan (agents, repo config
-and rules from the **base** commit) and starts each agent through the capped runner;
+steps the UI polls. Once the session is open, the store starts its review (`AgentRuns.reviewOnOpen`,
+ADR 0007): it resolves the review plan (agents, repo config and rules from the **base** commit)
+and starts each agent through the capped runner, recording the head it reviews;
 `AgentRuns` stores the runs and findings, turns findings into suggested drafts and streams
 `run` / `transcript` events over SSE. The Cartographer's base map is cached per repo and base SHA.
 

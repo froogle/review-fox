@@ -231,7 +231,8 @@ function mapProgress(
     return (
       <div className="empty-state diagram-message">
         <strong>No system diagram yet</strong>
-        Start review in the Agents sidebar and the Cartographer will map the components {touch}.
+        Re-run everything in the Agents sidebar and the Cartographer will map the components {touch}
+        .
       </div>
     );
   }

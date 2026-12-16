@@ -3,7 +3,7 @@
 Domain terms used across review-fox, server and web. Use these names in code, tests and docs.
 
 - **Session**: one review workspace. Kind `pr` (a GitHub pull request) or `local` (the user's own working tree). Has a status (`creating`, `failed`, `open`, `closed`), a `baseSha..headSha` range and a worktree.
-- **Session store** (`SessionStore`, `server/sessions/sessionStore.ts`): owns every write to a session row: create (from a PR or a local base ref), rebase (a PR's new commits or Refresh snapshot, picking the head resolver by kind), dismiss a rebase, close, and startup recovery of creations and rebases a restart interrupted. _Busy_ is its answer to what blocks a rebase or a re-run: `rebasing`, `agents` or nothing.
+- **Session store** (`SessionStore`, `server/sessions/sessionStore.ts`): owns every write to a session row: create (from a PR or a local base ref), rebase (a PR's new commits or Refresh snapshot, picking the head resolver by kind), dismiss a rebase, close, and startup recovery of creations and rebases a restart interrupted. It starts a new session's review once the session is open (#75); opening an existing session starts nothing. _Busy_ is its answer to what blocks a rebase or a re-run: `rebasing`, `agents` or nothing.
 - **Worktree**: the detached git worktree under `<home>/worktrees/` that agents run in.
 - **Snapshot**: for a local session, a commit object of the user's working tree taken through a temporary index. _Refresh snapshot_ takes it again.
 - **Base ref**: the branch or commit a local session diffs against.
@@ -13,7 +13,7 @@ Domain terms used across review-fox, server and web. Use these names in code, te
 - **Agent**: a model run with a spec (model, prompt, schema, tools). Reviewers and the Cartographer are agents.
 - **Reviewer**: an agent with a review focus. Built-ins live in `REVIEWERS`; _extra reviewers_ come from `.pr-review/reviewers/` at the base commit.
 - **Cartographer**: the agent that maps the system. It runs a _base map_ phase (cached per repo + base SHA), then a _slice_ phase (centred on the change).
-- **Agent run**: one row in `agent_runs`. It has a status (queued, working, done, error), a step and a verdict.
+- **Agent run**: one row in `agent_runs`. It has a status (queued, working, done, error), a step, a verdict and the head it reviewed (`head_sha`; none for runs stored before #75).
 - **Agent runner**: the backend that runs agents: `cli` (`claude -p`, ADR 0001) or `hc` (herdr-core terminal, ADR 0002).
 - **One-shot run** (`server/agents/runOnce.ts`): an agent a request waits on (consolidation, explain, expand). Not an agent run: no row, no card. It is cancelled when the client goes away, the session is closed or the server stops.
 - **Finding**: one issue a reviewer reported, with a severity (blocker, major, minor, nit). Each finding becomes a suggested draft, or a suppressed one when the matching agent judges it a repeat.

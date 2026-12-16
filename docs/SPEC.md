@@ -51,7 +51,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 2. **Pick PR** — open PRs from `gh pr list` (title, author, size), or paste a PR URL/number.
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
-5. **Fan out agents** — four reviewers + Cartographer run in parallel (§6, §7).
+5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a session again starts nothing ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
 7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
@@ -313,7 +313,7 @@ Nothing is posted without the preview confirmation.
 ## 11. PR updates mid-review
 
 - When you return to the tab, check whether the PR head SHA has changed.
-- If it has, show a **"PR has new commits"** banner. Never act automatically.
+- If it has, show a **"PR has new commits"** banner. While a session is open, never act automatically ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 - Later (slice 5): offer to rebase the session — move the worktree, re-anchor drafts whose lines still match, flag the rest, and offer to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
 
 ---

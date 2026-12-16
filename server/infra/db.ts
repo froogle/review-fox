@@ -332,6 +332,8 @@ const migrations: string[] = [
    ALTER TABLE agent_runs ADD COLUMN cache_read_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN cache_creation_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN num_turns INTEGER;`,
+  // #75: the head a run reviewed; NULL = stored before #75.
+  `ALTER TABLE agent_runs ADD COLUMN head_sha TEXT`,
 ];
 
 // At startup only (buildApp), before the server listens, so the synchronous mkdir blocks nothing;
