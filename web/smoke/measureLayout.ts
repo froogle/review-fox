@@ -414,11 +414,24 @@ function marginProblems({ full = false }: Expected): string[] {
   const margin = need(MARGIN);
   const cards = findAll('[data-draft-id]', margin);
   if (cards.length === 0) return ['the margin beside the code has no cards'];
+  // Measured first: checking a card's buttons scrolls them into view.
+  const box = margin.getBoundingClientRect();
+  const above = cards.flatMap((card, i) => problem(`margin card ${i + 1}`, aboveTop(card, box)));
   const problems = cards.flatMap((card, i) =>
     oneCardProblems(card, margin, `margin card ${i + 1}`),
   );
   margin.scrollTop = 0; // only the check scrolls it: the cards follow the code
-  return problems;
+  return [...above, ...problems];
+}
+
+// How far a card whose line is shown starts above the top of the code view (#80: earlier drafts
+// on the current one's lines pushed up out of sight); null when it doesn't. `--dy` is where the
+// card's line is, relative to the card.
+function aboveTop(card: HTMLElement, margin: DOMRect): string | null {
+  const { top } = card.getBoundingClientRect();
+  const line = top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
+  if (line < margin.top || line > margin.bottom || top >= margin.top - SLACK) return null;
+  return `${px(margin.top - top)} above the top of the code view`;
 }
 
 // The first or last character of the text beside a link; null when there is none.

@@ -13,6 +13,7 @@ const MAP = 'Diagram'; // the Comments | Diagram switch
 const DRAFT_CODE = 'Open in code view'; // on the first draft card
 const OPEN_RAIL = 'Show agents and files'; // closed on entering the code view
 const DRAFT = 'The delivery options are sorted again on every render'; // the first draft card's title
+const LAST_DRAFT = 'The price limit is inclusive'; // the third, on the same lines as the other two
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
@@ -118,6 +119,13 @@ const CASES = [
   },
   // The full-screen code view with the draft margin: from a draft, a changed file and the map.
   { name: '1024-full-screen-draft', width: 1024, clicks: [DRAFT_CODE], expect: FULL },
+  // A draft after others on its lines: the earlier cards stay in the code view (#80).
+  {
+    name: '1024-full-screen-shared-lines',
+    width: 1024,
+    clicks: [LAST_DRAFT, 'Open full file'],
+    expect: FULL,
+  },
   { name: '1024-full-screen-file', width: 1024, clicks: [FILE], expect: FULL },
   {
     name: '1024-full-screen-from-map',
