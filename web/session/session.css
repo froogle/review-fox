@@ -100,6 +100,13 @@ ul.file-rows > li > button small:last-child {
 /* Too narrow for the rail's minimum and the main area's (200 + 480): the area under the header
    scrolls. */
 @media (width < 680px) {
+  /* The header's buttons need the room: the title shrinks further and base..head/path goes. */
+  .session-header h1 {
+    min-width: 4em;
+  }
+  .session-meta {
+    display: none;
+  }
   .session-body {
     overflow: auto hidden;
   }
