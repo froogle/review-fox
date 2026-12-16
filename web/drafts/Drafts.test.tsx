@@ -547,6 +547,21 @@ describe('suppressed drafts (#22)', () => {
     expect(screen.getByRole('group', { name: '3 suppressed' })).toBeTruthy();
   });
 
+  it('marks a repeat of a discarded draft "dismissed before", with no Restore (#72)', async () => {
+    stubApi(repeats().map((d) => (d.id === 1 ? { ...d, dismissedBefore: true } : d)));
+    renderSession();
+
+    const group = await suppressedGroup();
+    await userEvent.click(within(group).getByText('3 suppressed'));
+    const [dismissed, other] = within(group).getAllByRole('listitem');
+    if (!dismissed || !other) throw new Error('expected two items');
+    expect(dismissed.textContent).toContain('Dismissed before');
+    expect(dismissed.textContent).toContain('SQL injection');
+    expect(within(dismissed).queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(other.textContent).not.toContain('Dismissed before');
+    expect(within(other).getByRole('button', { name: 'Restore' })).toBeTruthy();
+  });
+
   it('shows no suppressed group when nothing was suppressed', async () => {
     stubApi([draft({ id: 4, body: 'mine' })]);
     renderSession();

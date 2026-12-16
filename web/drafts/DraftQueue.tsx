@@ -120,7 +120,8 @@ export function PublishCount({ drafts }: { drafts: DraftsApi }): JSX.Element {
   );
 }
 
-// A finding the matching agent judged a repeat (#22), beside what it repeats, with Restore.
+// A finding the matching agent judged a repeat (#22), beside what it repeats, with Restore. One
+// dismissed before (#72), a repeat of a draft the user discarded, has no Restore.
 function SuppressedDraft({
   draft: d,
   restore,
@@ -139,12 +140,14 @@ function SuppressedDraft({
         <span className="muted">{d.agentName ?? 'agent'}</span>
       </div>
       <p>
-        <span className="muted">Duplicate of </span>
+        <span className="muted">{d.dismissedBefore ? 'Dismissed before: ' : 'Duplicate of '}</span>
         <DuplicateTarget draft={d} />
       </p>
-      <button className="btn-subtle" onClick={() => void run()}>
-        Restore
-      </button>
+      {!d.dismissedBefore && (
+        <button className="btn-subtle" onClick={() => void run()}>
+          Restore
+        </button>
+      )}
       {error !== null && <p role="alert">Could not restore: {error}</p>}
     </li>
   );

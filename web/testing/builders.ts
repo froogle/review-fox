@@ -51,6 +51,7 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   duplicateOfThreadId: null,
   followUp: null,
   duplicateOf: null,
+  dismissedBefore: false,
   thread: null,
   ...over,
 });

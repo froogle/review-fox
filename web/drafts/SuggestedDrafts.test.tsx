@@ -464,6 +464,20 @@ describe('a suppressed finding in the detail view (#22)', () => {
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'suggested' }) }),
     );
   });
+
+  it('offers no Restore on a finding dismissed before (#72)', async () => {
+    stubApi([
+      draft({ state: 'suppressed', duplicateOfDraftId: 9, dismissedBefore: true }),
+      ...runDrafts().slice(1),
+    ]);
+    renderSession();
+    const view = await openDetail();
+    const card = (await within(view).findByText('SQL injection')).closest<HTMLElement>('article');
+    if (!card) throw new Error('no finding card');
+    await userEvent.click(within(card).getByRole('button', { name: 'Expand SQL injection' }));
+    expect(card.textContent).toContain('Dismissed before');
+    expect(within(card).queryAllByRole('button', { name: /^(Restore|Undo|Delete)$/ })).toEqual([]);
+  });
 });
 
 describe('rolling up decided drafts', () => {
