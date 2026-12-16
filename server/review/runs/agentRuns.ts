@@ -101,6 +101,8 @@ export class AgentRuns {
     for (const fn of listeners) fn(e);
   }
 
+  // Read from the database, not sessionSignal: a session closed before the signal was first asked
+  // for has no aborted signal to show it.
   private isOpen(sessionId: number): boolean {
     return (
       this.deps.db
@@ -113,16 +115,37 @@ export class AgentRuns {
 
   // A run per built-in agent (but the follow-up), ended with `error`.
   private failStart(session: Session, error: string) {
+    for (const agent of BUILT_IN_AGENTS)
+      if (agent.kind !== 'follow-up') this.insertRun(session, agent, { error });
+  }
+
+  // A new run of the agent at the session's head: queued, or with `error` already ended. Emitted.
+  private insertRun(
+    session: Session,
+    agent: Agent,
+    { extraInstructions = null, error }: { extraInstructions?: string | null; error?: string },
+  ): number {
+    // The default model until the driver has read the repo config.
     const at = this.deps.now().toISOString();
-    for (const agent of BUILT_IN_AGENTS) {
-      if (agent.kind === 'follow-up') continue;
-      const { lastInsertRowid } = this.deps.db
-        .prepare(
-          `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, head_sha) VALUES (?, ?, ?, ?, 'error', ?, ?, ?, ?)`,
-        )
-        .run(session.id, agent.key, agent.name, agent.model, at, at, error, session.headSha);
-      this.emitRun(Number(lastInsertRowid));
-    }
+    const { lastInsertRowid } = this.deps.db
+      .prepare(
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        session.id,
+        agent.key,
+        agent.name,
+        agent.model,
+        error === undefined ? 'queued' : 'error',
+        at,
+        error === undefined ? null : at,
+        error ?? null,
+        extraInstructions,
+        session.headSha,
+      );
+    const id = Number(lastInsertRowid);
+    this.emitRun(id);
+    return id;
   }
 
   subscribe(sessionId: number, fn: (e: SessionEvent) => void): () => void {
@@ -169,7 +192,7 @@ export class AgentRuns {
       regenerateBaseMap = false,
     }: { extraInstructions?: string | null; regenerateBaseMap?: boolean } = {},
   ): AgentRun {
-    const { db, now } = this.deps;
+    const { db } = this.deps;
     const { session } = plan;
     const active = db
       .prepare<[number, string]>(
@@ -178,34 +201,19 @@ export class AgentRuns {
       .get(session.id, reviewer.key);
     if (active !== undefined) throw new ActiveRunError(`${reviewer.name} is already running`);
 
-    // The default model until the driver has read the repo config.
-    const { lastInsertRowid } = db
-      .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions, head_sha) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
-      )
-      .run(
-        session.id,
-        reviewer.key,
-        reviewer.name,
-        reviewer.model,
-        now().toISOString(),
-        extraInstructions,
-        session.headSha,
-      );
-    const id = Number(lastInsertRowid);
-    this.emitRun(id);
+    const id = this.insertRun(session, reviewer, { extraInstructions });
     const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
     void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap });
     return this.existing(id);
   }
 
   // A session's review: starts every agent of the plan that isn't already running, then the
-  // follow-up agent if there's pushback (#23). `regenerateBaseMap` as for start.
-  startReview(plan: ReviewPlan, options: { regenerateBaseMap?: boolean } = {}): AgentRun[] {
+  // follow-up agent if there's pushback (#23).
+  startReview(plan: ReviewPlan): AgentRun[] {
     const started = [];
     for (const agent of plan.agents) {
       try {
-        started.push(this.start(plan, agent, options));
+        started.push(this.start(plan, agent));
       } catch (e) {
         if (!(e instanceof ActiveRunError)) throw e;
       }

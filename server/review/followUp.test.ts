@@ -430,7 +430,6 @@ describe('pushback and the follow-up agent', () => {
     const rerun = await app.inject({
       method: 'POST',
       url: `/api/sessions/${session.id}/rerun-all`,
-      payload: {},
     });
     expect(rerun.statusCode).toBe(200);
     await settle(app, session.id);

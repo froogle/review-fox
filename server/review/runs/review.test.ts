@@ -7,8 +7,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { DraftView } from '../../drafts/drafts';
-import { type Exec, exec as realExec } from '../../infra/exec';
 import { openDb } from '../../infra/db';
+import { type Exec, exec as realExec } from '../../infra/exec';
 import { isJsonObject, parseJson } from '../../infra/json';
 import {
   fakeClaude,

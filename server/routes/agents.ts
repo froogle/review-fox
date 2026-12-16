@@ -49,14 +49,18 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
   // Re-run everything (#33): a new run of every reviewer (built-in + extra) and the Cartographer,
   // `regenerateBaseMap` also rebuilding the cached base map, `wholePr` reviewing the whole PR even
   // when it was reviewed before (#79). The UI rebases (PR) or refreshes the
-  // snapshot (local) first. 409 while an agent or a rebase/refresh is running. The body is
-  // required: `{}` for neither option.
+  // snapshot (local) first. 409 while an agent or a rebase/refresh is running. No body is neither
+  // option.
   app.post<{
     Params: { id: number };
-    Body: { regenerateBaseMap?: boolean; wholePr?: boolean };
+    Body: { regenerateBaseMap?: boolean; wholePr?: boolean } | undefined;
   }>(
     '/api/sessions/:id/rerun-all',
     {
+      preValidation: (req, _reply, done) => {
+        req.body ??= {};
+        done();
+      },
       schema: {
         ...idParam,
         body: {
@@ -72,8 +76,12 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
         return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
-      const p = await reviewPlan(ctx, session, { wholePr: req.body.wholePr === true });
-      return agentRuns.startReview(p, { regenerateBaseMap: req.body.regenerateBaseMap === true });
+      const p = await reviewPlan(ctx, session, { wholePr: req.body?.wholePr === true });
+      // Not startReview: a second quick Re-run everything must get the 409 its starts throw.
+      const regenerateBaseMap = req.body?.regenerateBaseMap === true;
+      const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
+      void agentRuns.startFollowUp(p); // on pushback (#23)
+      return started;
     },
   );
 
