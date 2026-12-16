@@ -217,7 +217,8 @@ On `onReady` the session store resumes creations and rebases a restart interrupt
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
 steps the UI polls. Once the session is open, the store starts its review (`AgentRuns.reviewOnOpen`,
 ADR 0007): it resolves the review plan (agents, repo config and rules from the **base** commit)
-and starts each agent through the capped runner, recording the head it reviews;
+and starts each agent through the capped runner, recording the head it reviews. Opening an open PR
+session again rebases it first when GitHub reports a new head, then reviews that head (#77);
 `AgentRuns` stores the runs and findings, turns findings into suggested drafts and streams
 `run` / `transcript` events over SSE. The Cartographer's base map is cached per repo and base SHA.
 
