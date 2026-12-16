@@ -1,7 +1,9 @@
+import { CARTOGRAPHER } from '../diagram/cartographer';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../git/diff';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { type Session, sessionRange } from '../sessions/session';
+import { FOLLOW_UP } from './followUp';
 import { type LargePrOptions, type ReviewDiff, reviewDiff } from './largePr';
 
 // A later review of a PR (#79): reviewers get only what is new since the last reviewed head.
@@ -21,15 +23,15 @@ export interface LaterReview {
 function lastReviewedHead(db: Db, session: Session): string | undefined {
   if (session.kind !== 'pr') return undefined;
   return db
-    .prepare<[number, string], { headSha: string }>(
+    .prepare<[number, string, string, string], { headSha: string }>(
       `SELECT r.head_sha AS headSha FROM agent_runs r
        JOIN sessions s ON s.id = r.session_id JOIN sessions cur ON cur.id = ?
        WHERE s.kind = 'pr' AND s.repo_id = cur.repo_id AND s.pr_number = cur.pr_number
-         AND r.status = 'done' AND r.agent_key NOT IN ('cartographer', 'follow-up')
+         AND r.status = 'done' AND r.agent_key NOT IN (?, ?)
          AND r.head_sha IS NOT NULL AND r.head_sha <> ?
        ORDER BY r.id DESC LIMIT 1`,
     )
-    .get(session.id, session.headSha)?.headSha;
+    .get(session.id, CARTOGRAPHER.key, FOLLOW_UP.key, session.headSha)?.headSha;
 }
 
 // What a later review of the session is given, or null for a full review: none was done before,
