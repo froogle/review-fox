@@ -140,25 +140,37 @@ export const isViewer =
   (login: string): boolean =>
     login.toLowerCase() === viewer.toLowerCase();
 
+// Feedback waiting (#74): an unresolved thread whose newest comment isn't the viewer's. Anyone
+// else's comment counts, a bot's or a deleted user's included; outdated threads count. The
+// home screen's feedback-waiting list and the threads to answer on the viewer's own PR use it.
+export function feedbackWaiting(
+  thread: { resolved: boolean; comments: { author: string | null }[] },
+  viewer: string,
+): boolean {
+  const newest = thread.comments.at(-1)?.author;
+  return !thread.resolved && newest !== undefined && (newest === null || !isViewer(viewer)(newest));
+}
+
 // The threads to answer (#80): unresolved, with a node id to reply to, and either started by the
 // viewer (whoever spoke last) or started by someone else where the viewer commented and someone
-// else commented after the viewer's last comment. Outdated threads count. Pushback is the part of
-// these the follow-up agent answers.
-function threadsToAnswer(threads: ReviewThread[], viewer: string): ReviewThread[] {
+// else commented after the viewer's last comment. On the viewer's own PR, any thread with
+// feedback waiting also counts (#74). Outdated threads count. Pushback is the part of these the
+// follow-up agent answers.
+function threadsToAnswer(threads: ReviewThread[], viewer: string, ownPr: boolean): ReviewThread[] {
   const mine = isViewer(viewer);
   return threads.filter((thread) => {
     const authors = thread.comments.map((c) => c.author);
     const [root] = authors;
     if (root === undefined || thread.resolved || thread.nodeId === null) return false;
-    if (mine(root)) return true;
+    if (mine(root) || (ownPr && feedbackWaiting(thread, viewer))) return true;
     const last = authors.findLastIndex(mine);
     return last !== -1 && last < authors.length - 1;
   });
 }
 
 // The PR's review threads fetched again from GitHub, with the threads to answer. If the sync
-// fails, the last stored threads stand in; if the viewer can't be read, none are to answer. Either
-// way the error comes with them (the sync's, if both fail).
+// fails, the last stored threads stand in; if the viewer or the PR's author can't be read, none
+// are to answer. Either way the error comes with them (the sync's, if both fail).
 export async function reviewThreadList(
   deps: { db: Db; github: GitHub },
   repo: RepoRow,
@@ -174,7 +186,11 @@ export async function reviewThreadList(
   }
   let toAnswer: ReviewThread[] = [];
   try {
-    toAnswer = threadsToAnswer(threads, await deps.github.viewer(repo));
+    const [viewer, pr] = await Promise.all([
+      deps.github.viewer(repo),
+      deps.github.pr(repo, session.prNumber),
+    ]);
+    toAnswer = threadsToAnswer(threads, viewer, isViewer(viewer)(pr.author));
   } catch (e) {
     error ??= errorMessage(e);
   }
