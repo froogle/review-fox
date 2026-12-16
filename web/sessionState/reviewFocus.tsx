@@ -51,6 +51,12 @@ export interface ExplainFrom {
 // The Back bar's origin: that, and the code view to return to.
 export type ExplainOrigin = ExplainFrom & { code: CodeTarget };
 
+// The draft opened up in the drafts list (#80, #81), and what shows under it. One at a time.
+export interface Expanded {
+  draftId: number;
+  show: 'code' | 'diagram';
+}
+
 // The review focus (spec §9): the current draft, and where the code is showing. Chosen from the
 // diagram, the drafts list or the code, and shown in all three.
 export interface ReviewFocus {
@@ -64,6 +70,10 @@ export interface ReviewFocus {
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
   select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
+  expanded: Expanded | null;
+  // Expands a draft (it becomes current), or with null closes the one expanded. j / k and
+  // deciding move it along (#80).
+  expand: (to: Expanded | null) => void;
   jumpTo: (file: string, line: number, ref?: DraftRef) => void; // shows the line (the draft current)
   openInCodeView: (file: string, line: number, ref?: DraftRef) => void; // jumpTo, full-screen
   // Where Back to Explain returns to (#68): set by following a reference from an explanation.
@@ -131,6 +141,7 @@ export function useReviewFocusState(
   const [code, setCode] = useState<CodeTarget | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
+  const [expanded, setExpanded] = useState<Expanded | null>(null);
   const [full, setFull] = useState(false);
   const [origin, setOrigin] = useState<ExplainOrigin | null>(null);
   const [reopen, setReopen] = useState<ExplainFrom | null>(null);
@@ -169,6 +180,7 @@ export function useReviewFocusState(
     };
     const moveTo = (d: Draft | null) => {
       setCurrent(d?.id ?? null);
+      setExpanded((e) => e && d && { ...e, draftId: d.id });
       if (!d) return;
       if (code) show(d.file, d.line);
       setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
@@ -215,6 +227,11 @@ export function useReviewFocusState(
       split,
       canJump,
       select,
+      expanded,
+      expand(to) {
+        setExpanded(to);
+        if (to) setCurrent(to.draftId);
+      },
       jumpTo,
       origin,
       reopen,
@@ -261,7 +278,7 @@ export function useReviewFocusState(
         setFull(true);
       },
     };
-  }, [drafts, setState, files, split, code, reveal, current, full, origin, reopen]);
+  }, [drafts, setState, files, split, code, reveal, current, expanded, full, origin, reopen]);
 }
 
 const Focus = createContext<ReviewFocus | null>(null);

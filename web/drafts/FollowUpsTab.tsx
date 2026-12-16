@@ -17,7 +17,7 @@ import {
   stepIn,
 } from '../sessionState/reviewFocus';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
-import { draftCardIn, DraftQueue, PublishCount } from './DraftQueue';
+import { draftCardIn, DraftQueue, type ExpandedBody, PublishCount } from './DraftQueue';
 import { FollowUpCard } from './FollowUpCard';
 import { FollowUpThreadComments } from './ReviewThreadView';
 
@@ -88,6 +88,7 @@ export function DraftsTabs({
   tab,
   onTab,
   followUpsFocus,
+  expandedBody,
 }: {
   drafts: DraftsApi;
   list: ReviewThreadList;
@@ -95,6 +96,7 @@ export function DraftsTabs({
   tab: DraftsTab;
   onTab: (tab: DraftsTab) => void;
   followUpsFocus: ReviewFocus;
+  expandedBody: ExpandedBody;
 }): JSX.Element {
   const listed = new Set(list.toAnswer.map((t) => t.nodeId));
   const unlisted = drafts.followUps.filter((d) => !listed.has(d.followUp?.threadNodeId ?? null));
@@ -120,7 +122,12 @@ export function DraftsTabs({
       </div>
       <div role="tabpanel">
         {tab === 'drafts' ? (
-          <DraftQueue drafts={drafts} followUps={unlisted} count={false} />
+          <DraftQueue
+            drafts={drafts}
+            followUps={unlisted}
+            count={false}
+            expandedBody={expandedBody}
+          />
         ) : (
           <ReviewFocusProvider value={followUpsFocus}>
             <FollowUps drafts={drafts} list={list} actions={actions} />

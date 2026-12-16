@@ -9,9 +9,16 @@ import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/b
 import { FakeEventSource } from './testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
+// Its button selects lines 3–4, as a click and drag in the editor would.
 vi.mock('./code/DiffEditor', () => {
-  const Fake = (p: { path: string; reveal: Reveal | null }) => (
-    <div data-testid="editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''} />
+  const Fake = (p: {
+    path: string;
+    reveal: Reveal | null;
+    onSelectLines: (range: { line: number; endLine: number }) => void;
+  }) => (
+    <div data-testid="editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''}>
+      <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
+    </div>
   );
   return { DiffEditor: Fake, CodeEditor: Fake };
 });
@@ -842,9 +849,10 @@ describe('the session screen (#78)', () => {
       edges: [],
     },
   };
-  const diff = () => Response.json({ base: 'a', head: 'b', binary: false });
-  function withDrafts() {
-    const drafts = suggestions.map((d) => ({ ...d }));
+  const tenLines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
+  const diff = () => Response.json({ base: 'a', head: tenLines, binary: false });
+  function withDrafts(more: Record<string, () => Response> = {}, list = suggestions) {
+    const drafts = list.map((d) => ({ ...d }));
     return stubApi({
       sessions: [session],
       more: {
@@ -859,6 +867,7 @@ describe('the session screen (#78)', () => {
           if (d) d.state = 'accepted';
           return Response.json(d);
         },
+        ...more,
       },
     });
   }
@@ -908,24 +917,142 @@ describe('the session screen (#78)', () => {
     expect(card('Second')?.getAttribute('aria-current')).toBe('true');
   });
 
-  it('clicking a draft selects it without opening code; its location chip opens the full-screen code view', async () => {
+  const clickDraft = (title: string) =>
+    userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
+  // The code under a draft: its card holds the editor.
+  const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
+
+  it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
     withDrafts();
     await open();
-    await userEvent.click(
-      within(card('First') ?? document.body).getByRole('heading', { name: 'First' }),
-    );
+    await clickDraft('First');
+    const code = await waitFor(() => {
+      const e = codeUnder('First');
+      if (!e) throw new Error('no code under First');
+      return e;
+    });
+    expect(code.dataset['path']).toBe('src/app.ts');
+    expect(code.dataset['reveal']).toBe('3');
+    expect(card('First')?.getAttribute('aria-current')).toBe('true');
+
+    await clickDraft('Second');
+    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+    expect(codeUnder('Second')?.dataset['reveal']).toBe('8');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+
+    await clickDraft('Second');
     expect(screen.queryByTestId('editor')).toBeNull();
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('the code under a draft is taken to the middle of the changes around its lines', async () => {
+    const hunk = { oldStart: 10, oldLines: 2, newStart: 10, newLines: 8 };
+    const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
+    withDrafts(
+      {
+        'GET /api/sessions/1/files': () =>
+          Response.json([aChangedFile({ path: 'src/app.ts', hunks: [hunk] })]),
+        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
+          Response.json({ base: 'a', head: long, binary: false }),
+      },
+      [aDraft({ id: 1, line: 12, endLine: 12, body: '**In the hunk**\n\nOne.' })],
+    );
+    await open();
+    await clickDraft('In the hunk');
+    // Lines 10–17 changed: the middle is 14 (13.5, rounded).
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('14');
+  });
+
+  it('lines selected in the code under a draft can be commented on', async () => {
+    const fetchMock = withDrafts({
+      'POST /api/sessions/1/drafts': () => Response.json(aDraft({ id: 9, origin: 'user' })),
+    });
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) => url === '/api/sessions/1/drafts' && init?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('its location chip opens the full-screen code view; Back to drafts shows the code under it again', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await screen.findByTestId('editor');
 
     await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:3' }));
-    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('3');
-    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
-      'true',
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      ),
     );
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('3');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
     expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=3');
 
     await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
-    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await screen.findByRole('list', { name: 'Draft queue' });
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+  });
+
+  it('Open full file opens the full-screen code view at the draft, with the draft margin and its URL', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('Second');
+    await screen.findByTestId('editor');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full file' }));
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=8'),
+    );
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('8');
+    expect(screen.getByRole('complementary', { name: 'Drafts beside the code' })).toBeTruthy();
+  });
+
+  it('a draft whose lines are no longer in its file says so, and one whose file is gone says so', async () => {
+    withDrafts(
+      {
+        [`GET /api/sessions/1/file?path=${encodeURIComponent('src/gone.ts')}`]: () =>
+          Response.json({ error: 'No such file at the PR head' }, { status: 404 }),
+      },
+      [
+        aDraft({ id: 1, line: 30, endLine: 31, body: '**Past the end**\n\nOne.' }),
+        aDraft({ id: 2, file: 'src/gone.ts', line: 2, endLine: 2, body: '**Gone**\n\nTwo.' }),
+        aDraft({ id: 3, line: 2, endLine: 2, stale: true, body: '**Moved**\n\nThree.' }),
+      ],
+    );
+    await open();
+    await clickDraft('Past the end');
+    expect(
+      await within(card('Past the end') ?? document.body).findByText(
+        'src/app.ts:30–31 is no longer in the file.',
+      ),
+    ).toBeTruthy();
     expect(screen.queryByTestId('editor')).toBeNull();
+
+    await clickDraft('Gone');
+    expect(
+      await within(card('Gone') ?? document.body).findByText('src/gone.ts no longer exists.'),
+    ).toBeTruthy();
+
+    await clickDraft('Moved');
+    expect(
+      await within(card('Moved') ?? document.body).findByText(
+        'src/app.ts:2 is no longer in the file.',
+      ),
+    ).toBeTruthy();
   });
 
   it('a changed file in the rail opens the full-screen code view at that file', async () => {
@@ -960,6 +1087,23 @@ describe('the session screen (#78)', () => {
         ),
       ).toBe(true),
     );
-    expect(screen.queryByTestId('editor')).toBeNull();
+  });
+
+  it('j / k and a / d move the expanded draft along', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+
+    await userEvent.keyboard('j');
+    await waitFor(() => expect(codeUnder('Second')?.dataset['path']).toBe('src/b.ts'));
+    expect(codeUnder('First')).toBeNull();
+    await userEvent.keyboard('k');
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+
+    await userEvent.keyboard('a');
+    await waitFor(() => expect(codeUnder('Second')).toBeTruthy());
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
   });
 });

@@ -215,6 +215,7 @@ function SessionMain({
       <DraftsPanel
         hidden={view !== 'comments' || (full && !!code)}
         session={session}
+        files={files ?? NO_FILES}
         drafts={drafts}
         focus={focus}
         threads={threadList}
@@ -286,6 +287,7 @@ function useReloadOnNewHead(headSha: string, reloadDrafts: () => void, open: Rev
 }
 
 const NO_THREADS: ReviewThread[] = [];
+const NO_FILES: ChangedFile[] = [];
 const IGNORE_CODE_AT = () => {
   // No URL to write.
 };

@@ -1,4 +1,4 @@
-import { type CSSProperties, type JSX, type Ref, useState } from 'react';
+import { type CSSProperties, type JSX, type ReactNode, type Ref, useState } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, isDecided, where } from '../sessionState/draftQueue';
@@ -10,6 +10,7 @@ import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from '.
 // queue and the full-screen code view's margin. Clicking the card (not one of its controls)
 // selects it; `collapsed` leaves out the body and actions (the margin's non-current cards).
 // `inCodeView`: already in the code view, so the card doesn't offer to open it again.
+// `below`: what an expanded draft shows under it (#80); clicks in it don't select the card.
 export function DraftCard({
   draft: d,
   drafts,
@@ -19,6 +20,7 @@ export function DraftCard({
   onSelect,
   cardRef,
   style,
+  below,
 }: {
   draft: Draft;
   drafts: DraftsApi;
@@ -28,6 +30,7 @@ export function DraftCard({
   onSelect: (d: Draft) => void;
   cardRef?: Ref<HTMLLIElement> | undefined;
   style?: CSSProperties | undefined;
+  below?: ReactNode;
 }): JSX.Element {
   const title = splitTitle(d.body).title;
   const words = useSessionWords();
@@ -49,10 +52,11 @@ export function DraftCard({
       aria-current={current || undefined}
       className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
-        // The file:line chip selects too; other buttons, links and edit boxes do their own thing.
+        // Buttons (the file:line chip selects by itself), links, edit boxes and the code under an
+        // expanded draft do their own thing.
         if (
           e.target instanceof Element &&
-          e.target.closest('a, textarea, input, button:not(.location)')
+          e.target.closest('a, textarea, input, button, .draft-expanded')
         ) {
           return;
         }
@@ -82,6 +86,7 @@ export function DraftCard({
           )}
         </>
       )}
+      {below}
     </li>
   );
 }

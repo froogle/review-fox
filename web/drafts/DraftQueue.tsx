@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useRef } from 'react';
+import { type JSX, type ReactNode, useEffect, useRef } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, postableCount, queueOrder, where } from '../sessionState/draftQueue';
@@ -12,6 +12,9 @@ import { FollowUpCard } from './FollowUpCard';
 import { ReviewCardHead, splitTitle } from './ReviewCard';
 import { firstLine } from './ReviewThreadView';
 
+// What shows under the expanded draft: its code or its diagram, which the session puts together.
+export type ExpandedBody = (draft: Draft) => ReactNode;
+
 // The first card of the draft under root, matched by its data-draft-id.
 export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefined {
   return [...root.querySelectorAll<HTMLElement>('[data-draft-id]')].find(
@@ -24,16 +27,20 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
 // highlighted and scrolled into view whenever it changes. `followUps`: the follow-ups its own
 // section shows (default all; the Drafts tab leaves out those listed on the Follow-ups tab, #80).
 // `count`: whether it shows the publish count (the tabs show it above themselves instead, #80).
+// Clicking a draft expands it, or closes it when it is expanded (#80); `expandedBody` is what
+// shows under it.
 export function DraftQueue({
   drafts,
   followUps = drafts.followUps,
   count = true,
+  expandedBody,
 }: {
   drafts: DraftsApi;
   followUps?: Draft[];
   count?: boolean;
+  expandedBody?: ExpandedBody | undefined;
 }): JSX.Element {
-  const { current, select } = useReviewFocus();
+  const { current, expanded, expand } = useReviewFocus();
   const { undecided, yours, decided, posted } = queueOrder(drafts.drafts);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -49,7 +56,14 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) => select({ draftId: x.id })}
+      onSelect={(x) =>
+        expand(
+          expanded?.draftId === x.id && expanded.show === 'code'
+            ? null
+            : { draftId: x.id, show: 'code' },
+        )
+      }
+      below={expanded?.draftId === d.id && expandedBody?.(d)}
     />
   );
   return (

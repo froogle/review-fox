@@ -10,6 +10,7 @@ export interface Expected {
   rail?: number; // the rail's drawn width, when the case is about it
   scrolls?: boolean; // the window is under the minimum: the area under the header scrolls
   drawer?: boolean; // an agent's details are open
+  expanded?: boolean; // a draft in the list is expanded, with its code under it (#80)
 }
 
 const SLACK = 1; // px: borders and rounding
@@ -39,6 +40,7 @@ const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 const CODE = 'section[aria-label^="Code of "]';
 const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
+const EXPANDED = 'section[aria-label="Code under the draft"]';
 
 // Until the drafts and the agents are drawn.
 export async function waitForSession(): Promise<void> {
@@ -52,10 +54,11 @@ export async function waitForSession(): Promise<void> {
   throw new Error('the session view did not load');
 }
 
-// Clicks the control with this name (its label, text or tooltip), then waits for the map or the
-// code to load and for the slide in or out and the map's own reframing to finish.
+// Clicks the control with this name (its label, text or tooltip; a draft card by its title), then
+// waits for the map or the code to load and for the slide in or out and the map's own reframing to
+// finish.
 export async function press(name: string): Promise<void> {
-  const controls = findAll('button, [aria-label]');
+  const controls = findAll('button, [aria-label], .review-card-title');
   const control =
     controls.find((el) => el.getAttribute('aria-label') === name) ??
     controls.find((el) => el.textContent.trim() === name || el.title === name);
@@ -63,6 +66,8 @@ export async function press(name: string): Promise<void> {
   control.click();
   await wait(1000);
   for (let i = 0; i < 100 && find(CODE) && !find(`${CODE} .view-line`); i++) await wait(100);
+  for (let i = 0; i < 100 && find(EXPANDED) && !find(`${EXPANDED} .view-line`); i++)
+    await wait(100);
   for (let i = 0; i < 100 && shown(find(MAP)) && !find(MAP_NODES); i++) await wait(100);
   if (shown(find(MAP))) await wait(500); // the map frames itself
 }
@@ -82,6 +87,8 @@ export function layoutProblems(expected: Expected): string[] {
     ...mainProblems(expected),
     ...codeBarProblems(expected),
     ...cardProblems(expected),
+    ...expandedProblems(expected),
+    ...editorProblems(),
     ...marginProblems(expected),
     ...mapBarProblems(),
   ];
@@ -305,10 +312,11 @@ const handlesWide = (box: Element): boolean => {
   return ['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis';
 };
 
-// Whether `node` is in such a box inside the card.
+// Whether `node` is in such a box inside the card, or in an editor (an expanded draft's code,
+// #80), which scrolls its own text.
 const mayBeWider = (node: Node, card: HTMLElement): boolean => {
   for (let p = node.parentElement; p && p !== card; p = p.parentElement)
-    if (handlesWide(p)) return true;
+    if (handlesWide(p) || p.classList.contains('monaco-editor')) return true;
   return false;
 };
 
@@ -365,6 +373,39 @@ function cardProblems({ scrolls = false }: Expected): string[] {
   need('h2', panel).scrollIntoView({ block: 'end', inline: 'nearest' }); // back to the top
   if (scroller) scroller.scrollLeft = 0;
   return problems;
+}
+
+const MIN_ROWS_SHOWN = 8; // DraftCode's least: fewer would not show the changes around a draft
+
+// The expanded draft's code (#80): drawn under its card, inside it, its bar not covered and at
+// least MIN_ROWS_SHOWN lines tall.
+function expandedProblems({ expanded = false }: Expected): string[] {
+  const code = find(EXPANDED);
+  if (!expanded) return shown(code) ? ['a draft is expanded'] : [];
+  if (!shown(code)) return ['no draft shows its code'];
+  const card = code.closest<HTMLElement>('[data-draft-id]');
+  if (!card) return ['the expanded code is not in a draft card'];
+  code.scrollIntoView({ block: 'nearest' });
+  const lines = findAll('.view-line', code);
+  const lineHeight = lines[0]?.getBoundingClientRect().height ?? 0;
+  const editor = find('.code-editor', code)?.getBoundingClientRect().height ?? 0;
+  return [
+    ...problem('the expanded code', sticksOut(code, card.getBoundingClientRect())),
+    ...(lines.length === 0 ? ['the expanded code has no lines drawn'] : []),
+    ...(lineHeight > 0 && editor < MIN_ROWS_SHOWN * lineHeight - SLACK
+      ? [`the expanded code is ${px(editor)} tall (want ${MIN_ROWS_SHOWN} lines)`]
+      : []),
+    ...findAll('button', find('.draft-code-bar', code) ?? code).flatMap((b) =>
+      problem(`expanded code "${nameOf(b)}"`, coveredBy(b)),
+    ),
+  ];
+}
+
+// Only one editor is mounted at a time: editor models are named by file.
+function editorProblems(): string[] {
+  const diffs = findAll('.monaco-diff-editor').length;
+  const plain = findAll('.monaco-editor').filter((e) => !e.closest('.monaco-diff-editor')).length;
+  return diffs + plain > 1 ? [`${diffs + plain} editors are mounted`] : [];
 }
 
 // The full-screen code view's cards beside the code.
