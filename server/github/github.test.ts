@@ -103,6 +103,7 @@ describe('ghGitHub', () => {
   it('views a PR with every field the review uses', async () => {
     const { exec, calls } = stubExec(() => ({
       ...ghPr,
+      state: 'MERGED',
       baseRefName: 'main',
       headRefOid: 'f'.repeat(40),
       body: null,
@@ -119,6 +120,7 @@ describe('ghGitHub', () => {
       deletions: 3,
       changedFiles: 2,
       isDraft: false,
+      open: false,
       baseRefName: 'main',
       headSha: 'f'.repeat(40),
       body: '',
@@ -131,7 +133,7 @@ describe('ghGitHub', () => {
       '--repo',
       'acme/widgets',
       '--json',
-      'number,title,author,additions,deletions,changedFiles,isDraft,baseRefName,headRefOid,body,closingIssuesReferences',
+      'number,title,author,additions,deletions,changedFiles,isDraft,state,baseRefName,headRefOid,body,closingIssuesReferences',
     ]);
   });
 

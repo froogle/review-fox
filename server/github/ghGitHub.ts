@@ -54,6 +54,7 @@ const toPullRequest = (value: unknown): PullRequest => {
   const closing = p['closingIssuesReferences'] ?? [];
   return {
     ...toSummary(p),
+    open: ghString(p, 'state') === 'OPEN',
     baseRefName: ghString(p, 'baseRefName'),
     headSha: ghString(p, 'headRefOid'),
     body: stringOrEmpty(p['body']),
@@ -185,7 +186,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
         '--repo',
         await slug(repo),
         '--json',
-        `${PR_FIELDS},baseRefName,headRefOid,body,closingIssuesReferences`,
+        `${PR_FIELDS},state,baseRefName,headRefOid,body,closingIssuesReferences`,
       ]);
       return toPullRequest(output);
     },

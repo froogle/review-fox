@@ -46,6 +46,7 @@ export const fakePr = (over: Partial<PullRequest> = {}): PullRequest => ({
   deletions: 0,
   changedFiles: 0,
   isDraft: false,
+  open: true,
   baseRefName: 'main',
   headSha: '',
   body: '',
@@ -133,25 +134,24 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
       record('slug', [repo.path]);
       return `${owner}/${name}`;
     },
-    // Searches as GitHub does, roughly: a number, words in the title, or an author's login.
+    // Searches open PRs as GitHub does, roughly: words in the title, or an author's login. Like
+    // GitHub's text search, it doesn't find a PR by its number.
     async openPrs(repo: RepoRow, search: PrSearch) {
       record('openPrs', [repo.path, search]);
-      const q = search.q?.toLowerCase().replace(/^#/, '');
+      const q = search.q?.toLowerCase();
       return page(
         [...gh.prs.values()].filter(
           (p) =>
+            p.open &&
             (search.requested !== true || gh.requested.has(p.number)) &&
-            (q === undefined ||
-              String(p.number) === q ||
-              p.title.toLowerCase().includes(q) ||
-              p.author.toLowerCase() === q),
+            (q === undefined || p.title.toLowerCase().includes(q) || p.author.toLowerCase() === q),
         ),
       );
     },
     async myPrs(repo: RepoRow) {
       record('myPrs', [repo.path]);
       const mine = [...gh.prs.values()].filter(
-        (p) => p.author.toLowerCase() === gh.viewerLogin.toLowerCase(),
+        (p) => p.open && p.author.toLowerCase() === gh.viewerLogin.toLowerCase(),
       );
       const { prs, total } = page(mine);
       return {

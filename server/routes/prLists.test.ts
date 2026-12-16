@@ -131,13 +131,18 @@ describe('GET /api/prs', () => {
       prs: [
         fakePr({ number: 7, title: 'Add feature', author: 'octocat' }),
         fakePr({ number: 8, title: 'Fix bug', author: 'hubot' }),
+        fakePr({ number: 9, title: 'Old idea', author: 'hubot', open: false }),
       ],
     });
 
+  // GitHub's text search doesn't reliably match a PR's number (the fake's doesn't at all), so a
+  // number is looked up directly.
   it.each([
     ['author', 'hubot', [8]],
     ['title', 'feature', [7]],
-    ['number', '#8', [8]],
+    ['number', '8', [8]],
+    ['#number', '#8', [8]],
+    ['closed PR number', '9', []],
     ['nothing', '99', []],
   ])('finds open PRs by %s', async (_, q, found) => {
     const res = await search(github(), q);

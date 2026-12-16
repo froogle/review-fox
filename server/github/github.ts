@@ -26,6 +26,7 @@ export interface PrSummary {
 // One PR as the review needs it: the summary plus its base branch, head commit, description
 // and the issues it closes.
 export interface PullRequest extends PrSummary {
+  open: boolean; // not closed or merged
   baseRefName: string;
   headSha: string;
   body: string;
@@ -117,8 +118,8 @@ export interface PrSearch {
 }
 
 // A capped list of PRs: at most PR_LIMIT of them, and how many there are in all.
-export interface PrPage {
-  prs: PrSummary[];
+export interface PrPage<T extends PrSummary = PrSummary> {
+  prs: T[];
   total: number;
 }
 export const PR_LIMIT = 100;
@@ -152,7 +153,7 @@ export interface GitHub {
   openPrs(repo: RepoRow, search: PrSearch): Promise<PrPage>;
   // The viewer's open PRs with their review threads, in one call, most recently updated first,
   // capped at PR_LIMIT.
-  myPrs(repo: RepoRow): Promise<{ prs: MyPr[]; total: number }>;
+  myPrs(repo: RepoRow): Promise<PrPage<MyPr>>;
   pr(repo: RepoRow, number: number): Promise<PullRequest>;
   issue(repo: RepoRow, url: string): Promise<Issue>;
   // Every review thread on the PR, with all of its comments.

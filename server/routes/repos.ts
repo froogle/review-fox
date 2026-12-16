@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { repoPrs } from '../github/repoPrs';
+import { repoPrs, searchPrs } from '../github/repoPrs';
 import { listRepos, openRepo } from '../settings/repos';
 import {
   getSettings,
@@ -91,7 +91,7 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const q = req.query.q.trim();
       if (q === '')
         return reply.code(400).send({ error: 'Type an author, title or PR number to search' });
-      return github.openPrs(repo, { q });
+      return searchPrs(github, repo, q);
     },
   );
 }
