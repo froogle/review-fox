@@ -334,16 +334,26 @@ describe('threads to answer on your own PR (#74)', () => {
     ).toEqual(['PRRT_bot', 'PRRT_ghost', 'PRRT_outdated']);
   });
 
-  it("returns none to answer and the error when the PR's author can't be read", async () => {
+  it('leaves out a thread you started when your comment is its newest', async () => {
+    expect(
+      await toAnswer([
+        fakeThread('PRRT_note', [comment('10', 'me', 'Note to self')]),
+        fakeThread('PRRT_asked', [comment('20', 'me', 'Ok?'), comment('21', 'bob', 'Yes', 1)]),
+      ]),
+    ).toEqual(['PRRT_asked']);
+  });
+
+  it("falls back to the rule for others' PRs, with the error, when the PR's author can't be read", async () => {
     const { app, github, id } = await openSession([
       fakeThread('PRRT_a', [comment('10', 'me', 'x')]),
+      fakeThread('PRRT_theirs', [comment('20', 'bob', 'y')]),
     ]);
     github.fail.pr = new Error('gh pr view failed');
 
     const list = await fetchList(app, id);
 
-    expect(list.threads.map((t) => t.nodeId)).toEqual(['PRRT_a']);
-    expect(list.toAnswer).toEqual([]);
+    expect(list.threads.map((t) => t.nodeId)).toEqual(['PRRT_a', 'PRRT_theirs']);
+    expect(list.toAnswer.map((t) => t.nodeId)).toEqual(['PRRT_a']);
     expect(list.error).toBe('gh pr view failed');
     await app.close();
   });
