@@ -115,9 +115,12 @@ export type PromptView =
 // Stands in for the editable part, to find where the spec builders put it.
 const EDITABLE = '\0editable\0';
 
+// `wholePr`: reviewers review the whole PR even when it was reviewed before ("Review the whole
+// PR", #79); otherwise a later review gives them only what is new.
 export async function reviewPlan(
   deps: { db: Db; exec: Exec; github: GitHub },
   session: Session,
+  { wholePr = false }: { wholePr?: boolean } = {},
 ): Promise<ReviewPlan> {
   // Read from the main repo, which holds the fetched commits and outlives the worktree.
   const extras = await discoverExtraReviewers(
@@ -160,7 +163,7 @@ export async function reviewPlan(
   let context: Promise<ReviewContext> | undefined;
   const gathered = () => {
     if (!config.ok) throw new ConfigError(config.error);
-    context ??= gatherContext(deps, session, config.config);
+    context ??= gatherContext(deps, session, config.config, wholePr);
     return context;
   };
   // A head file's contents, or null when it isn't there (read in the main repo, as diffs are).
@@ -179,10 +182,12 @@ export async function reviewPlan(
     const entry = config.config.reviewers[agent.key];
     switch (agent.kind) {
       case 'reviewer': {
+        const { later } = ctx; // only reviewers review only what's new (#79)
         return {
           ...common,
+          diff: later ? promptDiff(later.diff, later.range) : common.diff,
           spec: applyAgentConfig(reviewerSpec(started(agent).agent), entry),
-          prompt: buildPrompt(ctx, session, agent.key),
+          prompt: buildPrompt(ctx, session, agent.key, { later }),
           prior: { drafts: ctx.priorDrafts, threads: ctx.threads, restored: ctx.restoredDrafts },
         };
       }
@@ -191,7 +196,9 @@ export async function reviewPlan(
           ...common,
           config: entry,
           spec: applyAgentConfig(cartographerSpec(started(agent).agent), entry),
-          prompt: buildPrompt(ctx, session, agent.key, cartographerTask(reviewSubject(session))),
+          prompt: buildPrompt(ctx, session, agent.key, {
+            task: cartographerTask(reviewSubject(session)),
+          }),
         };
       }
       case 'follow-up': {
