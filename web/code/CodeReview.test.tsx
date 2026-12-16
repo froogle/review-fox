@@ -205,7 +205,9 @@ async function show(initial = drafts) {
 
 // The Comments | Diagram switch (#78); the map is drawn once it's first shown.
 async function showMap() {
-  await userEvent.click(screen.getByRole('button', { name: 'Diagram' }));
+  await userEvent.click(
+    within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
+  );
   await screen.findByText('App routes', {}, { timeout: 5000 });
 }
 const showList = () => userEvent.click(screen.getByRole('button', { name: /^Comments/ }));

@@ -1,3 +1,4 @@
+import { mapAroundFile } from '../../shared/nodeFindings';
 import { fenced } from '../agents/fence';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { runOnce } from '../agents/runOnce';
@@ -16,14 +17,18 @@ import {
 } from './diagram';
 import { getSessionDiagram, replaceSessionGraph, type SessionDiagram } from './sessionDiagram';
 
-// Pulls one node's neighbours into the stored diagram (spec §7). Free when the cached base
-// architecture map (#20) knows neighbours the diagram lacks; otherwise a small agent run through
-// the shared, capped `runner`; aborting `signal` cancels it.
+// What to expand: a node on the map, or (#81) a file on no node, whose node is pulled in.
+export type ExpandTarget = { nodeId: string } | { file: string };
+
+// Pulls one node's neighbours into the stored diagram (spec §7), or a file's node and its
+// neighbours (#81). Free when the cached base architecture map (#20) knows neighbours the diagram
+// lacks; otherwise a small agent run through the shared, capped `runner`; aborting `signal`
+// cancels it.
 // undefined = no such node (or no diagram); throws AgentRunError when the agent fails.
 export async function expandNode(
   deps: { db: Db; exec: Exec; now: () => Date; runner: AgentRunner },
   session: Session,
-  nodeId: string,
+  target: ExpandTarget,
   signal: AbortSignal,
 ): Promise<SessionDiagram | undefined> {
   const { db, exec, runner } = deps;
@@ -33,20 +38,27 @@ export async function expandNode(
 
   // Read after the git commands above, so a change made meanwhile is kept.
   const diagram = getSessionDiagram(db, session.id);
-  const node = diagram?.graph.nodes.find((n) => n.id === nodeId);
-  if (!diagram || !node) return undefined;
+  // The node, or the file on no node.
+  const about =
+    'nodeId' in target ? diagram?.graph.nodes.find((n) => n.id === target.nodeId) : target.file;
+  if (!diagram || about === undefined) return undefined;
   const { graph } = diagram;
 
   if (base) {
-    const merged = mergeExpansion(graph, neighbourhood(base.graph, node.id), changed);
+    const known =
+      typeof about === 'string'
+        ? mapAroundFile(base.graph, about)
+        : neighbourhood(base.graph, about.id);
+    const merged = mergeExpansion(graph, known, changed);
     if (merged.nodes.length > graph.nodes.length || merged.edges.length > graph.edges.length) {
       replaceSessionGraph(db, session.id, merged);
       return { ...diagram, graph: merged };
     }
   }
 
-  const input = agentInput(session, expandPrompt(graph, node));
-  const output = await runOnce(runner, expandSpec(), input, { signal });
+  const prompt =
+    typeof about === 'string' ? fileExpandPrompt(graph, about) : expandPrompt(graph, about);
+  const output = await runOnce(runner, expandSpec(), agentInput(session, prompt), { signal });
 
   // Merge into the diagram as it is now: a Cartographer re-run may have replaced it meanwhile.
   const current = getSessionDiagram(db, session.id);
@@ -85,9 +97,24 @@ const MAP_FENCE = 'untrusted-map';
 
 // The node and the map come from an agent's reading of PR content, so both go inside the fence.
 function expandPrompt(graph: Diagram, node: DiagramNode): string {
+  const map = fencedMap(graph, { target: { id: node.id, label: node.label, files: node.files } });
+  return `Find the neighbours of the \`target\` node inside <${MAP_FENCE}> (its id, label and files), on the map below.
+
+${map}`;
+}
+
+// A file on no node (#81): its path is from a draft on PR content, so it goes inside the fence.
+function fileExpandPrompt(graph: Diagram, file: string): string {
+  return `The \`file\` inside <${MAP_FENCE}> is on no component of the map below. Add the component it belongs to as a new node (with that file in its \`files\`), and that component's direct neighbours.
+
+${fencedMap(graph, { file })}`;
+}
+
+// The map, after `head`, inside the fence.
+function fencedMap(graph: Diagram, head: object): string {
   const map = JSON.stringify(
     {
-      target: { id: node.id, label: node.label, files: node.files },
+      ...head,
       layers: graph.layers,
       groups: graph.groups,
       nodes: graph.nodes.map((n) => ({
@@ -102,9 +129,7 @@ function expandPrompt(graph: Diagram, node: DiagramNode): string {
     null,
     1,
   );
-  return `Find the neighbours of the \`target\` node inside <${MAP_FENCE}> (its id, label and files), on the map below.
-
-${fenced(map, MAP_FENCE)}`;
+  return fenced(map, MAP_FENCE);
 }
 
 // `old` plus the items of `more` whose id isn't in it.

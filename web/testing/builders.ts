@@ -177,6 +177,8 @@ export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   reveal: null,
   full: false,
   split: true,
+  expanded: null,
+  expand: () => {},
   canJump: () => false,
   select: () => {},
   jumpTo: () => {},

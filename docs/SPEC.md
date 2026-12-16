@@ -220,7 +220,7 @@ Any agent can be re-run with free-text extra instructions appended to its prompt
 
 A dedicated **Cartographer agent** runs in parallel with the reviewers and appears in the sidebar.
 
-**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours.
+**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
 
 **Output (structured JSON, not Mermaid)**
 

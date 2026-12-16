@@ -82,3 +82,38 @@ export function nodeFindings<F extends MatchedFinding>(
   }
   return result;
 }
+
+// The parts of a map (web/api.ts's Diagram, server/diagram/diagram.ts's) the cut reads.
+export interface CutMap<N extends MatchedNode & { group?: string }, G extends { id: string }> {
+  groups: (G & { parent?: string })[];
+  nodes: N[];
+  edges: { from: string; to: string }[];
+}
+
+// The part of a map around one file (#81): the nodes whose `files` list it (matched as finding
+// badges are), their direct neighbours, the edges touching those nodes, and the groups the kept
+// nodes sit in with each group's parents. Layers and the rest are kept as they are. No nodes when
+// the file is on none.
+export function mapAroundFile<
+  N extends MatchedNode & { group?: string },
+  G extends { id: string },
+  M extends CutMap<N, G>,
+>(map: M, file: string): M {
+  const target = norm(file);
+  const core = new Set(
+    map.nodes.filter((n) => n.files.some((f) => norm(f) === target)).map((n) => n.id),
+  );
+  const edges = map.edges.filter((e) => core.has(e.from) || core.has(e.to));
+  const kept = new Set([...core, ...edges.flatMap((e) => [e.from, e.to])]);
+  const nodes = map.nodes.filter((n) => kept.has(n.id));
+  const byId = new Map(map.groups.map((g) => [g.id, g]));
+  const groups = new Set<string>();
+  for (const n of nodes) {
+    // Up from the node's group through its parents (a parent seen already ends the walk).
+    for (let g = n.group === undefined ? undefined : byId.get(n.group); g && !groups.has(g.id);) {
+      groups.add(g.id);
+      g = g.parent === undefined ? undefined : byId.get(g.parent);
+    }
+  }
+  return { ...map, nodes, edges, groups: map.groups.filter((g) => groups.has(g.id)) };
+}
