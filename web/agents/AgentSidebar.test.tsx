@@ -162,7 +162,8 @@ describe('agent sidebar', () => {
 
   it('warns on a finished card when its duplicate check failed, without Retry (#22)', () => {
     renderSidebar();
-    const note = 'Duplicate check failed, so every finding was kept as a suggestion: Timed out';
+    const note =
+      'Duplicate check failed, so no finding was held back as a reworded or moved repeat: Timed out';
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean', error: note }]);
 
     expect(card().classList).toContain('status-pass');
