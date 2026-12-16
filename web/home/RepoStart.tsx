@@ -37,7 +37,7 @@ export function RepoStart({
         </button>
       </div>
       {local && (
-        <section id={id} className="mode-panel">
+        <section id={id} className="repo-panel">
           <h2>Review your local changes</h2>
           <LocalPicker repo={repo} onSession={onSession} />
         </section>

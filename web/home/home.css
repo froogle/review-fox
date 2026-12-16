@@ -153,14 +153,14 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
   justify-content: space-between;
   gap: var(--sp-2) var(--sp-4);
 }
-.mode-panel {
+.repo-panel {
   margin-top: var(--sp-3);
   padding: var(--sp-3) var(--sp-4) var(--sp-4);
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
 }
-.mode-panel > p:last-child {
+.repo-panel > p:last-child {
   margin-bottom: 0;
 }
 

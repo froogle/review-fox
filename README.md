@@ -92,7 +92,7 @@ At startup it prints the localhost URL and, when bound to every interface, each 
 
 **Updates**: when a newer release is out, a banner at the top of every page says so, with its release notes and **Skip this version**. See [Updating](#updating).
 
-Keyboard: `[` and `]` show or hide the left and right panels; Esc leaves the code view; with focus in the drafts panel, `a` / `d` accept / discard the current suggestion and `j` / `k` move between drafts.
+Keyboard: `[` shows or hides the left rail (agents and changed files); Esc leaves the code view; with focus in the drafts list, `a` / `d` accept / discard the current suggestion and `j` / `k` move between drafts.
 
 ## Configuration
 

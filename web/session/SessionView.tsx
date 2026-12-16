@@ -27,7 +27,7 @@ import { SessionEventsProvider } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import type { CodeAt } from '../ui/route';
 import { useCodeViewUrl } from './codeViewUrl';
-import { DraftsPanel } from './DraftsPanel';
+import { DraftsList } from './DraftsList';
 import { ExpandedDraft } from './ExpandedDraft';
 import { NewCommitsBanner } from './NewCommitsBanner';
 import { RebaseStatus } from './RebaseStatus';
@@ -230,7 +230,7 @@ function SessionMain({
       className={`session-main view-${view}${code ? ' split' : ''}${full && code ? ' full' : ''}`}
     >
       <ExpandedBodyProvider value={expandedBody}>
-        <DraftsPanel
+        <DraftsList
           hidden={view !== 'comments' || (full && !!code)}
           session={session}
           drafts={drafts}
