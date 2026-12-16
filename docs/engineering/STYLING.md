@@ -60,9 +60,9 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
-- A `.btn-subtle` "All repos" button back to home at the top, then `.mode-tabs` (a `tablist`) of `.mode-tab`s over one `.mode-panel` (the `tabpanel`; the selected tab joins it, with an accent top edge)
-- `.mode-panel-head` is the PR panel's header row (heading left, pasted-PR form right)
-- The PR filters are a `.pr-filters` strip (raised, bordered, a visible `.pr-filters-label` "Filter") of `button.chip` toggles (`aria-pressed`), `.chip-pair`s (two joined chips, at most one pressed), the search box and a `.btn-subtle` Clear all at the end.
+- A `.btn-subtle` "All repos" button back to home at the top, then `.repo-head` (name and path left, the "Review my changes" button right; it shows the local review's form in a `.mode-panel`)
+- The search is a `.pr-search` strip (raised, bordered): the search box, Search and a `.btn-subtle` Clear search at the end while results show.
+- Each PR list (and the search results) is a `.mode-panel` with its heading, a `.pr-count` "Showing 100 of N" when capped, and the PR cards; a PR with an open session has a `.badge.status-pass.pr-session`.
 - `.segmented` stays the Write / Preview switch
 
 ## Loading, empty and error states

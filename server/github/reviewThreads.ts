@@ -1,6 +1,6 @@
 import { errorMessage } from '../../shared/errors';
 import type { Db } from '../infra/db';
-import type { GitHub, RepoRow } from './github';
+import type { GitHub, RepoRow, ThreadTip } from './github';
 
 // Existing GitHub review threads on the PR (spec §8, §6.3): fetched over GraphQL, stored per
 // session, shown read-only in the diff view and handed to agents as context. Ids are GitHub's
@@ -142,15 +142,9 @@ export const isViewer =
 
 // Feedback waiting (#74): an unresolved thread whose newest comment isn't the viewer's. Anyone
 // else's comment counts, a bot's or a deleted user's included; outdated threads count. The
-// threads to answer on the viewer's own PR use it; the home screen's feedback-waiting list is to
-// use it too (export it then).
-function feedbackWaiting(
-  thread: { resolved: boolean; comments: { author: string | null }[] },
-  viewer: string,
-): boolean {
-  const newest = thread.comments.at(-1)?.author;
-  return !thread.resolved && newest !== undefined && (newest === null || !isViewer(viewer)(newest));
-}
+// threads to answer on the viewer's own PR and the repo page's feedback-waiting list (#76) use it.
+export const feedbackWaiting = (thread: ThreadTip, viewer: string): boolean =>
+  !thread.resolved && (thread.newestAuthor === null || !isViewer(viewer)(thread.newestAuthor));
 
 // The threads to answer (#80): unresolved, with a node id to reply to, and either started by the
 // viewer (whoever spoke last) or started by someone else where the viewer commented and someone
@@ -163,7 +157,8 @@ function threadsToAnswer(threads: ReviewThread[], viewer: string, ownPr: boolean
     const authors = thread.comments.map((c) => c.author);
     const [root] = authors;
     if (root === undefined || thread.resolved || thread.nodeId === null) return false;
-    if (mine(root) || (ownPr && feedbackWaiting(thread, viewer))) return true;
+    const tip = { resolved: thread.resolved, newestAuthor: authors.at(-1) ?? root };
+    if (mine(root) || (ownPr && feedbackWaiting(tip, viewer))) return true;
     const last = authors.findLastIndex(mine);
     return last !== -1 && last < authors.length - 1;
   });
