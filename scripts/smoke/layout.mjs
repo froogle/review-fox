@@ -1,123 +1,125 @@
-// Layout smoke check (#5): production-builds web/smoke/layout.html (the real session view on a
-// made-up PR) and measures it in headless Chromium at the window widths, text sizes and panel
-// widths it must work at (docs/engineering/STYLING.md, Supported width). Fails on any control
-// outside its pane or covered, any cut-off card, overlapping panels, and any logged error.
+// Layout smoke check (#5, #78): production-builds web/smoke/layout.html (the real session view on
+// a made-up PR) and measures it in headless Chromium at the window widths, text sizes and rail
+// widths it must work at (docs/engineering/STYLING.md, Supported width): the drafts list, the map
+// (alone and beside the code) and the full-screen code view. Fails on any control outside its
+// pane or covered, any cut-off card, overlapping panels, and any logged error.
 //   npm run smoke:layout [-- <screenshot dir>]     CHROME=<binary> to pick the browser
 import { openSmokePage, sleep } from './browser.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const NODE = 'Open Summary'; // a map box with three files
-const OPEN_PANELS = ['Show agents and files', 'Show drafts']; // closed on entering the code view
+const MAP = 'Diagram'; // the Comments | Diagram switch
+const DRAFT_CODE = 'Open in code view'; // on the first draft card
+const OPEN_RAIL = 'Show agents and files'; // closed on entering the code view
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
+
+const LIST = { list: true, map: 'hidden' };
+const FULL = { code: true, full: true, map: 'hidden' };
 
 // Each case starts from a fresh page, except one with `resize`: that goes on from the last.
 // `drag` moves the rail's edge by that many px first.
 const CASES = [
-  { name: '1024', width: 1024, clicks: [FILE], expect: { code: true, map: 'hidden' } },
-  { name: '1160', width: 1160, clicks: [FILE], expect: { code: true, map: 'beside' } },
-  { name: '1280', width: 1280, clicks: [FILE], expect: { code: true, map: 'beside' } },
+  // The drafts list in the main area.
+  { name: '1024-list', width: 1024, clicks: [], expect: LIST },
+  { name: '1280-list', width: 1280, clicks: [], expect: LIST },
+  { name: '1024-list-large-text', width: 1024, query: 'scale=1.5', clicks: [], expect: LIST },
+  // The map, alone and beside a box's code.
+  { name: '1024-map', width: 1024, clicks: [MAP], expect: { map: 'alone' } },
   {
-    name: '1024-large-text',
+    name: '1024-map-code',
     width: 1024,
-    query: 'scale=1.5',
-    clicks: [FILE],
-    expect: { code: true, map: 'hidden' },
-  },
-  {
-    name: '1160-large-text',
-    width: 1160,
-    query: 'scale=1.5',
-    clicks: [FILE],
+    clicks: [MAP, NODE],
     expect: { code: true, map: 'beside' },
   },
   {
-    name: '1100-wide-panels-saved',
-    width: 1100,
-    query: 'rail=480&drafts=720',
-    clicks: [FILE],
-    expect: { code: true, map: 'hidden' },
+    name: '1024-map-code-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [MAP, NODE],
+    expect: { code: true, map: 'beside' },
   },
   {
-    name: '1100-wide-panels-saved-agent-details',
+    name: '1024-map-code-rail-hidden',
+    width: 1024,
+    clicks: [MAP, NODE, 'Agents and files'],
+    expect: { code: true, map: 'beside' },
+  },
+  {
+    name: '1024-map-code-closed',
+    width: 1024,
+    clicks: [MAP, NODE, 'Close code view'],
+    expect: { map: 'alone' },
+  },
+  // A rail saved wide: the main area keeps its 480, and the code covers the map there.
+  {
+    name: '960-wide-rail-saved',
+    width: 960,
+    query: 'rail=480',
+    clicks: [MAP, NODE],
+    expect: { code: true, map: 'hidden', rail: 480 },
+  },
+  {
+    name: '960-wide-rail-saved-agent-details',
     resize: true,
-    width: 1100,
+    width: 960,
     clicks: ['Security'],
     expect: { code: true, map: 'hidden', drawer: true },
   },
   {
-    name: '1700-wide-panels-back',
+    name: '1700-wide-rail-back',
     resize: true,
     width: 1700,
     clicks: ['Security'],
-    expect: { code: true, map: 'hidden', rail: 480, drafts: 720 },
+    expect: { code: true, map: 'beside', rail: 480 },
   },
-  // At 1100px the rail has room for 360 of its saved 480: dragged in, it can be dragged back.
+  // At 800px the rail has room for 320 of its saved 480: dragged in, it can be dragged back.
   {
-    name: '1100-rail-before-drag',
-    width: 1100,
-    query: 'rail=480&drafts=720',
+    name: '800-rail-before-drag',
+    width: 800,
+    query: 'rail=480',
     clicks: [],
-    expect: { map: 'alone', rail: 360, drafts: 260 },
+    expect: { ...LIST, rail: 320 },
   },
   {
-    name: '1100-rail-dragged-in',
+    name: '800-rail-dragged-in',
     resize: true,
-    width: 1100,
+    width: 800,
     drag: -60,
     clicks: [],
-    expect: { map: 'alone', rail: 300, drafts: 320 },
+    expect: { ...LIST, rail: 260 },
   },
   {
-    name: '1100-rail-dragged-back',
+    name: '800-rail-dragged-back',
     resize: true,
-    width: 1100,
+    width: 800,
     drag: 60,
     clicks: [],
-    expect: { map: 'alone', rail: 360, drafts: 260 },
+    expect: { ...LIST, rail: 320 },
   },
+  // The full-screen code view with the draft margin: from a draft, a changed file and the map.
+  { name: '1024-full-screen-draft', width: 1024, clicks: [DRAFT_CODE], expect: FULL },
+  { name: '1024-full-screen-file', width: 1024, clicks: [FILE], expect: FULL },
   {
-    name: '1024-rail-hidden',
+    name: '1024-full-screen-from-map',
     width: 1024,
-    clicks: [NODE, 'Agents and files'],
-    expect: { code: true, map: 'beside' },
+    clicks: [MAP, NODE, 'Expand to code view'],
+    expect: FULL,
   },
   {
-    name: '1024-code-closed',
+    name: '1024-full-screen-rail-open',
     width: 1024,
-    clicks: [NODE, 'Close code view'],
-    expect: { map: 'alone' },
+    clicks: [DRAFT_CODE, OPEN_RAIL],
+    expect: FULL,
   },
   {
-    name: '1024-full-screen',
-    width: 1024,
-    clicks: [NODE, 'Expand to code view'],
-    expect: { code: true, full: true, map: 'hidden' },
-  },
-  {
-    name: '1024-full-screen-draft-open',
-    width: 1024,
-    clicks: ['Open in code view'],
-    expect: { code: true, full: true, map: 'hidden' },
-  },
-  {
-    name: '1024-full-screen-panels-open',
-    width: 1024,
-    clicks: [NODE, 'Expand to code view', ...OPEN_PANELS],
-    expect: { code: true, full: true, map: 'hidden' },
-  },
-  {
-    name: '1024-full-screen-panels-open-large-text',
+    name: '1024-full-screen-rail-open-large-text',
     width: 1024,
     query: 'scale=1.5',
-    clicks: [NODE, 'Expand to code view', ...OPEN_PANELS],
-    expect: { code: true, full: true, map: 'hidden' },
+    clicks: [DRAFT_CODE, OPEN_RAIL],
+    expect: FULL,
   },
-  {
-    name: '900',
-    width: 900,
-    clicks: [FILE],
-    expect: { code: true, map: 'hidden', scrolls: true },
-  },
+  // Under the rail's and the main area's minimums: the area under the header scrolls.
+  { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
 ];
 
 const page = await openSmokePage('layout');

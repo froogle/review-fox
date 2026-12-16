@@ -4,13 +4,13 @@ import { AgentSidebar } from '../agents/AgentSidebar';
 import type { ChangedFile, Session } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
-import { fileTarget, type ReviewFocus } from '../sessionState/reviewFocus';
+import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { Credit } from '../ui/Credit';
 import { type Resize, ResizeHandle } from '../ui/resizable';
 import { Skeleton } from '../ui/Skeleton';
 
-// The session's left rail: the agents, the changed files, and the credit at its foot; its
-// resize handle follows it.
+// The session's left rail: the agents, the changed files (each opens in the full-screen code
+// view), and the credit at its foot; its resize handle follows it.
 export function SessionRail({
   railRef,
   resize,
@@ -19,7 +19,7 @@ export function SessionRail({
   rebase,
   files,
   filesError,
-  focus: { code, open },
+  focus: { code, openInCodeView },
 }: {
   railRef: RefObject<HTMLElement | null>;
   resize: Resize;
@@ -38,7 +38,7 @@ export function SessionRail({
           files={files}
           error={filesError}
           selected={code?.nodeId === null ? code.active : null}
-          onSelect={(f) => open(fileTarget(f))}
+          onSelect={(f) => openInCodeView(f.path, 1)}
         />
         <Credit />
       </nav>

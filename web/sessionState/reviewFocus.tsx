@@ -52,12 +52,15 @@ export interface ExplainFrom {
 export type ExplainOrigin = ExplainFrom & { code: CodeTarget };
 
 // The review focus (spec §9): the current draft, and where the code is showing. Chosen from the
-// diagram, the queue or the code, and shown in all three.
+// diagram, the drafts list or the code, and shown in all three.
 export interface ReviewFocus {
   current: number | null; // the current draft's id
   code: CodeTarget | null;
   reveal: Reveal | null; // the line the code was last taken to
   full: boolean; // the full-screen code view (spec §8)
+  // The map is showing, so code can open beside it (#78). With the drafts list showing instead,
+  // code only opens full-screen, and leaving the code view closes it.
+  split: boolean;
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
   select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
@@ -87,7 +90,7 @@ export interface ReviewFocus {
   decide: (id: number, state: Draft['state']) => Promise<void>;
   open: (code: CodeTarget | null) => void;
   // Into the code view with whatever is open; with nothing open, the current draft's file or the
-  // first changed file.
+  // first changed file. Out of it: back to the split, or with no map showing, the code closes.
   toggleFull: () => void;
 }
 
@@ -123,6 +126,7 @@ export async function decideAndMoveOn(
 export function useReviewFocusState(
   { drafts, setState }: Pick<DraftsApi, 'drafts' | 'setState'>,
   files: ChangedFile[] | null,
+  split = true,
 ): ReviewFocus {
   const [code, setCode] = useState<CodeTarget | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
@@ -130,13 +134,14 @@ export function useReviewFocusState(
   const [full, setFull] = useState(false);
   const [origin, setOrigin] = useState<ExplainOrigin | null>(null);
   const [reopen, setReopen] = useState<ExplainFrom | null>(null);
-  // A moved-to draft's card gets focus: in the drafts panel, else the code view's margin.
+  // A moved-to draft's card gets focus: in the drafts list when it shows, else the code view's
+  // margin.
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
   useEffect(() => {
     if (!focusReq) return;
     const sel = `[data-draft-id="${focusReq.id}"]`;
     const card =
-      document.querySelector<HTMLElement>(`.session-drafts ${sel}`) ??
+      document.querySelector<HTMLElement>(`.session-drafts:not([hidden]) ${sel}`) ??
       document.querySelector<HTMLElement>(`.draft-margin ${sel}`);
     card?.focus({ preventScroll: true }); // the queue scrolls it into view (respecting reduced motion)
   }, [focusReq]);
@@ -181,6 +186,7 @@ export function useReviewFocusState(
     const jumpTo = (file: string, line: number, ref?: DraftRef) => {
       select(ref);
       show(file, line);
+      if (!split) setFull(true);
     };
     // Closing the code (✕, Esc, a head reload) forgets the way back.
     const open = (to: CodeTarget | null) => {
@@ -206,6 +212,7 @@ export function useReviewFocusState(
       code,
       reveal,
       full,
+      split,
       canJump,
       select,
       jumpTo,
@@ -241,7 +248,8 @@ export function useReviewFocusState(
       open,
       toggleFull() {
         if (full) {
-          setFull(false);
+          if (split) setFull(false);
+          else close();
           return;
         }
         if (!code) {
@@ -253,7 +261,7 @@ export function useReviewFocusState(
         setFull(true);
       },
     };
-  }, [drafts, setState, files, code, reveal, current, full, origin, reopen]);
+  }, [drafts, setState, files, split, code, reveal, current, full, origin, reopen]);
 }
 
 const Focus = createContext<ReviewFocus | null>(null);

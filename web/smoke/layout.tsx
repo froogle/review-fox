@@ -1,6 +1,6 @@
 // Harness page for scripts/smoke/layout.mjs: the real session view on a made-up PR, with `fetch`
 // and the event stream stubbed, so a headless browser can measure its layout. The query sets the
-// text size (`scale`) and the saved panel widths (`rail`, `drafts`). `window.smokeLayout()` uses
+// text size (`scale`) and the rail's saved width (`rail`). `window.smokeLayout()` uses
 // the page and returns what is wrong with its layout (measureLayout.ts).
 import '../styles/index.css';
 import '../styles/themes.css';
@@ -231,10 +231,8 @@ Object.assign(window, {
 });
 
 localStorage.clear();
-for (const panel of ['rail', 'drafts']) {
-  const width = query.get(panel);
-  if (width !== null) localStorage.setItem(`review-fox.${panel}Width`, width);
-}
+const railWidth = query.get('rail');
+if (railWidth !== null) localStorage.setItem('review-fox.railWidth', railWidth);
 
 const noop = () => {
   // the harness has no other screen to go to

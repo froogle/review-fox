@@ -175,7 +175,11 @@ describe('session view', () => {
     expect(within(editor).getByLabelText('Base').textContent).toBe('');
     expect(within(editor).getByLabelText('Head').textContent).toBe('export const x = 1;\n');
 
-    await userEvent.click(await fileButton(/gone\.txt/));
+    // The rail opened the full-screen code view, which hides the rail: its picker goes on (#78).
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Changed file' }),
+      'gone.txt',
+    );
     editor = await screen.findByTestId('diff-editor');
     await vi.waitFor(() => expect(editor.dataset['path']).toBe('gone.txt'));
     expect(within(editor).getByLabelText('Base').textContent).toBe('bye\n');

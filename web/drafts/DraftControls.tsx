@@ -131,7 +131,7 @@ function ActionButton({
   onClick: () => Promise<void>;
   disabled?: boolean;
   className?: string;
-  action?: string; // data-action: what the drafts panel's a / d shortcuts click
+  action?: string; // data-action: what the drafts list's a / d shortcuts click
   children: ReactNode;
 }) {
   const { pending, error, run } = useAction(onClick);

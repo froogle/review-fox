@@ -1,4 +1,4 @@
-import { type JSX, type RefObject, useState } from 'react';
+import { type JSX, useState } from 'react';
 
 import type { ReviewThreadList, Session } from '../api';
 import { draftCardIn, DraftQueue } from '../drafts/DraftQueue';
@@ -16,18 +16,19 @@ import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
 
-// The session's right panel: the draft queue (split into Drafts and Follow-ups tabs when the PR
-// has threads to answer, #80), with posting (or, for a local session, the export) in its footer.
-// `threads`: the PR's review threads, null for a local session or until they load.
+// The session's drafts list, in the main area (#78): the draft queue (split into Drafts and
+// Follow-ups tabs when the PR has threads to answer, #80), with posting (or, for a local session,
+// the export) in its footer. `threads`: the PR's review threads, null for a local session or
+// until they load. `hidden`: the map or the code view is showing instead; it stays mounted.
 export function DraftsPanel({
-  panelRef,
+  hidden,
   session,
   drafts,
   focus,
   threads,
   onThreads,
 }: {
-  panelRef: RefObject<HTMLElement | null>;
+  hidden: boolean;
   session: Session;
   drafts: DraftsApi;
   focus: ReviewFocus;
@@ -44,7 +45,7 @@ export function DraftsPanel({
   );
   const keysFocus = tabbed && tab === 'follow-ups' ? followUpsFocus : focus;
 
-  // With focus in the drafts panel (not typing): j / k next / previous draft, a / d accept /
+  // With focus in the drafts list (not typing): j / k next / previous draft, a / d accept /
   // discard the current one (through its own buttons, so the spinner and errors show) (#41), on
   // the open tab (#83).
   function onDraftsKey(e: React.KeyboardEvent<HTMLElement>) {
@@ -71,7 +72,7 @@ export function DraftsPanel({
   const [notices, setNotices] = useState<string[]>([]);
 
   return (
-    <aside ref={panelRef} className="session-drafts" aria-label="Drafts" onKeyDown={onDraftsKey}>
+    <section className="session-drafts" aria-label="Drafts" hidden={hidden} onKeyDown={onDraftsKey}>
       <div className="session-drafts-body">
         {notices.map((n, i) => (
           <p key={i} role="status">
@@ -105,6 +106,6 @@ export function DraftsPanel({
           <PostReview sessionId={session.id} onPosted={drafts.reload} />
         )}
       </footer>
-    </aside>
+    </section>
   );
 }

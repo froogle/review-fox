@@ -13,7 +13,7 @@ function Elapsed() {
 }
 
 // Spec §10: Claude consolidation (falling back to the plain drafts if it fails or is
-// skipped), then the preview, posted only on explicit confirm. The drafts panel footer holds the
+// skipped), then the preview, posted only on explicit confirm. The drafts list footer holds the
 // Post review… button and what was posted last; the posting itself happens in a modal (#15).
 // `onPosted`: the review went out, so its drafts are posted now (#20) and the queue should load
 // them again.
@@ -222,7 +222,7 @@ type Phase =
   | { kind: 'posted'; review: PostedReview };
 
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
-// and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
+// and the posted review. Closing the modal (or leaving the drafts list) stops a consolidation.
 function usePostingPhase(sessionId: number, polishMine: boolean) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);

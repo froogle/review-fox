@@ -195,6 +195,6 @@ describe('rebasing the session from the new-commits banner', () => {
     expect(fine.textContent).not.toContain('Lines changed');
     expect(screen.getByText(/1 of 2 drafts will be posted/)).toBeTruthy();
     // The header's Drafts badge counts the same way.
-    expect(screen.getByRole('button', { name: /^Drafts/ }).textContent).toBe('Drafts 1/2');
+    expect(screen.getByRole('button', { name: /^Comments/ }).textContent).toBe('Comments 1/2');
   });
 });
