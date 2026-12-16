@@ -25,6 +25,8 @@ import {
 import { SessionEventsProvider } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import { ResizeHandle } from '../ui/resizable';
+import type { CodeAt } from '../ui/route';
+import { useCodeViewUrl } from './codeViewUrl';
 import { DraftsPanel } from './DraftsPanel';
 import { NewCommitsBanner } from './NewCommitsBanner';
 import { RebaseStatus } from './RebaseStatus';
@@ -41,6 +43,10 @@ type SessionViewProps = {
   onLeave: () => void; // Back: leaves the session open
   onSession: (s: Session) => void; // told about changes made here (rebase), also after leaving
   settings: ReactNode; // the Settings gear, shown at the end of the header
+  // The full-screen code view's file and line in the URL (#73), and where to say it moved; a
+  // session shown without a URL (a test of one part) leaves both out.
+  codeAt?: CodeAt | null;
+  onCodeAt?: (at: CodeAt | null, replace: boolean) => void;
 };
 
 // The session's SSE stream is opened here, above everything that reads it (the drafts included).
@@ -61,6 +67,8 @@ function SessionLayout({
   onLeave,
   onSession,
   settings,
+  codeAt = null,
+  onCodeAt = IGNORE_CODE_AT,
 }: SessionViewProps) {
   const [session, setSession] = useState(initial);
   const rebase = useRebase(session, (s) => {
@@ -74,6 +82,7 @@ function SessionLayout({
   const panels = useSessionPanels(focus.full, focus.full && !!focus.code);
 
   useReloadOnNewHead(session.headSha, drafts.reload, focus.open);
+  useCodeViewUrl(focus, files, codeAt, onCodeAt);
 
   async function close() {
     await postJson<Session>(`/api/sessions/${session.id}/close`);
@@ -258,6 +267,9 @@ function useReloadOnNewHead(headSha: string, reloadDrafts: () => void, open: Rev
 }
 
 const NO_THREADS: ReviewThread[] = [];
+const IGNORE_CODE_AT = () => {
+  // No URL to write.
+};
 
 // The session's changed files and, for a PR, its GitHub review threads (null until loaded, or if
 // they can't be); reloaded when the head moves, and replaced by a thread action's list (#81).
