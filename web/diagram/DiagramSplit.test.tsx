@@ -35,7 +35,9 @@ const renderSession = () => {
       onSession={() => {}}
     />,
   );
-  fireEvent.click(screen.getByRole('button', { name: 'Diagram' }));
+  fireEvent.click(
+    within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
+  );
 };
 
 const changed = (path: string) =>

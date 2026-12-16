@@ -6,6 +6,7 @@ import type { Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
 import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
+import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
@@ -961,5 +962,132 @@ describe('the session screen (#78)', () => {
       ).toBe(true),
     );
     expect(screen.queryByTestId('editor')).toBeNull();
+  });
+});
+
+describe("a draft's diagram (#81)", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+  const badge =
+    'packs/logistics_ui/app/components/logistics_ui/freight_delivery_notes/parcel_status_badge.rb';
+  const suggestions = [
+    aDraft({ id: 1, file: badge, line: 3, endLine: 3, body: '**Badge**\n\nOne.' }),
+    aDraft({ id: 2, file: 'lib/nowhere.rb', line: 8, endLine: 8, body: '**Nowhere**\n\nTwo.' }),
+  ];
+  const stored =
+    (graph = fdnLayered) =>
+    () =>
+      Response.json({
+        runId: 4,
+        createdAt: '2026-11-28T12:01:00.000Z',
+        layout: { positions: {}, layers: {}, groups: {} },
+        graph,
+      });
+  // The box the agent adds for lib/nowhere.rb, joined to the FDN model.
+  const nowhere = {
+    ...fdnLayered,
+    nodes: [
+      ...fdnLayered.nodes,
+      {
+        id: 'nowhere',
+        label: 'Nowhere helper',
+        kind: 'service' as const,
+        layer: fdnLayered.nodes[0]?.layer ?? '',
+        files: ['lib/nowhere.rb'],
+        changed: true,
+      },
+    ],
+    edges: [...fdnLayered.edges, { from: 'nowhere', to: 'fdn-model' }],
+  };
+  function withDrafts() {
+    return stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json([aChangedFile({ path: badge })]),
+        'GET /api/sessions/1/drafts': () => Response.json(suggestions),
+        'GET /api/sessions/1/diagram': stored(),
+        'POST /api/sessions/1/diagram/expand': stored(nowhere),
+      },
+    });
+  }
+  const open = async () => {
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('list', { name: 'Draft queue' });
+  };
+  const card = (title: string) => {
+    const li = within(screen.getByRole('list', { name: 'Draft queue' }))
+      .getByRole('heading', { name: title })
+      .closest('li');
+    if (!li) throw new Error(`no card ${title}`);
+    return li;
+  };
+  const diagramOf = (title: string) =>
+    userEvent.click(within(card(title)).getByRole('button', { name: 'Diagram' }));
+  const cartographer = (status: 'done' | 'working') =>
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status })]);
+  const maps = () => screen.queryAllByRole('region', { name: /^Map around / });
+  const posts = (fetchMock: ReturnType<typeof stubApi>) =>
+    fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
+
+  it("shows the boxes on the draft's file and their neighbours under the draft, with no agent run", async () => {
+    const fetchMock = withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+
+    const map = await within(card('Badge')).findByRole('region', { name: `Map around ${badge}` });
+    expect(await within(map).findByText('ParcelStatusBadge', {}, { timeout: 5000 })).toBeTruthy();
+    for (const neighbour of ['FDN Parcels Table', 'Carrier Parcel & Submissions', 'Locales (i18n)'])
+      expect(within(map).getByText(neighbour)).toBeTruthy();
+    expect(within(map).queryByText('FDN Controller (logistics)')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Draft queue' })).toBeTruthy(); // still the list
+    expect(posts(fetchMock).filter((u) => u.includes('/diagram'))).toEqual([]);
+  });
+
+  it('says when the draft’s file is on no box, and Expand pulls its box in', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Nowhere');
+
+    const map = within(card('Nowhere'));
+    expect(await map.findByText(/lib\/nowhere\.rb is on no box of the map/)).toBeTruthy();
+    await userEvent.click(map.getByRole('button', { name: /Expand/ }));
+    expect(await map.findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
+    expect(map.getByText('FreightDeliveryNote')).toBeTruthy();
+    const expand = fetchMock.mock.calls.find(([u]) => u === '/api/sessions/1/diagram/expand');
+    expect(expand?.[1]?.body).toBe(JSON.stringify({ file: 'lib/nowhere.rb' }));
+  });
+
+  it('says the map is being built while the Cartographer runs with no map yet', async () => {
+    withDrafts();
+    await open();
+    cartographer('working');
+    await diagramOf('Badge');
+    expect(within(card('Badge')).getByRole('status').textContent).toMatch(/map is being built/);
+  });
+
+  it('shows one draft expanded at a time, and Code takes the diagram away', async () => {
+    withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+    expect(await within(card('Badge')).findByRole('region', { name: /^Map around/ })).toBeTruthy();
+
+    await diagramOf('Nowhere');
+    expect(maps()).toHaveLength(1);
+    expect(within(card('Nowhere')).getByRole('region', { name: /^Map around/ })).toBeTruthy();
+    expect(
+      within(card('Badge')).getByRole('button', { name: 'Diagram' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+
+    await userEvent.click(within(card('Nowhere')).getByRole('button', { name: 'Code' }));
+    expect(maps()).toHaveLength(0);
+    await diagramOf('Nowhere');
+    expect(maps()).toHaveLength(1);
   });
 });

@@ -554,3 +554,11 @@ ul.diagram-legend > li + li {
   color: var(--text-strong);
   font-size: var(--fs-sm);
 }
+/* A draft's diagram (#81): under the draft in the list, a fixed height so the list scrolls past. */
+.draft-diagram {
+  flex: none;
+  height: 360px;
+  margin-top: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
