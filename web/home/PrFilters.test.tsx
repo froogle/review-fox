@@ -138,11 +138,13 @@ describe('PR list filters', () => {
     await userEvent.type(search(), 'login');
     await waitFor(() => expect(lastQuery(fetchMock)).toBe('mine=true&q=login'));
     cleanup();
+    window.history.replaceState(null, '', '/'); // start again at the repo list
 
     await openRepo('third');
     expect(lastQuery(fetchMock)).toBe('');
     expect(pressed('Mine')).toBe('false');
     cleanup();
+    window.history.replaceState(null, '', '/'); // start again at the repo list
 
     await openRepo('other');
     expect(lastQuery(fetchMock)).toBe('mine=true&q=login');
