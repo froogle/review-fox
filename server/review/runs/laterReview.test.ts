@@ -90,7 +90,10 @@ async function finished(app: FastifyInstance, id: number, after: number) {
 const lastRunId = async (app: FastifyInstance, id: number) =>
   Math.max(0, ...(await listAgents(app, id)).map((r) => r.id));
 
-async function review(app: FastifyInstance, id: number, url = 'review', payload?: object) {
+// POST /review, or `rerunAll` (POST /rerun-all with it as the body), then waits for the runs.
+async function review(app: FastifyInstance, id: number, { rerunAll }: { rerunAll?: object } = {}) {
+  const url = rerunAll ? 'rerun-all' : 'review';
+  const payload = rerunAll ?? {};
   const after = await lastRunId(app, id);
   const res = await app.inject({ method: 'POST', url: `/api/sessions/${id}/${url}`, payload });
   expect(res.statusCode).toBe(200);
@@ -229,7 +232,7 @@ describe('later reviews', () => {
     await pushToPr({ 'c.ts': 'export const c = 1;\n' });
     await rebase(app, session.id);
 
-    await review(app, session.id, 'rerun-all', { wholePr: true });
+    await review(app, session.id, { rerunAll: { wholePr: true } });
 
     const diff = diffOf(prompts.at(-1) ?? '');
     expect(diff).toContain('+export const a = 1;');
