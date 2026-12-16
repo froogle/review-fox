@@ -1,11 +1,12 @@
 import { createInterface } from 'node:readline';
 
+import { errorMessage } from '../../shared/errors';
 import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
 import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy';
 import { createRunner, type Run } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
-import type { SpawnAgent } from './spawn';
+import type { AgentProcess, SpawnAgent } from './spawn';
 
 // The v1 AgentRunner backend: one `claude -p --output-format stream-json` child per run,
 // in the worktree, with the flags settled in docs/adr/0001-claude-cli-reviewer-flags.md.
@@ -24,10 +25,18 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
   const { cwd } = input;
   // The CLI ranks CLAUDE_CODE_EFFORT_LEVEL above --effort, so it must not reach claude.
   const { CLAUDE_CODE_EFFORT_LEVEL: _, ...env } = opts.env ?? {};
-  const child = opts.spawn('claude', buildArgs(spec, input, opts), {
-    cwd,
-    env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
-  });
+  let child: AgentProcess;
+  try {
+    child = opts.spawn('claude', buildArgs(spec, input, opts), {
+      cwd,
+      env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+    });
+  } catch (e) {
+    // spawn throws, rather than emitting 'error', for some failures: E2BIG, an argument over
+    // Linux's 128 KiB, which a large PR's prompt can reach.
+    run.fail(`Could not start claude: ${spawnFailure(e, input.prompt)}`);
+    return;
+  }
   let exited = false;
   run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
   const fail = run.fail;
@@ -63,6 +72,14 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
     const tail = stderrTail.trim().split('\n').slice(-3).join('\n');
     fail(`claude exited (${how}) without a result${tail === '' ? '' : ': ' + tail}`);
   });
+}
+
+// Why spawn threw, naming the prompt's size when it is too long for the command line.
+function spawnFailure(e: unknown, prompt: string): string {
+  const message = errorMessage(e);
+  if (!(e instanceof Error && 'code' in e && e.code === 'E2BIG')) return message;
+  const kib = Math.ceil(Buffer.byteLength(prompt) / 1024);
+  return `the prompt (${kib} KiB) is too long for the command line (${message})`;
 }
 
 // One stream-json event. Anything but system, assistant, user and result events

@@ -223,6 +223,26 @@ describe('CLI AgentRunner', () => {
     });
   });
 
+  it('fails the run, without throwing, when claude cannot be spawned at all', async () => {
+    // Linux refuses an argument over 128 KiB with E2BIG, thrown by spawn itself.
+    const tooBig = Object.assign(new Error('spawn E2BIG'), { code: 'E2BIG' });
+    const r = createCliRunner({
+      spawn: () => {
+        throw tooBig;
+      },
+      userHome: '/home/user',
+    });
+    const out = await collect(r.start(spec, { ...input, prompt: 'x'.repeat(132 * 1024) }).events);
+    expect(out).toEqual([
+      {
+        type: 'status',
+        status: 'error',
+        error:
+          'Could not start claude: the prompt (132 KiB) is too long for the command line (spawn E2BIG)',
+      },
+    ]);
+  });
+
   it('fails closed when init reports tools beyond the allowlist', async () => {
     const events = withInitTools('Write');
     const spawn = fakeClaude({ events, hang: true });
