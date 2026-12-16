@@ -1,37 +1,48 @@
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import type { PrPage, PrSummary, RepoPrs, Session } from '../api';
 import { App } from '../App';
-
-afterEach(() => {
-  localStorage.clear();
-});
+import { aPr, aRepoPrs, aSession } from '../testing/builders';
 
 const REPO = '/dev/other';
+const repoQuery = `repo=${encodeURIComponent(REPO)}`;
 
-// The repo screen's reads; session creation is only checked by what the UI sends.
-function stubApi() {
+const page = (prs: PrSummary[], total = prs.length): PrPage => ({ prs, total });
+
+const LISTS: RepoPrs = {
+  feedbackWaiting: [aPr({ number: 1, title: 'Waiting on me', author: 'me' })],
+  mine: page([
+    aPr({ number: 1, title: 'Waiting on me', author: 'me' }),
+    aPr({ number: 2, title: 'Quiet', author: 'me' }),
+  ]),
+  requested: page([aPr({ number: 7 })], 240),
+};
+
+// The repo page's reads; session creation is only checked by what the UI sends.
+function stubApi({
+  lists = () => Response.json(LISTS),
+  search = () => Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })])),
+  sessions = [
+    aSession({ id: 3, repo: REPO, prNumber: 2 }),
+    aSession({ id: 4, repo: '/dev/elsewhere', prNumber: 1 }),
+  ],
+}: {
+  lists?: () => Response;
+  search?: (q: string) => Response;
+  sessions?: Session[];
+} = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
     if (route === 'GET /api/repos')
       return Response.json([{ path: REPO, name: 'other', lastOpened: null }]);
     if (route === 'POST /api/repos/open') return Response.json({ ok: true });
-    if (route === 'GET /api/sessions') return Response.json([]);
-    if (url.startsWith('/api/prs?')) {
-      return Response.json([
-        {
-          number: 7,
-          title: 'Add feature',
-          author: 'octocat',
-          additions: 1,
-          deletions: 2,
-          changedFiles: 3,
-          isDraft: false,
-        },
-      ]);
-    }
-    if (route === `GET /api/local-bases?repo=${encodeURIComponent(REPO)}`) {
+    if (route === 'GET /api/sessions') return Response.json(sessions);
+    if (route === `GET /api/repo-prs?${repoQuery}`) return lists();
+    if (url.startsWith(`/api/prs?${repoQuery}&q=`))
+      return search(new URLSearchParams(url.split('?', 2)[1]).get('q') ?? '');
+    if (route === `GET /api/local-bases?${repoQuery}`) {
       return Response.json({ defaultBase: 'origin/main', branch: 'mywork', branches: ['main'] });
     }
     return new Response('not found', { status: 404 });
@@ -45,159 +56,183 @@ const posted = (f: ReturnType<typeof stubApi>, url: string) =>
   f.mock.calls
     .filter(([u, init]) => u === url && init?.method === 'POST')
     .map(([, init]): unknown => JSON.parse(typeof init?.body === 'string' ? init.body : 'null'));
+const searched = (f: ReturnType<typeof stubApi>) =>
+  f.mock.calls.some(([u]) => u.startsWith('/api/prs?'));
 
-async function openRepo() {
-  const fetchMock = stubApi();
+async function openRepo(api: Parameters<typeof stubApi>[0] = {}) {
+  const fetchMock = stubApi(api);
   render(<App />);
-  await userEvent.click(await screen.findByRole('button', { name: /other/ }));
+  const repos = await screen.findByRole('list', { name: 'Repos' });
+  await userEvent.click(within(repos).getByRole('button', { name: /other/ }));
   return fetchMock;
 }
 
-const tab = (name: string) => screen.getByRole('tab', { name });
-const panel = () => screen.getByRole('tabpanel');
-const filters = () => screen.getByRole('group', { name: 'Filter PRs' });
-// Whether each element comes after the one before it in the document.
-const inOrder = (first: Element, ...rest: Element[]) =>
-  rest.every((el, i) => {
-    const prev = i === 0 ? first : rest[i - 1];
-    return (
-      prev !== undefined &&
-      (prev.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0
-    );
-  });
+const list = (name: string) => screen.findByRole('list', { name });
+const titles = (ul: HTMLElement) =>
+  within(ul)
+    .getAllByRole('button')
+    .map((b) => b.querySelector('strong')?.textContent);
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search open PRs' });
+async function searchFor(text: string) {
+  await userEvent.clear(searchBox());
+  if (text !== '') await userEvent.type(searchBox(), text);
+  await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+}
 
-describe('repo screen modes', () => {
-  it('shows the two modes as tabs, with Open a PR selected and its panel shown', async () => {
+describe('repo page lists', () => {
+  it('shows my PRs with feedback waiting, my review requests and all my open PRs', async () => {
     await openRepo();
 
-    const tabs = within(screen.getByRole('tablist', { name: 'What to review' })).getAllByRole(
-      'tab',
-    );
-    expect(tabs.map((t) => [t.textContent, t.getAttribute('aria-selected')])).toEqual([
-      ['Open a PR', 'true'],
-      ['Review my changes', 'false'],
-    ]);
-    expect(screen.getByRole('tabpanel', { name: 'Open a PR' })).toBe(panel());
-    expect(within(panel()).getByRole('heading', { name: 'Open a pull request' })).toBeTruthy();
-    expect(await within(panel()).findByRole('list', { name: 'Open PRs' })).toBeTruthy();
-    // Only the selected tab controls the panel, which shows its mode.
-    expect(tabs.map((t) => t.getAttribute('aria-controls'))).toEqual([panel().id, null]);
+    expect(titles(await list('Feedback waiting'))).toEqual(['#1 Waiting on me']);
+    expect(titles(await list('Review requested'))).toEqual(['#7 Add feature']);
+    expect(titles(await list('My open PRs'))).toEqual(['#1 Waiting on me', '#2 Quiet']);
   });
 
-  it('switches panels when a tab is clicked, and back', async () => {
+  it('says when a list is capped', async () => {
     await openRepo();
+    await list('Review requested');
 
-    await userEvent.click(tab('Review my changes'));
-    expect(tab('Review my changes').getAttribute('aria-selected')).toBe('true');
-    expect(tab('Open a PR').getAttribute('aria-selected')).toBe('false');
-    expect(screen.getByRole('tabpanel', { name: 'Review my changes' })).toBe(panel());
-    expect(
-      within(panel()).getByRole('heading', { name: 'Review your local changes' }),
-    ).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Open a pull request' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Filter PRs' })).toBeNull();
-
-    await userEvent.click(tab('Open a PR'));
-    expect(screen.getByRole('tabpanel', { name: 'Open a PR' })).toBe(panel());
-    expect(within(panel()).getByRole('heading', { name: 'Open a pull request' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Review your local changes' })).toBeNull();
+    expect(screen.getByText('Showing 1 of 240')).toBeTruthy();
+    expect(screen.queryByText(/Showing 2 of/)).toBeNull();
   });
 
-  it('does not switch tabs with the arrow keys', async () => {
+  it('marks the PRs that have an open session in this repo', async () => {
     await openRepo();
 
-    tab('Open a PR').focus();
-    await userEvent.keyboard('{ArrowRight}');
-    expect(tab('Open a PR').getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('tabpanel', { name: 'Open a PR' })).toBe(panel());
+    const [waiting, quiet] = within(await list('My open PRs')).getAllByRole('button');
+    expect(quiet && within(quiet).queryByText('Open session')).toBeTruthy();
+    // Session 4 is on PR #1 of another repo.
+    expect(waiting && within(waiting).queryByText('Open session')).toBeNull();
   });
 
-  it('does not remember the mode: the repo opens on Open a PR again', async () => {
-    await openRepo();
-    await userEvent.click(tab('Review my changes'));
-    const stored = Object.keys(localStorage);
-    cleanup();
-    window.history.replaceState(null, '', '/'); // start again at the repo list
+  it('says plainly when a list is empty', async () => {
+    await openRepo({ lists: () => Response.json(aRepoPrs()) });
 
-    await openRepo();
-    expect(tab('Open a PR').getAttribute('aria-selected')).toBe('true');
-    expect(stored).toEqual([]);
-  });
-});
-
-describe('PR panel', () => {
-  it('puts every filter in the labelled Filter strip, and the pasted-PR form outside it', async () => {
-    await openRepo();
-    await screen.findByRole('list', { name: 'Open PRs' });
-
-    const strip = filters();
-    expect(within(strip).getByText('Filter')).toBeTruthy();
-    for (const name of [
-      'Mine',
-      'Review requested',
-      'Assigned to me',
-      'Draft',
-      'Ready',
-      'Has my review',
-      'Not reviewed by me',
-    ]) {
-      expect(within(strip).getByRole('button', { name, pressed: false })).toBeTruthy();
-    }
-    expect(within(strip).getByRole('searchbox', { name: 'Search PRs' })).toBeTruthy();
-    expect(within(strip).getByRole('button', { name: 'Clear all' })).toBeTruthy();
-
-    const pasted = within(panel()).getByLabelText('PR URL or number');
-    expect(strip.contains(pasted)).toBe(false);
-    expect(strip.contains(within(panel()).getByRole('button', { name: 'Open PR' }))).toBe(false);
+    expect(await screen.findByText('No PRs with feedback waiting.')).toBeTruthy();
+    expect(screen.getByText('No review requests.')).toBeTruthy();
+    expect(screen.getByText('You have no open PRs.')).toBeTruthy();
   });
 
-  it('lays the panel out as header row, filter strip, then the count and list', async () => {
-    await openRepo();
-    const list = await within(panel()).findByRole('list', { name: 'Open PRs' });
+  it('shows an error with Retry when the lists fail to load', async () => {
+    let fail = true;
+    await openRepo({
+      lists: () =>
+        fail
+          ? Response.json({ error: 'gh: not logged in' }, { status: 500 })
+          : Response.json(LISTS),
+    });
 
-    expect(
-      inOrder(
-        within(panel()).getByRole('heading', { name: 'Open a pull request' }),
-        within(panel()).getByLabelText('PR URL or number'),
-        filters(),
-        within(panel()).getByText('1 open PR'),
-        list,
-      ),
-    ).toBe(true);
+    expect(await screen.findByText(/gh: not logged in/)).toBeTruthy();
+    fail = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await list('My open PRs')).toBeTruthy();
   });
 
-  it('opens a listed PR from the panel', async () => {
+  it('opens a listed PR', async () => {
     const fetchMock = await openRepo();
 
-    await userEvent.click(await within(panel()).findByRole('button', { name: /#7 Add feature/ }));
+    await userEvent.click(within(await list('Review requested')).getByRole('button'));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 7 }]),
     );
   });
 
-  it('opens a pasted PR from the panel header', async () => {
-    const fetchMock = await openRepo();
+  it('has no filter chips, no separate PR URL box and no tabs', async () => {
+    await openRepo();
+    await list('My open PRs');
 
-    await userEvent.type(within(panel()).getByLabelText('PR URL or number'), '42');
-    await userEvent.click(within(panel()).getByRole('button', { name: 'Open PR' }));
-    await waitFor(() =>
-      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: '42' }]),
-    );
-    // Creation progress (here the failed start) shows under the header row, above the filters.
-    const progress = await within(panel()).findByRole('alert');
-    expect(inOrder(within(panel()).getByLabelText('PR URL or number'), progress, filters())).toBe(
-      true,
-    );
+    expect(screen.queryByRole('group', { name: 'Filter PRs' })).toBeNull();
+    expect(screen.queryByLabelText('PR URL or number')).toBeNull();
+    expect(screen.queryByRole('tab')).toBeNull();
   });
 });
 
-describe('local panel', () => {
-  it('starts a local review from the Review my changes tab', async () => {
+describe('repo page search', () => {
+  it('searches every open PR and opens one it found', async () => {
+    const queries: string[] = [];
+    const fetchMock = await openRepo({
+      search: (q) => {
+        queries.push(q);
+        return Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })]));
+      },
+    });
+
+    await searchFor('hubot');
+    const results = await list('Search results');
+    expect(titles(results)).toEqual(['#8 Fix bug']);
+    expect(queries).toEqual(['hubot']);
+    // The lists give way to the results until the search is cleared.
+    expect(screen.queryByRole('list', { name: 'My open PRs' })).toBeNull();
+
+    await userEvent.click(within(results).getByRole('button'));
+    await waitFor(() =>
+      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 8 }]),
+    );
+  });
+
+  it('goes back to the lists when the search is cleared', async () => {
+    await openRepo();
+    await searchFor('hubot');
+    await list('Search results');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    expect(await list('My open PRs')).toBeTruthy();
+    expect(searchBox()).toHaveProperty('value', '');
+  });
+
+  it('says when a search result is capped', async () => {
+    await openRepo({ search: () => Response.json(page([aPr()], 300)) });
+    await searchFor('fix');
+    await list('Search results');
+    expect(screen.getByText('Showing 1 of 300')).toBeTruthy();
+  });
+
+  it('opens a pasted PR URL', async () => {
+    const fetchMock = await openRepo();
+    const url = 'https://github.com/acme/other/pull/42';
+
+    await searchFor(url);
+    await waitFor(() =>
+      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: url }]),
+    );
+    expect(searched(fetchMock)).toBe(false);
+  });
+
+  it('says plainly what to type for an empty search, without searching', async () => {
+    const fetchMock = await openRepo();
+    await list('My open PRs');
+
+    await searchFor(' '.repeat(3));
+    expect(screen.getByText('Type an author, title or PR number, or paste a PR URL.')).toBeTruthy();
+    expect(searched(fetchMock)).toBe(false);
+  });
+
+  it('says plainly when no open PR has that number, or matches the text', async () => {
+    await openRepo({ search: () => Response.json(page([])) });
+
+    await searchFor('#99');
+    expect(await screen.findByText('No open PR #99 in this repo.')).toBeTruthy();
+    await searchFor('nothing like it');
+    expect(await screen.findByText('No open PR matches “nothing like it”.')).toBeTruthy();
+  });
+
+  it('shows a failed search as an error with Retry', async () => {
+    await openRepo({
+      search: () => Response.json({ error: 'gh: rate limited' }, { status: 500 }),
+    });
+    await searchFor('fix');
+    expect(await screen.findByText(/gh: rate limited/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+});
+
+describe('Review my changes', () => {
+  it('starts a local review', async () => {
     const fetchMock = await openRepo();
 
-    await userEvent.click(tab('Review my changes'));
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
     await userEvent.click(
-      await within(panel()).findByRole('button', { name: 'Start reviewing my changes' }),
+      await screen.findByRole('button', { name: 'Start reviewing my changes' }),
     );
     await waitFor(() =>
       expect(posted(fetchMock, '/api/local-sessions')).toEqual([

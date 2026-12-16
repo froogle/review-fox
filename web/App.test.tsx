@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
-import { aChangedFile, aDraft, aRun, aSession } from './testing/builders';
+import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
 import { FakeEventSource } from './testing/fakeEventSource';
 
 // Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
@@ -57,7 +57,8 @@ interface Api {
   repos?: () => Response;
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
-  // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
+  // Responses for POST /api/sessions (default: the listed session of that PR, else `session`),
+  // then successive GET /api/sessions/1 polls (last repeats).
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
@@ -69,7 +70,7 @@ function stubApi({
   repos,
   openRepo,
   prs,
-  created = [session],
+  created,
   polls = [session],
   held = {},
   more = {},
@@ -93,21 +94,18 @@ function stubApi({
     if (route === 'POST /api/repos/open')
       return openRepo ? openRepo() : Response.json({ ok: true });
     if (route === 'GET /api/sessions') return Response.json(sessions);
-    if (route === `GET /api/prs?repo=${encodeURIComponent('/dev/other')}`) {
+    if (route === `GET /api/repo-prs?repo=${encodeURIComponent('/dev/other')}`) {
       if (prs) return prs();
-      return Response.json([
-        {
-          number: 7,
-          title: 'Add feature',
-          author: 'octocat',
-          additions: 12,
-          deletions: 3,
-          changedFiles: 2,
-        },
-      ]);
+      return Response.json(
+        aRepoPrs({ requested: [aPr({ additions: 12, deletions: 3, changedFiles: 2 })] }),
+      );
     }
-    if (route === 'POST /api/sessions')
-      return Response.json(created[Math.min(posts++, created.length - 1)]);
+    if (route === 'POST /api/sessions') {
+      if (created) return Response.json(created[Math.min(posts++, created.length - 1)]);
+      const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      const pr = typeof body === 'object' && body !== null && 'pr' in body ? body.pr : null;
+      return Response.json(sessions.find((s) => s.prNumber === pr) ?? session);
+    }
     if (route === 'GET /api/sessions/1')
       return Response.json(polls[Math.min(gets++, polls.length - 1)]);
     if (route === 'POST /api/sessions/1/close')
@@ -296,10 +294,10 @@ describe('PR picker', () => {
     await pickRepo();
 
     await userEvent.type(
-      await screen.findByLabelText('PR URL or number'),
+      await screen.findByRole('searchbox', { name: 'Search open PRs' }),
       'https://github.com/acme/other/pull/7',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Open PR' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
 
     expect(postedSession(fetchMock)).toEqual([
       { repo: '/dev/other', pr: 'https://github.com/acme/other/pull/7' },
@@ -327,7 +325,7 @@ describe('PR picker', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /#7 Add feature/ }).disabled).toBe(
       true,
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open PR' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Search' }).disabled).toBe(true);
 
     expect(
       await screen.findByRole('heading', { name: '#7 Add feature' }, { timeout: 3000 }),
@@ -367,7 +365,9 @@ describe('PR picker', () => {
     let fail = true;
     stubApi({
       prs: () =>
-        fail ? Response.json({ error: 'gh: not logged in' }, { status: 500 }) : Response.json([]),
+        fail
+          ? Response.json({ error: 'gh: not logged in' }, { status: 500 })
+          : Response.json(aRepoPrs()),
     });
     render(<App />);
     await pickRepo();
@@ -375,7 +375,7 @@ describe('PR picker', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('gh: not logged in');
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect((await screen.findByText('No open PRs')).closest('.empty-state')).toBeTruthy();
+    expect(await screen.findByText('You have no open PRs.')).toBeTruthy();
   });
 });
 
@@ -397,6 +397,30 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it('resuming a PR session opens it again on the server and shows the rebase that starts (#77)', async () => {
+    const rebasing: Session = {
+      ...session,
+      rebase: {
+        status: 'running',
+        fromHead: session.headSha,
+        steps: [],
+        error: null,
+        result: null,
+      },
+    };
+    const poll = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session],
+      created: [rebasing],
+      held: { 'GET /api/sessions/1': poll },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+
+    expect(await screen.findByRole('list', { name: 'Rebasing session' })).toBeTruthy();
+    expect(postedSession(fetchMock)).toEqual([{ repo: session.repo, pr: 7 }]);
+  });
+
   it('closing a session opened from a repo returns to that repo with its PRs fetched again', async () => {
     const fetchMock = stubApi();
     render(<App />);
@@ -406,7 +430,7 @@ describe('sessions', () => {
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
-    expect(requests(fetchMock, `/api/prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
+    expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
   });
 
   it('closing a session from the list returns home even if a repo was still opening', async () => {

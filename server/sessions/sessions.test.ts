@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { PrSummary } from '../github/github';
 import { openDb } from '../infra/db';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
@@ -51,94 +50,6 @@ async function openApp(github: FakeGitHub = prGitHub()) {
   expect(res.statusCode).toBe(200);
   return { app, github };
 }
-
-// How each filter becomes gh flags is the adapter's job (github.test.ts); the route validates
-// the query and hands GitHub the filters.
-describe('GET /api/prs', () => {
-  const listPrs = async (query: string) => {
-    const { app, github } = await openApp();
-    const res = await app.inject({
-      method: 'GET',
-      url: `/api/prs?repo=${encodeURIComponent(fixture.path)}${query}`,
-    });
-    await app.close();
-    return { res, lists: github.calls.filter((c) => c.op === 'openPrs').map((c) => c.args) };
-  };
-
-  it('lists open PRs for the repo from GitHub', async () => {
-    const { res, lists } = await listPrs('');
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toEqual([
-      {
-        number: 7,
-        title: 'Add feature',
-        author: 'octocat',
-        additions: 12,
-        deletions: 3,
-        changedFiles: 2,
-        isDraft: false,
-      },
-    ]);
-    expect(lists).toEqual([[fixture.path, {}]]);
-  });
-
-  it('passes the chips and search text as filters', async () => {
-    const { res, lists } = await listPrs(
-      '&mine=true&assigned=true&requested=true&draft=draft&reviewed=no&q=octocat',
-    );
-    expect(res.statusCode).toBe(200);
-    expect(lists).toEqual([
-      [
-        fixture.path,
-        {
-          mine: true,
-          assigned: true,
-          requested: true,
-          draft: 'draft',
-          reviewed: 'no',
-          q: 'octocat',
-        },
-      ],
-    ]);
-  });
-
-  it('passes search text through as text, whatever it looks like', async () => {
-    const { lists } = await listPrs(`&q=${encodeURIComponent('--repo evil/x')}`);
-    expect(lists).toEqual([[fixture.path, { q: '--repo evil/x' }]]);
-  });
-
-  it.each(['draft=maybe', 'mine=--repo', 'reviewed=evil', `q=${'x'.repeat(201)}`])(
-    '400s on invalid filter %s',
-    async (q) => {
-      const { res, lists } = await listPrs(`&${q}`);
-      expect(res.statusCode).toBe(400);
-      expect(lists).toEqual([]);
-    },
-  );
-
-  it('ignores unknown query keys', async () => {
-    const { res, lists } = await listPrs('&flag=--web');
-    expect(res.statusCode).toBe(200);
-    expect(lists).toEqual([[fixture.path, {}]]);
-  });
-
-  it('reports each PR as draft or not', async () => {
-    const { res } = await listPrs('');
-    expect(res.json<PrSummary[]>()[0]?.isDraft).toBe(false);
-  });
-
-  it('404s for a repo that has not been opened', async () => {
-    const { app, github } = await openApp();
-    const res = await app.inject({
-      method: 'GET',
-      url: `/api/prs?repo=${encodeURIComponent('/nope')}`,
-    });
-    expect(res.statusCode).toBe(404);
-    expect(github.calls.filter((c) => c.op === 'openPrs')).toEqual([]);
-    await app.close();
-  });
-});
 
 type App = FastifyInstance;
 

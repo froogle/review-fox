@@ -271,6 +271,7 @@ describe('buildPrompt rules section', () => {
     body: '',
     linkedIssues: [],
     diff,
+    later: null,
     threads: [],
     priorDrafts: [],
     restoredDrafts: [],

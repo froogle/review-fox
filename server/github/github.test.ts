@@ -94,7 +94,7 @@ describe('ghGitHub', () => {
       const { exec } = stubExec(() => answer);
       await expect(ghGitHub(exec, tmp).pr(repo(), 7)).rejects.toThrow(/^Unexpected output from gh/);
     }
-    const { exec } = stubExec(() => ({ prs: [ghPr] }));
+    const { exec } = stubExec(() => ({ data: { search: { issueCount: 1, nodes: ghPr } } }));
     await expect(ghGitHub(exec, tmp).openPrs(repo(), {})).rejects.toThrow(
       'Unexpected output from gh: expected an array',
     );
@@ -873,76 +873,107 @@ describe('ghGitHub', () => {
   });
 
   describe('open PRs', () => {
-    const listArgs = async (filters: Parameters<ReturnType<typeof ghGitHub>['openPrs']>[1]) => {
-      const { exec, calls } = stubExec(() => [ghPr]);
-      const prs = await ghGitHub(exec, tmp).openPrs(repo(), filters);
-      const call = calls[0];
-      if (!call) throw new Error('gh was not called');
-      return { prs, list: call.args };
+    const search = (nodes: unknown[], issueCount = nodes.length) => ({
+      data: { search: { issueCount, nodes } },
+    });
+    const searchFor = async (q: Parameters<ReturnType<typeof ghGitHub>['openPrs']>[1]) => {
+      const { exec, ops } = stubGraphql(() => search([ghPr], 240));
+      const page = await ghGitHub(exec, tmp).openPrs(repo(), q);
+      const [op] = ops;
+      if (!op) throw new Error('gh was not called');
+      return { page, op };
     };
-    const searchOf = (list: string[]) => list.find((a) => a.startsWith('--search='));
+    const queryOf = (variables: unknown) =>
+      isJsonObject(variables) ? variables['q'] : 'no variables';
 
-    it('lists open PRs for the repo', async () => {
-      const { prs, list } = await listArgs({});
-      expect(prs).toEqual([
-        {
-          number: 7,
-          title: 'Add feature',
-          author: 'octocat',
-          additions: 12,
-          deletions: 3,
-          changedFiles: 2,
-          isDraft: false,
-        },
-      ]);
-      expect(list).toEqual(
-        expect.arrayContaining(['pr', 'list', '--repo', 'acme/widgets', '--state', 'open']),
-      );
-      expect(list.some((a) => /^--(author|assignee|draft|search)/.test(a))).toBe(false);
-    });
-
-    it('maps chips to gh flags and search qualifiers', async () => {
-      const { list } = await listArgs({
-        mine: true,
-        assigned: true,
-        requested: true,
-        draft: 'draft',
-        reviewed: 'no',
+    it('searches the open PRs in one GraphQL search, 100 at most, with the total', async () => {
+      const { page, op } = await searchFor({ requested: true });
+      expect(page).toEqual({
+        prs: [
+          {
+            number: 7,
+            title: 'Add feature',
+            author: 'octocat',
+            additions: 12,
+            deletions: 3,
+            changedFiles: 2,
+            isDraft: false,
+          },
+        ],
+        total: 240,
       });
-      expect(list).toEqual(
-        expect.arrayContaining(['--author', '@me', '--assignee', '@me', '--draft']),
+      expect(op.op).toBe('SearchPrs');
+      expect(queryOf(op.variables)).toBe(
+        'repo:acme/widgets is:pr is:open sort:updated-desc review-requested:@me',
       );
-      expect(searchOf(list)).toBe('--search=review-requested:@me -reviewed-by:@me');
-    });
-
-    it('maps Ready and Has my review to search qualifiers', async () => {
-      const { list } = await listArgs({ draft: 'ready', reviewed: 'yes' });
-      expect(list).not.toContain('--draft');
-      expect(searchOf(list)).toBe('--search=draft:false reviewed-by:@me');
     });
 
     it('searches a single word in text, author and branch', async () => {
-      expect(searchOf((await listArgs({ q: 'octocat' })).list)).toBe(
-        '--search=("octocat" OR author:octocat OR head:octocat)',
+      expect(queryOf((await searchFor({ q: 'octocat' })).op.variables)).toBe(
+        'repo:acme/widgets is:pr is:open sort:updated-desc ("octocat" OR author:octocat OR head:octocat)',
       );
     });
 
     it('searches a PR number', async () => {
-      expect(searchOf((await listArgs({ q: '#37' })).list)).toBe('--search="37"');
+      expect(queryOf((await searchFor({ q: '#37' })).op.variables)).toBe(
+        'repo:acme/widgets is:pr is:open sort:updated-desc "37"',
+      );
     });
 
     it.each([
-      ['--repo evil/x', '--search="--repo evil/x"'],
-      ['"; rm -rf /', '--search="; rm -rf /"'],
-      ['x" OR repo:evil/x', '--search="x OR repo:evil/x"'],
-      ['-reviewed-by:@me', '--search="-reviewed-by:@me"'],
-    ])('passes search text %j as one quoted --search value', async (q, expected) => {
-      const { list } = await listArgs({ q });
-      expect(searchOf(list)).toBe(expected);
-      expect(list.filter((a) => a.startsWith('--repo') || a === 'evil/x' || a === 'rm')).toEqual([
-        '--repo',
+      ['--repo evil/x', '"--repo evil/x"'],
+      ['x" OR repo:evil/x', '"x OR repo:evil/x"'],
+      ['-reviewed-by:@me', '"-reviewed-by:@me"'],
+    ])('passes search text %j as one quoted term', async (q, expected) => {
+      expect(queryOf((await searchFor({ q })).op.variables)).toBe(
+        `repo:acme/widgets is:pr is:open sort:updated-desc ${expected}`,
+      );
+    });
+
+    it("lists the viewer's PRs with each thread's resolved state and newest published author", async () => {
+      const comment = (login: string | null, state = 'SUBMITTED') => ({
+        state,
+        author: login === null ? null : { login },
+      });
+      const thread = (isResolved: boolean, ...comments: unknown[]) => ({
+        isResolved,
+        comments: { nodes: comments },
+      });
+      const { exec, ops } = stubGraphql(() =>
+        search(
+          [
+            {
+              ...ghPr,
+              reviewThreads: {
+                nodes: [
+                  thread(false, comment('me'), comment('octocat')),
+                  thread(true, comment('octocat')),
+                  thread(false, comment('octocat'), comment('me', 'PENDING')), // my reply not sent
+                  thread(false, comment(null)), // a deleted user
+                  thread(false, comment('me', 'PENDING')), // nothing published yet
+                ],
+              },
+            },
+          ],
+          3,
+        ),
+      );
+
+      const mine = await ghGitHub(exec, tmp).myPrs(repo());
+
+      expect(mine.total).toBe(3);
+      expect(mine.prs.map((p) => p.threads)).toEqual([
+        [
+          { resolved: false, newestAuthor: 'octocat' },
+          { resolved: true, newestAuthor: 'octocat' },
+          { resolved: false, newestAuthor: 'octocat' },
+          { resolved: false, newestAuthor: null },
+        ],
       ]);
-      expect(list[list.indexOf('--repo') + 1]).toBe('acme/widgets');
+      expect(mine.prs[0]?.title).toBe('Add feature');
+      expect(ops.map((o) => [o.op, queryOf(o.variables)])).toEqual([
+        ['MyPrs', 'repo:acme/widgets is:pr is:open sort:updated-desc author:@me'],
+      ]);
     });
   });
 });
