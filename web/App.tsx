@@ -145,6 +145,8 @@ export function App(): JSX.Element {
 
 // The session the URL names: the one handed over by a click, else loaded by its id (a reload, a
 // bookmark, Back or Forward). Dropped when the URL moves off it, so coming back loads it afresh.
+// Not useJson: a session handed over needs no load, a loaded one is replaced as it changes
+// (setSession), and a 404 or a closed session is said in its own words.
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
   // Why the session the URL names can't be shown, said plainly.
