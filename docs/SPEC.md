@@ -89,6 +89,7 @@ After picking a repo you choose **Open a PR** (above) or **Review my changes**:
   - "Re-run with extra instructions" box (v1)
 - **Large PR badge** when the diff exceeds the large-PR threshold (§6.5).
 - **"PR has new commits" banner** when the head SHA has moved (§11).
+- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`), a session (`#/session/<id>`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
 
 ---
 
