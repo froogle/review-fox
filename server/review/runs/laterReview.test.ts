@@ -8,7 +8,7 @@ import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { Session } from '../../sessions/session';
 import { fakeClaude, loadTranscript, withResult } from '../../testing/fakeClaude';
-import { fakeGitHub, fakePr } from '../../testing/fakeGitHub';
+import { type FakeGitHub, fakeGitHub, fakePr } from '../../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
@@ -52,7 +52,7 @@ const securitySample = loadTranscript('security-sample');
 const cartographerSample = loadTranscript('cartographer-sample');
 
 // The app, with each Security run's prompt recorded; every reviewer finds one issue on a.ts.
-function setup() {
+function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
   const prompts: string[] = [];
   const spawn: SpawnAgent = (cmd, args, opts) => {
     const system = args[args.indexOf('--append-system-prompt') + 1] ?? '';
@@ -72,6 +72,7 @@ function setup() {
     roots: [root],
     github: fakeGitHub({ prs: [fakePr({ number: PR })] }),
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
+    ...extra,
   });
   return { app, prompts };
 }
@@ -251,6 +252,31 @@ describe('later reviews', () => {
     const diff = diffOf(prompts.at(-1) ?? '');
     expect(diff).toContain('this is a large PR (30 changed lines');
     expect(diff).toContain(`git diff ${session.headSha} ${head} -- <path>`);
+    await app.close();
+  });
+
+  it('reviews only what is new when a session is reopened after new commits (#77)', async () => {
+    const gh = fakeGitHub({ prs: [fakePr({ number: PR, headSha: fixture.headSha })] });
+    const { app, prompts } = setup({ github: gh, reviewOnOpen: true });
+    const session = await openSession(app);
+    await finished(app, session.id, 0);
+
+    const after = await lastRunId(app, session.id);
+    const head = await pushToPr({ 'c.ts': 'export const c = 1;\n' });
+    const pr = gh.prs.get(PR);
+    if (pr) pr.headSha = head;
+    await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { repo: fixture.path, pr: PR },
+    });
+    await finished(app, session.id, after);
+
+    const prompt = prompts.at(-1) ?? '';
+    const diff = diffOf(prompt);
+    expect(diff).toContain('+export const c = 1;');
+    expect(diff).not.toContain('export const a = 1;');
+    expect(prompt).toContain(`since the last review at ${session.headSha.slice(0, 7)}`);
     await app.close();
   });
 });
