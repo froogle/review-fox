@@ -8,6 +8,7 @@ import type { AgentRunner } from '../agents/runner';
 import type { DraftView } from '../drafts/drafts';
 import { type Exec, exec as realExec } from '../infra/exec';
 import type { AgentRun } from '../review/runs/storedRuns';
+import type { RemoteHead } from '../routes/sessions';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   type FixtureRepo,
@@ -198,14 +199,15 @@ async function pushToPr(gh: FakeGitHub, files: Record<string, string>): Promise<
 }
 
 async function rebaseEnded(app: FastifyInstance, id: number): Promise<RebaseState> {
-  for (let i = 0; i < 500; i++) {
-    const { rebase } = (
-      await app.inject({ method: 'GET', url: `/api/sessions/${id}` })
-    ).json<Session>();
-    if (rebase && rebase.status !== 'running') return rebase;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error('the rebase never ended');
+  const rebase = async () =>
+    (await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).json<Session>().rebase;
+  await waitUntil(async () => {
+    const status = (await rebase())?.status;
+    return status !== undefined && status !== 'running';
+  });
+  const done = await rebase();
+  if (!done) throw new Error('the session has no rebase');
+  return done;
 }
 
 const addDraft = (app: FastifyInstance, id: number, file: string, line: number) =>
@@ -292,7 +294,7 @@ describe('reopening a PR session after new commits (#77)', () => {
       method: 'GET',
       url: `/api/sessions/${session.id}/remote-head`,
     });
-    expect(remote.json()).toEqual({ headSha: newHead, changed: true });
+    expect(remote.json<RemoteHead>()).toEqual({ headSha: newHead, changed: true });
     const still = (
       await app.inject({ method: 'GET', url: `/api/sessions/${session.id}` })
     ).json<Session>();
