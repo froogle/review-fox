@@ -29,6 +29,7 @@ interface Running {
   started: AgentRun[] | null;
   error: string | null;
   regenerateBaseMap: boolean;
+  wholePr: boolean; // review the whole PR, not only what is new (#79)
 }
 
 type Phase = { kind: 'idle' } | { kind: 'confirm' } | ({ kind: 'running' } & Running);
@@ -78,8 +79,8 @@ export function RerunAll({
           session={session}
           head={head}
           reviewers={runs.filter((r) => r.agentKey !== 'cartographer')}
-          onConfirm={(doRebase, rebuildMap) =>
-            void run(local || (head.state === 'moved' && doRebase), rebuildMap)
+          onConfirm={({ doRebase, wholePr, rebuildMap }) =>
+            void run(local || (head.state === 'moved' && doRebase), { rebuildMap, wholePr })
           }
           onCancel={() => setPhase({ kind: 'idle' })}
         />
@@ -115,14 +116,18 @@ function useHeadCheck(sessionId: number) {
 function useRerunPhase(session: Session, rebase: Rebase) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
 
-  async function run(refreshFirst: boolean, regenerateBaseMap: boolean) {
+  async function run(
+    refreshFirst: boolean,
+    { rebuildMap, wholePr }: { rebuildMap: boolean; wholePr: boolean },
+  ) {
     const running: Running = {
       refreshStartedAt: refreshFirst ? new Date().toISOString() : null,
       refreshed: null,
       agentsStartedAt: null,
       started: null,
       error: null,
-      regenerateBaseMap,
+      regenerateBaseMap: rebuildMap,
+      wholePr,
     };
     if (refreshFirst) {
       setPhase({ kind: 'running', ...running });
@@ -163,6 +168,7 @@ async function startAgents(
   try {
     const started = await postJson<AgentRun[]>(`/api/sessions/${sessionId}/rerun-all`, {
       regenerateBaseMap: running.regenerateBaseMap,
+      wholePr: running.wholePr,
     });
     setPhase({ ...running, started });
   } catch (e) {

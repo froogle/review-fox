@@ -44,6 +44,22 @@ export function App(): JSX.Element {
     go({ screen: 'session', id: s.id });
   }
 
+  // A PR session from home's Open sessions list is opened again on the server first, which
+  // rebases and reviews it if the PR has new commits (#77), so the screen opens with the rebase
+  // already showing.
+  async function resumeSession(s: Session) {
+    if (s.kind !== 'pr' || !s.worktreeOk) {
+      openSession(s);
+      return;
+    }
+    const latest = startOpen();
+    const opened = await postJson<Session>('/api/sessions', { repo: s.repo, pr: s.prNumber }).catch(
+      // Open it as listed: its banner still offers the rebase.
+      () => s,
+    );
+    if (latest()) openSession(opened);
+  }
+
   // Back to where the session was opened from. A reply (a close, rebase progress) can come after
   // the user has left and opened another session, so it only changes the screen while its own
   // session is on it.
@@ -90,7 +106,7 @@ export function App(): JSX.Element {
         settings={settingsState.settings}
         onSettings={settingsState.setSettings}
         onRepo={(repo) => void openRepo(repo)}
-        onSession={openSession}
+        onSession={(s) => void resumeSession(s)}
       />
     );
   }

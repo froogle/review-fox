@@ -47,25 +47,25 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
   );
 
   // Re-run everything (#33): a new run of every reviewer (built-in + extra) and the Cartographer,
-  // `regenerateBaseMap` also rebuilding the cached base map. The UI rebases (PR) or refreshes the
+  // `regenerateBaseMap` also rebuilding the cached base map, `wholePr` reviewing the whole PR even
+  // when it was reviewed before (#79). The UI rebases (PR) or refreshes the
   // snapshot (local) first. 409 while an agent or a rebase/refresh is running.
-  app.post<{ Params: { id: number }; Body: { regenerateBaseMap?: boolean } | undefined }>(
-    '/api/sessions/:id/rerun-all',
-    { schema: idParam },
-    async (req, reply) => {
-      const session = await requireOpenSession(db, req.params.id);
-      const busy = sessions.busy(session);
-      if (busy === 'rebasing')
-        return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
-      if (busy === 'agents')
-        return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
-      const p = await reviewPlan(ctx, session);
-      const regenerateBaseMap = req.body?.regenerateBaseMap === true;
-      const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
-      void agentRuns.startFollowUp(p); // on pushback (#23)
-      return started;
-    },
-  );
+  app.post<{
+    Params: { id: number };
+    Body: { regenerateBaseMap?: boolean; wholePr?: boolean } | undefined;
+  }>('/api/sessions/:id/rerun-all', { schema: idParam }, async (req, reply) => {
+    const session = await requireOpenSession(db, req.params.id);
+    const busy = sessions.busy(session);
+    if (busy === 'rebasing')
+      return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
+    if (busy === 'agents')
+      return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
+    const p = await reviewPlan(ctx, session, { wholePr: req.body?.wholePr === true });
+    const regenerateBaseMap = req.body?.regenerateBaseMap === true;
+    const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
+    void agentRuns.startFollowUp(p); // on pushback (#23)
+    return started;
+  });
 
   // Start (or retry) one agent.
   // Optional `extraInstructions` (#11) are appended to the prompt and stored on the run.

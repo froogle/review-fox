@@ -6,7 +6,7 @@ import type { Exec } from '../infra/exec';
 import { type RebaseResult, type Session, sessionRange } from './session';
 
 // Rebasing a session onto the PR's new head (spec §11), started by the user from the
-// "PR has new commits" banner. A local session's Refresh snapshot (#32) is the same with a
+// "PR has new commits" banner, or when an open session is opened again after new commits (#77). A local session's Refresh snapshot (#32) is the same with a
 // fresh snapshot of the working tree as the new head. SessionStore.rebase runs it; this is
 // where the drafts go and which agents to offer re-running.
 export class RebaseConflict extends Error {}
