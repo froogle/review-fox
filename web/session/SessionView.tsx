@@ -14,6 +14,7 @@ import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
 import { SystemDiagram } from '../diagram/SystemDiagram';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
+import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
 import { useRebase } from '../sessionState/rebase';
 import { ReplyBoxesProvider } from '../sessionState/replyBoxes';
 import {
@@ -27,6 +28,7 @@ import { SessionKindProvider } from '../sessionState/sessionWords';
 import type { CodeAt } from '../ui/route';
 import { useCodeViewUrl } from './codeViewUrl';
 import { DraftsPanel } from './DraftsPanel';
+import { ExpandedDraft } from './ExpandedDraft';
 import { NewCommitsBanner } from './NewCommitsBanner';
 import { RebaseStatus } from './RebaseStatus';
 import { SessionHeader } from './SessionHeader';
@@ -208,19 +210,35 @@ function SessionMain({
     () => [...drafts.drafts, ...drafts.suppressed],
     [drafts.drafts, drafts.suppressed],
   );
+  const threads = threadList?.threads ?? NO_THREADS;
+  const expandedBody = useCallback<ExpandedBody>(
+    (draft, show) => (
+      <ExpandedDraft
+        draft={draft}
+        show={show}
+        drafts={diagramDrafts}
+        sessionId={sessionId}
+        files={files ?? NO_FILES}
+        threads={threads}
+        api={drafts}
+      />
+    ),
+    [diagramDrafts, sessionId, files, threads, drafts],
+  );
   return (
     <main
       className={`session-main view-${view}${code ? ' split' : ''}${full && code ? ' full' : ''}`}
     >
-      <DraftsPanel
-        hidden={view !== 'comments' || (full && !!code)}
-        session={session}
-        files={files ?? NO_FILES}
-        drafts={drafts}
-        focus={focus}
-        threads={threadList}
-        onThreads={onThreads}
-      />
+      <ExpandedBodyProvider value={expandedBody}>
+        <DraftsPanel
+          hidden={view !== 'comments' || (full && !!code)}
+          session={session}
+          drafts={drafts}
+          focus={focus}
+          threads={threadList}
+          onThreads={onThreads}
+        />
+      </ExpandedBodyProvider>
       {mapShown && (
         <SystemDiagram
           sessionId={sessionId}
@@ -236,7 +254,7 @@ function SessionMain({
         <CodePane
           sessionId={sessionId}
           files={files ?? []}
-          threads={threadList?.threads ?? NO_THREADS}
+          threads={threads}
           drafts={drafts}
           chat={chat}
         />

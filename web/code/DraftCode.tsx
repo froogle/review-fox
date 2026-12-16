@@ -73,7 +73,7 @@ const NEAR = 3; // a hunk this close to the draft's lines counts as around them
 
 // The line to centre on and the rows to show: the draft's lines and the hunks touching them, with
 // a line of room above and below, so the changes around the draft show without scrolling.
-export function fitTo(
+function fitTo(
   { line, endLine }: LineRange,
   hunks: ChangedFile['hunks'],
 ): { line: number; rows: number } {

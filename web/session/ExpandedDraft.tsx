@@ -2,32 +2,32 @@ import type { JSX } from 'react';
 
 import type { ChangedFile, Draft, ReviewThread } from '../api';
 import { DraftCode } from '../code/DraftCode';
+import { DraftDiagram } from '../diagram/DraftDiagram';
 import type { DraftsApi } from '../sessionState/draftQueue';
-import { useReviewFocus } from '../sessionState/reviewFocus';
+import type { Expanded } from '../sessionState/reviewFocus';
 
-// What shows under the expanded draft (#80, #81): its code, or the part of the map around it.
+// The body under the expanded draft (#80, #81): its code, or the part of the map around its file.
+// `drafts`: every draft, the suppressed ones too, for the map's finding badges; `api`: the drafts,
+// to add and decide them from the code.
 export function ExpandedDraft({
   draft,
+  show,
+  drafts,
   sessionId,
   files,
   threads,
-  drafts,
+  api,
 }: {
   draft: Draft;
+  show: Expanded['show'];
+  drafts: Draft[];
   sessionId: number;
   files: ChangedFile[];
   threads: ReviewThread[];
-  drafts: DraftsApi;
-}): JSX.Element | null {
-  const { expanded } = useReviewFocus();
-  if (expanded?.show !== 'code') return null;
+  api: DraftsApi;
+}): JSX.Element {
+  if (show === 'diagram') return <DraftDiagram draft={draft} drafts={drafts} />;
   return (
-    <DraftCode
-      draft={draft}
-      sessionId={sessionId}
-      files={files}
-      threads={threads}
-      drafts={drafts}
-    />
+    <DraftCode draft={draft} sessionId={sessionId} files={files} threads={threads} drafts={api} />
   );
 }

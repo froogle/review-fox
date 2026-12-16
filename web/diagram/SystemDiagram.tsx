@@ -60,24 +60,9 @@ export function SystemDiagram({
   onMapChange?: () => void; // the map was loaded or changed (the chat list follows it)
   drafts?: Draft[];
 }): JSX.Element {
-  const { runs: latest } = useSessionEvents();
   const words = useSessionWords();
-  const runs = useMemo(() => latest ?? [], [latest]);
-  // undefined = not connected yet; null = the Cartographer hasn't run in this session.
-  const run =
-    latest === null ? undefined : (runs.find((r) => r.agentKey === 'cartographer') ?? null);
   const userLayout = useUserLayout(sessionId);
-  const [diagram, setDiagram] = useStoredDiagram(
-    sessionId,
-    run?.status === 'done' ? run.id : null,
-    userLayout.setLayout,
-  );
-
-  const showGraph = useCallback(
-    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
-    [setDiagram],
-  );
-  const expansion = useExpansion(sessionId, showGraph);
+  const { runs, run, diagram, expansion } = useSessionMap(sessionId, userLayout.setLayout);
 
   const graph = diagram?.graph;
   const findings = useMemo(
@@ -170,12 +155,43 @@ function DiagramView({
 }
 
 // undefined = not connected yet; null = the Cartographer hasn't run in this session.
-type CartographerRun = AgentRun | null | undefined;
-interface StoredDiagram {
+export type CartographerRun = AgentRun | null | undefined;
+export interface StoredDiagram {
   graph?: Diagram;
   stale?: boolean;
   missing?: boolean; // the run finished but left no map to draw (e.g. one saved before layers)
   error?: string;
+}
+
+// The session's map as the Cartographer's run gives it, followed over the SSE stream, and
+// expanding its nodes (which updates it). Read by the full map and a draft's diagram (#81).
+// `run`: undefined = not connected yet; null = the Cartographer hasn't run in this session.
+export interface SessionMap {
+  runs: AgentRun[];
+  run: CartographerRun;
+  diagram: StoredDiagram | null;
+  showGraph: (graph: Diagram) => void; // shows a map the server changed (an expansion)
+  expansion: Expansion;
+}
+export function useSessionMap(
+  sessionId: number,
+  setLayout: (layout: DiagramLayout) => void,
+): SessionMap {
+  const { runs: latest } = useSessionEvents();
+  const runs = useMemo(() => latest ?? [], [latest]);
+  const run: CartographerRun =
+    latest === null ? undefined : (runs.find((r) => r.agentKey === 'cartographer') ?? null);
+  const [diagram, setDiagram] = useStoredDiagram(
+    sessionId,
+    run?.status === 'done' ? run.id : null,
+    setLayout,
+  );
+  const showGraph = useCallback(
+    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
+    [setDiagram],
+  );
+  const expansion = useExpansion(sessionId, showGraph);
+  return { runs, run, diagram, showGraph, expansion };
 }
 
 // The stored diagram of the Cartographer's finished run (`doneRunId`), loaded again for each new

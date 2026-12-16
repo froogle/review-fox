@@ -1,6 +1,6 @@
 import { type JSX, useState } from 'react';
 
-import type { ChangedFile, Draft, ReviewThreadList, Session } from '../api';
+import type { ReviewThreadList, Session } from '../api';
 import { draftCardIn, DraftQueue } from '../drafts/DraftQueue';
 import {
   type DraftsTab,
@@ -14,7 +14,6 @@ import type { DraftsApi } from '../sessionState/draftQueue';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
-import { ExpandedDraft } from './ExpandedDraft';
 import { ExportReview } from './LocalSession';
 
 // The session's drafts list, in the main area (#78): the draft queue (split into Drafts and
@@ -24,7 +23,6 @@ import { ExportReview } from './LocalSession';
 export function DraftsPanel({
   hidden,
   session,
-  files,
   drafts,
   focus,
   threads,
@@ -32,7 +30,6 @@ export function DraftsPanel({
 }: {
   hidden: boolean;
   session: Session;
-  files: ChangedFile[];
   drafts: DraftsApi;
   focus: ReviewFocus;
   threads: ReviewThreadList | null;
@@ -71,17 +68,6 @@ export function DraftsPanel({
       ?.click();
   }
 
-  // Under the expanded draft (#80).
-  const expandedBody = (d: Draft) => (
-    <ExpandedDraft
-      draft={d}
-      sessionId={session.id}
-      files={files}
-      threads={threads?.threads ?? []}
-      drafts={drafts}
-    />
-  );
-
   // Warnings from threads that have left the list (#82); kept here, as the tabs may go with them.
   const [notices, setNotices] = useState<string[]>([]);
 
@@ -105,10 +91,9 @@ export function DraftsPanel({
             tab={tab}
             onTab={setTab}
             followUpsFocus={followUpsFocus}
-            expandedBody={expandedBody}
           />
         ) : (
-          <DraftQueue drafts={drafts} expandedBody={expandedBody} />
+          <DraftQueue drafts={drafts} />
         )}
       </div>
       <footer className="session-drafts-footer">

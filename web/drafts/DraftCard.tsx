@@ -1,7 +1,9 @@
-import { type CSSProperties, type JSX, type ReactNode, type Ref, useState } from 'react';
+import { type CSSProperties, type JSX, type Ref, useState } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, isDecided, where } from '../sessionState/draftQueue';
+import { useExpandedBody } from '../sessionState/expandedBody';
+import { type Expanded, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
@@ -10,7 +12,6 @@ import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from '.
 // queue and the full-screen code view's margin. Clicking the card (not one of its controls)
 // selects it; `collapsed` leaves out the body and actions (the margin's non-current cards).
 // `inCodeView`: already in the code view, so the card doesn't offer to open it again.
-// `below`: what an expanded draft shows under it (#80); clicks in it don't select the card.
 export function DraftCard({
   draft: d,
   drafts,
@@ -20,7 +21,6 @@ export function DraftCard({
   onSelect,
   cardRef,
   style,
-  below,
 }: {
   draft: Draft;
   drafts: DraftsApi;
@@ -30,7 +30,6 @@ export function DraftCard({
   onSelect: (d: Draft) => void;
   cardRef?: Ref<HTMLLIElement> | undefined;
   style?: CSSProperties | undefined;
-  below?: ReactNode;
 }): JSX.Element {
   const title = splitTitle(d.body).title;
   const words = useSessionWords();
@@ -52,11 +51,11 @@ export function DraftCard({
       aria-current={current || undefined}
       className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
-        // Buttons (the file:line chip selects by itself), links, edit boxes and the code under an
-        // expanded draft do their own thing.
+        // Buttons (the file:line chip selects by itself), links, edit boxes and the code or the
+        // diagram under an expanded draft do their own thing.
         if (
           e.target instanceof Element &&
-          e.target.closest('a, textarea, input, button, .draft-expanded')
+          e.target.closest('a, textarea, input, button, .draft-expanded, .draft-diagram')
         ) {
           return;
         }
@@ -84,9 +83,9 @@ export function DraftCard({
           ) : (
             <DraftControls draft={d} drafts={drafts} />
           )}
+          {!collapsed && !inCodeView && <DraftExpansion draft={d} />}
         </>
       )}
-      {below}
     </li>
   );
 }
@@ -112,5 +111,35 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
         {d.onDiff ? 'on-diff' : 'off-diff'}
       </span>
     </div>
+  );
+}
+
+// Code | Diagram under a draft in the list (#80, #81): each shows that body under the draft, and
+// pressed again hides it. Only one draft is expanded at a time.
+function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
+  const { expanded, expand, select } = useReviewFocus();
+  const body = useExpandedBody();
+  const show = expanded?.draftId === d.id ? expanded.show : null;
+  const toggle = (to: Expanded['show']) => {
+    select({ draftId: d.id });
+    expand(show === to ? null : { draftId: d.id, show: to });
+  };
+  return (
+    <>
+      <div role="group" aria-label="Show under the draft" className="segmented draft-expansion">
+        <button type="button" aria-pressed={show === 'code'} onClick={() => toggle('code')}>
+          Code
+        </button>
+        <button
+          type="button"
+          aria-pressed={show === 'diagram'}
+          onClick={() => toggle('diagram')}
+          title="The map's boxes for this file and the boxes linked to them"
+        >
+          Diagram
+        </button>
+      </div>
+      {show !== null && body(d, show)}
+    </>
   );
 }
