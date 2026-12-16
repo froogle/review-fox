@@ -142,8 +142,9 @@ export const isViewer =
 
 // Feedback waiting (#74): an unresolved thread whose newest comment isn't the viewer's. Anyone
 // else's comment counts, a bot's or a deleted user's included; outdated threads count. The
-// home screen's feedback-waiting list and the threads to answer on the viewer's own PR use it.
-export function feedbackWaiting(
+// threads to answer on the viewer's own PR use it; the home screen's feedback-waiting list is to
+// use it too (export it then).
+function feedbackWaiting(
   thread: { resolved: boolean; comments: { author: string | null }[] },
   viewer: string,
 ): boolean {
