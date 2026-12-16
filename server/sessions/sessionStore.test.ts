@@ -49,7 +49,9 @@ beforeEach(async () => {
       cancelSession: (id) => {
         cancelled.push(id);
       },
+      reviewOnOpen: () => Promise.resolve(),
     },
+    reviewOnOpen: false,
   });
 });
 

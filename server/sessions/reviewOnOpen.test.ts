@@ -1,0 +1,178 @@
+import { join } from 'node:path';
+
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import type { AgentRunner } from '../agents/runner';
+import { type Exec, exec as realExec } from '../infra/exec';
+import type { AgentRun } from '../review/runs/storedRuns';
+import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import {
+  type FixtureRepo,
+  listAgents,
+  makeFixtureRepo,
+  makeTempHome,
+  settleSession,
+  waitUntil,
+} from '../testing/fixtures';
+import { noRunner, testApp } from '../testing/testApp';
+import type { Session } from './session';
+
+// #75: the server starts a session's review itself once the session is open.
+
+let tmp: string;
+let home: string;
+let root: string;
+let removeTmp: () => void;
+let fixture: FixtureRepo;
+
+beforeEach(async () => {
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
+  fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
+});
+
+afterEach(() => {
+  removeTmp();
+});
+
+const BUILT_IN = ['cartographer', 'domain', 'performance', 'security', 'standards'];
+// The default sort order (UTF-16 code units), with the compare function spelled out.
+const byCodeUnit = (a: string, b: string) => Number(a > b) - Number(a < b);
+const keys = (runs: AgentRun[]) => runs.map((r) => r.agentKey).toSorted(byCodeUnit);
+const ended = (runs: AgentRun[]) => runs.every((r) => r.status === 'done' || r.status === 'error');
+
+// noRunner, counting the agents it is asked to start.
+function countingRunner(): AgentRunner & { starts: number } {
+  const runner: AgentRunner & { starts: number } = {
+    starts: 0,
+    start(spec, input) {
+      runner.starts++;
+      return noRunner.start(spec, input);
+    },
+    cancel: (handle) => {
+      noRunner.cancel(handle);
+    },
+  };
+  return runner;
+}
+
+async function openApp(opts: { exec?: Exec; runner?: AgentRunner } = {}) {
+  const app = testApp({
+    home,
+    roots: [root],
+    github: fakeGitHub({ prs: [fakePr({ number: 7 })] }),
+    reviewOnOpen: true,
+    ...opts,
+  });
+  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
+  return app;
+}
+
+const openPr = async (app: FastifyInstance) =>
+  (
+    await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { repo: fixture.path, pr: 7 },
+    })
+  ).json<Session>();
+
+// Waits until the session's review has started and every run has ended.
+async function reviewed(app: FastifyInstance, id: number): Promise<AgentRun[]> {
+  let runs: AgentRun[] = [];
+  await waitUntil(async () => {
+    runs = await listAgents(app, id);
+    return runs.length >= BUILT_IN.length && ended(runs);
+  });
+  return runs;
+}
+
+describe('reviews start on their own', () => {
+  it('starts a new PR session’s review once it is open, each run at the session’s head', async () => {
+    const app = await openApp();
+    const session = await settleSession(app, (await openPr(app)).id);
+    expect(session.status).toBe('open');
+
+    const runs = await reviewed(app, session.id);
+    expect(keys(runs)).toEqual(BUILT_IN);
+    expect(runs.map((r) => r.headSha)).toEqual(BUILT_IN.map(() => session.headSha));
+  });
+
+  it('starts one review when the same PR is opened twice at once', async () => {
+    const runner = countingRunner();
+    const app = await openApp({ runner });
+    const [a, b] = await Promise.all([openPr(app), openPr(app)]);
+    expect(b.id).toBe(a.id);
+    await settleSession(app, a.id);
+    expect(keys(await reviewed(app, a.id))).toEqual(BUILT_IN);
+    await app.close(); // waits for the background work, so a second review would be in by now
+    // Every agent once, but Domain: with no rules here it ends without reaching the runner.
+    expect(runner.starts).toBe(BUILT_IN.length - 1);
+  });
+
+  it('starts nothing when a session whose head hasn’t moved is opened again', async () => {
+    const runner = countingRunner();
+    const app = await openApp({ runner });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewed(app, session.id);
+    const before = runner.starts;
+
+    expect((await openPr(app)).id).toBe(session.id);
+    await app.close();
+    expect(runner.starts).toBe(before);
+  });
+
+  it('starts a local session’s review when the session is created', async () => {
+    const app = await openApp();
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/local-sessions',
+      payload: { repo: fixture.path },
+    });
+    expect(res.statusCode).toBe(200);
+    const session = await settleSession(app, res.json<Session>().id);
+    expect(session.status).toBe('open');
+
+    expect(keys(await reviewed(app, session.id))).toEqual(BUILT_IN);
+  });
+
+  it('shows a failed start as an error on every card, and Retry starts the agent', async () => {
+    let failing = true;
+    const exec: Exec = (cmd, args, opts) =>
+      failing && args.includes('.pr-review/config.json')
+        ? Promise.reject(new Error('git broke'))
+        : realExec(cmd, args, opts);
+    const app = await openApp({ exec });
+    const session = await settleSession(app, (await openPr(app)).id);
+
+    const runs = await reviewed(app, session.id);
+    expect(keys(runs)).toEqual(BUILT_IN);
+    for (const run of runs) {
+      expect(run.status).toBe('error');
+      expect(run.error).toBe('Could not start the review: git broke');
+    }
+
+    failing = false;
+    const retry = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/agents/security/run`,
+    });
+    expect(retry.statusCode).toBe(200);
+    const security = retry.json<AgentRun>();
+    expect(security.error).not.toBe('Could not start the review: git broke');
+    expect(security.headSha).toBe(session.headSha);
+  });
+
+  it('starts nothing for a session that fails to open', async () => {
+    const runner = countingRunner();
+    const app = await openApp({ runner });
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/sessions',
+      payload: { repo: fixture.path, pr: 99 },
+    });
+    expect((await settleSession(app, res.json<Session>().id)).status).toBe('failed');
+    await app.close();
+    expect(runner.starts).toBe(0);
+  });
+});
