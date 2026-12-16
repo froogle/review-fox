@@ -79,7 +79,9 @@ export function App(): JSX.Element {
         name: baseName(route.path),
         lastOpened: null,
       };
-      return <RepoStart repo={repo} onSession={openSession} onHome={goHome} />;
+      return (
+        <RepoStart repo={repo} sessions={home.sessions} onSession={openSession} onHome={goHome} />
+      );
     }
 
     return (

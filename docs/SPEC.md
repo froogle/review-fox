@@ -48,7 +48,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 ## 3. Core flow
 
 1. **Pick repo** — list of git repos discovered under configured roots (default `~/develops`), recents first.
-2. **Pick PR** — open PRs from `gh pr list` (title, author, size), or paste a PR URL/number.
+2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or opens a pasted PR URL.
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
 5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a session again starts nothing ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
@@ -59,7 +59,7 @@ Sessions persist in SQLite and survive restarts; you can resume a review mid-way
 
 ### 3.1 Local mode: review your own changes
 
-After picking a repo you choose **Open a PR** (above) or **Review my changes**:
+On a repo's page you pick a PR (above) or click **Review my changes**:
 
 - Reviews the repo as it is on disk — unpushed commits plus staged, unstaged and untracked (non-ignored) files — against a base you pick: default the merge-base with origin's default branch (`origin/HEAD`, else `origin/main`/`origin/master`/`main`/`master`), or any branch or commit (always via merge-base). No fetch.
 - **The user's checkout is never modified** (HEAD, branch, index, working files, stash, refs). The working tree is snapshotted into a commit object: copy of the index as a temp `GIT_INDEX_FILE`, `git add -A` into it (so `.gitignore` applies), `write-tree`, `commit-tree -p HEAD`. The review worktree is then made from that commit exactly like a PR session's; the session stores `kind = 'local'`, `base_ref`, base SHA and snapshot SHA.

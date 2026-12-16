@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import type { PrFilters } from '../github/github';
+import { repoPrs } from '../github/repoPrs';
 import { listRepos, openRepo } from '../settings/repos';
 import {
   getSettings,
@@ -12,7 +12,8 @@ import {
 import { readVersion } from '../update/version';
 import { requireRepo, type RouteContext } from './context';
 
-// Settings, the repos under the scan roots, and a repo's open PRs: everything before a session.
+// Settings, the repos under the scan roots, and a repo's PR lists and search: everything before a
+// session.
 export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, github, now } = ctx;
 
@@ -58,35 +59,39 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
   );
 
-  app.get<{ Querystring: { repo: string } & PrFilters }>(
-    '/api/prs',
+  // The repo page's lists (#76).
+  app.get<{ Querystring: { repo: string } }>(
+    '/api/repo-prs',
     {
       schema: {
         querystring: {
           type: 'object',
           required: ['repo'],
-          properties: {
-            repo: { type: 'string' },
-            mine: { type: 'boolean' },
-            requested: { type: 'boolean' },
-            assigned: { type: 'boolean' },
-            draft: { enum: ['draft', 'ready'] },
-            reviewed: { enum: ['yes', 'no'] },
-            q: { type: 'string', maxLength: 200 },
-          },
+          properties: { repo: { type: 'string' } },
         },
       },
     },
-    async (req) => {
-      const { repo: path, mine, requested, assigned, draft, reviewed, q } = req.query;
-      return github.openPrs(requireRepo(db, path), {
-        mine,
-        requested,
-        assigned,
-        draft,
-        reviewed,
-        q,
-      });
+    async (req) => repoPrs(github, requireRepo(db, req.query.repo)),
+  );
+
+  // The repo page's search (#76): any open PR by author, title or number.
+  app.get<{ Querystring: { repo: string; q: string } }>(
+    '/api/prs',
+    {
+      schema: {
+        querystring: {
+          type: 'object',
+          required: ['repo', 'q'],
+          properties: { repo: { type: 'string' }, q: { type: 'string', maxLength: 200 } },
+        },
+      },
+    },
+    async (req, reply) => {
+      const repo = requireRepo(db, req.query.repo);
+      const q = req.query.q.trim();
+      if (q === '')
+        return reply.code(400).send({ error: 'Type an author, title or PR number to search' });
+      return github.openPrs(repo, { q });
     },
   );
 }

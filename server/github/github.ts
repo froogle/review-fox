@@ -109,14 +109,38 @@ export interface Release {
   url: string; // its release page
 }
 
-// Filters for the open-PR list (#37). The route validates them; `q` is the only free text.
-export interface PrFilters {
-  mine?: boolean | undefined;
+// What the open-PR search looks for (#76): PRs where the viewer's review was requested, or free
+// text (an author, title words or a PR number). The route validates it; `q` is the only free text.
+export interface PrSearch {
   requested?: boolean | undefined;
-  assigned?: boolean | undefined;
-  draft?: 'draft' | 'ready' | undefined;
-  reviewed?: 'yes' | 'no' | undefined;
   q?: string | undefined;
+}
+
+// A capped list of PRs: at most PR_LIMIT of them, and how many there are in all.
+export interface PrPage {
+  prs: PrSummary[];
+  total: number;
+}
+export const PR_LIMIT = 100;
+
+// A review thread reduced to what feedback waiting needs (#76): whether it is resolved, and who
+// wrote its newest published comment (null: a deleted user).
+export interface ThreadTip {
+  resolved: boolean;
+  newestAuthor: string | null;
+}
+
+// One of the viewer's open PRs with its review threads (those with a published comment).
+export interface MyPr extends PrSummary {
+  threads: ThreadTip[];
+}
+
+// The repo page's lists (#76): the viewer's open PRs with feedback waiting, all of them, and the
+// PRs where their review was requested.
+export interface RepoPrs {
+  feedbackWaiting: PrSummary[];
+  mine: PrPage;
+  requested: PrPage;
 }
 
 // Everything review-fox asks of GitHub, for one repo row at a time. The repo's owner/name
@@ -124,12 +148,17 @@ export interface PrFilters {
 // over the `gh` CLI; tests use the in-memory FakeGitHub (testing/fakeGitHub.ts).
 export interface GitHub {
   slug(repo: RepoRow): Promise<string>;
-  openPrs(repo: RepoRow, filters?: PrFilters): Promise<PrSummary[]>;
+  // Open PRs matching the search, most recently updated first, capped at PR_LIMIT.
+  openPrs(repo: RepoRow, search: PrSearch): Promise<PrPage>;
+  // The viewer's open PRs with their review threads, in one call, most recently updated first,
+  // capped at PR_LIMIT.
+  myPrs(repo: RepoRow): Promise<{ prs: MyPr[]; total: number }>;
   pr(repo: RepoRow, number: number): Promise<PullRequest>;
   issue(repo: RepoRow, url: string): Promise<Issue>;
   // Every review thread on the PR, with all of its comments.
   reviewThreads(repo: RepoRow, number: number): Promise<GhReviewThread[]>;
   // The login of the user gh acts as (whose reviews these are). A PR's author is PullRequest.author.
+  // withSlugCache asks for it once for the life of the server.
   viewer(repo: RepoRow): Promise<string>;
   // Posts one pending review, adds its threads and replies, then submits it (ADR 0003). Throws GhPostError
   // with GitHub's error message (else gh's) when any step fails; a review it created is deleted.
@@ -159,7 +188,8 @@ export const hasSlug = (repo: RepoRow): repo is RepoRow & RepoName =>
   repo.owner !== null && repo.owner !== '' && repo.name !== null && repo.name !== '';
 
 // Resolves each repo's owner/name once and caches it on the row and in the db (sessions show
-// their PR's URL from it), whichever adapter is behind.
+// their PR's URL from it), whichever adapter is behind. The viewer's login is asked for once and
+// kept for the life of the server (asked again only after a failure).
 export function withSlugCache(db: Db, inner: GitHub): GitHub {
   const slug = async (repo: RepoRow) => {
     if (!hasSlug(repo)) {
@@ -176,13 +206,21 @@ export function withSlugCache(db: Db, inner: GitHub): GitHub {
       await slug(repo);
       return op(repo, ...args);
     };
+  let viewer: Promise<string> | null = null;
   return {
     slug,
     openPrs: resolved(inner.openPrs.bind(inner)),
+    myPrs: resolved(inner.myPrs.bind(inner)),
     pr: resolved(inner.pr.bind(inner)),
     issue: resolved(inner.issue.bind(inner)),
     reviewThreads: resolved(inner.reviewThreads.bind(inner)),
-    viewer: inner.viewer.bind(inner),
+    viewer(repo) {
+      viewer ??= inner.viewer(repo).catch((e: unknown) => {
+        viewer = null;
+        throw e;
+      });
+      return viewer;
+    },
     postReview: resolved(inner.postReview.bind(inner)),
     latestRelease: inner.latestRelease.bind(inner),
     replyToThread: inner.replyToThread.bind(inner),

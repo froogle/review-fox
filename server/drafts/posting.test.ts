@@ -380,7 +380,9 @@ describe('review preview', () => {
     const { preview, consolidate } = await openSession();
     expect((await preview()).ownPr).toBe(false);
 
-    github.viewerLogin = 'octocat'; // the PR's author
+    const pr = github.prs.get(7);
+    if (!pr) throw new Error('no PR #7');
+    pr.author = 'ME'; // the viewer, in another case
     expect((await preview()).ownPr).toBe(true);
     expect((await consolidate()).json<ReviewPreview>().ownPr).toBe(true);
   });
@@ -498,7 +500,9 @@ describe('posting a review', () => {
     "refuses %s on the viewer's own PR without calling GitHub",
     async (event) => {
       const { post } = await openSession();
-      github.viewerLogin = 'octocat'; // the PR's author
+      const pr = github.prs.get(7);
+      if (!pr) throw new Error('no PR #7');
+      pr.author = 'ME'; // the viewer, in another case
 
       const res = await post({ event, body: 'LGTM', comments: [], summaryDraftIds: [] });
 
@@ -512,7 +516,9 @@ describe('posting a review', () => {
 
   it("still posts a Comment on the viewer's own PR", async () => {
     const { post } = await openSession();
-    github.viewerLogin = 'octocat'; // the PR's author
+    const pr = github.prs.get(7);
+    if (!pr) throw new Error('no PR #7');
+    pr.author = 'ME'; // the viewer, in another case
 
     const res = await post({ event: 'COMMENT', body: 'Notes', comments: [], summaryDraftIds: [] });
 

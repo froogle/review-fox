@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { parseApiJson } from '../api';
 import { App } from '../App';
-import { aSession } from '../testing/builders';
+import { aRepoPrs, aSession } from '../testing/builders';
 
 const html = document.documentElement;
 const scale = () => html.style.getPropertyValue('--font-scale');
@@ -83,7 +83,7 @@ function stubApi(
       );
     }
     if (route === 'GET /api/sessions') return Response.json(sessions);
-    if (route.startsWith('GET /api/prs')) return Response.json([]);
+    if (route.startsWith('GET /api/repo-prs')) return Response.json(aRepoPrs());
     if (route === 'POST /api/repos/open') return Response.json({ ok: true });
     return new Response('not found', { status: 404 });
   });
