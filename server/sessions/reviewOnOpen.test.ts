@@ -43,14 +43,14 @@ const ended = (runs: AgentRun[]) => runs.every((r) => r.status === 'done' || r.s
 
 // noRunner, counting the agents it is asked to start.
 function countingRunner(): AgentRunner & { starts: number } {
-  const runner = {
+  const runner: AgentRunner & { starts: number } = {
     starts: 0,
-    start: (...args: Parameters<AgentRunner['start']>) => {
+    start(spec, input) {
       runner.starts++;
-      return noRunner.start(...args);
+      return noRunner.start(spec, input);
     },
-    cancel: (...args: Parameters<AgentRunner['cancel']>) => {
-      noRunner.cancel(...args);
+    cancel: (handle) => {
+      noRunner.cancel(handle);
     },
   };
   return runner;
