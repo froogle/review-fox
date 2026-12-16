@@ -1,6 +1,7 @@
 import { errorMessage } from '../../../shared/errors';
+import type { Session } from '../../sessions/session';
 import { FOLLOW_UP } from '../followUp';
-import type { Agent, Brief, ReviewPlan } from '../plan';
+import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from '../plan';
 import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
@@ -100,6 +101,30 @@ export class AgentRuns {
     for (const fn of listeners) fn(e);
   }
 
+  private isOpen(sessionId: number): boolean {
+    return (
+      this.deps.db
+        .prepare<[number], { id: number }>(
+          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
+        )
+        .get(sessionId) !== undefined
+    );
+  }
+
+  // A run per built-in agent (but the follow-up), ended with `error`.
+  private failStart(session: Session, error: string) {
+    const at = this.deps.now().toISOString();
+    for (const agent of BUILT_IN_AGENTS) {
+      if (agent.kind === 'follow-up') continue;
+      const { lastInsertRowid } = this.deps.db
+        .prepare(
+          `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, head_sha) VALUES (?, ?, ?, ?, 'error', ?, ?, ?, ?)`,
+        )
+        .run(session.id, agent.key, agent.name, agent.model, at, at, error, session.headSha);
+      this.emitRun(Number(lastInsertRowid));
+    }
+  }
+
   subscribe(sessionId: number, fn: (e: SessionEvent) => void): () => void {
     const set = this.listeners.get(sessionId) ?? new Set();
     this.listeners.set(sessionId, set);
@@ -156,7 +181,7 @@ export class AgentRuns {
     // The default model until the driver has read the repo config.
     const { lastInsertRowid } = db
       .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions) VALUES (?, ?, ?, ?, 'queued', ?, ?)`,
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions, head_sha) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?)`,
       )
       .run(
         session.id,
@@ -165,12 +190,43 @@ export class AgentRuns {
         reviewer.model,
         now().toISOString(),
         extraInstructions,
+        session.headSha,
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);
     const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
     void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap });
     return this.existing(id);
+  }
+
+  // A session's review: starts every agent of the plan that isn't already running, then the
+  // follow-up agent if there's pushback (#23).
+  startReview(plan: ReviewPlan): AgentRun[] {
+    const started = [];
+    for (const agent of plan.agents) {
+      try {
+        started.push(this.start(plan, agent));
+      } catch (e) {
+        if (!(e instanceof ActiveRunError)) throw e;
+      }
+    }
+    void this.startFollowUp(plan);
+    return started;
+  }
+
+  // Starts the review of a session that has just opened (#75). When its plan can't be made, every
+  // built-in agent's card shows why, with Retry. Nothing if the session was closed meanwhile.
+  // Never rejects.
+  async reviewOnOpen(session: Session): Promise<void> {
+    let plan: ReviewPlan;
+    try {
+      plan = await reviewPlan(this.deps, session);
+    } catch (e) {
+      if (this.isOpen(session.id))
+        this.failStart(session, `Could not start the review: ${errorMessage(e)}`);
+      return;
+    }
+    if (this.isOpen(session.id)) this.startReview(plan);
   }
 
   // After a Run review has started its agents: starts the follow-up agent (#23) once the plan's

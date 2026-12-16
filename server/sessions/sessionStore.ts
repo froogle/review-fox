@@ -81,12 +81,14 @@ export interface SessionStoreDeps {
   github: GitHub;
   home: string;
   now: () => Date;
-  agents: Pick<AgentRuns, 'latest' | 'running' | 'cancelSession'>;
+  agents: Pick<AgentRuns, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
+  reviewOnOpen: boolean; // start a session's review once it opens (#75); off in tests by default
 }
 
 // Owns every write to a session row: creating it, rebasing it (a PR's new commits, a local
 // session's Refresh snapshot), closing it, and recovering what a restart interrupted. Creation
-// and rebases run in the background; poll getSession for their steps.
+// and rebases run in the background; poll getSession for their steps. A new session's review
+// starts once it is open (#75); opening it again starts nothing.
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly at = () => this.deps.now().toISOString();
@@ -151,6 +153,7 @@ export class SessionStore {
     const { step, fail } = this.stepper(steps, () =>
       db.prepare('UPDATE sessions SET steps = ? WHERE id = ?').run(JSON.stringify(steps), id),
     );
+    let opened = false;
     try {
       const { title, baseSha, headSha } = await resolver.resolve(step);
       db.prepare('UPDATE sessions SET title = ? WHERE id = ?').run(title, id);
@@ -164,6 +167,7 @@ export class SessionStore {
         .run(baseSha, headSha, id);
       // Closed while it was being built (#39): the worktree it just made goes too.
       if (changes === 0) await removeWorktree(exec, repo, worktreePath);
+      else opened = true;
     } catch (e) {
       // Clean up before reporting failure, so a retry never trips over a half-made worktree.
       await removeWorktree(exec, repo, worktreePath).catch(() => {
@@ -174,6 +178,9 @@ export class SessionStore {
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
       ).run(errorMessage(e), id);
     }
+    // Outside the try: the session is open, and nothing here may fail or unmake it.
+    if (opened && this.deps.reviewOnOpen)
+      await this.deps.agents.reviewOnOpen(await savedSession(db, id));
   }
 
   // Everything is worked out before anything changes, so a failed step leaves the session (DB

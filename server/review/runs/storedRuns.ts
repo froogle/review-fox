@@ -36,6 +36,7 @@ export interface AgentRun {
   summary: string | null;
   error: string | null;
   extraInstructions: string | null; // the user's text for a re-run (spec §6.9)
+  headSha: string | null; // the head the run reviewed; null for a run stored before #75
   findings: StoredFinding[];
   rulesUsed: ReviewResult['rulesUsed']; // as reported by the reviewer; [] until done
   rulesSent: SentRule[]; // what the server put in the prompt; [] until the context is gathered
@@ -105,7 +106,7 @@ export function readRun(
          step, finished_at AS finishedAt, input_tokens AS inputTokens,
          fresh_input_tokens AS freshInputTokens, cache_read_tokens AS cacheReadTokens,
          cache_creation_tokens AS cacheCreationTokens, num_turns AS numTurns, output_tokens AS outputTokens, cost_usd AS costUsd,
-         summary, error, extra_instructions AS extraInstructions, raw_result AS rawResult, agent_name AS agentName,
+         summary, error, extra_instructions AS extraInstructions, head_sha AS headSha, raw_result AS rawResult, agent_name AS agentName,
          rules_sent AS rulesSent FROM agent_runs WHERE id = ?`,
     )
     .get(id);

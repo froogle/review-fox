@@ -51,6 +51,7 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   duplicateOfThreadId: null,
   followUp: null,
   duplicateOf: null,
+  dismissedBefore: false,
   thread: null,
   ...over,
 });
@@ -77,6 +78,7 @@ export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   summary: null,
   error: null,
   extraInstructions: null,
+  headSha: null,
   findings: [],
   rulesUsed: [],
   rulesSent: [],
