@@ -54,8 +54,8 @@ export interface Brief<T> {
 }
 
 // `prior`: the PR history as it stood before the run (#22), what the matching agent checks
-// findings against.
-export type ReviewerBrief = Brief<ReviewResult> & { prior: PriorIssues };
+// findings against. `later`: the run is a later review (#79), given only what is new.
+export type ReviewerBrief = Brief<ReviewResult> & { prior: PriorIssues; later: boolean };
 
 // `config`: the Cartographer's entry in the repo config, which the base map's agent runs with too.
 export type CartographerBrief = Brief<Diagram> & { config: ReviewerConfig | undefined };
@@ -189,6 +189,7 @@ export async function reviewPlan(
           spec: applyAgentConfig(reviewerSpec(started(agent).agent), entry),
           prompt: buildPrompt(ctx, session, agent.key, { later }),
           prior: { drafts: ctx.priorDrafts, threads: ctx.threads, restored: ctx.restoredDrafts },
+          later: later !== null,
         };
       }
       case 'cartographer': {

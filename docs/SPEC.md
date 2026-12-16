@@ -212,7 +212,7 @@ Backends:
 
 ### 6.9 Re-run with extra instructions
 
-Any agent can be re-run with free-text extra instructions appended to its prompt. New findings replace that agent's previous _suggested_ (not accepted) drafts.
+Any agent can be re-run with free-text extra instructions appended to its prompt. New findings replace that agent's previous _suggested_ (not accepted) drafts. A later review (#79) replaces only those from its runs at the same head: it saw only the new commits, so the earlier heads' suggestions stay.
 
 ---
 

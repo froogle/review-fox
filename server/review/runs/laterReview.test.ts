@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
+import type { Draft } from '../../drafts/drafts';
 import type { Session } from '../../sessions/session';
 import { fakeClaude, loadTranscript, withResult } from '../../testing/fakeClaude';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../../testing/fakeGitHub';
@@ -51,16 +52,19 @@ afterEach(() => {
 const securitySample = loadTranscript('security-sample');
 const cartographerSample = loadTranscript('cartographer-sample');
 
-// The app, with each Security run's prompt recorded; every reviewer finds one issue on a.ts.
+const nameA = { severity: 'minor', file: 'a.ts', line: 1, title: 'Name a', body: 'Name a.' };
+
+// The app, with each Security run's prompt recorded; every reviewer finds what `findings` holds
+// when it runs (one issue on a.ts unless a test changes it).
 function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
   const prompts: string[] = [];
+  const findings = { current: [nameA] };
   const spawn: SpawnAgent = (cmd, args, opts) => {
     const system = args[args.indexOf('--append-system-prompt') + 1] ?? '';
     if (system.includes('Cartographer') || system.includes('base architecture map'))
       return fakeClaude({ events: cartographerSample })(cmd, args, opts);
     if (system.startsWith('You are the Security reviewer')) prompts.push(opts.stdin ?? '');
-    const finding = { severity: 'minor', file: 'a.ts', line: 1, title: 'Name a', body: 'Name a.' };
-    const output = { summary: 'Done.', findings: [finding], rulesUsed: [] };
+    const output = { summary: 'Done.', findings: findings.current, rulesUsed: [] };
     return fakeClaude({ events: withResult(securitySample, { structured_output: output }) })(
       cmd,
       args,
@@ -74,7 +78,7 @@ function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
     ...extra,
   });
-  return { app, prompts };
+  return { app, prompts, findings };
 }
 
 // Waits until every run started after `after` has ended.
@@ -124,6 +128,9 @@ async function pushToPr(files: Record<string, string>, reset?: string) {
   await runGit(seed, 'push', '--force', join(tmp, 'origin.git'), `feature:refs/pull/${PR}/head`);
   return runGit(seed, 'rev-parse', 'HEAD');
 }
+
+const draftsOf = async (app: FastifyInstance, id: number) =>
+  (await app.inject({ method: 'GET', url: `/api/sessions/${id}/drafts` })).json<Draft[]>();
 
 // The prompt's "Diff" section: what the reviewer is asked to review.
 const diffOf = (prompt: string) => prompt.slice(prompt.lastIndexOf('### Diff'));
@@ -277,6 +284,57 @@ describe('later reviews', () => {
     expect(diff).toContain('+export const c = 1;');
     expect(diff).not.toContain('export const a = 1;');
     expect(prompt).toContain(`since the last review at ${session.headSha.slice(0, 7)}`);
+    await app.close();
+  });
+
+  it('keeps the full review’s untouched suggestions when a later review finds nothing new', async () => {
+    const { app, findings } = setup();
+    const session = await openSession(app);
+    await review(app, session.id);
+    const before = (await draftsOf(app, session.id)).filter((d) => d.state === 'suggested');
+    expect(before.length).toBeGreaterThan(0);
+
+    await pushToPr({ 'c.ts': 'export const c = 1;\n' });
+    await rebase(app, session.id);
+    findings.current = [];
+    await review(app, session.id);
+
+    const after = (await draftsOf(app, session.id)).filter((d) => d.state === 'suggested');
+    expect(after.map((d) => d.id).toSorted((x, y) => x - y)).toEqual(
+      before.map((d) => d.id).toSorted((x, y) => x - y),
+    );
+    await app.close();
+  });
+
+  it('replaces a later review’s suggestions when it is retried at the same head, keeping the full review’s', async () => {
+    const { app, findings } = setup();
+    const session = await openSession(app);
+    await review(app, session.id);
+    const security = async () =>
+      (await draftsOf(app, session.id))
+        .filter((d) => d.agentKey === 'security' && d.state === 'suggested')
+        .map((d) => d.body)
+        .toSorted((x, y) => x.localeCompare(y));
+
+    await pushToPr({ 'c.ts': 'export const c = 1;\n' });
+    await rebase(app, session.id);
+    const nameC = { ...nameA, file: 'c.ts', title: 'Name c', body: 'Name c.' };
+    findings.current = [nameC];
+    await review(app, session.id);
+    expect(await security()).toEqual(['**Name a**\n\nName a.', '**Name c**\n\nName c.']);
+
+    findings.current = [{ ...nameC, title: 'Rename c', body: 'Rename c.' }];
+    const retry = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/agents/security/run`,
+      payload: {},
+    });
+    const { id } = retry.json<{ id: number }>();
+    await waitUntil(async () =>
+      (await listAgents(app, session.id)).some((r) => r.id === id && r.status === 'done'),
+    );
+
+    expect(await security()).toEqual(['**Name a**\n\nName a.', '**Rename c**\n\nRename c.']);
     await app.close();
   });
 });

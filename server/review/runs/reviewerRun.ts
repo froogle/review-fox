@@ -46,7 +46,7 @@ export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise
   run.finishWith(
     r,
     () => {
-      dropUntouchedSuggestions(db, run.id);
+      dropUntouchedSuggestions(db, run.id, brief.later);
       for (const [i, f] of findings.entries()) addFinding(run, f, changed, held.get(i));
       return summary;
     },
@@ -105,16 +105,18 @@ const suggestionBody = (f: { title: string; body: string }): string =>
 // Spec §6.9: a new result replaces the agent's earlier suggestions in this session, except
 // ones the user acted on: accepted, discarded, edited (body no longer the generated one), or
 // restored from suppressed (still linked, #22). Its earlier suppressed drafts are replaced too.
-function dropUntouchedSuggestions(db: Db, runId: number) {
+// A later review (#79) replaces only those from runs at its own head: it reviewed only the new
+// commits, so what earlier heads' runs found still stands.
+function dropUntouchedSuggestions(db: Db, runId: number, later: boolean) {
   const rows = db
-    .prepare<[number], { id: number; body: string; title: string; findingBody: string }>(
+    .prepare<[number, number], { id: number; body: string; title: string; findingBody: string }>(
       `SELECT d.id, d.body, f.title, f.body AS findingBody
        FROM drafts d JOIN findings f ON f.id = d.finding_id JOIN agent_runs r ON r.id = d.agent_run_id
        JOIN agent_runs cur ON cur.id = ? AND cur.session_id = r.session_id AND cur.agent_key = r.agent_key
-       WHERE r.id <> cur.id AND (d.state = 'suppressed' OR (d.state = 'suggested'
+       WHERE r.id <> cur.id AND (? = 0 OR r.head_sha IS cur.head_sha) AND (d.state = 'suppressed' OR (d.state = 'suggested'
          AND d.duplicate_of_draft_id IS NULL AND d.duplicate_of_thread_id IS NULL))`,
     )
-    .all(runId);
+    .all(runId, later ? 1 : 0);
   const del = db.prepare(`DELETE FROM drafts WHERE id = ?`);
   for (const r of rows)
     if (r.body === suggestionBody({ title: r.title, body: r.findingBody })) del.run(r.id);
