@@ -47,7 +47,8 @@ interface Api {
   repos?: () => Response;
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
-  // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
+  // Responses for POST /api/sessions (default: the listed session of that PR, else `session`),
+  // then successive GET /api/sessions/1 polls (last repeats).
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
@@ -58,7 +59,7 @@ function stubApi({
   repos,
   openRepo,
   prs,
-  created = [session],
+  created,
   polls = [session],
   held = {},
 }: Api = {}) {
@@ -92,8 +93,12 @@ function stubApi({
         },
       ]);
     }
-    if (route === 'POST /api/sessions')
-      return Response.json(created[Math.min(posts++, created.length - 1)]);
+    if (route === 'POST /api/sessions') {
+      if (created) return Response.json(created[Math.min(posts++, created.length - 1)]);
+      const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      const pr = typeof body === 'object' && body !== null && 'pr' in body ? body.pr : null;
+      return Response.json(sessions.find((s) => s.prNumber === pr) ?? session);
+    }
     if (route === 'GET /api/sessions/1')
       return Response.json(polls[Math.min(gets++, polls.length - 1)]);
     if (route === 'POST /api/sessions/1/close')
@@ -381,6 +386,30 @@ describe('sessions', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('resuming a PR session opens it again on the server and shows the rebase that starts (#77)', async () => {
+    const rebasing: Session = {
+      ...session,
+      rebase: {
+        status: 'running',
+        fromHead: session.headSha,
+        steps: [],
+        error: null,
+        result: null,
+      },
+    };
+    const poll = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session],
+      created: [rebasing],
+      held: { 'GET /api/sessions/1': poll },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+
+    expect(await screen.findByRole('list', { name: 'Rebasing session' })).toBeTruthy();
+    expect(postedSession(fetchMock)).toEqual([{ repo: session.repo, pr: 7 }]);
   });
 
   it('closing a session opened from a repo returns to that repo with its PRs fetched again', async () => {

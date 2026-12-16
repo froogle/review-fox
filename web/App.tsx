@@ -27,9 +27,18 @@ export function App(): JSX.Element {
     if (latest()) setCurrent(repo);
   }
 
-  function openSession(s: Session) {
-    startOpen();
-    setSession(s);
+  // A PR session is opened again on the server first, which rebases and reviews it if the PR has
+  // new commits (#77), so the screen opens with the rebase already showing.
+  async function openSession(s: Session) {
+    const latest = startOpen();
+    const opened =
+      s.kind === 'pr' && s.worktreeOk
+        ? await postJson<Session>('/api/sessions', { repo: s.repo, pr: s.prNumber }).catch(
+            // Open it as listed: its banner still offers the rebase.
+            () => s,
+          )
+        : s;
+    if (latest()) setSession(opened);
   }
 
   // Back to where the session was opened from: `current` is only set if that was a repo's screen.
@@ -92,7 +101,7 @@ export function App(): JSX.Element {
         settings={settingsState.settings}
         onSettings={settingsState.setSettings}
         onRepo={(repo) => void openRepo(repo)}
-        onSession={openSession}
+        onSession={(s) => void openSession(s)}
       />
     );
   }

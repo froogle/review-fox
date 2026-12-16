@@ -1,22 +1,25 @@
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { AgentRunner } from '../agents/runner';
+import type { DraftView } from '../drafts/drafts';
 import { type Exec, exec as realExec } from '../infra/exec';
 import type { AgentRun } from '../review/runs/storedRuns';
-import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   type FixtureRepo,
   listAgents,
   makeFixtureRepo,
   makeTempHome,
+  runGit,
   settleSession,
   waitUntil,
 } from '../testing/fixtures';
 import { noRunner, testApp } from '../testing/testApp';
-import type { Session } from './session';
+import type { RebaseState, Session } from './session';
 
 // #75: the server starts a session's review itself once the session is open.
 
@@ -56,11 +59,14 @@ function countingRunner(): AgentRunner & { starts: number } {
   return runner;
 }
 
-async function openApp(opts: { exec?: Exec; runner?: AgentRunner } = {}) {
+// GitHub reports the fixture's head as the PR's head until a test pushes to the PR.
+const github = () => fakeGitHub({ prs: [fakePr({ number: 7, headSha: fixture.headSha })] });
+
+async function openApp(opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub } = {}) {
   const app = testApp({
     home,
     roots: [root],
-    github: fakeGitHub({ prs: [fakePr({ number: 7 })] }),
+    github: github(),
     reviewOnOpen: true,
     ...opts,
   });
@@ -174,5 +180,127 @@ describe('reviews start on their own', () => {
     expect((await settleSession(app, res.json<Session>().id)).status).toBe('failed');
     await app.close();
     expect(runner.starts).toBe(0);
+  });
+});
+
+// Pushes a commit onto the PR branch and tells the fake GitHub, like a contributor pushing.
+async function pushToPr(gh: FakeGitHub, files: Record<string, string>): Promise<string> {
+  const seed = join(tmp, 'seed');
+  await runGit(seed, 'checkout', 'feature');
+  for (const [file, content] of Object.entries(files)) writeFileSync(join(seed, file), content);
+  await runGit(seed, 'add', '-A');
+  await runGit(seed, 'commit', '-m', 'more');
+  await runGit(seed, 'push', '--force', join(tmp, 'origin.git'), 'feature:refs/pull/7/head');
+  const head = await runGit(seed, 'rev-parse', 'HEAD');
+  const pr = gh.prs.get(7);
+  if (pr) pr.headSha = head;
+  return head;
+}
+
+async function rebaseEnded(app: FastifyInstance, id: number): Promise<RebaseState> {
+  for (let i = 0; i < 500; i++) {
+    const { rebase } = (
+      await app.inject({ method: 'GET', url: `/api/sessions/${id}` })
+    ).json<Session>();
+    if (rebase && rebase.status !== 'running') return rebase;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('the rebase never ended');
+}
+
+const addDraft = (app: FastifyInstance, id: number, file: string, line: number) =>
+  app
+    .inject({
+      method: 'POST',
+      url: `/api/sessions/${id}/drafts`,
+      payload: { file, line, body: `about ${file}:${line}` },
+    })
+    .then((r) => r.json<DraftView>());
+
+const drafts = (app: FastifyInstance, id: number) =>
+  app
+    .inject({ method: 'GET', url: `/api/sessions/${id}/drafts` })
+    .then((r) => r.json<DraftView[]>());
+
+describe('reopening a PR session after new commits (#77)', () => {
+  it('rebases it, moving its drafts, then reviews the new head', async () => {
+    const gh = github();
+    const app = await openApp({ github: gh });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewed(app, session.id);
+    const moved = await addDraft(app, session.id, 'feature.ts', 1);
+    const lost = await addDraft(app, session.id, 'README.md', 1);
+    const newHead = await pushToPr(gh, {
+      'feature.ts': 'export const y = 0;\nexport const x = 1;\n',
+      'README.md': 'goodbye\n',
+    });
+
+    const reopened = await openPr(app);
+    expect(reopened.id).toBe(session.id);
+    expect(reopened.rebase?.status).toBe('running');
+    const rebase = await rebaseEnded(app, session.id);
+    expect(rebase.status).toBe('done');
+    // The review starts at once, so re-running the old head's agents isn't offered.
+    expect(rebase.result).toMatchObject({ toHead: newHead, reanchored: 1, flagged: 1, rerun: [] });
+
+    const byId = new Map((await drafts(app, session.id)).map((d) => [d.id, d]));
+    expect(byId.get(moved.id)).toMatchObject({ line: 2, anchoredSha: newHead, stale: false });
+    expect(byId.get(lost.id)).toMatchObject({ stale: true });
+
+    let runs: AgentRun[] = [];
+    await waitUntil(async () => {
+      runs = (await listAgents(app, session.id)).filter((r) => r.headSha === newHead);
+      return runs.length >= BUILT_IN.length && ended(runs);
+    });
+    expect(keys(runs)).toEqual(BUILT_IN);
+    await app.close();
+  });
+
+  it('shows a failed rebase as the Rebase button does, and starts no review', async () => {
+    const gh = github();
+    const runner = countingRunner();
+    let failing = false;
+    const exec: Exec = (cmd, args, opts) =>
+      failing && args.includes('refs/pull/7/head')
+        ? Promise.reject(new Error('fetch broke'))
+        : realExec(cmd, args, opts);
+    const app = await openApp({ github: gh, runner, exec });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewed(app, session.id);
+    const before = runner.starts;
+    await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+    failing = true;
+
+    await openPr(app);
+    const rebase = await rebaseEnded(app, session.id);
+    expect(rebase).toMatchObject({ status: 'failed', error: 'fetch broke' });
+    expect(rebase.steps.find((s) => s.status === 'failed')?.label).toBe('Fetching PR head');
+    await app.close();
+    expect(runner.starts).toBe(before);
+  });
+
+  it('while the session stays open, new commits change nothing until Rebase, which reviews nothing', async () => {
+    const gh = github();
+    const runner = countingRunner();
+    const app = await openApp({ github: gh, runner });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewed(app, session.id);
+    const before = runner.starts;
+    const newHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+
+    const remote = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/${session.id}/remote-head`,
+    });
+    expect(remote.json()).toEqual({ headSha: newHead, changed: true });
+    const still = (
+      await app.inject({ method: 'GET', url: `/api/sessions/${session.id}` })
+    ).json<Session>();
+    expect(still).toMatchObject({ headSha: session.headSha, rebase: null });
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/rebase` });
+    expect(await rebaseEnded(app, session.id)).toMatchObject({ status: 'done' });
+    await app.close();
+    expect(runner.starts).toBe(before);
   });
 });
