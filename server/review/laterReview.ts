@@ -1,9 +1,7 @@
-import { CARTOGRAPHER } from '../diagram/cartographer';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../git/diff';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { type Session, sessionRange } from '../sessions/session';
-import { FOLLOW_UP } from './followUp';
 import { type LargePrOptions, type ReviewDiff, reviewDiff } from './largePr';
 
 // A later review of a PR (#79): reviewers get only what is new since the last reviewed head.
@@ -20,18 +18,20 @@ export interface LaterReview {
 // The head on the newest finished reviewer run of the session's PR, in any of its sessions (open
 // or closed), at a head other than the session's own: a re-run at the same head repeats the
 // review it re-runs. Undefined when there is none, and for a local session (no PR).
+// The keys are CARTOGRAPHER's and FOLLOW_UP's, written out: importing FOLLOW_UP here would close an
+// import cycle (followUp -> prompt -> context -> laterReview).
 function lastReviewedHead(db: Db, session: Session): string | undefined {
   if (session.kind !== 'pr') return undefined;
   return db
-    .prepare<[number, string, string, string], { headSha: string }>(
+    .prepare<[number, string], { headSha: string }>(
       `SELECT r.head_sha AS headSha FROM agent_runs r
        JOIN sessions s ON s.id = r.session_id JOIN sessions cur ON cur.id = ?
        WHERE s.kind = 'pr' AND s.repo_id = cur.repo_id AND s.pr_number = cur.pr_number
-         AND r.status = 'done' AND r.agent_key NOT IN (?, ?)
+         AND r.status = 'done' AND r.agent_key NOT IN ('cartographer', 'follow-up')
          AND r.head_sha IS NOT NULL AND r.head_sha <> ?
        ORDER BY r.id DESC LIMIT 1`,
     )
-    .get(session.id, CARTOGRAPHER.key, FOLLOW_UP.key, session.headSha)?.headSha;
+    .get(session.id, session.headSha)?.headSha;
 }
 
 // What a later review of the session is given, or null for a full review: none was done before,
