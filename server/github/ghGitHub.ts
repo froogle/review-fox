@@ -88,8 +88,10 @@ function searchQuery(slug: string, terms: (string | null)[]): string {
 }
 
 const SEARCH_PR_FIELDS = `number title author { login } additions deletions changedFiles isDraft`;
+// ISSUE_ADVANCED: the plain ISSUE search ignores OR between text and qualifiers, so a lone word
+// would find nothing.
 const SEARCH_PRS = `query SearchPrs($q: String!) {
-  search(query: $q, type: ISSUE, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS} } } }
+  search(query: $q, type: ISSUE_ADVANCED, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS} } } }
 }`;
 // Each thread's last few comments: the newest published one is among them unless the viewer has
 // more than that pending. Only a PR's first 100 threads are read (GitHub's page size; one call for

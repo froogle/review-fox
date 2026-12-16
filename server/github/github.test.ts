@@ -47,6 +47,7 @@ const ghPr = {
 // the file's query, and records each operation with its variables.
 function stubGraphql(answer: (op: string, variables: unknown) => unknown) {
   const ops: { op: string; variables: unknown }[] = [];
+  const queries: string[] = [];
   const { exec, calls } = stubExec((args) => {
     expect(args.slice(0, 3)).toEqual(['api', 'graphql', '--input']);
     const request = parseJson(readFileSync(args[3] ?? '', 'utf8'));
@@ -54,9 +55,10 @@ function stubGraphql(answer: (op: string, variables: unknown) => unknown) {
       throw new Error('not a GraphQL request');
     const op = /^(?:query|mutation) (\w+)/.exec(request['query'])?.[1] ?? '?';
     ops.push({ op, variables: request['variables'] });
+    queries.push(request['query']);
     return answer(op, request['variables']);
   });
-  return { exec, calls, ops, names: () => ops.map((o) => o.op) };
+  return { exec, calls, ops, queries, names: () => ops.map((o) => o.op) };
 }
 
 // How gh fails when GitHub answers a GraphQL request with errors: the body on stdout, exit 1.
@@ -879,11 +881,11 @@ describe('ghGitHub', () => {
       data: { search: { issueCount, nodes } },
     });
     const searchFor = async (q: Parameters<ReturnType<typeof ghGitHub>['openPrs']>[1]) => {
-      const { exec, ops } = stubGraphql(() => search([ghPr], 240));
+      const { exec, ops, queries } = stubGraphql(() => search([ghPr], 240));
       const page = await ghGitHub(exec, tmp).openPrs(repo(), q);
       const [op] = ops;
       if (!op) throw new Error('gh was not called');
-      return { page, op };
+      return { page, op, query: queries[0] };
     };
     const queryOf = (variables: unknown) =>
       isJsonObject(variables) ? variables['q'] : 'no variables';
@@ -914,6 +916,11 @@ describe('ghGitHub', () => {
       expect(queryOf((await searchFor({ q: 'octocat' })).op.variables)).toBe(
         'repo:acme/widgets is:pr is:open sort:updated-desc ("octocat" OR author:octocat OR head:octocat)',
       );
+    });
+
+    it("uses GitHub's advanced search, where OR works across text and qualifiers", async () => {
+      // The plain ISSUE search finds nothing for `("x" OR author:x OR head:x)`.
+      expect((await searchFor({ q: 'octocat' })).query).toContain('type: ISSUE_ADVANCED');
     });
 
     it('searches a PR number', async () => {
