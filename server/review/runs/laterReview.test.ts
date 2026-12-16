@@ -58,7 +58,7 @@ function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
     const system = args[args.indexOf('--append-system-prompt') + 1] ?? '';
     if (system.includes('Cartographer') || system.includes('base architecture map'))
       return fakeClaude({ events: cartographerSample })(cmd, args, opts);
-    if (system.startsWith('You are the Security reviewer')) prompts.push(args[1] ?? '');
+    if (system.startsWith('You are the Security reviewer')) prompts.push(opts.stdin ?? '');
     const finding = { severity: 'minor', file: 'a.ts', line: 1, title: 'Name a', body: 'Name a.' };
     const output = { summary: 'Done.', findings: [finding], rulesUsed: [] };
     return fakeClaude({ events: withResult(securitySample, { structured_output: output }) })(

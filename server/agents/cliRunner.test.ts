@@ -91,7 +91,10 @@ describe('CLI AgentRunner', () => {
     expect(call.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBe('1');
     const a = call.args;
     const after = (flag: string) => a[a.indexOf(flag) + 1];
-    expect(a.slice(0, 2)).toEqual(['-p', 'Review this PR.']);
+    // The prompt goes on stdin: one argument may not exceed 128 KiB on Linux, and a large PR's does.
+    expect(a[0]).toBe('-p');
+    expect(a).not.toContain('Review this PR.');
+    expect(call.stdin).toBe('Review this PR.');
     expect(after('--model')).toBe('haiku');
     expect(after('--output-format')).toBe('stream-json');
     expect(a).toEqual(
@@ -224,22 +227,16 @@ describe('CLI AgentRunner', () => {
   });
 
   it('fails the run, without throwing, when claude cannot be spawned at all', async () => {
-    // Linux refuses an argument over 128 KiB with E2BIG, thrown by spawn itself.
-    const tooBig = Object.assign(new Error('spawn E2BIG'), { code: 'E2BIG' });
+    // spawn throws, rather than emitting 'error', for some failures (E2BIG, EMFILE).
     const r = createCliRunner({
       spawn: () => {
-        throw tooBig;
+        throw Object.assign(new Error('spawn EMFILE'), { code: 'EMFILE' });
       },
       userHome: '/home/user',
     });
-    const out = await collect(r.start(spec, { ...input, prompt: 'x'.repeat(132 * 1024) }).events);
+    const out = await collect(r.start(spec, input).events);
     expect(out).toEqual([
-      {
-        type: 'status',
-        status: 'error',
-        error:
-          'Could not start claude: the prompt (132 KiB) is too long for the command line (spawn E2BIG)',
-      },
+      { type: 'status', status: 'error', error: 'Could not start claude: spawn EMFILE' },
     ]);
   });
 

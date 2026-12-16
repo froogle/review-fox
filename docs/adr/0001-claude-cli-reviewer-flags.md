@@ -11,11 +11,11 @@ The v1 `AgentRunner` spawns `claude -p --output-format stream-json` once per age
 
 ## Decision
 
-Spawn each agent with `cwd` set to the worktree, with this argument vector (no shell):
+Spawn each agent with `cwd` set to the worktree, with this argument vector (no shell), and the user prompt written to its stdin:
 
 ```
 env CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 \
-claude -p "<user prompt>" \
+claude -p \
   --model <opus|sonnet|haiku|full model id> \
   --output-format stream-json --verbose \
   --no-session-persistence \
@@ -46,6 +46,8 @@ claude -p "<user prompt>" \
   }
 }
 ```
+
+**Prompt on stdin (2026-12-16).** The user prompt was first the argument after `-p`. Linux caps one argument at 128 KiB (`MAX_ARG_STRLEN`), and a large PR's prompt passes that (a Standards reviewer prompt of ~132 KB: rules plus linked issues), so `spawn` failed with `E2BIG`. With no prompt argument, `claude -p` reads the prompt from stdin, which has no size limit; the runner writes it there and closes stdin. A prompt file the agent `Read`s was the other option. It was not chosen: `Read` returns at most 25,000 tokens and cuts the rest silently (ADR 0002), it needs one more allow rule outside the worktree, and the file needs a per-run home and cleanup. Stdin changes nothing about isolation: no new tool, rule or readable path. Checked with a real run (`--model haiku`, the flags above, a 154 KB prompt on stdin): `init` passed the checks and the run returned a schema-valid result. The hc backend (ADR 0002) already passes its prompt in `task.md`, with a short instruction as the argument.
 
 The project's rules (`CLAUDE.md`, `AGENTS.md`, `.pr-review/`, ADRs) are **not** auto-loaded by the CLI. The server reads them itself, from the PR's **base** branch, and puts them in the prompt (spec §5, §6.3). This differs from the literal wording of §6.7 ("project settings apply"). The reason is in finding 3.
 

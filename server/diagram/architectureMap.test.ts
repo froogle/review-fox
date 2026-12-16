@@ -156,9 +156,9 @@ describe('base architecture map cache', () => {
     expect(
       execFileSync('git', ['worktree', 'list'], { cwd: fixture.path }).toString(),
     ).not.toContain(baseCall.cwd);
-    expect(baseCall.args[1]).toContain(fixture.baseSha);
+    expect(baseCall.stdin).toContain(fixture.baseSha);
     // The PR's changed file names are PR-controlled: they sit inside the untrusted fence.
-    const basePrompt = baseCall.args[1] ?? '';
+    const basePrompt = baseCall.stdin ?? '';
     expect(basePrompt.indexOf('feature.ts')).toBeGreaterThan(
       basePrompt.indexOf('<untrusted-pr-content>'),
     );
@@ -168,7 +168,7 @@ describe('base architecture map cache', () => {
     expect(slice.calls).toHaveLength(1);
     const [sliceCall] = slice.calls;
     if (!sliceCall) throw new Error('no slice run');
-    const slicePrompt = sliceCall.args[1];
+    const slicePrompt = sliceCall.stdin;
     expect(slicePrompt).toMatch(/^Map the system around pull request #8\./);
     expect(slicePrompt).toContain('<base-architecture-map');
     expect(slicePrompt).toContain('"id":"sqlite"');
@@ -193,7 +193,7 @@ describe('base architecture map cache', () => {
     expect(slice.calls).toHaveLength(2);
     // It is drawn on the same map as the run that built it: nothing changed, version set.
     const mapIn = (prompt = '') => prompt.slice(prompt.indexOf('## Base architecture map'));
-    const cachedMap = mapIn(slice.calls[1]?.args[1]);
+    const cachedMap = mapIn(slice.calls[1]?.stdin);
     expect(cachedMap).toContain('"id":"sqlite"');
     expect(cachedMap).toContain('"version":3');
     expect(cachedMap).not.toContain('"changed":true');

@@ -168,10 +168,9 @@ describe('Cartographer', () => {
     // Same runner contract as the reviewers: Sonnet by default, in the worktree, PR text fenced.
     const call = carto.calls[0];
     if (!call) throw new Error('the Cartographer never ran');
-    const { args, cwd } = call;
+    const { args, cwd, stdin: prompt = '' } = call;
     expect(cwd).toBe(session.worktreePath);
     expect(flag(args, '--model')).toBe('sonnet');
-    const prompt = args[1] ?? '';
     expect(prompt).toMatch(/^Map the system around pull request #8\./);
     const fenced = prompt.slice(
       prompt.indexOf('<untrusted-pr-content>'),
@@ -445,10 +444,9 @@ describe('Cartographer', () => {
       // Scoped, cheap run: Haiku, in the worktree, told which node and what's already on the map.
       const call = carto.calls[1];
       if (!call) throw new Error('the expansion never ran');
-      const { args, cwd } = call;
+      const { args, cwd, stdin: prompt = '' } = call;
       expect(cwd).toBe(session.worktreePath);
       expect(flag(args, '--model')).toBe('haiku');
-      const prompt = args[1] ?? '';
       expect(prompt).toMatch(/^Find the neighbours of the `target` node/);
       // The node's id, label and files come from an agent's map of PR content: inside the fence.
       const fenced = prompt.slice(prompt.indexOf('<untrusted-map>'));
@@ -582,7 +580,7 @@ describe('Cartographer', () => {
           label: 'reads flag',
         });
 
-        const prompt = carto.calls[1]?.args[1] ?? '';
+        const prompt = carto.calls[1]?.stdin ?? '';
         expect(prompt).toMatch(/^The `file` inside <untrusted-map> is on no component of the map/);
         // The file path comes from a draft on PR content: inside the fence.
         expect(prompt.slice(0, prompt.indexOf('<untrusted-map>'))).not.toContain('feature.ts');

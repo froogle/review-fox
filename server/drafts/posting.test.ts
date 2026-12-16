@@ -147,9 +147,9 @@ async function openSession(...scripts: FakeScript[]) {
 const spawned = (i = 0) => {
   const call = spawn.calls[i];
   if (!call) throw new Error(`no agent run #${i}`);
-  const { args } = call;
+  const { args, stdin: prompt = '' } = call;
   return {
-    prompt: args[args.indexOf('-p') + 1] ?? '',
+    prompt,
     model: args[args.indexOf('--model') + 1],
   };
 };
