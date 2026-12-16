@@ -8,6 +8,7 @@ import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { DraftView } from '../../drafts/drafts';
 import { type Exec, exec as realExec } from '../../infra/exec';
+import { openDb } from '../../infra/db';
 import { isJsonObject, parseJson } from '../../infra/json';
 import {
   fakeClaude,
@@ -1663,6 +1664,23 @@ describe('suppressing duplicate findings (#22)', () => {
         duplicateOf: { kind: 'draft', id: first.id, earlierSession: true },
       });
       expect(titled(ds, 'Old line number').state).toBe('suggested');
+      await app.close();
+    });
+
+    it('skips a discarded draft whose commit is gone, and still finishes the run', async () => {
+      const { app, session } = await openSession(
+        reviewingAt(['SQL injection', 2]),
+        reviewingAt(['Repeat', 2]),
+      );
+      await discardFirst(app, session.id, 'SQL injection');
+      // The commit it was written on is no longer in the repo (a force-push, then gc).
+      const db = openDb(home);
+      db.prepare('UPDATE drafts SET anchored_sha = ?').run('0'.repeat(40));
+      db.close();
+      const r = await run(app, session.id);
+
+      expect(r.status).toBe('done');
+      expect(titled(await draftsOf(app, session.id), 'Repeat').state).toBe('suggested');
       await app.close();
     });
 
