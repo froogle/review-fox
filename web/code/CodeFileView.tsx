@@ -161,10 +161,11 @@ export function CodeFileView({
   );
 }
 
-// What says a draft's file, or its lines, are no longer there; null when they are.
+// What says a draft's file, or its lines, are no longer there; null when they are. Lines that only
+// run past the end (reviewers sometimes overshoot) still show what exists.
 function goneFrom(text: Loaded, path: string, lines: LineRange): string | null {
   if ('error' in text) return text.missing ? `${path} no longer exists.` : null;
-  return text.head.split('\n').length < lines.endLine
+  return text.head.split('\n').length < lines.line
     ? `${where(path, lines)} is no longer in the file.`
     : null;
 }

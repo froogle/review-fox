@@ -1056,6 +1056,15 @@ describe('the session screen (#78)', () => {
     ).toBeTruthy();
   });
 
+  it('a draft that starts in its file but runs past the end still shows its code', async () => {
+    // Reviewers sometimes cite a few lines past the end of a file; the lines that exist still show.
+    withDrafts({}, [aDraft({ id: 1, line: 8, endLine: 14, body: '**Runs over**\n\nOne.' })]);
+    await open();
+    await clickDraft('Runs over');
+    expect(await screen.findByTestId('editor')).toBeTruthy();
+    expect(screen.queryByText(/is no longer in the file/)).toBeNull();
+  });
+
   it('a changed file in the rail opens the full-screen code view at that file', async () => {
     withDrafts();
     await open();
