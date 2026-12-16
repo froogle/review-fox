@@ -6,6 +6,7 @@ import type { PrPage, PrSummary, RepoPrs, Session } from '../api';
 import { App } from '../App';
 import { aPr, aRepoPrs, aSession } from '../testing/builders';
 
+// The repo page (#76) driven from the top-level App: its lists, the search and a pasted PR URL.
 const REPO = '/dev/other';
 const repoQuery = `repo=${encodeURIComponent(REPO)}`;
 
