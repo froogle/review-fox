@@ -200,12 +200,12 @@ export class AgentRuns {
   }
 
   // A session's review: starts every agent of the plan that isn't already running, then the
-  // follow-up agent if there's pushback (#23).
-  startReview(plan: ReviewPlan): AgentRun[] {
+  // follow-up agent if there's pushback (#23). `regenerateBaseMap` as for start.
+  startReview(plan: ReviewPlan, options: { regenerateBaseMap?: boolean } = {}): AgentRun[] {
     const started = [];
     for (const agent of plan.agents) {
       try {
-        started.push(this.start(plan, agent));
+        started.push(this.start(plan, agent, options));
       } catch (e) {
         if (!(e instanceof ActiveRunError)) throw e;
       }

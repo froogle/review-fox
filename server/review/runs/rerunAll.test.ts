@@ -159,6 +159,22 @@ describe('POST /api/sessions/:id/rerun-all', () => {
     await app.close();
   });
 
+  it('refuses options that are not true or false, and starts nothing', async () => {
+    const { app } = setup();
+    const { session, lastRunId } = await reviewedSession(app);
+
+    for (const payload of [{ wholePr: 'yes' }, { regenerateBaseMap: 'maybe' }]) {
+      const res = await app.inject({
+        method: 'POST',
+        url: `/api/sessions/${session.id}/rerun-all`,
+        payload,
+      });
+      expect(res.statusCode).toBe(400);
+    }
+    expect(Math.max(...(await listAgents(app, session.id)).map((r) => r.id))).toBe(lastRunId);
+    await app.close();
+  });
+
   it('reuses the cached base map unless asked to rebuild it', async () => {
     const { app, baseCalls } = setup();
     const { session, lastRunId } = await reviewedSession(app);
