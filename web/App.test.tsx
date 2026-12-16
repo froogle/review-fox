@@ -1207,6 +1207,38 @@ describe("a draft's diagram (#81)", () => {
     expect(expand?.[1]?.body).toBe(JSON.stringify({ file: 'lib/nowhere.rb' }));
   });
 
+  it('shows a box pulled in under a draft on the full map too', async () => {
+    withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Nowhere');
+    const map = within(card('Nowhere'));
+    await userEvent.click(await map.findByRole('button', { name: /Expand/ }));
+    await map.findByText('Nowhere helper', {}, { timeout: 5000 });
+
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
+    );
+    const full = await screen.findByRole('region', { name: 'System diagram' });
+    expect(await within(full).findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
+  });
+
+  it('says the map could not be loaded, with no empty brackets when there is no reason', async () => {
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json([aChangedFile({ path: badge })]),
+        'GET /api/sessions/1/drafts': () => Response.json(suggestions),
+        'GET /api/sessions/1/diagram': () => Response.json({ error: '' }, { status: 500 }),
+      },
+    });
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+    const alert = await within(card('Badge')).findByRole('alert');
+    expect(alert.textContent).toMatch(/Could not load the map\.$/);
+  });
+
   it('says the map is being built while the Cartographer runs with no map yet', async () => {
     withDrafts();
     await open();

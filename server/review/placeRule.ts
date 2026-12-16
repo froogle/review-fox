@@ -7,7 +7,8 @@ import type { Finding } from './reviewers';
 // The place rule (#72): a finding from the same reviewer, on the same file, on lines that overlap
 // an agent draft discarded on this PR, is held back without asking the matching agent. Each
 // discarded draft's lines are first moved to the run's head, as a rebase moves them; one whose
-// lines are gone there holds nothing back. Returns the held findings by index.
+// lines are gone there, or whose own commit is no longer in the repo, holds nothing back.
+// Returns the held findings by index.
 export async function heldByPlace(
   { exec, cwd, headSha }: { exec: Exec; cwd: string; headSha: string },
   agentKey: string,
@@ -21,7 +22,7 @@ export async function heldByPlace(
   if (discarded.length === 0 || findings.length === 0) return held;
   const { place } = relocator(exec, cwd, headSha);
   for (const d of discarded) {
-    const at = await place(d);
+    const at = await place(d).catch(() => null); // its anchoredSha gone (force-push, then gc)
     if (!at) continue;
     for (const [i, f] of findings.entries()) {
       const { line, endLine } = findingLines(f);

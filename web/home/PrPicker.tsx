@@ -154,7 +154,7 @@ function PrSection({
 }): JSX.Element {
   const { prs, total } = page;
   return (
-    <section className="mode-panel pr-section">
+    <section className="repo-panel pr-section">
       <h2>{title}</h2>
       {total > prs.length && (
         <p className="muted pr-count">

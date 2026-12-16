@@ -145,7 +145,8 @@ export async function matchDuplicates(
   if ('error' in r)
     return {
       links: new Map(),
-      note: `Duplicate check failed, so every finding was kept as a suggestion: ${r.error}`,
+      // The place rule (#72) may still have held some back, so not "every finding was kept".
+      note: `Duplicate check failed, so no finding was held back as a reworded or moved repeat: ${r.error}`,
     };
   return { links: resolve(r.output, offered, findings), note: null };
 }

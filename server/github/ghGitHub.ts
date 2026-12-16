@@ -54,6 +54,7 @@ const toPullRequest = (value: unknown): PullRequest => {
   const closing = p['closingIssuesReferences'] ?? [];
   return {
     ...toSummary(p),
+    open: ghString(p, 'state') === 'OPEN',
     baseRefName: ghString(p, 'baseRefName'),
     headSha: ghString(p, 'headRefOid'),
     body: stringOrEmpty(p['body']),
@@ -65,7 +66,8 @@ const toPullRequest = (value: unknown): PullRequest => {
 };
 
 // User text only ever becomes a quoted term in the search query: quotes, backslashes and control
-// characters are dropped so it can't close the quote and add qualifiers. A lone word (a login, a branch) also matches the author and head branch.
+// characters are dropped so it can't close the quote and add qualifiers. A lone word (a login, a
+// branch) also matches the author and head branch.
 function textQuery(q: string): string | null {
   const text = q
     .replaceAll(/["\\\p{Cc}]/gu, ' ')
@@ -90,7 +92,8 @@ const SEARCH_PRS = `query SearchPrs($q: String!) {
   search(query: $q, type: ISSUE, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS} } } }
 }`;
 // Each thread's last few comments: the newest published one is among them unless the viewer has
-// more than that pending.
+// more than that pending. Only a PR's first 100 threads are read (GitHub's page size; one call for
+// every PR): feedback waiting on a PR with more misses any in the rest.
 const MY_PRS = `query MyPrs($q: String!) {
   search(query: $q, type: ISSUE, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS}
     reviewThreads(first: 100) { nodes { isResolved comments(last: 5) { nodes { state author { login } } } } } } } }
@@ -185,7 +188,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
         '--repo',
         await slug(repo),
         '--json',
-        `${PR_FIELDS},baseRefName,headRefOid,body,closingIssuesReferences`,
+        `${PR_FIELDS},state,baseRefName,headRefOid,body,closingIssuesReferences`,
       ]);
       return toPullRequest(output);
     },

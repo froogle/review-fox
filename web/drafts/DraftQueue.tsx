@@ -2,7 +2,7 @@ import { type JSX, useEffect, useRef } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, postableCount, queueOrder, where } from '../sessionState/draftQueue';
-import { useReviewFocus } from '../sessionState/reviewFocus';
+import { toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import { useAction } from '../ui/useAction';
@@ -20,8 +20,9 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
 }
 
 // Undecided suggestions first (blockers first), then your own drafts; decided suggestions are
-// folded away under "Decided (N)" (#41), and drafts already posted under "Posted (N)" (#20). The current draft (spec §9 selection sync) is
-// highlighted and scrolled into view whenever it changes. `followUps`: the follow-ups its own
+// folded away under "Decided (N)" (#41), and drafts already posted under "Posted (N)" (#20). The
+// current draft (spec §9 selection sync) is highlighted and scrolled into view whenever it
+// changes. `followUps`: the follow-ups its own
 // section shows (default all; the Drafts tab leaves out those listed on the Follow-ups tab, #80).
 // `count`: whether it shows the publish count (the tabs show it above themselves instead, #80).
 // Clicking a draft expands it to show its code, or closes it when its code shows (#80).
@@ -50,13 +51,7 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) =>
-        expand(
-          expanded?.draftId === x.id && expanded.show === 'code'
-            ? null
-            : { draftId: x.id, show: 'code' },
-        )
-      }
+      onSelect={(x) => expand(toggled(expanded, { draftId: x.id, show: 'code' }))}
     />
   );
   return (

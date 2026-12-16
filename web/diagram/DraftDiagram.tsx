@@ -11,30 +11,29 @@ import {
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
-import { type CartographerRun, type StoredDiagram, useSessionMap } from './SystemDiagram';
+import { couldNotLoad, type MapState, mapState, useSessionMap } from './sessionMap';
 
 const DiagramCanvas = lazy(() =>
   import('./DiagramCanvas').then((m) => ({ default: m.DiagramCanvas })),
 );
 
+// A draft's diagram is laid out afresh: the map's saved layout is for the whole map.
 const EMPTY_LAYOUT: DiagramLayout = { positions: {}, layers: {}, groups: {} };
-const KEEP_NO_LAYOUT = () => {
-  // A draft's diagram is laid out afresh: the map's saved layout is for the whole map.
-};
 
 // Under a draft (#81): the boxes of the Cartographer's map whose files include the draft's file,
 // and their direct neighbours, cut from the stored map in the browser (ADR 0008): no agent runs
 // and nothing is stored. Drags stay in this view. A file on no box offers Expand, which pulls its
-// box into the session's map. `drafts`: as the full map, to leave out findings the user
+// box into the session's map (the full map's too). `drafts`: as the full map, to leave out findings the user
 // discarded or that were suppressed.
 export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] }): JSX.Element {
   const { sessionId, file } = draft;
-  const { runs, run, diagram, showGraph, expansion } = useSessionMap(sessionId, KEEP_NO_LAYOUT);
+  const map = useSessionMap();
+  const { runs, diagram, showGraph, expansion } = map;
   const cut = useMemo(() => diagram?.graph && mapAroundFile(diagram.graph, file), [diagram, file]);
   const findings = useMemo(() => nodeFindings(cut?.nodes ?? [], runs, drafts), [cut, runs, drafts]);
   const [layout, setLayout] = useState(EMPTY_LAYOUT);
 
-  let body = cut ? null : waiting(run, diagram);
+  let body = cut ? null : waiting(mapState(map));
   if (cut?.nodes.length === 0)
     body = <NoBox sessionId={sessionId} file={file} onGraph={showGraph} />;
   return (
@@ -70,39 +69,50 @@ const Loading = () => (
 
 // Why there is no map to cut yet. A map already loaded stays shown while the Cartographer
 // re-runs.
-function waiting(run: CartographerRun, diagram: StoredDiagram | null): JSX.Element {
-  if (run === null)
-    return (
-      <p className="diagram-message">
-        No map yet: the Cartographer hasn’t run in this session. Re-run everything in the Agents
-        sidebar to build one.
-      </p>
-    );
-  if (run?.status === 'error')
-    return (
-      <p role="alert" className="diagram-message">
-        Cartographer failed: {run.error}. Retry from its card in the Agents sidebar.
-      </p>
-    );
-  if (run && run.status !== 'done')
-    return (
-      <p role="status" className="diagram-message">
-        <Spinner /> The map is being built. It shows here when the Cartographer finishes.
-      </p>
-    );
-  if (diagram?.error !== undefined)
-    return (
-      <p role="alert" className="diagram-message">
-        Could not load the map ({diagram.error}).
-      </p>
-    );
-  if (diagram?.missing === true)
-    return (
-      <p className="diagram-message">
-        No map yet. Generate one with Regenerate map in the Diagram view.
-      </p>
-    );
-  return <Loading />;
+function waiting(state: MapState): JSX.Element {
+  switch (state.kind) {
+    case 'no-run': {
+      return (
+        <p className="diagram-message">
+          No map yet: the Cartographer hasn’t run in this session. Re-run everything in the Agents
+          sidebar to build one.
+        </p>
+      );
+    }
+    case 'run-failed': {
+      return (
+        <p role="alert" className="diagram-message">
+          Cartographer failed: {state.error}. Retry from its card in the Agents sidebar.
+        </p>
+      );
+    }
+    case 'building': {
+      return (
+        <p role="status" className="diagram-message">
+          <Spinner /> The map is being built. It shows here when the Cartographer finishes.
+        </p>
+      );
+    }
+    case 'load-failed': {
+      return (
+        <p role="alert" className="diagram-message">
+          {couldNotLoad('map', state.error)}
+        </p>
+      );
+    }
+    case 'missing': {
+      return (
+        <p className="diagram-message">
+          No map yet. Generate one with Regenerate map in the Diagram view.
+        </p>
+      );
+    }
+    case 'connecting':
+    case 'loading':
+    case 'loaded': {
+      return <Loading />;
+    }
+  }
 }
 
 // The draft's file is on no box: Expand asks for its box and neighbours (the cached base map,

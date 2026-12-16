@@ -56,14 +56,14 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.mono` (code, SHAs, paths)
 - `.muted`, `.faint`
 - `.btn-primary`, `.btn-subtle`
+- `.segmented` (a switch: a group of `aria-pressed` buttons, `web/posting/posting.css`): Write / Preview, Comments | Diagram, a draft's Code | Diagram
 - Outline icons: `<Icon size strokeWidth>` (`web/ui/Icon.tsx`) with the shapes, on a 16x16 grid, as its children. It takes the text's colour and is hidden from screen readers, so the button around it needs the label. The settings gear is a filled icon and doesn't use it.
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
-- A `.btn-subtle` "All repos" button back to home at the top, then `.repo-head` (name and path left, the "Review my changes" button right; it shows the local review's form in a `.mode-panel`)
+- A `.btn-subtle` "All repos" button back to home at the top, then `.repo-head` (name and path left, the "Review my changes" button right; it shows the local review's form in a `.repo-panel`)
 - The search is a `.pr-search` strip (raised, bordered): the search box, Search and a `.btn-subtle` Clear search at the end while results show.
-- Each PR list (and the search results) is a `.mode-panel` with its heading, a `.pr-count` "Showing 100 of N" when capped, and the PR cards; a PR with an open session has a `.badge.status-pass.pr-session`.
-- `.segmented` stays the Write / Preview switch
+- Each PR list (and the search results) is a `.repo-panel` with its heading, a `.pr-count` "Showing 100 of N" when capped, and the PR cards; a PR with an open session has a `.badge.status-pass.pr-session`.
 
 ## Loading, empty and error states
 
@@ -121,7 +121,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `--rail-w` is the chosen width (set inline once resized); anything placed by the rail's width uses `--rail-fit`, the same width capped to the window. `--margin-w` is the code view's draft margin.
 - Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
 - `.review-card.current` marks the current draft; on narrow cards the badges sit above the title
-- `.draft-expanded` is what an expanded draft shows inside its card (clicks in it don't select the card); `.draft-code` is its code (#80), with `.draft-code-bar` (Open full file) over the editor, `--code-rows` lines tall
+- `.draft-expansion` is a draft's Code | Diagram switch (a `.segmented` group). `.draft-expanded` is what an expanded draft shows inside its card (clicks in it don't select the card); `.draft-code` is its code (#80), with `.draft-code-bar` (Open full file) over the editor, `--code-rows` lines tall; `.draft-diagram` is its diagram (#81), a fixed height so the list scrolls past
 
 ## Supported width
 

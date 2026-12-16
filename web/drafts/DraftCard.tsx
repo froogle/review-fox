@@ -3,7 +3,7 @@ import { type CSSProperties, type JSX, type Ref, useState } from 'react';
 import type { Draft } from '../api';
 import { type DraftsApi, isDecided, where } from '../sessionState/draftQueue';
 import { useExpandedBody } from '../sessionState/expandedBody';
-import { type Expanded, useReviewFocus } from '../sessionState/reviewFocus';
+import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
@@ -122,7 +122,7 @@ function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
   const show = expanded?.draftId === d.id ? expanded.show : null;
   const toggle = (to: Expanded['show']) => {
     select({ draftId: d.id });
-    expand(show === to ? null : { draftId: d.id, show: to });
+    expand(toggled(expanded, { draftId: d.id, show: to }));
   };
   return (
     <>

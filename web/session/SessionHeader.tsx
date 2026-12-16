@@ -10,7 +10,8 @@ import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
 
-// The session header: Back, the rail toggle, the PR, the code view toggle and Close session. `settings` is the Settings gear, shown at its end.
+// The session header: Back, the rail toggle, the PR, the code view toggle and Close session.
+// `settings` is the Settings gear, shown at its end.
 export function SessionHeader({
   session,
   rebase,

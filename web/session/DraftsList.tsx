@@ -20,7 +20,7 @@ import { ExportReview } from './LocalSession';
 // Follow-ups tabs when the PR has threads to answer, #80), with posting (or, for a local session,
 // the export) in its footer. `threads`: the PR's review threads, null for a local session or
 // until they load. `hidden`: the map or the code view is showing instead; it stays mounted.
-export function DraftsPanel({
+export function DraftsList({
   hidden,
   session,
   drafts,

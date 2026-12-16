@@ -18,6 +18,8 @@ export interface LaterReview {
 // The head on the newest finished reviewer run of the session's PR, in any of its sessions (open
 // or closed), at a head other than the session's own: a re-run at the same head repeats the
 // review it re-runs. Undefined when there is none, and for a local session (no PR).
+// The keys are CARTOGRAPHER's and FOLLOW_UP's, written out: importing FOLLOW_UP here would close an
+// import cycle (followUp -> prompt -> context -> laterReview).
 function lastReviewedHead(db: Db, session: Session): string | undefined {
   if (session.kind !== 'pr') return undefined;
   return db

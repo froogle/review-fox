@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { DraftView } from '../../drafts/drafts';
+import { openDb } from '../../infra/db';
 import { type Exec, exec as realExec } from '../../infra/exec';
 import { isJsonObject, parseJson } from '../../infra/json';
 import {
@@ -1358,7 +1359,7 @@ describe('suppressing duplicate findings (#22)', () => {
 
       expect(r.status).toBe('done');
       expect(r.error).toMatch(
-        /^Duplicate check failed, so every finding was kept as a suggestion: \S/,
+        /^Duplicate check failed, so no finding was held back as a reworded or moved repeat: \S/,
       );
       expect((await draftsOf(app, session.id)).map((d) => d.state)).toEqual([
         'suggested',
@@ -1666,6 +1667,23 @@ describe('suppressing duplicate findings (#22)', () => {
       await app.close();
     });
 
+    it('skips a discarded draft whose commit is gone, and still finishes the run', async () => {
+      const { app, session } = await openSession(
+        reviewingAt(['SQL injection', 2]),
+        reviewingAt(['Repeat', 2]),
+      );
+      await discardFirst(app, session.id, 'SQL injection');
+      // The commit it was written on is no longer in the repo (a force-push, then gc).
+      const db = openDb(home);
+      db.prepare('UPDATE drafts SET anchored_sha = ?').run('0'.repeat(40));
+      db.close();
+      const r = await run(app, session.id);
+
+      expect(r.status).toBe('done');
+      expect(titled(await draftsOf(app, session.id), 'Repeat').state).toBe('suggested');
+      await app.close();
+    });
+
     it('holds back a finding the matching agent matches to a discarded draft the same way', async () => {
       const { app, session } = await openMatchingSession(
         (prompt) =>
@@ -1693,7 +1711,8 @@ describe('suppressing duplicate findings (#22)', () => {
       await discardFirst(app, session.id, 'SQL injection');
       const r = await run(app, session.id);
 
-      expect(r.error).toContain('Duplicate check failed');
+      // The place rule still held one back, so the note can't say every finding was kept.
+      expect(r.error).toMatch(/^Duplicate check failed, so no finding was held back as a reworded/);
       const ds = await draftsOf(app, session.id);
       expect(titled(ds, 'Repeat')).toMatchObject({ state: 'suppressed', dismissedBefore: true });
       expect(titled(ds, 'New').state).toBe('suggested');
