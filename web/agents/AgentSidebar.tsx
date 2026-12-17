@@ -20,8 +20,8 @@ import { PromptDialog } from './PromptDialog';
 import { RerunAll } from './RerunAll';
 
 // Left sidebar (spec §4): one card per agent, kept live over the session's SSE stream
-// (sessionEvents.tsx). Clicking a card toggles its detail view. The header offers Re-run
-// everything (#33).
+// (sessionEvents.tsx). Clicking a card toggles its detail view. The server starts the review when
+// the session opens (#75); the header offers Re-run everything (#33).
 export function AgentSidebar({
   session,
   drafts,
@@ -81,9 +81,7 @@ export function AgentSidebar({
     <aside aria-label="Agents" className="stack">
       <div className="row agents-head">
         <h2>Agents</h2>
-        {runs !== null && runs.length > 0 && (
-          <RerunAll session={session} rebase={rebase} runs={runs} />
-        )}
+        {runs !== null && <RerunAll session={session} rebase={rebase} runs={runs} />}
       </div>
       {typeof runner?.fallback === 'string' && (
         <p className="card-sub muted" title={`Running agents with claude -p: ${runner.fallback}`}>
@@ -96,14 +94,6 @@ export function AgentSidebar({
           {e}
         </p>
       ))}
-      {runs?.length === 0 && (
-        <button
-          className="btn-primary"
-          onClick={() => void post(`/api/sessions/${sessionId}/review`)}
-        >
-          Start review
-        </button>
-      )}
       {runs?.map((run) => (
         <AgentCard
           key={run.agentKey}

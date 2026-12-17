@@ -2,7 +2,7 @@ import { type JSX, useEffect, useRef } from 'react';
 
 import type { Draft } from '../api';
 import { type DraftsApi, postableCount, queueOrder, where } from '../sessionState/draftQueue';
-import { useReviewFocus } from '../sessionState/reviewFocus';
+import { toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import { useAction } from '../ui/useAction';
@@ -20,10 +20,12 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
 }
 
 // Undecided suggestions first (blockers first), then your own drafts; decided suggestions are
-// folded away under "Decided (N)" (#41), and drafts already posted under "Posted (N)" (#20). The current draft (spec §9 selection sync) is
-// highlighted and scrolled into view whenever it changes. `followUps`: the follow-ups its own
+// folded away under "Decided (N)" (#41), and drafts already posted under "Posted (N)" (#20). The
+// current draft (spec §9 selection sync) is highlighted and scrolled into view whenever it
+// changes. `followUps`: the follow-ups its own
 // section shows (default all; the Drafts tab leaves out those listed on the Follow-ups tab, #80).
 // `count`: whether it shows the publish count (the tabs show it above themselves instead, #80).
+// Clicking a draft expands it to show its code, or closes it when its code shows (#80).
 export function DraftQueue({
   drafts,
   followUps = drafts.followUps,
@@ -33,7 +35,7 @@ export function DraftQueue({
   followUps?: Draft[];
   count?: boolean;
 }): JSX.Element {
-  const { current, jumpTo } = useReviewFocus();
+  const { current, expanded, expand } = useReviewFocus();
   const { undecided, yours, decided, posted } = queueOrder(drafts.drafts);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -49,7 +51,7 @@ export function DraftQueue({
       draft={d}
       drafts={drafts}
       current={d.id === current}
-      onSelect={(x) => jumpTo(x.file, x.line, { draftId: x.id })}
+      onSelect={(x) => expand(toggled(expanded, { draftId: x.id, show: 'code' }))}
     />
   );
   return (
@@ -120,7 +122,8 @@ export function PublishCount({ drafts }: { drafts: DraftsApi }): JSX.Element {
   );
 }
 
-// A finding the matching agent judged a repeat (#22), beside what it repeats, with Restore.
+// A finding the matching agent judged a repeat (#22), beside what it repeats, with Restore. One
+// dismissed before (#72), a repeat of a draft the user discarded, has no Restore.
 function SuppressedDraft({
   draft: d,
   restore,
@@ -139,12 +142,14 @@ function SuppressedDraft({
         <span className="muted">{d.agentName ?? 'agent'}</span>
       </div>
       <p>
-        <span className="muted">Duplicate of </span>
+        <span className="muted">{d.dismissedBefore ? 'Dismissed before: ' : 'Duplicate of '}</span>
         <DuplicateTarget draft={d} />
       </p>
-      <button className="btn-subtle" onClick={() => void run()}>
-        Restore
-      </button>
+      {!d.dismissedBefore && (
+        <button className="btn-subtle" onClick={() => void run()}>
+          Restore
+        </button>
+      )}
       {error !== null && <p role="alert">Could not restore: {error}</p>}
     </li>
   );

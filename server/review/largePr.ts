@@ -59,8 +59,9 @@ export interface ReviewDiff {
 const isExcluded = (f: ChangedFile, globs: string[]) =>
   bothPaths(f).some((p) => globs.some((g) => matchesGlob(p, g)));
 
-async function measure(range: DiffRange, opts: LargePrOptions) {
-  const all = await listChangedFiles(range);
+// `keep`: the changed files to review; the rest are left out unseen.
+async function measure(range: DiffRange, opts: LargePrOptions, keep: Keep) {
+  const all = (await listChangedFiles(range)).filter(keep);
   const files = all.filter((f) => !isExcluded(f, opts.exclusions));
   const excludedFiles = all.filter((f) => isExcluded(f, opts.exclusions));
   const changedLines = files.reduce((n, f) => n + f.additions + f.deletions, 0);
@@ -73,19 +74,33 @@ async function measure(range: DiffRange, opts: LargePrOptions) {
   return { size, files, excludedFiles };
 }
 
+type Keep = (f: ChangedFile) => boolean;
+const everyFile: Keep = () => true;
+
 export async function getDiffSize(range: DiffRange, opts: LargePrOptions): Promise<DiffSize> {
-  return (await measure(range, opts)).size;
+  return (await measure(range, opts, everyFile)).size;
 }
 
-export async function reviewDiff(range: DiffRange, opts: LargePrOptions): Promise<ReviewDiff> {
-  const { size, files, excludedFiles } = await measure(range, opts);
+// `only` (#79): only these of the range's changed files are reviewed, as if no other had changed;
+// without it, every one is.
+export async function reviewDiff(
+  range: DiffRange,
+  opts: LargePrOptions,
+  only?: Keep,
+): Promise<ReviewDiff> {
+  const { size, files, excludedFiles } = await measure(range, opts, only ?? everyFile);
   if (size.large) return { size, files, diff: null };
+  if (files.length === 0) return { size, files, diff: '' };
 
-  // Excluded files are dropped by literal pathspec, so git never has to agree with our glob matching.
-  const skip = excludedFiles.flatMap(bothPaths).map((p) => `:(exclude,literal)${p}`);
+  // Files are picked by literal pathspec, so git never has to agree with our glob matching: the
+  // kept ones when only some are, otherwise everything but the excluded ones.
+  const paths =
+    only === undefined
+      ? ['.', ...excludedFiles.flatMap(bothPaths).map((p) => `:(exclude,literal)${p}`)]
+      : files.flatMap(bothPaths).map((p) => `:(literal)${p}`);
   const { stdout } = await range.exec(
     'git',
-    ['diff', '-M', '--no-color', '--no-ext-diff', range.baseSha, range.headSha, '--', '.', ...skip],
+    ['diff', '-M', '--no-color', '--no-ext-diff', range.baseSha, range.headSha, '--', ...paths],
     {
       cwd: range.cwd,
     },

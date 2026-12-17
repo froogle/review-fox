@@ -161,12 +161,15 @@ describe('draft comments', () => {
         body: JSON.stringify({ file: 'src/app.ts', line: 3, endLine: 5, body: 'Extract this' }),
       }),
     );
-    const item = await within(queue()).findByRole('listitem');
+    expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    const item = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
+      'listitem',
+    );
     expect(item.textContent).toContain('src/app.ts:3–5');
     expect(item.textContent).toContain('accepted');
     expect(item.textContent).toContain('on-diff');
     expect(item.textContent).toContain('Extract this');
-    expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull();
   });
 
   it('says so when the drafts cannot be loaded', async () => {
@@ -309,23 +312,6 @@ describe('draft comments', () => {
 
       expect(modal.open).toBe(true);
       expect(screen.getByRole('dialog', { name: 'Post review' })).toBe(modal);
-    });
-
-    it('Escape closes only the modal, not the code view behind it', async () => {
-      stubApi([suggestion(1)]);
-      renderSession();
-      const card = (await within(queue()).findAllByRole('listitem'))[0];
-      if (!card) throw new Error('no draft');
-      await userEvent.click(within(card).getByRole('heading')); // opens the code view there
-      const code = () => screen.queryByRole('region', { name: /^Code of / });
-      expect(code()).toBeTruthy();
-      await openModal();
-
-      await userEvent.keyboard('{Escape}');
-
-      expect(screen.queryByRole('dialog')).toBeNull();
-      await new Promise((r) => setTimeout(r, 250)); // longer than the code view's closing animation
-      expect(code()).toBeTruthy();
     });
   });
 
@@ -547,6 +533,21 @@ describe('suppressed drafts (#22)', () => {
     expect(screen.getByRole('group', { name: '3 suppressed' })).toBeTruthy();
   });
 
+  it('marks a repeat of a discarded draft "dismissed before", with no Restore (#72)', async () => {
+    stubApi(repeats().map((d) => (d.id === 1 ? { ...d, dismissedBefore: true } : d)));
+    renderSession();
+
+    const group = await suppressedGroup();
+    await userEvent.click(within(group).getByText('3 suppressed'));
+    const [dismissed, other] = within(group).getAllByRole('listitem');
+    if (!dismissed || !other) throw new Error('expected two items');
+    expect(dismissed.textContent).toContain('Dismissed before');
+    expect(dismissed.textContent).toContain('SQL injection');
+    expect(within(dismissed).queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(other.textContent).not.toContain('Dismissed before');
+    expect(within(other).getByRole('button', { name: 'Restore' })).toBeTruthy();
+  });
+
   it('shows no suppressed group when nothing was suppressed', async () => {
     stubApi([draft({ id: 4, body: 'mine' })]);
     renderSession();
@@ -642,7 +643,7 @@ describe('follow-ups (#23)', () => {
     ).toEqual(['1-1 on']);
   });
 
-  it('counts an accepted follow-up among the drafts that will be posted, in the panel and the header', async () => {
+  it('counts an accepted follow-up among the drafts that will be posted, in the list and on the Comments switch', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp({ state: 'accepted' })]);
     renderSession();
     await screen.findByRole('region', { name: 'Follow-ups (1)' });
@@ -650,7 +651,7 @@ describe('follow-ups (#23)', () => {
     expect(screen.getByText(/drafts will be posted/).textContent).toBe(
       '2 of 2 drafts will be posted',
     );
-    expect(screen.getByRole('button', { name: /^Drafts/ }).textContent).toBe('Drafts 2/2');
+    expect(screen.getByRole('button', { name: /^Comments/ }).textContent).toBe('Comments 2/2');
   });
 
   it('accepts, discards and edits a follow-up like any draft', async () => {

@@ -48,10 +48,10 @@ Status: the original design (2026-11-28), since built. For how the code works no
 ## 3. Core flow
 
 1. **Pick repo** — list of git repos discovered under configured roots (default `~/develops`), recents first.
-2. **Pick PR** — open PRs from `gh pr list` (title, author, size), or paste a PR URL/number.
+2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or opens a pasted PR URL.
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
-5. **Fan out agents** — four reviewers + Cartographer run in parallel (§6, §7).
+5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
 7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
@@ -59,7 +59,7 @@ Sessions persist in SQLite and survive restarts; you can resume a review mid-way
 
 ### 3.1 Local mode: review your own changes
 
-After picking a repo you choose **Open a PR** (above) or **Review my changes**:
+On a repo's page you pick a PR (above) or click **Review my changes**:
 
 - Reviews the repo as it is on disk — unpushed commits plus staged, unstaged and untracked (non-ignored) files — against a base you pick: default the merge-base with origin's default branch (`origin/HEAD`, else `origin/main`/`origin/master`/`main`/`master`), or any branch or commit (always via merge-base). No fetch.
 - **The user's checkout is never modified** (HEAD, branch, index, working files, stash, refs). The working tree is snapshotted into a commit object: copy of the index as a temp `GIT_INDEX_FILE`, `git add -A` into it (so `.gitignore` applies), `write-tree`, `commit-tree -p HEAD`. The review worktree is then made from that commit exactly like a PR session's; the session stores `kind = 'local'`, `base_ref`, base SHA and snapshot SHA.
@@ -89,6 +89,7 @@ After picking a repo you choose **Open a PR** (above) or **Review my changes**:
   - "Re-run with extra instructions" box (v1)
 - **Large PR badge** when the diff exceeds the large-PR threshold (§6.5).
 - **"PR has new commits" banner** when the head SHA has moved (§11).
+- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`), a session (`#/session/<id>`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
 
 ---
 
@@ -211,7 +212,7 @@ Backends:
 
 ### 6.9 Re-run with extra instructions
 
-Any agent can be re-run with free-text extra instructions appended to its prompt. New findings replace that agent's previous _suggested_ (not accepted) drafts.
+Any agent can be re-run with free-text extra instructions appended to its prompt. New findings replace that agent's previous _suggested_ (not accepted) drafts. A later review (#79) replaces only those from its runs at the same head: it saw only the new commits, so the earlier heads' suggestions stay.
 
 ---
 
@@ -219,7 +220,7 @@ Any agent can be re-run with free-text extra instructions appended to its prompt
 
 A dedicated **Cartographer agent** runs in parallel with the reviewers and appears in the sidebar.
 
-**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours.
+**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
 
 **Output (structured JSON, not Mermaid)**
 
@@ -313,7 +314,7 @@ Nothing is posted without the preview confirmation.
 ## 11. PR updates mid-review
 
 - When you return to the tab, check whether the PR head SHA has changed.
-- If it has, show a **"PR has new commits"** banner. Never act automatically.
+- If it has, show a **"PR has new commits"** banner. While a session is open, never act automatically: the screen never changes under the user, and nothing happens until Rebase is clicked. Opening the session again from home is different: a PR session whose head has moved is rebased and its new head reviewed on its own ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 - Later (slice 5): offer to rebase the session — move the worktree, re-anchor drafts whose lines still match, flag the rest, and offer to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
 
 ---

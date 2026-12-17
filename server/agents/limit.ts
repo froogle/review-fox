@@ -1,3 +1,4 @@
+import { errorMessage } from '../../shared/errors';
 import {
   type AgentEvent,
   type AgentHandle,
@@ -31,9 +32,12 @@ export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
 
       const run = async () => {
         active++;
-        innerHandle = inner.start(spec, input);
         try {
+          innerHandle = inner.start(spec, input);
           for await (const e of innerHandle.events) queue.push(e);
+        } catch (e) {
+          // A backend that throws while starting fails this agent, not the server (run is detached).
+          queue.push({ type: 'status', status: 'error', error: errorMessage(e) });
         } finally {
           queue.end();
           cancels.delete(handle);

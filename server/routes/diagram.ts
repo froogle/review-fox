@@ -9,7 +9,7 @@ import {
   saveExchange,
   threadNodeIds,
 } from '../ask/nodeChat';
-import { expandNode } from '../diagram/expand';
+import { expandNode, type ExpandTarget } from '../diagram/expand';
 import {
   type DiagramLayout,
   diagramLayoutSchema,
@@ -64,14 +64,19 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  // Pulls one node's neighbours into the stored diagram (spec §7): a long request when it needs
-  // an agent run; the client going away cancels it.
-  app.post<{ Params: { id: number }; Body: { nodeId: string } }>(
+  // Pulls one node's neighbours into the stored diagram (spec §7), or a file's node and its
+  // neighbours when the file is on no node (#81): a long request when it needs an agent run; the
+  // client going away cancels it.
+  app.post<{ Params: { id: number }; Body: ExpandTarget }>(
     '/api/sessions/:id/diagram/expand',
     {
       schema: {
         ...idParam,
-        body: { type: 'object', required: ['nodeId'], properties: { nodeId: { type: 'string' } } },
+        body: {
+          type: 'object',
+          properties: { nodeId: { type: 'string' }, file: { type: 'string', minLength: 1 } },
+          oneOf: [{ required: ['nodeId'] }, { required: ['file'] }],
+        },
       },
     },
     async (req, reply) => {
@@ -83,7 +88,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
           (await expandNode(
             { db, exec, now, runner },
             session,
-            req.body.nodeId,
+            req.body,
             requestSignal(agentRuns, reply.raw, session.id),
           ));
       } catch (e) {

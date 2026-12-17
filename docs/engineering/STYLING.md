@@ -56,14 +56,14 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.mono` (code, SHAs, paths)
 - `.muted`, `.faint`
 - `.btn-primary`, `.btn-subtle`
+- `.segmented` (a switch: a group of `aria-pressed` buttons, `web/posting/posting.css`): Write / Preview, Comments | Diagram, a draft's Code | Diagram
 - Outline icons: `<Icon size strokeWidth>` (`web/ui/Icon.tsx`) with the shapes, on a 16x16 grid, as its children. It takes the text's colour and is hidden from screen readers, so the button around it needs the label. The settings gear is a filled icon and doesn't use it.
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
-- A `.btn-subtle` "All repos" button back to home at the top, then `.mode-tabs` (a `tablist`) of `.mode-tab`s over one `.mode-panel` (the `tabpanel`; the selected tab joins it, with an accent top edge)
-- `.mode-panel-head` is the PR panel's header row (heading left, pasted-PR form right)
-- The PR filters are a `.pr-filters` strip (raised, bordered, a visible `.pr-filters-label` "Filter") of `button.chip` toggles (`aria-pressed`), `.chip-pair`s (two joined chips, at most one pressed), the search box and a `.btn-subtle` Clear all at the end.
-- `.segmented` stays the Write / Preview switch
+- A `.btn-subtle` "All repos" button back to home at the top, then `.repo-head` (name and path left, the "Review my changes" button right; it shows the local review's form in a `.repo-panel`)
+- The search is a `.pr-search` strip (raised, bordered): the search box, Search and a `.btn-subtle` Clear search at the end while results show.
+- Each PR list (and the search results) is a `.repo-panel` with its heading, a `.pr-count` "Showing 100 of N" when capped, and the PR cards; a PR with an open session has a `.badge.status-pass.pr-session`.
 
 ## Loading, empty and error states
 
@@ -91,8 +91,9 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
 - The queue (`web/drafts/DraftQueue.tsx`, its folded groups `Fold.tsx`) lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)
 - Follow-ups (#23) are listed apart under "Follow-ups (N)": a `.badge.origin-follow-up` badge, the GitHub thread inline as a `.follow-up-thread` list of `.review-thread-comment`s (the answered reply marked), a link to the thread, and the usual actions.
-- A decision makes the next undecided suggestion current (focused; the open code follows); with focus in the drafts panel `a` / `d` accept / discard and `j` / `k` move.
-- A file:line chip or `path:line` link clicked again while the code shows that line closes the code (`aria-expanded`).
+- A decision makes the next undecided suggestion current (focused; in the code view, the code follows); with focus in the drafts list `a` / `d` accept / discard and `j` / `k` move.
+- Clicking a card selects it. In the list, a file:line chip or `path:line` link opens the full-screen code view there (#78).
+- A file:line chip or `path:line` link clicked again while the code shows that line closes the code (`aria-expanded`): in the code view's margin, or beside the map.
 
 ## Monaco
 
@@ -105,26 +106,29 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Session shell
 
-- `.session` grid (`.session-header`, `.session-rail`, `.session-main`, `.session-drafts` with `.session-drafts-footer`)
+- `.session` grid (`.session-header`, then `.session-body`: `.session-rail` and `.session-center`)
+- `.session-center` holds `.session-views` (the Comments | Diagram switch, a `.segmented` group, hidden in the code view) over `.session-main`
+- `.session-main.view-comments` shows `.session-drafts` (the drafts list, `.session-drafts-body` in a column of reading width, with `.session-drafts-footer` for posting); `.session-main.view-diagram` shows the map, split with `.code-pane` when a box is open (`.split`). The list stays mounted (`hidden`) under the map and the code view; the map, once shown, stays mounted under the list.
 - `.agent-drawer`
 - `.post-dialog` (the post-review modal `<dialog>`; `.post-actions` pins the posting status, error and buttons to its bottom edge)
 - `.prompt-dialog` (an agent's prompt: `.prompt-fixed` read-only text around the `.prompt-editable` textarea)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
-- `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
+- `.rail-open` on `.session` picks the columns; a closed rail shows a `.panel-tab`
 - `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`)
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
-- Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
-- `--rail-w` / `--drafts-w` are the chosen widths (set inline once resized); anything placed by a panel's width uses `--rail-fit` / `--drafts-fit`, the same widths capped to the window. `--margin-w` is the code view's draft margin.
+- Resize handles are `.resize-handle` (+ `.rail-resize`, `.code-pane-resize` for placement).
+- `--rail-w` is the chosen width (set inline once resized); anything placed by the rail's width uses `--rail-fit`, the same width capped to the window. `--margin-w` is the code view's draft margin.
 - Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
 - `.review-card.current` marks the current draft; on narrow cards the badges sit above the title
+- `.draft-expansion` is a draft's Code | Diagram switch (a `.segmented` group). `.draft-expanded` is what an expanded draft shows inside its card (clicks in it don't select the card); `.draft-code` is its code (#80), with `.draft-code-bar` (Open full file) over the editor, `--code-rows` lines tall; `.draft-diagram` is its diagram (#81), a fixed height so the list scrolls past
 
 ## Supported width
 
-The session view works from **1024px** wide with both side panels and the code open, at up to 150% text (#5). All of it is CSS, with no resize code.
+The session view works from **1024px** wide with the rail open, at up to 150% text (#5): the drafts list (with a draft expanded to show its code, #80), the map with a box's code beside it, and the full-screen code view (#78). All of it is CSS, with no resize code.
 
-- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/session/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
-- A main area under 600px can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
+- The main area keeps 480px and the rail at least 200 (the minimums in `web/session/sessionPanels.tsx`). The saved rail width is left alone, so it comes back in a wide window. Under 680px the area below the session header scrolls sideways.
+- A main area under 600px (a rail saved wide) can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
 - The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
 - After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots.
 

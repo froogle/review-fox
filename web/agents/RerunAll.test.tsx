@@ -94,6 +94,12 @@ function stubApi(session: Session, { moved = false, rebaseEnds = 'done' }: Api =
 const calls = (route: string) =>
   fetchMock.mock.calls.filter(([u, init]) => `${init?.method ?? 'GET'} ${u}` === route);
 
+const rerunBodies = () =>
+  calls('POST /api/sessions/1/rerun-all').map(([, init]): unknown => {
+    if (typeof init?.body !== 'string') throw new TypeError('rerun-all sent no JSON body');
+    return JSON.parse(init.body);
+  });
+
 function open(session: Session, runs: AgentRun[] = previous) {
   render(
     <SessionView
@@ -138,12 +144,7 @@ describe('Re-run everything', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
 
     expect(calls('POST /api/sessions/1/rebase')).toHaveLength(0);
-    expect(
-      calls('POST /api/sessions/1/rerun-all').map(([, init]): unknown => {
-        if (typeof init?.body !== 'string') throw new TypeError('rerun-all sent no JSON body');
-        return JSON.parse(init.body);
-      }),
-    ).toEqual([{ regenerateBaseMap: true }]);
+    expect(rerunBodies()).toEqual([{ regenerateBaseMap: true, wholePr: false }]);
     expect(screen.queryByRole('dialog')).toBeNull();
 
     es.emit('run', rerun[0]);
@@ -159,6 +160,16 @@ describe('Re-run everything', () => {
     expect(progress.textContent).toContain('2 of 3 agents finished');
     es.emit('run', { ...rerun[2], status: 'done' });
     expect(progress.textContent).toMatch(/Re-run finished: 2 done, 1 failed/);
+  });
+
+  it('reviews the whole PR when asked, instead of only what is new (#79)', async () => {
+    stubApi(pr);
+    open(pr);
+    const dialog = await confirmDialog();
+    await within(dialog).findByText(/no new commits/);
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: /Review the whole PR/ }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
+    expect(rerunBodies()).toEqual([{ regenerateBaseMap: false, wholePr: true }]);
   });
 
   it('cancel closes the dialog without running anything', async () => {
@@ -229,6 +240,7 @@ describe('Re-run everything', () => {
     open(local);
     const dialog = await confirmDialog();
     expect(dialog.textContent).toContain('Refresh the working-tree snapshot');
+    expect(within(dialog).queryByRole('checkbox', { name: /Review the whole PR/ })).toBeNull();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
 
     expect(calls('POST /api/sessions/1/refresh-snapshot')).toHaveLength(1);

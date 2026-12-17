@@ -131,7 +131,8 @@ describe('SystemDiagram', () => {
     render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [security]);
     expect(screen.getByText('No system diagram yet')).toBeTruthy();
-    expect(screen.getByText(/Start review/)).toBeTruthy();
+    expect(screen.getByText(/Re-run everything/)).toBeTruthy();
+    expect(screen.queryByText(/Start review/)).toBeNull();
   });
 
   it('shows the Cartographer step and its elapsed time while it maps the change', () => {

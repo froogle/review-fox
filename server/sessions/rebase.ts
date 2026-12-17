@@ -6,9 +6,10 @@ import type { Exec } from '../infra/exec';
 import { type RebaseResult, type Session, sessionRange } from './session';
 
 // Rebasing a session onto the PR's new head (spec §11), started by the user from the
-// "PR has new commits" banner. A local session's Refresh snapshot (#32) is the same with a
-// fresh snapshot of the working tree as the new head. SessionStore.rebase runs it; this is
-// where the drafts go and which agents to offer re-running.
+// "PR has new commits" banner, or when an open session is opened again after new commits (#77).
+// A local session's Refresh snapshot (#32) is the same with a fresh snapshot of the working tree
+// as the new head. SessionStore.rebase runs it; this is where the drafts go and which agents to
+// offer re-running.
 export class RebaseConflict extends Error {}
 
 // Where the drafts go (`moves`), how many could not be placed, and what changed since the old head.
@@ -61,16 +62,7 @@ export async function planReanchor(
   baseSha: string,
   headSha: string,
 ): Promise<Reanchor> {
-  const show = async (sha: string, path: string) =>
-    (await fileAt(exec, cwd, sha, path))?.split('\n') ?? null;
-  const between = new Map<string, ChangedFile[]>();
-  const changes = async (from: string) => {
-    const known = between.get(from);
-    if (known) return known;
-    const files = await listChangedFiles({ exec, cwd, baseSha: from, headSha });
-    between.set(from, files);
-    return files;
-  };
+  const { changes, place } = relocator(exec, cwd, headSha);
   const prFiles = await listChangedFiles({ exec, cwd, baseSha, headSha });
   const changedFiles = (await changes(session.headSha)).map((f) => f.path);
   const oldPrFiles = await listChangedFiles(sessionRange(exec, session));
@@ -83,7 +75,7 @@ export async function planReanchor(
   const drafts = listDrafts(db, session.id).filter((d) => d.followUp === null);
   const moves: Move[] = [];
   for (const d of drafts) {
-    const move = await relocate(d, await changes(d.anchoredSha), show, headSha);
+    const move = await place(d);
     if (!move) continue;
     const hunks = prFiles.find((f) => f.path === move.file)?.hunks ?? [];
     moves.push({ id: d.id, ...move, onDiff: isOnDiff(hunks, move.line, move.endLine) });
@@ -91,9 +83,40 @@ export async function planReanchor(
   return { moves, flagged: drafts.length - moves.length, changedFiles, prTouched };
 }
 
+// Finds drafts' lines at `headSha` (see relocate); the diff from each anchor is read once.
+export function relocator(
+  exec: Exec,
+  cwd: string,
+  headSha: string,
+): {
+  changes: (from: string) => Promise<ChangedFile[]>;
+  place: (d: Draft) => Promise<Place | null>;
+} {
+  const show = async (sha: string, path: string) =>
+    (await fileAt(exec, cwd, sha, path))?.split('\n') ?? null;
+  const between = new Map<string, ChangedFile[]>();
+  const changes = async (from: string) => {
+    const known = between.get(from);
+    if (known) return known;
+    const files = await listChangedFiles({ exec, cwd, baseSha: from, headSha });
+    between.set(from, files);
+    return files;
+  };
+  const place = async (d: Draft) => relocate(d, await changes(d.anchoredSha), show, headSha);
+  return { changes, place };
+}
+
 type Show = (sha: string, path: string) => Promise<string[] | null>;
 
-async function relocate(d: Draft, changed: ChangedFile[], show: Show, headSha: string) {
+// A draft's file and lines at a head.
+type Place = Pick<Draft, 'file' | 'line' | 'endLine'>;
+
+async function relocate(
+  d: Draft,
+  changed: ChangedFile[],
+  show: Show,
+  headSha: string,
+): Promise<Place | null> {
   const change = changed.find((f) => (f.oldPath ?? f.path) === d.file);
   if (!change) return { file: d.file, line: d.line, endLine: d.endLine }; // file untouched since its anchor
   if (change.status === 'deleted') return null;

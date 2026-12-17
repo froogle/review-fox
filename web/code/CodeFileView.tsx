@@ -1,9 +1,16 @@
 import { type JSX, lazy, Suspense, useEffect, useMemo, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { type FileDiff, getJson, type HeadFile, type LineRange, type ReviewThread } from '../api';
-import type { DraftsApi } from '../sessionState/draftQueue';
-import { type CodeTab, useReviewFocus } from '../sessionState/reviewFocus';
+import {
+  ApiError,
+  type FileDiff,
+  getJson,
+  type HeadFile,
+  type LineRange,
+  type ReviewThread,
+} from '../api';
+import { type DraftsApi, where } from '../sessionState/draftQueue';
+import { type CodeTab, type Reveal, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { CommentForm } from './CommentForm';
@@ -46,6 +53,15 @@ function fetchText(sessionId: number, path: string, diff: boolean): Promise<File
       }));
 }
 
+// The lines of an expanded draft (#80): taken to, instead of the review focus's reveal, and
+// checked to still be in the file.
+export interface DraftAt {
+  lines: LineRange;
+  reveal: Reveal;
+}
+
+type Loaded = FileText | { error: string; missing: boolean };
+
 // One open file: a changed file as a diff, any other read-only (comments on it are off-diff
 // drafts, spec §9). Owns loading it, the selected lines and their comment form, and in the
 // code view the draft margin beside its editor.
@@ -55,16 +71,18 @@ export function CodeFileView({
   threads,
   display,
   drafts,
+  at,
 }: {
   sessionId: number;
   tab: CodeTab;
   threads: ReviewThread[];
   display: ThreadDisplay;
   drafts: DraftsApi;
+  at?: DraftAt;
 }): JSX.Element {
   const { path, diff } = tab;
   const focus = useReviewFocus();
-  const [text, setText] = useState<FileText | { error: string } | null>(null);
+  const [text, setText] = useState<Loaded | null>(null);
   const [range, setRange] = useState<LineRange | null>(null);
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);
 
@@ -75,7 +93,9 @@ export function CodeFileView({
     let current = true;
     fetchText(sessionId, path, !!diff).then(
       (t) => current && setText(t),
-      (e: unknown) => current && setText({ error: errorMessage(e) }),
+      (e: unknown) =>
+        current &&
+        setText({ error: errorMessage(e), missing: e instanceof ApiError && e.status === 404 }),
     );
     return () => {
       current = false;
@@ -90,11 +110,18 @@ export function CodeFileView({
 
   if (diff?.binary || (text && 'binary' in text && text.binary))
     return <p className="code-pane-message">Binary file not shown.</p>;
+  const gone = at && text ? goneFrom(text, path, at.lines) : null;
+  if (gone !== null)
+    return (
+      <p role="status" className="code-pane-message">
+        {gone}
+      </p>
+    );
   const editor: EditorProps = {
     path,
     drafts: fileDrafts,
     onSelectLines: setRange,
-    reveal: focus.reveal?.file === path ? focus.reveal : null,
+    reveal: at?.reveal ?? (focus.reveal?.file === path ? focus.reveal : null),
     currentDraftId: focus.current,
     onSelectDraft: (id) => focus.select({ draftId: id }),
     onGeometry: setGeometry,
@@ -134,6 +161,15 @@ export function CodeFileView({
   );
 }
 
+// What says a draft's file, or its lines, are no longer there; null when they are. Lines that only
+// run past the end (reviewers sometimes overshoot) still show what exists.
+function goneFrom(text: Loaded, path: string, lines: LineRange): string | null {
+  if ('error' in text) return text.missing ? `${path} no longer exists.` : null;
+  return text.head.split('\n').length < lines.line
+    ? `${where(path, lines)} is no longer in the file.`
+    : null;
+}
+
 // Above the editor: a rename without changes says so; a file the PR didn't change is read-only.
 function FileNote({ diff }: { diff: CodeTab['diff'] }) {
   const words = useSessionWords();
@@ -156,7 +192,7 @@ function FileEditor({
   threads,
   display,
 }: {
-  text: FileText | { error: string } | null;
+  text: Loaded | null;
   diff: CodeTab['diff'];
   editor: EditorProps;
   threads: ReviewThread[]; // shown inline, under their lines

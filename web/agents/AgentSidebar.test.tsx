@@ -19,7 +19,6 @@ beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   fetchMock = vi.fn(async (url: string) => {
-    if (url === '/api/sessions/1/review') return Response.json([run]);
     if (url === '/api/sessions/1/agents/security/run') return Response.json({ ...run, id: 2 });
     return new Response('not found', { status: 404 });
   });
@@ -51,17 +50,14 @@ describe('agent sidebar', () => {
     expect(screen.queryByText(/Headless agents/)).toBeNull();
   });
 
-  it('subscribes to the session event stream and offers to start the review', async () => {
+  it('offers no Start review, only Re-run everything, before any agent has run', () => {
     renderSidebar();
     const es = FakeEventSource.at(0);
     expect(es.url).toBe('/api/sessions/1/events');
     es.emit('runs', []);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sessions/1/review',
-      expect.objectContaining({ method: 'POST' }),
-    );
+    expect(screen.queryByRole('button', { name: 'Start review' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Re-run everything' })).toBeTruthy();
   });
 
   it('updates the card live: amber while working, red with a blocker, with tokens (no cost)', () => {
@@ -166,7 +162,8 @@ describe('agent sidebar', () => {
 
   it('warns on a finished card when its duplicate check failed, without Retry (#22)', () => {
     renderSidebar();
-    const note = 'Duplicate check failed, so every finding was kept as a suggestion: Timed out';
+    const note =
+      'Duplicate check failed, so no finding was held back as a reworded or moved repeat: Timed out';
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean', error: note }]);
 
     expect(card().classList).toContain('status-pass');

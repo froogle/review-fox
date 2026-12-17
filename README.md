@@ -22,7 +22,7 @@ review-fox is a local web app for reviewing GitHub pull requests (or your own un
 - **PR updates**: when the PR gets new commits, a banner offers to rebase the session, re-anchor drafts and re-run only the reviewers whose files changed.
 - **Sessions persist** in SQLite, so you can close the browser and resume later. Twelve colour themes and a text-size setting.
 
-![Picking a PR: open PRs with filters, or paste a URL or number](docs/images/pick-a-pr.png)
+![A repo page: feedback waiting, review requests, my open PRs and one search box](docs/images/pick-a-pr.png)
 
 ## Requirements
 
@@ -82,17 +82,17 @@ At startup it prints the localhost URL and, when bound to every interface, each 
 **Reviewing a PR**
 
 1. Pick a repo. review-fox lists the git repos under your repo folders (Settings, or `REVIEW_FOX_ROOTS`; default `~/develops`).
-2. Choose **Open a PR**, then pick one from the list (filters: mine, review requested, assigned to me, draft/ready, and so on) or paste a PR URL or number.
+2. Pick a PR from the repo's page: your PRs with feedback waiting, PRs where your review was requested, or all your open PRs. The search box finds any open PR by author, title or number, and takes a pasted PR URL.
 3. review-fox fetches the PR head into a worktree under `~/.review-fox/worktrees/` and starts the reviewers and the Cartographer. At most five agents run at once.
 4. Explore the map, open code, read findings and work through the draft queue. Re-run a reviewer with extra instructions, or **Re-run everything**.
 5. **Post review…**: preview the consolidated review, edit it, pick Comment / Request changes / Approve and confirm.
 6. **← Back** leaves the session open with its agents running; reopen it from **Open sessions**. **Close session** shuts it down and removes the worktree.
 
-**Reviewing your own changes**: after picking a repo choose **Review my changes**, pick a base (default: the merge-base with the remote's default branch) and start. review-fox snapshots your working tree into a commit object and reviews that; your branch, index, files and stash are never modified. **Refresh snapshot** picks up later edits, and **Export review** gives you the result as Markdown.
+**Reviewing your own changes**: on a repo's page click **Review my changes**, pick a base (default: the merge-base with the remote's default branch) and start. review-fox snapshots your working tree into a commit object and reviews that; your branch, index, files and stash are never modified. **Refresh snapshot** picks up later edits, and **Export review** gives you the result as Markdown.
 
 **Updates**: when a newer release is out, a banner at the top of every page says so, with its release notes and **Skip this version**. See [Updating](#updating).
 
-Keyboard: `[` and `]` show or hide the left and right panels; Esc leaves the code view; with focus in the drafts panel, `a` / `d` accept / discard the current suggestion and `j` / `k` move between drafts.
+Keyboard: `[` shows or hides the left rail (agents and changed files); Esc leaves the code view; with focus in the drafts list, `a` / `d` accept / discard the current suggestion and `j` / `k` move between drafts.
 
 ## Configuration
 

@@ -1,11 +1,12 @@
 import { createInterface } from 'node:readline';
 
+import { errorMessage } from '../../shared/errors';
 import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
 import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy';
 import { createRunner, type Run } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
-import type { SpawnAgent } from './spawn';
+import type { AgentProcess, SpawnAgent } from './spawn';
 
 // The v1 AgentRunner backend: one `claude -p --output-format stream-json` child per run,
 // in the worktree, with the flags settled in docs/adr/0001-claude-cli-reviewer-flags.md.
@@ -24,10 +25,20 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
   const { cwd } = input;
   // The CLI ranks CLAUDE_CODE_EFFORT_LEVEL above --effort, so it must not reach claude.
   const { CLAUDE_CODE_EFFORT_LEVEL: _, ...env } = opts.env ?? {};
-  const child = opts.spawn('claude', buildArgs(spec, input, opts), {
-    cwd,
-    env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
-  });
+  let child: AgentProcess;
+  try {
+    // The prompt goes on stdin, not as an argument: Linux caps one argument at 128 KiB, and a
+    // large PR's prompt passes that (ADR 0001).
+    child = opts.spawn('claude', buildArgs(spec, input, opts), {
+      cwd,
+      env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
+      stdin: input.prompt,
+    });
+  } catch (e) {
+    // spawn throws, rather than emitting 'error', for some failures (E2BIG, EMFILE).
+    run.fail(`Could not start claude: ${errorMessage(e)}`);
+    return;
+  }
   let exited = false;
   run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
   const fail = run.fail;
@@ -168,8 +179,7 @@ function checkTools(tools: unknown): string | null {
 function buildArgs(spec: AgentSpec, input: AgentInput, opts: CliRunnerOptions): string[] {
   const settings = reviewerSettings(input.cwd, opts.userHome, opts.env?.['CLAUDE_CONFIG_DIR']);
   return [
-    '-p',
-    input.prompt,
+    '-p', // with no prompt argument, claude reads it from stdin
     '--output-format',
     'stream-json',
     '--verbose',

@@ -3,17 +3,18 @@
 // one line of the result.
 
 export interface Expected {
+  list?: boolean; // the drafts list fills the main area (#78)
   code?: boolean; // the code is open
   full?: boolean; // ... in the full-screen code view
-  map: 'alone' | 'beside' | 'hidden'; // alone in the main area, beside the code, or under it
+  map: 'alone' | 'beside' | 'hidden'; // alone in the main area, beside the code, or not shown
   rail?: number; // the rail's drawn width, when the case is about it
-  drafts?: number;
   scrolls?: boolean; // the window is under the minimum: the area under the header scrolls
   drawer?: boolean; // an agent's details are open
+  expanded?: boolean; // a draft in the list is expanded, with its code under it (#80)
 }
 
 const SLACK = 1; // px: borders and rounding
-const MIN = { rail: 200, main: 480, drafts: 260, map: 240, code: 360 };
+const MIN = { rail: 200, main: 480, map: 240, code: 360 };
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const find = (selector: string, root: ParentNode = document) =>
@@ -32,18 +33,20 @@ const nameOf = (el: HTMLElement) =>
   el.getAttribute('aria-label') ?? (el.textContent.trim() || el.title);
 
 const RAIL = 'nav[aria-label="Session"]';
-const DRAFTS = 'aside[aria-label="Drafts"]';
+const DRAFTS = 'section[aria-label="Drafts"]';
+const SWITCH = '[role=group][aria-label="Show"]';
 const MAP = 'section[aria-label="System diagram"]';
 const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 const CODE = 'section[aria-label^="Code of "]';
 const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
+const EXPANDED = 'section[aria-label="Code under the draft"]';
 
-// Until the map, the drafts and the agents are drawn.
+// Until the drafts and the agents are drawn.
 export async function waitForSession(): Promise<void> {
   for (let i = 0; i < 100; i++) {
-    if (find(MAP_NODES) && find(CARDS) && find('article[aria-label="Security"]')) {
-      await wait(500); // the map frames itself
+    if (find(CARDS) && find('article[aria-label="Security"]')) {
+      await wait(500);
       return;
     }
     await wait(100);
@@ -51,10 +54,11 @@ export async function waitForSession(): Promise<void> {
   throw new Error('the session view did not load');
 }
 
-// Clicks the control with this name (its label, text or tooltip), then waits for the code to load
-// and for the slide in or out and the map's own reframing to finish.
+// Clicks the control with this name (its label, text or tooltip; a draft card by its title), then
+// waits for the map or the code to load and for the slide in or out and the map's own reframing to
+// finish.
 export async function press(name: string): Promise<void> {
-  const controls = findAll('button, [aria-label]');
+  const controls = findAll('button, [aria-label], .review-card-title');
   const control =
     controls.find((el) => el.getAttribute('aria-label') === name) ??
     controls.find((el) => el.textContent.trim() === name || el.title === name);
@@ -62,6 +66,10 @@ export async function press(name: string): Promise<void> {
   control.click();
   await wait(1000);
   for (let i = 0; i < 100 && find(CODE) && !find(`${CODE} .view-line`); i++) await wait(100);
+  for (let i = 0; i < 100 && find(EXPANDED) && !find(`${EXPANDED} .view-line`); i++)
+    await wait(100);
+  for (let i = 0; i < 100 && shown(find(MAP)) && !find(MAP_NODES); i++) await wait(100);
+  if (shown(find(MAP))) await wait(500); // the map frames itself
 }
 
 export function layoutProblems(expected: Expected): string[] {
@@ -71,13 +79,16 @@ export function layoutProblems(expected: Expected): string[] {
     ...sidewaysProblems(expected),
     ...handleProblems(expected),
   ];
-  // The agent drawer lies over the main area and the drafts, so what they show isn't measured.
+  // The agent drawer lies over the main area, so what it shows isn't measured.
   if (expected.drawer === true) return [...panels, ...drawerProblems()];
   return [
     ...panels,
+    ...switchProblems(expected),
     ...mainProblems(expected),
     ...codeBarProblems(expected),
     ...cardProblems(expected),
+    ...expandedProblems(expected),
+    ...editorProblems(),
     ...marginProblems(expected),
     ...mapBarProblems(),
   ];
@@ -127,27 +138,23 @@ function sidewaysScroller(): HTMLElement | null {
   return null;
 }
 
-// Each panel as wide as it must be, and beside the one before it.
+// The rail and the main area each as wide as they must be, side by side.
 function panelWidthProblems(expected: Expected): string[] {
   const problems: string[] = [];
-  const panels = { rail: find(RAIL), main: need('main'), drafts: find(DRAFTS) };
+  const panels = { rail: find(RAIL), main: need('main') };
   let edge = -Infinity;
   for (const [name, el] of Object.entries(panels)) {
     if (!el) continue;
     const { left, right, width } = el.getBoundingClientRect();
     if (left < edge - SLACK) problems.push(`the ${name} overlaps the panel before it`);
     edge = right;
-    const least = MIN[name === 'rail' || name === 'drafts' ? name : 'main'];
+    const least = MIN[name === 'rail' ? 'rail' : 'main'];
     if (width < least - SLACK) problems.push(`the ${name} is ${px(width)} wide (want ${least})`);
   }
-  return [
-    ...problems,
-    ...problem('the rail', otherWidth(panels.rail, expected.rail)),
-    ...problem('the drafts panel', otherWidth(panels.drafts, expected.drafts)),
-  ];
+  return [...problems, ...problem('the rail', railWidth(panels.rail, expected.rail))];
 }
 
-function otherWidth(panel: HTMLElement | null, want: number | undefined): string | null {
+function railWidth(panel: HTMLElement | null, want: number | undefined): string | null {
   const width = panel?.getBoundingClientRect().width ?? 0;
   if (want === undefined || Math.abs(width - want) <= SLACK) return null;
   return `${px(width)} wide (want its ${want})`;
@@ -155,7 +162,7 @@ function otherWidth(panel: HTMLElement | null, want: number | undefined): string
 
 // The panels end inside the window or, under the minimum width, can be scrolled to their end.
 function sidewaysProblems({ scrolls = false }: Expected): string[] {
-  const last = find(DRAFTS) ?? need('main');
+  const last = need('main');
   const scroller = sidewaysScroller();
   if (!scrolls)
     return [
@@ -176,13 +183,29 @@ function sidewaysProblems({ scrolls = false }: Expected): string[] {
   return problems;
 }
 
-function mainProblems({ map: want }: Expected): string[] {
+// The Comments | Diagram switch sits over the main area, unless the code view covers it.
+function switchProblems({ full = false }: Expected): string[] {
+  const group = find(SWITCH);
+  if (full) return shown(group) ? ['the Comments | Diagram switch shows in the code view'] : [];
+  if (!shown(group)) return ['the Comments | Diagram switch is missing'];
   const main = need('main').getBoundingClientRect();
-  const map = need(MAP);
+  return findAll('button', group).flatMap((b) =>
+    problem(`switch "${nameOf(b)}"`, sticksOut(b, main) ?? coveredBy(b)),
+  );
+}
+
+function mainProblems({ map: want, list = false }: Expected): string[] {
+  const main = need('main').getBoundingClientRect();
+  const map = find(MAP);
   const code = find(CODE);
+  const drafts = find(DRAFTS);
   const problems: string[] = [];
   if (shown(map) !== (want !== 'hidden'))
     problems.push(`the map is ${shown(map) ? 'shown' : 'hidden'}`);
+  if (shown(drafts) !== list)
+    problems.push(`the drafts list is ${shown(drafts) ? 'shown' : 'hidden'}`);
+  if (shown(drafts) && drafts.getBoundingClientRect().width < main.width - SLACK)
+    problems.push('the drafts list does not fill the main area');
   if (code) {
     const pane = code.getBoundingClientRect();
     const out = sticksOut(code, main);
@@ -192,7 +215,7 @@ function mainProblems({ map: want }: Expected): string[] {
     if (want === 'hidden' && pane.width < main.width - SLACK)
       problems.push('the code pane does not fill the main area');
   }
-  if (shown(map)) {
+  if (map && shown(map)) {
     const { left, right, width } = map.getBoundingClientRect();
     if (width < MIN.map - SLACK) problems.push(`the map is ${px(width)} wide (want ${MIN.map})`);
     if (code && right > code.getBoundingClientRect().left + SLACK)
@@ -216,7 +239,6 @@ function mainProblems({ map: want }: Expected): string[] {
 function handleProblems({ map }: Expected): string[] {
   const edges = [
     { handle: 'Resize agents and files', panel: RAIL, side: 'right', wanted: true },
-    { handle: 'Resize drafts', panel: DRAFTS, side: 'left', wanted: true },
     { handle: 'Resize code view', panel: CODE, side: 'left', wanted: map === 'beside' },
   ] as const;
   const scroller = sidewaysScroller();
@@ -290,10 +312,11 @@ const handlesWide = (box: Element): boolean => {
   return ['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis';
 };
 
-// Whether `node` is in such a box inside the card.
+// Whether `node` is in such a box inside the card, or in an editor (an expanded draft's code,
+// #80), which scrolls its own text.
 const mayBeWider = (node: Node, card: HTMLElement): boolean => {
   for (let p = node.parentElement; p && p !== card; p = p.parentElement)
-    if (handlesWide(p)) return true;
+    if (handlesWide(p) || p.classList.contains('monaco-editor')) return true;
   return false;
 };
 
@@ -341,7 +364,7 @@ function oneCardProblems(card: HTMLElement, panel: HTMLElement, name: string): s
 
 function cardProblems({ scrolls = false }: Expected): string[] {
   const panel = find(DRAFTS);
-  if (!panel) return [];
+  if (!shown(panel)) return [];
   const scroller = scrolls ? sidewaysScroller() : null;
   if (scroller) scroller.scrollLeft = scroller.scrollWidth;
   const problems = findAll(CARDS).flatMap((card, i) =>
@@ -352,17 +375,63 @@ function cardProblems({ scrolls = false }: Expected): string[] {
   return problems;
 }
 
+const MIN_ROWS_SHOWN = 8; // DraftCode's least: fewer would not show the changes around a draft
+
+// The expanded draft's code (#80): drawn under its card, inside it, its bar not covered and at
+// least MIN_ROWS_SHOWN lines tall.
+function expandedProblems({ expanded = false }: Expected): string[] {
+  const code = find(EXPANDED);
+  if (!expanded) return shown(code) ? ['a draft is expanded'] : [];
+  if (!shown(code)) return ['no draft shows its code'];
+  const card = code.closest<HTMLElement>('[data-draft-id]');
+  if (!card) return ['the expanded code is not in a draft card'];
+  code.scrollIntoView({ block: 'nearest' });
+  const lines = findAll('.view-line', code);
+  const lineHeight = lines[0]?.getBoundingClientRect().height ?? 0;
+  const editor = find('.code-editor', code)?.getBoundingClientRect().height ?? 0;
+  return [
+    ...problem('the expanded code', sticksOut(code, card.getBoundingClientRect())),
+    ...(lines.length === 0 ? ['the expanded code has no lines drawn'] : []),
+    ...(lineHeight > 0 && editor < MIN_ROWS_SHOWN * lineHeight - SLACK
+      ? [`the expanded code is ${px(editor)} tall (want ${MIN_ROWS_SHOWN} lines)`]
+      : []),
+    ...findAll('button', find('.draft-code-bar', code) ?? code).flatMap((b) =>
+      problem(`expanded code "${nameOf(b)}"`, coveredBy(b)),
+    ),
+  ];
+}
+
+// Only one editor is mounted at a time: editor models are named by file.
+function editorProblems(): string[] {
+  const diffs = findAll('.monaco-diff-editor').length;
+  const plain = findAll('.monaco-editor').filter((e) => !e.closest('.monaco-diff-editor')).length;
+  return diffs + plain > 1 ? [`${diffs + plain} editors are mounted`] : [];
+}
+
 // The full-screen code view's cards beside the code.
 function marginProblems({ full = false }: Expected): string[] {
   if (!full) return [];
   const margin = need(MARGIN);
   const cards = findAll('[data-draft-id]', margin);
   if (cards.length === 0) return ['the margin beside the code has no cards'];
+  // Measured first: checking a card's buttons scrolls them into view.
+  const box = margin.getBoundingClientRect();
+  const above = cards.flatMap((card, i) => problem(`margin card ${i + 1}`, aboveTop(card, box)));
   const problems = cards.flatMap((card, i) =>
     oneCardProblems(card, margin, `margin card ${i + 1}`),
   );
   margin.scrollTop = 0; // only the check scrolls it: the cards follow the code
-  return problems;
+  return [...above, ...problems];
+}
+
+// How far a card whose line is shown starts above the top of the code view (#80: earlier drafts
+// on the current one's lines pushed up out of sight); null when it doesn't. `--dy` is where the
+// card's line is, relative to the card.
+function aboveTop(card: HTMLElement, margin: DOMRect): string | null {
+  const { top } = card.getBoundingClientRect();
+  const line = top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
+  if (line < margin.top || line > margin.bottom || top >= margin.top - SLACK) return null;
+  return `${px(margin.top - top)} above the top of the code view`;
 }
 
 // The first or last character of the text beside a link; null when there is none.
@@ -395,7 +464,7 @@ function linkProblems(card: HTMLElement, name: string): string[] {
 }
 
 function mapBarProblems(): string[] {
-  const map = need(MAP);
+  const map = find(MAP);
   if (!shown(map)) return [];
   return ['Reset layout', 'Regenerate map'].flatMap((name) => {
     const button = findAll('button', map).find((b) => b.textContent.trim() === name);

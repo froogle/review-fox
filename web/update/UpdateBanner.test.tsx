@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { parseApiJson, type UpdateStatus } from '../api';
 import { App } from '../App';
 import { modalIsOpen } from '../sessionState/shortcuts';
+import { aRepoPrs } from '../testing/builders';
 import {
   UPDATE_POLL_MS,
   UPDATE_RESTART_POLL_MS,
@@ -69,7 +70,8 @@ function stubApi(
     }
     if (url === '/api/repos')
       return Response.json([{ path: '/dev/other', name: 'other', lastOpened: null }]);
-    if (url === '/api/sessions' || url.startsWith('/api/prs?')) return Response.json([]);
+    if (url === '/api/sessions') return Response.json([]);
+    if (url.startsWith('/api/repo-prs?')) return Response.json(aRepoPrs());
     return new Response('not found', { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);

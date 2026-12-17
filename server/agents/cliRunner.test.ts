@@ -91,7 +91,10 @@ describe('CLI AgentRunner', () => {
     expect(call.env['CLAUDE_CODE_DISABLE_AUTO_MEMORY']).toBe('1');
     const a = call.args;
     const after = (flag: string) => a[a.indexOf(flag) + 1];
-    expect(a.slice(0, 2)).toEqual(['-p', 'Review this PR.']);
+    // The prompt goes on stdin: one argument may not exceed 128 KiB on Linux, and a large PR's does.
+    expect(a[0]).toBe('-p');
+    expect(a).not.toContain('Review this PR.');
+    expect(call.stdin).toBe('Review this PR.');
     expect(after('--model')).toBe('haiku');
     expect(after('--output-format')).toBe('stream-json');
     expect(a).toEqual(
@@ -117,6 +120,7 @@ describe('CLI AgentRunner', () => {
     expect(parseJson(after('--settings') ?? '')).toEqual({
       disableAllHooks: true,
       claudeMdExcludes: ['/home/user/.claude/**'],
+      enabledPlugins: { 'cc-plugin-easel@builtin': false },
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -221,6 +225,20 @@ describe('CLI AgentRunner', () => {
       outputTokens: 2034,
       costUsd: 0.00245553,
     });
+  });
+
+  it('fails the run, without throwing, when claude cannot be spawned at all', async () => {
+    // spawn throws, rather than emitting 'error', for some failures (E2BIG, EMFILE).
+    const r = createCliRunner({
+      spawn: () => {
+        throw Object.assign(new Error('spawn EMFILE'), { code: 'EMFILE' });
+      },
+      userHome: '/home/user',
+    });
+    const out = await collect(r.start(spec, input).events);
+    expect(out).toEqual([
+      { type: 'status', status: 'error', error: 'Could not start claude: spawn EMFILE' },
+    ]);
   });
 
   it('fails closed when init reports tools beyond the allowlist', async () => {

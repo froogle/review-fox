@@ -4,9 +4,11 @@ import {
   type GhReviewThread,
   type GhThreadComment,
   type GitHub,
+  type MyPr,
   type PostedReply,
   type PostedReviewIds,
-  type PrFilters,
+  PR_LIMIT,
+  type PrSearch,
   type PrSummary,
   type PullRequest,
   type Release,
@@ -21,6 +23,7 @@ export interface FakeGitHub extends GitHub {
   prs: Map<number, PullRequest>;
   issues: Map<string, { title: string; body: string }>; // by URL
   threads: Map<number, GhReviewThread[]>; // by PR number
+  requested: Set<number>; // the PRs where the viewer's review was requested
   posted: { number: number; review: ReviewPayload; ids: PostedReviewIds }[];
   viewerLogin: string; // who gh acts as (default 'me'; fakePr's author is 'octocat')
   release: Release | null; // what latestRelease answers (default: no release)
@@ -43,6 +46,7 @@ export const fakePr = (over: Partial<PullRequest> = {}): PullRequest => ({
   deletions: 0,
   changedFiles: 0,
   isDraft: false,
+  open: true,
   baseRefName: 'main',
   headSha: '',
   body: '',
@@ -86,6 +90,24 @@ export const fakeComment = (
   url: `https://github.com/acme/widgets/pull/7#discussion_r${id}`,
 });
 
+const toSummary = ({
+  number,
+  title,
+  author,
+  additions,
+  deletions,
+  changedFiles,
+  isDraft,
+}: PullRequest): PrSummary => ({
+  number,
+  title,
+  author,
+  additions,
+  deletions,
+  changedFiles,
+  isDraft,
+});
+
 export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): FakeGitHub {
   const [owner, name] = (opts.slug ?? 'acme/widgets').split('/', 2);
   let nextCommentId = 2000;
@@ -95,6 +117,7 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
     prs: new Map((opts.prs ?? [fakePr()]).map((p) => [p.number, p])),
     issues: new Map(),
     threads: new Map(),
+    requested: new Set(),
     posted: [],
     viewerLogin: 'me',
     release: null,
@@ -111,20 +134,38 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
       record('slug', [repo.path]);
       return `${owner}/${name}`;
     },
-    async openPrs(repo: RepoRow, filters?: PrFilters): Promise<PrSummary[]> {
-      record('openPrs', [repo.path, filters]);
-      return Array.from(
-        gh.prs.values(),
-        ({ number, title, author, additions, deletions, changedFiles, isDraft }) => ({
-          number,
-          title,
-          author,
-          additions,
-          deletions,
-          changedFiles,
-          isDraft,
-        }),
+    // Searches open PRs as GitHub does, roughly: words in the title, or an author's login. Like
+    // GitHub's text search, it doesn't find a PR by its number.
+    async openPrs(repo: RepoRow, search: PrSearch) {
+      record('openPrs', [repo.path, search]);
+      const q = search.q?.toLowerCase();
+      return page(
+        [...gh.prs.values()].filter(
+          (p) =>
+            p.open &&
+            (search.requested !== true || gh.requested.has(p.number)) &&
+            (q === undefined || p.title.toLowerCase().includes(q) || p.author.toLowerCase() === q),
+        ),
       );
+    },
+    async myPrs(repo: RepoRow) {
+      record('myPrs', [repo.path]);
+      const mine = [...gh.prs.values()].filter(
+        (p) => p.open && p.author.toLowerCase() === gh.viewerLogin.toLowerCase(),
+      );
+      const { prs, total } = page(mine);
+      return {
+        total,
+        prs: prs.map((pr): MyPr => ({
+          ...pr,
+          threads: (gh.threads.get(pr.number) ?? [])
+            .filter((t) => t.comments.length > 0)
+            .map((t) => ({
+              resolved: t.resolved,
+              newestAuthor: t.comments.at(-1)?.author ?? null,
+            })),
+        })),
+      };
     },
     async pr(repo: RepoRow, number: number) {
       record('pr', [repo.path, number]);
@@ -184,6 +225,9 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
       thread.resolved = true;
     },
   };
+  function page(prs: PullRequest[]) {
+    return { prs: prs.slice(0, PR_LIMIT).map(toSummary), total: prs.length };
+  }
   function record(op: keyof GitHub, args: unknown[]) {
     gh.calls.push({ op, args });
     const err = gh.fail[op];

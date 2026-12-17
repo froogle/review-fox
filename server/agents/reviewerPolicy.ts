@@ -52,6 +52,9 @@ export function reviewerSettings(worktree: string, userHome: string, configDir?:
       `${userHome}/.claude/**`,
       ...(configDir === undefined || configDir === '' ? [] : [`${configDir}/**`]),
     ],
+    // A built-in plugin that adds an mcp__easel__chart tool to interactive sessions, which
+    // --strict-mcp-config does not remove; the startup check then refuses the run (ADR 0002).
+    enabledPlugins: { 'cc-plugin-easel@builtin': false },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,

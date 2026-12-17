@@ -1,4 +1,12 @@
-import type { AgentRun, ChangedFile, Draft, ReviewThread, Session } from '../api';
+import type {
+  AgentRun,
+  ChangedFile,
+  Draft,
+  PrSummary,
+  RepoPrs,
+  ReviewThread,
+  Session,
+} from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
@@ -27,6 +35,27 @@ export const aSession = (over: Partial<Session> = {}): Session => ({
   ...over,
 });
 
+// An open PR, as the repo page lists it.
+export const aPr = (over: Partial<PrSummary> = {}): PrSummary => ({
+  number: 7,
+  title: 'Add feature',
+  author: 'octocat',
+  additions: 1,
+  deletions: 2,
+  changedFiles: 3,
+  isDraft: false,
+  ...over,
+});
+
+// The repo page's lists, none capped: empty unless `over` gives them.
+export const aRepoPrs = (
+  over: { feedbackWaiting?: PrSummary[]; mine?: PrSummary[]; requested?: PrSummary[] } = {},
+): RepoPrs => ({
+  feedbackWaiting: over.feedbackWaiting ?? [],
+  mine: { prs: over.mine ?? [], total: over.mine?.length ?? 0 },
+  requested: { prs: over.requested ?? [], total: over.requested?.length ?? 0 },
+});
+
 // A reviewer's suggestion, still to be decided.
 export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   id: 1,
@@ -51,6 +80,7 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   duplicateOfThreadId: null,
   followUp: null,
   duplicateOf: null,
+  dismissedBefore: false,
   thread: null,
   ...over,
 });
@@ -77,6 +107,7 @@ export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   summary: null,
   error: null,
   extraInstructions: null,
+  headSha: null,
   findings: [],
   rulesUsed: [],
   rulesSent: [],
@@ -145,6 +176,9 @@ export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   code: null,
   reveal: null,
   full: false,
+  split: true,
+  expanded: null,
+  expand: () => {},
   canJump: () => false,
   select: () => {},
   jumpTo: () => {},

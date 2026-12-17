@@ -95,7 +95,14 @@ const missing: [Method, string, object | undefined, number, string][] = [
   ],
   ['POST', '/api/local-sessions', { repo: '/nowhere' }, 404, 'Repo not opened'],
   ['POST', '/api/sessions', { repo: '/nowhere', pr: 7 }, 404, 'Repo not opened'],
-  ['GET', `/api/prs?repo=${encodeURIComponent('/nowhere')}`, undefined, 404, 'Repo not opened'],
+  ['GET', `/api/prs?repo=${encodeURIComponent('/nowhere')}&q=x`, undefined, 404, 'Repo not opened'],
+  [
+    'GET',
+    `/api/repo-prs?repo=${encodeURIComponent('/nowhere')}`,
+    undefined,
+    404,
+    'Repo not opened',
+  ],
   ['POST', '/api/repos/open', { path: '/nowhere' }, 404, 'Not a repo under the configured roots'],
 ];
 

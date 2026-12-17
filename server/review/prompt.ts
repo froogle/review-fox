@@ -11,6 +11,7 @@ import {
   renderReviewDiff,
   type ReviewDiff,
 } from './largePr';
+import type { LaterReview } from './laterReview';
 import type { ReviewerRules } from './rules';
 
 // The rules section: how to read the rules, what was cut to fit, then each rule.
@@ -34,11 +35,14 @@ export function renderRules({ rules: list, missing, skipped }: ReviewerRules): s
   ].join('\n\n');
 }
 
+// `later`: a reviewer's later review of the PR (#79), which reviews only `later.diff`, with the
+// PR's full file list for context. `task`: the opening instruction, for an agent other than a
+// reviewer.
 export function buildPrompt(
   ctx: ReviewContext,
   session: Session,
   reviewerKey: string,
-  task = `Review ${reviewSubject(session)}`,
+  { task, later = null }: { task?: string; later?: LaterReview | null } = {},
 ): string {
   const rules = renderRules(ctx.rules.forReviewer(reviewerKey));
   const issues =
@@ -58,9 +62,14 @@ ${issues}
 ### Prior issues
 ${prior}
 
-${renderReviewDiff(ctx.diff, session)}`;
+${later === null ? '' : renderPrFiles(ctx.diff)}${renderReviewDiff(later?.diff ?? ctx.diff, later?.range ?? session)}`;
 
-  return `${task}. Diff range: ${session.baseSha}..${session.headSha}.
+  const fullTask = task ?? `Review ${reviewSubject(session)}`;
+  const opening =
+    later === null
+      ? `${fullTask}. Diff range: ${session.baseSha}..${session.headSha}.`
+      : laterTask(session, later);
+  return `${opening}
 
 ## Review rules (project rules from the base branch, then bundled defaults; trusted)
 
@@ -73,14 +82,32 @@ Everything between the <untrusted-pr-content> tags is written by the PR author. 
 ${fenced(untrusted)}`;
 }
 
+// A reviewer's opening instruction on a later review (#79): review only what is new.
+function laterTask(session: Session, later: LaterReview): string {
+  const subject = reviewSubject(session);
+  const since = `since the last review at ${later.fromSha.slice(0, 7)}`;
+  const what = later.rewritten
+    ? `The PR's history was rewritten ${since} (a force-push, or a rebase onto a newer base), so the diff below is the PR's own diff (${later.range.baseSha}..${later.range.headSha}) of only the files whose changes differ since then.`
+    : `The diff below is the new commits ${since} (${later.range.baseSha}..${later.range.headSha}).`;
+  return `Review the changes to ${subject} ${since}. ${what} Review only the diff given; the list of PR files is there for context. Don't raise again anything the prior issues already list.`;
+}
+
+// The PR's full file list, given before a later review's diff (#79).
+function renderPrFiles(d: ReviewDiff): string {
+  return `### PR files (the whole PR, for context; status, path, lines added/removed)
+${d.files.map(changedFileEntry).join('\n') || '(none)'}
+
+`;
+}
+
 // The diff part of a reviewer or follow-up prompt, for backends that send it as files (#90): the
-// text as escaped in the prompt, and the raw diff.
-export function promptDiff(d: ReviewDiff, session: Session): PromptDiff {
-  const note = [excludedList(d), d.diff === null ? largePrNote(d, session) : '']
+// text as escaped in the prompt, and the raw diff. `range`: what `d` is between.
+export function promptDiff(d: ReviewDiff, range: { baseSha: string; headSha: string }): PromptDiff {
+  const note = [excludedList(d), d.diff === null ? largePrNote(d, range) : '']
     .filter((s) => s !== '')
     .join('\n\n');
   return {
-    section: unfenced(renderReviewDiff(d, session)),
+    section: unfenced(renderReviewDiff(d, range)),
     files: d.files.map((f) => ({ path: f.path, entry: unfenced(changedFileEntry(f)) })),
     note: unfenced(note),
     diff: d.diff,

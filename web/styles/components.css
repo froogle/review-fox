@@ -128,13 +128,12 @@ tbody tr:hover {
 .prompt-dialog h3,
 dialog.post-dialog h3,
 .settings-head h2,
-.mode-panel > h2,
-.mode-panel-head > h2 {
+.repo-panel > h2 {
   margin: 0;
   font-size: var(--fs-md);
   color: var(--text-strong);
 }
-.mode-panel > h2 {
+.repo-panel > h2 {
   margin-bottom: var(--sp-3); /* here, not in home.css: that loads first, so it would lose */
 }
 

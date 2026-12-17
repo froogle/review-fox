@@ -154,9 +154,7 @@ function itemWith(items: HTMLElement[], text: string) {
 // A draft anywhere in the drafts panel, decided ones included.
 const draftItem = async (text: string) =>
   itemWith(
-    await within(await screen.findByRole('complementary', { name: 'Drafts' })).findAllByRole(
-      'listitem',
-    ),
+    await within(await screen.findByRole('region', { name: 'Drafts' })).findAllByRole('listitem'),
     text,
   );
 const queueItem = async (text: string) =>
@@ -430,6 +428,8 @@ describe('jump to code', () => {
     const editor = await screen.findByTestId('diff-editor');
     expect(editor.dataset['path']).toBe('auth.js');
     expect(editor.dataset['reveal']).toBe('2');
+    // In the full-screen code view (#78): back to the list.
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
 
     // README.md isn't in the PR: it opens read-only at the PR head, at the draft's line.
     const nit = await queueItem('README.md');
@@ -463,6 +463,20 @@ describe('a suppressed finding in the detail view (#22)', () => {
       '/api/sessions/1/drafts/1',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'suggested' }) }),
     );
+  });
+
+  it('offers no Restore on a finding dismissed before (#72)', async () => {
+    stubApi([
+      draft({ state: 'suppressed', duplicateOfDraftId: 9, dismissedBefore: true }),
+      ...runDrafts().slice(1),
+    ]);
+    renderSession();
+    const view = await openDetail();
+    const card = (await within(view).findByText('SQL injection')).closest<HTMLElement>('article');
+    if (!card) throw new Error('no finding card');
+    await userEvent.click(within(card).getByRole('button', { name: 'Expand SQL injection' }));
+    expect(card.textContent).toContain('Dismissed before');
+    expect(within(card).queryAllByRole('button', { name: /^(Restore|Undo|Delete)$/ })).toEqual([]);
   });
 });
 
@@ -525,7 +539,7 @@ describe('rolling up decided drafts', () => {
     expect(screen.queryByRole('group', { name: /^Decided/ })).toBeNull();
   });
 
-  it('moves on to the next undecided suggestion, in the queue and the open code, until none are left', async () => {
+  it('moves on to the next undecided suggestion in the list, until none are left', async () => {
     stubApi([
       ...runDrafts(),
       draft({
@@ -538,11 +552,6 @@ describe('rolling up decided drafts', () => {
       }),
     ]);
     renderSession();
-    // Open the blocker's code: the code follows the current draft from here on.
-    await userEvent.click(
-      within(await queueItem('auth.js:2')).getByRole('button', { name: 'Go to auth.js:2' }),
-    );
-    expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('2');
 
     await userEvent.click(
       within(await queueItem('auth.js:2')).getByRole('button', { name: 'Accept' }),
@@ -552,7 +561,6 @@ describe('rolling up decided drafts', () => {
       expect((await queueItem('auth.js:1')).getAttribute('aria-current')).toBe('true'),
     );
     expect(document.activeElement).toBe(await queueItem('auth.js:1'));
-    expect(screen.getByTestId('diff-editor').dataset['reveal']).toBe('1');
 
     await userEvent.click(
       within(await queueItem('auth.js:1')).getByRole('button', { name: 'Discard' }),
@@ -560,7 +568,6 @@ describe('rolling up decided drafts', () => {
     await vi.waitFor(async () =>
       expect((await queueItem('README.md')).getAttribute('aria-current')).toBe('true'),
     );
-    expect((await screen.findByTestId('code-editor')).dataset['path']).toBe('README.md');
 
     await userEvent.click(
       within(await queueItem('README.md')).getByRole('button', { name: 'Discard' }),
@@ -676,8 +683,15 @@ describe('keyboard in the drafts panel (#41)', () => {
   });
 });
 
-describe('code links toggle the code (#41)', () => {
-  it('the file:line chip opens the code, and closes it when clicked again', async () => {
+// #78: the list has no code beside it, so its code links open the full-screen code view (where a
+// chip clicked again closes the code, #41).
+const backToDrafts = async () => {
+  await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+  await screen.findByRole('list', { name: 'Draft queue' });
+};
+
+describe('code links in the list open the full-screen code view (#78)', () => {
+  it('the file:line chip opens the code view at its line; back in the list, another opens its own', async () => {
     stubApi(runDrafts());
     renderSession();
     const chip = () => within(queue()).getByRole('button', { name: 'Go to auth.js:2' });
@@ -686,16 +700,13 @@ describe('code links toggle the code (#41)', () => {
     expect(chip().title).toBe('Open code');
 
     await userEvent.click(chip());
-    expect(await screen.findByTestId('diff-editor')).toBeTruthy();
-    expect(chip().getAttribute('aria-expanded')).toBe('true');
-    expect(chip().title).toBe('Close code');
+    expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('2');
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
 
-    await userEvent.click(chip());
-    await vi.waitFor(() => expect(screen.queryByTestId('diff-editor')).toBeNull());
-    expect(chip().getAttribute('aria-expanded')).toBe('false');
-
-    // Another draft's chip switches the code instead of closing it.
-    await userEvent.click(chip());
+    await backToDrafts();
+    expect(screen.queryByTestId('diff-editor')).toBeNull();
     await userEvent.click(within(queue()).getByRole('button', { name: 'Go to README.md:1–3' }));
     expect((await screen.findByTestId('code-editor')).dataset['path']).toBe('README.md');
   });
@@ -703,14 +714,11 @@ describe('code links toggle the code (#41)', () => {
   it('a path:line link in a body does the same', async () => {
     stubApi([draft({ body: '**SQL injection**\n\nSee `auth.js:1`.' })]);
     renderSession();
-    const link = () => within(queue()).getByRole('button', { name: 'auth.js:1' });
     await queueItem('auth.js:2');
 
-    await userEvent.click(link());
+    await userEvent.click(within(queue()).getByRole('button', { name: 'auth.js:1' }));
     expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('1');
-    expect(link().getAttribute('aria-expanded')).toBe('true');
-    await userEvent.click(link());
-    await vi.waitFor(() => expect(screen.queryByTestId('diff-editor')).toBeNull());
+    expect(screen.getByRole('main').className).toContain('full');
   });
 
   it.each(['{Enter}', ' '])(
@@ -738,12 +746,13 @@ describe('code links toggle the code (#41)', () => {
     renderSession();
     const card = await queueItem('auth.js:2');
 
-    const link = () => within(card).getByRole('button', { name: 'auth.js:1' });
-    link().focus();
+    within(card).getByRole('button', { name: 'auth.js:1' }).focus();
     await user.keyboard('[Space>2]');
-    expect(link().getAttribute('aria-expanded')).toBe('false'); // like a button, on release
+    expect(screen.queryByTestId('diff-editor')).toBeNull(); // like a button, on release
     await user.keyboard('[/Space]');
-    expect(link().getAttribute('aria-expanded')).toBe('true');
+    expect(await screen.findByTestId('diff-editor')).toBeTruthy();
+    await backToDrafts();
+    expect(screen.queryByTestId('diff-editor')).toBeNull(); // used once: not opened again
   });
 
   it('using a path:line link does not select its draft', async () => {
@@ -764,6 +773,7 @@ describe('code links toggle the code (#41)', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: 'auth.js:1' }));
     expect(await screen.findByTestId('diff-editor')).toBeTruthy();
+    await backToDrafts();
     expect(card.getAttribute('aria-current')).toBeNull();
     expect(within(card).getByRole('button', { name: 'Collapse SQL injection' })).toBeTruthy();
   });

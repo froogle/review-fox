@@ -83,10 +83,11 @@ export type FollowUpThread =
   | { missing: true };
 
 // A draft as the API sends it, with the name of the agent that suggested it, what a suppressed
-// one repeats, and a follow-up's thread.
+// one repeats, whether it is dismissed before, and a follow-up's thread.
 export type DraftView = Draft & {
   agentName: string | null;
   duplicateOf: Duplicate | null;
+  dismissedBefore: boolean;
   thread: FollowUpThread | null;
 };
 
@@ -292,6 +293,12 @@ export function describeDuplicate(db: Db, d: Draft): Duplicate | null {
     url: root.url,
   };
 }
+
+// Dismissed before (#72): a suppressed draft that repeats a draft the user discarded on this PR,
+// held back by the place rule or the matching agent. It has no Restore while that draft stays
+// discarded.
+export const isDismissedBefore = (duplicate: Duplicate | null): boolean =>
+  duplicate?.kind === 'draft' && duplicate.state === 'discarded';
 
 // A follow-up's thread as last fetched for its session (#23); null for any other draft.
 export function describeThread(db: Db, d: Draft): FollowUpThread | null {

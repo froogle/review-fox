@@ -35,13 +35,18 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
     </>
   );
   if (draft.state === 'posted') return content;
-  // A repeat of a prior issue (#22) only becomes a suggestion again before anything else.
+  // A repeat of a prior issue (#22) only becomes a suggestion again before anything else; one
+  // dismissed before (#72) stays held back.
   if (draft.state === 'suppressed')
     return (
       <>
         {content}
         <div className="review-card-actions">
-          <ActionButton onClick={() => drafts.restore(draft.id)}>Restore</ActionButton>
+          {draft.dismissedBefore ? (
+            <span className="muted">Dismissed before</span>
+          ) : (
+            <ActionButton onClick={() => drafts.restore(draft.id)}>Restore</ActionButton>
+          )}
         </div>
       </>
     );
@@ -126,7 +131,7 @@ function ActionButton({
   onClick: () => Promise<void>;
   disabled?: boolean;
   className?: string;
-  action?: string; // data-action: what the drafts panel's a / d shortcuts click
+  action?: string; // data-action: what the drafts list's a / d shortcuts click
   children: ReactNode;
 }) {
   const { pending, error, run } = useAction(onClick);

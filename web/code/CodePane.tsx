@@ -82,6 +82,7 @@ export function CodePane({
         {threads.length > 0 && <ThreadModeSelect display={display} />}
         <PaneControls
           full={full}
+          split={focus.split}
           onToggleFull={focus.toggleFull}
           onClose={() => setClosing(true)}
         />
@@ -257,37 +258,43 @@ function CodeTabs({
   );
 }
 
-// The end of the code bar: expand to (or leave) the code view, and close the code.
+// The end of the code bar: expand to (or, with the map showing, leave) the code view, and close
+// the code: back to the map, or to the drafts list (#78).
 function PaneControls({
   full,
+  split,
   onToggleFull,
   onClose,
 }: {
   full: boolean;
+  split: boolean;
   onToggleFull: () => void;
   onClose: () => void;
 }) {
+  const backTo = split ? 'diagram' : 'drafts';
   return (
     <>
-      <button
-        className="btn-subtle code-pane-close"
-        aria-label={full ? 'Code beside the diagram' : 'Expand to code view'}
-        title={
-          full
-            ? 'Back to the split: the code beside the diagram'
-            : 'Full-screen code with drafts beside their lines'
-        }
-        onClick={onToggleFull}
-      >
-        <ExpandIcon shrink={full} />
-      </button>
+      {split && (
+        <button
+          className="btn-subtle code-pane-close"
+          aria-label={full ? 'Code beside the diagram' : 'Expand to code view'}
+          title={
+            full
+              ? 'Back to the split: the code beside the diagram'
+              : 'Full-screen code with drafts beside their lines'
+          }
+          onClick={onToggleFull}
+        >
+          <ExpandIcon shrink={full} />
+        </button>
+      )}
       {full ? (
         <button
           className="code-pane-back"
-          title="Close the code and go back to the diagram (Esc)"
+          title={`Close the code and go back to the ${backTo} (Esc)`}
           onClick={onClose}
         >
-          ✕ Back to diagram
+          ✕ Back to {backTo}
         </button>
       ) : (
         <button

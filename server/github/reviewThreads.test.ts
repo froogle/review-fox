@@ -25,9 +25,9 @@ afterEach(() => {
 const comment = (id: string, author: string | null, body: string, minute = 0) =>
   fakeComment(id, author, body, minute);
 
-async function openSession(threads: GhReviewThread[]) {
+async function openSession(threads: GhReviewThread[], author = 'octocat') {
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'));
-  const github = fakeGitHub({ prs: [fakePr({ additions: 1, changedFiles: 1 })] });
+  const github = fakeGitHub({ prs: [fakePr({ additions: 1, changedFiles: 1, author })] });
   github.threads.set(7, threads);
   const { app, session } = await openTestSession({ home, roots: [root], github }, fixture.path);
   return { app, github, id: session.id };
@@ -289,6 +289,73 @@ describe('threads to answer (#80), with the review threads', () => {
       fakeThread('PRRT_newest', [comment('30', 'bob', 'Hmm'), comment('31', 'mE', 'ok', 1)]),
     ]);
     expect(ids(list)).toEqual(['PRRT_mine', 'PRRT_turn']);
+  });
+});
+
+describe('threads to answer on your own PR (#74)', () => {
+  // The viewer is 'me' (FakeGitHub's default) and wrote the PR.
+  const toAnswer = async (threads: GhReviewThread[]) => {
+    const { app, id } = await openSession(threads, 'Me');
+    const list = await fetchList(app, id);
+    await app.close();
+    return list.toAnswer.map((t) => t.nodeId);
+  };
+
+  it('lists a thread someone else started that you never commented in', async () => {
+    expect(
+      await toAnswer([
+        fakeThread('PRRT_theirs', [comment('10', 'bob', 'Hmm')]),
+        fakeThread('PRRT_two', [comment('20', 'bob', 'Hmm'), comment('21', 'carol', 'Yes', 1)]),
+      ]),
+    ).toEqual(['PRRT_theirs', 'PRRT_two']);
+  });
+
+  it('leaves out threads whose newest comment is yours', async () => {
+    expect(
+      await toAnswer([
+        fakeThread('PRRT_answered', [comment('10', 'bob', 'Hmm'), comment('11', 'me', 'Done', 1)]),
+        fakeThread('PRRT_back', [
+          comment('20', 'bob', 'Hmm'),
+          comment('21', 'me', 'Why?', 1),
+          comment('22', 'bob', 'Because', 2),
+        ]),
+      ]),
+    ).toEqual(['PRRT_back']);
+  });
+
+  it("counts a bot's or deleted user's comment and outdated threads, not resolved ones", async () => {
+    expect(
+      await toAnswer([
+        fakeThread('PRRT_bot', [comment('10', 'copilot-pull-request-reviewer', 'Nit')]),
+        fakeThread('PRRT_ghost', [comment('20', null, 'Gone')]),
+        fakeThread('PRRT_outdated', [comment('30', 'bob', 'x')], { outdated: true, line: null }),
+        fakeThread('PRRT_resolved', [comment('40', 'bob', 'y')], { resolved: true }),
+      ]),
+    ).toEqual(['PRRT_bot', 'PRRT_ghost', 'PRRT_outdated']);
+  });
+
+  it('leaves out a thread you started when your comment is its newest', async () => {
+    expect(
+      await toAnswer([
+        fakeThread('PRRT_note', [comment('10', 'me', 'Note to self')]),
+        fakeThread('PRRT_asked', [comment('20', 'me', 'Ok?'), comment('21', 'bob', 'Yes', 1)]),
+      ]),
+    ).toEqual(['PRRT_asked']);
+  });
+
+  it("falls back to the rule for others' PRs, with the error, when the PR's author can't be read", async () => {
+    const { app, github, id } = await openSession([
+      fakeThread('PRRT_a', [comment('10', 'me', 'x')]),
+      fakeThread('PRRT_theirs', [comment('20', 'bob', 'y')]),
+    ]);
+    github.fail.pr = new Error('gh pr view failed');
+
+    const list = await fetchList(app, id);
+
+    expect(list.threads.map((t) => t.nodeId)).toEqual(['PRRT_a', 'PRRT_theirs']);
+    expect(list.toAnswer.map((t) => t.nodeId)).toEqual(['PRRT_a']);
+    expect(list.error).toBe('gh pr view failed');
+    await app.close();
   });
 });
 

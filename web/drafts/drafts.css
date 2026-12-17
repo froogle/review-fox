@@ -196,7 +196,7 @@ ul.review-cards > li + li {
 .review-card-head .draft-state {
   margin-left: auto;
 }
-/* Narrow cards (drafts panel, margin): badges on their own row so the title gets the full width. */
+/* Narrow cards (the code view margin): badges on their own row so the title gets the full width. */
 .review-card {
   container-type: inline-size;
 }
