@@ -36,6 +36,7 @@ claude -p \
 {
   "disableAllHooks": true,
   "claudeMdExcludes": ["<HOME>/.claude/**"],
+  "enabledPlugins": { "cc-plugin-easel@builtin": false },
   "sandbox": {
     "enabled": true,
     "failIfUnavailable": true,

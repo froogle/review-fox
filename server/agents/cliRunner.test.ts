@@ -120,6 +120,7 @@ describe('CLI AgentRunner', () => {
     expect(parseJson(after('--settings') ?? '')).toEqual({
       disableAllHooks: true,
       claudeMdExcludes: ['/home/user/.claude/**'],
+      enabledPlugins: { 'cc-plugin-easel@builtin': false },
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
