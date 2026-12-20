@@ -435,11 +435,9 @@ describe('review preview', () => {
     await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
     addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Accepted' });
 
-    expect((await preview()).leftOut).toEqual({ undecided: 0, stale: 0 });
-    expect((await consolidate()).json<ReviewPreview>().leftOut).toEqual({
-      undecided: 0,
-      stale: 0,
-    });
+    for (const p of [await preview(), (await consolidate()).json<ReviewPreview>()]) {
+      expect(p.leftOut).toEqual({ undecided: 0, stale: 0 });
+    }
   });
 
   it('counts a stale suggestion as undecided, not stale', async () => {
