@@ -107,7 +107,8 @@ export function applyConsolidation(
   result: ConsolidationResult,
   polishMine: boolean,
 ): PreviewItem[] {
-  const byId = new Map(drafts.filter((d) => polishMine || !d.yours).map((d) => [d.id, d]));
+  const yours = new Set(polishMine ? [] : drafts.filter((d) => d.yours).map((d) => d.id));
+  const byId = new Map(drafts.filter((d) => !yours.has(d.id)).map((d) => [d.id, d]));
   const used = new Set<number>();
   const items: PreviewItem[] = [];
   for (const c of result.comments) {
@@ -121,7 +122,9 @@ export function applyConsolidation(
       ...draftItem(first),
       draftIds: named.map((d) => d.id),
       body: c.body,
-      suggestion: c.suggestion ?? null,
+      suggestion: c.draftIds.some((id) => yours.has(id))
+        ? first.suggestedFix
+        : (c.suggestion ?? null),
     });
   }
   for (const d of drafts) if (!used.has(d.id)) items.push(draftItem(d));

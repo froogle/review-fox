@@ -254,6 +254,36 @@ describe('consolidated preview', () => {
     ]);
   });
 
+  it("keeps the agent's suggestion off a merged comment that named one of your drafts, and never merges yours in", async () => {
+    const { addDraft, addAgentDraft, consolidate } = await openSession(
+      consolidated({
+        summary: '',
+        comments: [{ draftIds: [1, 2], body: 'Merged', suggestion: 's' }],
+      }),
+      consolidated({ summary: '', comments: [{ draftIds: [1], body: 'Merged' }] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Agent', suggestedFix: 'fix 17' });
+
+    const merged = (await consolidate()).json<ReviewPreview>();
+    const onlyMine = (await consolidate()).json<ReviewPreview>();
+
+    expect(merged.comments).toEqual([
+      {
+        path: 'src/long.txt',
+        line: 17,
+        endLine: 17,
+        body: 'Merged\n\n```suggestion\nfix 17\n```',
+        draftIds: [2],
+      },
+      { path: 'src/long.txt', line: 2, endLine: 2, body: 'Mine', draftIds: [1] },
+    ]);
+    expect(onlyMine.comments.map((c) => c.body)).toEqual([
+      'Mine',
+      'Agent\n\n```suggestion\nfix 17\n```',
+    ]);
+  });
+
   it("only typo-fixes the user's comments unless Polish mine too is ticked", async () => {
     const { addDraft, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
