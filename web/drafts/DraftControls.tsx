@@ -118,7 +118,8 @@ function DraftEditor({
   const [rest, setRest] = useState(kept?.rest ?? original.rest);
   const [openedFix] = useState(fix ?? '');
   const [fixText, setFixText] = useState(kept?.fix ?? openedFix);
-  const fixChanged = hasFix(openedFix) && sameLineEnds(fixText) !== sameLineEnds(openedFix);
+  const fixShown = hasFix(openedFix);
+  const fixChanged = fixShown && sameLineEnds(fixText) !== sameLineEnds(openedFix);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const [openedNow] = useState(kept === null);
@@ -170,7 +171,7 @@ function DraftEditor({
         value={rest}
         onChange={(e) => update({ ...now, rest: e.target.value })}
       />
-      {hasFix(openedFix) && (
+      {fixShown && (
         <textarea
           className="autogrow"
           aria-label="Edit suggested fix"

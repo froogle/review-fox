@@ -170,6 +170,8 @@ const press = (item: HTMLElement, name: string) =>
 const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
 const fixBox = (item: HTMLElement) =>
   within(item).getByRole('textbox', { name: 'Edit suggested fix' });
+const patchBodies = (fetchMock: ReturnType<typeof stubApi>['fetchMock']) =>
+  callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => init?.body);
 
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
@@ -561,9 +563,9 @@ describe('how a draft reads in the queue', () => {
     expect(unloadBlocked()).toBe(false);
     await press(item, 'Save');
     await vi.waitFor(() =>
-      expect(
-        callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => init?.body),
-      ).toEqual([JSON.stringify({ body: '**SQL injection**\n\nBind it.' })]),
+      expect(patchBodies(fetchMock)).toEqual([
+        JSON.stringify({ body: '**SQL injection**\n\nBind it.' }),
+      ]),
     );
   });
 
@@ -810,9 +812,7 @@ describe('agent detail view', () => {
     await press(queued, 'Save');
 
     await vi.waitFor(() =>
-      expect(
-        callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => init?.body),
-      ).toEqual([
+      expect(patchBodies(fetchMock)).toEqual([
         JSON.stringify({ body: '**SQL injection**\n\nBind it.', suggestedFix: 'new()' }),
         JSON.stringify({ body: '**SQL injection**\n\nBind it. Now.' }),
       ]),
