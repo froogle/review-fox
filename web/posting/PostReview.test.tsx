@@ -226,6 +226,28 @@ describe('PostReview', () => {
     expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
   });
 
+  it('names two comments at one place apart, and says which one is empty', async () => {
+    const twoAtOnePlace = {
+      ...preview,
+      comments: [
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Mine', draftIds: [1] },
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Agent', draftIds: [2] },
+      ],
+    };
+    stubApi({ consolidate: async () => Response.json(twoAtOnePlace) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const second = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2 (2 of 2)' });
+
+    await user.clear(second);
+
+    expect(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2 (1 of 2)' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(
+      'Comment on src/app.ts:2 (2 of 2) is empty',
+    );
+  });
+
   it('shows each follow-up under its thread, apart from the inline comments, and posts it by its draft id', async () => {
     const fetchMock = stubApi({
       consolidate: async () => Response.json({ ...preview, followUps: [followUp(7)] }),

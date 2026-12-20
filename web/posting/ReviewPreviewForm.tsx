@@ -57,7 +57,8 @@ export function ReviewPreviewForm({
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
   const twoReplies = new Set(threads).size !== threads.length;
-  const emptyComment = comments.find((c) => !c.body.trim());
+  const labelled = withLabels(comments);
+  const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
 
   return (
     <form
@@ -95,15 +96,13 @@ export function ReviewPreviewForm({
         onChange={(b) => onChange({ body: b })}
       />
       <InlineComments
-        comments={comments}
+        comments={labelled}
         disabled={posting}
         onChange={(i, b) =>
           onChange({ comments: comments.map((c, j) => (j === i ? { ...c, body: b } : c)) })
         }
       />
-      {emptyComment && (
-        <p role="alert">{commentLabel(emptyComment)} is empty: write it before posting.</p>
-      )}
+      {emptyComment && <p role="alert">{emptyComment.label} is empty: write it before posting.</p>}
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
       <ReviewType
         event={event}
@@ -240,27 +239,44 @@ function PostActions({
   );
 }
 
-const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+interface LabelledComment {
+  comment: PreviewComment;
+  label: string;
+}
+
+const place = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+
+function withLabels(comments: PreviewComment[]): LabelledComment[] {
+  return comments.map((comment, i) => {
+    const atPlace = (cs: PreviewComment[]) => cs.filter((c) => place(c) === place(comment)).length;
+    const count = atPlace(comments);
+    const label =
+      count === 1
+        ? place(comment)
+        : `${place(comment)} (${atPlace(comments.slice(0, i + 1))} of ${count})`;
+    return { comment, label };
+  });
+}
 
 function InlineComments({
   comments,
   disabled,
   onChange,
 }: {
-  comments: PreviewComment[];
+  comments: LabelledComment[];
   disabled: boolean;
   onChange: (index: number, body: string) => void;
 }) {
   if (comments.length === 0) return <p className="muted">No inline comments.</p>;
-  const byFile = Map.groupBy(comments.entries(), ([, c]) => c.path);
+  const byFile = Map.groupBy(comments.entries(), ([, { comment }]) => comment.path);
   return [...byFile].map(([path, cs]) => (
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
-      {cs.map(([i, c]) => (
-        <article key={c.draftIds.join(',')} aria-label={commentLabel(c)} className="stack">
+      {cs.map(([i, { comment: c, label }]) => (
+        <article key={c.draftIds.join(',')} aria-label={label} className="stack">
           <MarkdownField
             heading={<span className="location muted">{where(c.path, c)}</span>}
-            label={commentLabel(c)}
+            label={label}
             value={c.body}
             disabled={disabled}
             onChange={(b) => onChange(i, b)}
