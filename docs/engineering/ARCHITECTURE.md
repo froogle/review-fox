@@ -153,6 +153,7 @@ Look here before writing one of these again.
 | A path's last part, a motion check               | `baseName`, `prefersReducedMotion`                                                            |
 | The session's events, the current draft and code | `useSessionEvents`, `useReviewFocus` (`web/sessionState/`); both throw without their provider |
 | A keyboard shortcut in a session                 | `keyIsTaken` first (`web/sessionState/shortcuts.ts`)                                          |
+| A warning before leaving with unsaved text       | `useBlockUnload(unsaved)` (`useBlockUnload.ts`) in the component that holds the text          |
 
 **Server:**
 

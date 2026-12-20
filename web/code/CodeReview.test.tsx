@@ -2,9 +2,10 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Diagram, Draft } from '../api';
+import { type Diagram, type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
@@ -12,9 +13,6 @@ import { FakeGeometry } from '../testing/fakeGeometry';
 const LINE = 20;
 let geometry: FakeGeometry;
 
-// Monaco doesn't run in jsdom: the fake shows what it was given, lets the test click a line, and
-// hands up its geometry on mount as the real editor does. Its "Follow" buttons stand in for a
-// reference clicked in an explanation of lines 10-12 (#68), and it shows a reopen asked of it.
 vi.mock('./DiffEditor', async () => {
   const { useLayoutEffect } = await import('react');
   const { useReviewFocus } = await import('../sessionState/reviewFocus');
@@ -24,6 +22,7 @@ vi.mock('./DiffEditor', async () => {
     currentDraftId?: number | null;
     onGeometry?: (g: FakeGeometry | null) => void;
     onSelectDraft?: (id: number) => void;
+    onSelectLines?: (r: LineRange) => void;
     drafts: Draft[];
   }) => {
     useLayoutEffect(() => {
@@ -52,6 +51,9 @@ vi.mock('./DiffEditor', async () => {
       >
         <button onClick={() => follow('README.md', 5)}>Follow to README.md:5</button>
         <button onClick={() => follow(p.path, 40)}>Follow within the file</button>
+        <button onClick={() => p.onSelectLines?.({ line: 3, endLine: 5 })}>
+          select head lines 3-5
+        </button>
         {p.drafts.map((d) => (
           <button key={d.id} onClick={() => p.onSelectDraft?.(d.id)}>
             line {d.line}
@@ -179,6 +181,12 @@ function stubApi(initial = drafts) {
         const [, encoded = ''] = url.split('=', 2);
         const path = decodeURIComponent(encoded);
         return Response.json({ path, oldPath: null, base: 'old\n', head: 'new\n', binary: false });
+      }
+      if (url === '/api/sessions/1/drafts' && init?.method === 'POST') {
+        if (typeof init.body !== 'string') throw new TypeError('unexpected POST');
+        const d = aDraft({ id: 100 + stored.length, ...parseApiJson<Partial<Draft>>(init.body) });
+        stored.push(d);
+        return Response.json(d);
       }
       if (url === '/api/sessions/1/drafts') return Response.json(stored);
       if (url === '/api/sessions/1/review-threads')
@@ -551,5 +559,49 @@ describe('Back to Explain (#68)', () => {
     await userEvent.click(within(queueCard('Open redirect')).getByRole('heading'));
     await editorEl();
     expect(backBar()).toBeNull();
+  });
+});
+
+describe('a new comment in the code view', () => {
+  const box = () => screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
+  async function openCommentForm() {
+    await show();
+    await enterCodeView();
+    await editorEl();
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+  }
+
+  it('warns before the page unloads while the comment form holds text', async () => {
+    await openCommentForm();
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(box(), '  {Enter}\t ');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.clear(box());
+    await userEvent.type(box(), 'Extract this');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull());
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning after adding the comment fails', async () => {
+    await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
+    vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('disk full');
+    expect(box()).toHaveProperty('value', 'Extract this');
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('stops warning when another file is opened over a comment form with text', async () => {
+    await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
+    await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
+    expect((await editorEl()).dataset['path']).toBe('src/routes.ts');
+    expect(unloadBlocked()).toBe(false);
   });
 });
