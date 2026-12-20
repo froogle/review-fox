@@ -101,7 +101,6 @@ function PostReviewDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, basisOf);
   const { kept } = useKeptPreview(sessionId);
-  // Once, on opening: consolidate starts a new run each time it is called.
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     if (kept) setPhase({ kind: 'editing' });
@@ -239,8 +238,6 @@ type Phase =
   | { kind: 'editing' }
   | { kind: 'posted'; review: PostedReview };
 
-// Where posting is: from consolidating the drafts (or loading them as they are) to the preview
-// and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
 function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => PreviewBasis) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);

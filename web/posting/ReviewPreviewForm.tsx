@@ -171,7 +171,6 @@ function usePosting(
   return { posting, error, post };
 }
 
-// Posting's progress or failure, and Post review / Cancel, pinned to the bottom of the dialog.
 function PostActions({
   posting,
   error,
