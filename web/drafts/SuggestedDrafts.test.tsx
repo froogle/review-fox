@@ -167,6 +167,9 @@ const queueItem = async (text: string) =>
     ),
     text,
   );
+const press = (item: HTMLElement, name: string) =>
+  userEvent.click(within(item).getByRole('button', { name }));
+const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
 
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
@@ -221,24 +224,23 @@ describe('suggested drafts in the queue', () => {
     const blocker = await queueItem('auth.js:2');
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    await press(blocker, 'Edit');
     expect(unloadBlocked()).toBe(false);
 
-    const box = () => within(blocker).getByRole('textbox', { name: 'Edit draft' });
-    await userEvent.type(box(), 'x');
+    await userEvent.type(editBox(blocker), 'x');
     expect(unloadBlocked()).toBe(true);
 
-    await userEvent.type(box(), '{Backspace}');
+    await userEvent.type(editBox(blocker), '{Backspace}');
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.type(box(), 'x');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Save' }));
+    await userEvent.type(editBox(blocker), 'x');
+    await press(blocker, 'Save');
     await vi.waitFor(() => expect(blocker.textContent).toContain('Bind it.x'));
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
-    await userEvent.type(box(), 'y');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Cancel' }));
+    await press(blocker, 'Edit');
+    await userEvent.type(editBox(blocker), 'y');
+    await press(blocker, 'Cancel');
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -247,16 +249,16 @@ describe('suggested drafts in the queue', () => {
     renderSession();
     const blocker = await queueItem('auth.js:2');
     const nit = await queueItem('README.md:1–3');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
-    await userEvent.click(within(nit).getByRole('button', { name: 'Edit' }));
+    await press(blocker, 'Edit');
+    await press(nit, 'Edit');
 
-    await userEvent.type(within(blocker).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    await userEvent.type(editBox(blocker), 'x');
     expect(unloadBlocked()).toBe(true);
 
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Cancel' }));
+    await press(blocker, 'Cancel');
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.type(within(nit).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    await userEvent.type(editBox(nit), 'x');
     expect(unloadBlocked()).toBe(true);
   });
 
@@ -264,9 +266,8 @@ describe('suggested drafts in the queue', () => {
     stubApi([draft({ id: 1, body: 'a\r\nb' })]);
     renderSession();
     const blocker = await queueItem('auth.js:2');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
-    const box = within(blocker).getByRole('textbox', { name: 'Edit draft' });
-    await userEvent.type(box, 'x{Backspace}');
+    await press(blocker, 'Edit');
+    await userEvent.type(editBox(blocker), 'x{Backspace}');
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -274,13 +275,13 @@ describe('suggested drafts in the queue', () => {
     const { fetchMock } = stubApi(runDrafts());
     renderSession();
     const blocker = await queueItem('auth.js:2');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
-    const box = within(blocker).getByRole('textbox', { name: 'Edit draft' });
+    await press(blocker, 'Edit');
+    const box = editBox(blocker);
     await userEvent.type(box, 'x');
     fetchMock.mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Save' }));
+    await press(blocker, 'Save');
     expect(await within(blocker).findByRole('alert')).toBeTruthy();
-    expect(within(blocker).getByRole('textbox', { name: 'Edit draft' })).toBe(box);
+    expect(editBox(blocker)).toBe(box);
     expect(unloadBlocked()).toBe(true);
   });
 });
@@ -466,11 +467,11 @@ describe('agent detail view', () => {
     await queueItem('auth.js:2');
     const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
 
-    await userEvent.click(within(blockers).getByRole('button', { name: 'Edit' }));
-    await userEvent.type(within(blockers).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    await press(blockers, 'Edit');
+    await userEvent.type(editBox(blockers), 'x');
     expect(unloadBlocked()).toBe(true);
 
-    await userEvent.click(within(blockers).getByRole('button', { name: 'Cancel' }));
+    await press(blockers, 'Cancel');
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -479,17 +480,16 @@ describe('agent detail view', () => {
     renderSession();
     const queued = await queueItem('auth.js:2');
     const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
-    await userEvent.click(within(queued).getByRole('button', { name: 'Edit' }));
-    await userEvent.click(within(blockers).getByRole('button', { name: 'Edit' }));
+    await press(queued, 'Edit');
+    await press(blockers, 'Edit');
     expect(unloadBlocked()).toBe(false);
 
-    const box = within(blockers).getByRole('textbox', { name: 'Edit draft' });
-    await userEvent.clear(box);
-    await userEvent.type(box, 'Bind params.');
-    await userEvent.click(within(blockers).getByRole('button', { name: 'Save' }));
+    await userEvent.clear(editBox(blockers));
+    await userEvent.type(editBox(blockers), 'Bind params.');
+    await press(blockers, 'Save');
     await within(blockers).findByRole('button', { name: 'Accept' });
 
-    expect(within(queued).getByRole('textbox', { name: 'Edit draft' })).toBeTruthy();
+    expect(editBox(queued)).toBeTruthy();
     expect(unloadBlocked()).toBe(true);
   });
 
