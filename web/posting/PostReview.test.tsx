@@ -128,6 +128,11 @@ const run = (status: string) => ({ id: 1, agentKey: 'security', status });
 // The posting modal (#15); only there while it is open.
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const comment = (where: string) => screen.findByRole('article', { name: `Comment on ${where}` });
+const commentBox = (where: string) =>
+  screen.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on ${where}` });
+const findCommentBox = (where: string) =>
+  screen.findByRole('textbox', { name: `Comment on ${where}` });
+const postButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
 
 // The app's real stylesheet, for tests of the form's computed style.
 function loadStyles() {
@@ -154,7 +159,7 @@ describe('PostReview', () => {
     await user.click(screen.getByLabelText('Approve'));
     expect(postCalls(fetchMock)).toEqual([]);
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
     expect(
@@ -188,11 +193,11 @@ describe('PostReview', () => {
     const user = userEvent.setup();
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    const field = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' });
+    const field = await findCommentBox('src/app.ts:2');
 
     await user.clear(field);
     await user.type(field, 'Edited here');
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
@@ -212,8 +217,8 @@ describe('PostReview', () => {
     await user.type(await screen.findByLabelText('Review summary'), ' edited');
     await user.click(screen.getByLabelText('Approve'));
 
-    await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:4–6' }), '!');
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.type(commentBox('src/app.ts:4–6'), '!');
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
@@ -232,8 +237,8 @@ describe('PostReview', () => {
       await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
     );
 
-    await user.type(await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' }), '?');
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.type(await findCommentBox('src/app.ts:2'), '?');
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
@@ -246,8 +251,7 @@ describe('PostReview', () => {
     const user = userEvent.setup();
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    const field = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' });
-    const postButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
+    const field = await findCommentBox('src/app.ts:2');
 
     await user.clear(field);
     expect(postButton().disabled).toBe(true);
@@ -275,11 +279,11 @@ describe('PostReview', () => {
     const user = userEvent.setup();
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    const second = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2 (2 of 2)' });
+    const second = await findCommentBox('src/app.ts:2 (2 of 2)');
 
     await user.clear(second);
 
-    expect(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2 (1 of 2)' })).toBeTruthy();
+    expect(commentBox('src/app.ts:2 (1 of 2)')).toBeTruthy();
     expect(screen.getByRole('alert').textContent).toMatch(
       'Comment on src/app.ts:2 (2 of 2) is empty',
     );
@@ -312,7 +316,7 @@ describe('PostReview', () => {
       within(screen.getByRole('region', { name: 'src/app.ts' })).queryByText(/still/),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     expect(within(section).queryByRole('textbox')).toBeNull();
 
@@ -336,7 +340,7 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByRole('region', { name: 'Follow-ups' });
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
@@ -360,9 +364,7 @@ describe('PostReview', () => {
     expect(within(dialog()).getByRole('alert').textContent).toBe(
       'Two follow-ups reply to one thread: discard one before posting.',
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
   });
 
   it("says when a follow-up's thread is no longer on the PR", async () => {
@@ -393,7 +395,7 @@ describe('PostReview', () => {
     await screen.findByRole('region', { name: 'Follow-ups' });
 
     expect(within(dialog()).queryByRole('alert')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({ followUpDraftIds: [7, 8] });
@@ -520,7 +522,7 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Preview Review summary' }));
     expect(screen.getByLabelText('Review summary')).toBeTruthy();
 
-    await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }), ' **x**');
+    await user.type(commentBox('src/app.ts:2'), ' **x**');
     await user.click(screen.getByRole('button', { name: 'Preview Comment on src/app.ts:2' }));
     expect(screen.getByText('x').tagName).toBe('STRONG');
   });
@@ -586,7 +588,7 @@ describe('PostReview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
-    expect(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' })).toBeTruthy();
+    expect(commentBox('src/app.ts:2')).toBeTruthy();
   });
 
   it('requires an explicit "post another review" once a review was posted for this session', async () => {
@@ -596,11 +598,10 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect(await screen.findByText(/A review was already posted for this session/)).toBeTruthy();
-    const postButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
-    expect(postButton.disabled).toBe(true);
+    expect(postButton().disabled).toBe(true);
 
     await user.click(screen.getByLabelText('Post another review'));
-    await user.click(postButton);
+    await user.click(postButton());
 
     await screen.findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toHaveProperty('another', true);
@@ -624,15 +625,11 @@ describe('PostReview', () => {
 
     emit('run', run('working')); // a retry started after the preview opened
     expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
 
     emit('run', run('error'));
     expect(within(dialog()).queryByText(/Reviewers are still running/)).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      false,
-    );
+    expect(postButton().disabled).toBe(false);
   });
 
   it('shows progress while posting and a clear error when GitHub rejects it, keeping the edits', async () => {
@@ -657,15 +654,11 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await user.type(await screen.findByLabelText('Review summary'), ' edited');
     await user.click(screen.getByLabelText('Request changes'));
-    const commentField = () =>
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' });
-    await user.type(commentField(), ' Really?');
+    await user.type(commentBox('src/app.ts:2'), ' Really?');
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
     expect(await screen.findByText('Posting review to GitHub')).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
     expect(
       screen
         .getAllByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on/ })
@@ -680,15 +673,13 @@ describe('PostReview', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
       '**Comments outside the diff** edited',
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      false,
-    );
+    expect(postButton().disabled).toBe(false);
     // still in the modal, with the event that was chosen
     expect(dialog().open).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
-    expect(commentField().value).toBe('Why uppercase? Really?');
+    expect(commentBox('src/app.ts:2').value).toBe('Why uppercase? Really?');
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
     expect(sentJson(postCalls(fetchMock)[1])).toMatchObject({
       comments: [{ body: 'Why uppercase? Really?' }, { body: 'Extract this' }],
     });
@@ -707,13 +698,13 @@ describe('PostReview', () => {
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
-    const postButton = await screen.findByRole('button', { name: 'Post review' });
+    const post = await screen.findByRole('button', { name: 'Post review' });
     const form = screen.getByRole('form', { name: 'Review preview' });
     const pinned = [...form.children].find((el) => getComputedStyle(el).position === 'sticky');
-    expect(pinned?.contains(postButton)).toBe(true);
+    expect(pinned?.contains(post)).toBe(true);
     expect(pinned?.contains(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
 
-    await user.click(postButton);
+    await user.click(post);
     expect(pinned?.contains(await screen.findByText('Posting review to GitHub'))).toBe(true);
 
     fail();
@@ -739,8 +730,8 @@ describe('PostReview', () => {
     ).toEqual(['Comment on src/app.ts:2', 'Comment on src/app.ts:4–6']);
     expect(within(dialog()).getAllByRole('textbox')).toEqual([
       screen.getByLabelText('Review summary'),
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }),
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:4–6' }),
+      commentBox('src/app.ts:2'),
+      commentBox('src/app.ts:4–6'),
     ]);
   });
 
@@ -788,7 +779,7 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByLabelText('Review summary');
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
     expect(reloadDrafts).toHaveBeenCalledTimes(1);
@@ -823,7 +814,7 @@ describe('PostReview', () => {
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByLabelText('Review summary');
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
     await screen.findByText('Posting review to GitHub');
 
     await user.keyboard('{Escape}');
@@ -857,8 +848,8 @@ describe('PostReview', () => {
           await user.click(screen.getByRole('button', { name: 'Post review…' }));
           await user.type(await screen.findByLabelText('Review summary'), ' edited');
           await user.click(screen.getByLabelText('Request changes'));
-          await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }), '!');
-          await user.click(screen.getByRole('button', { name: 'Post review' }));
+          await user.type(commentBox('src/app.ts:2'), '!');
+          await user.click(postButton());
           await screen.findByText('Posting review to GitHub');
           act(() => dialog().close());
           settle();
@@ -881,9 +872,7 @@ describe('PostReview', () => {
         '**Comments outside the diff** edited',
       );
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
-      expect(
-        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' }).value,
-      ).toBe('Why uppercase?!');
+      expect(commentBox('src/app.ts:2').value).toBe('Why uppercase?!');
     });
 
     it('stays closed when the post goes through, and the footer links it', async () => {
