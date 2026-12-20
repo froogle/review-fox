@@ -52,6 +52,15 @@ const previewOf = (drafts: Draft[], body: string) => ({
   ownPr: false,
 });
 
+const POSTED: PostedReview = {
+  id: 1,
+  sessionId: 1,
+  githubReviewId: '9',
+  event: 'COMMENT',
+  url: 'https://github.com/x',
+  postedAt: '',
+};
+
 let serverDrafts: Draft[] = [];
 
 type Answer = (build: number) => Promise<Response> | undefined;
@@ -98,16 +107,7 @@ function stubApi({
       return plain?.(builds.P) ?? Response.json(previewOf(serverDrafts, numbered('P')));
     }
     if (url === '/api/sessions/1/posted-reviews' && method === 'POST')
-      return post
-        ? post()
-        : Response.json({
-            id: 1,
-            sessionId: 1,
-            githubReviewId: '9',
-            event: 'COMMENT',
-            url: 'https://github.com/x',
-            postedAt: '',
-          });
+      return post ? post() : Response.json(POSTED);
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET')
       return Response.json(previous);
     if (url === '/api/sessions/1/remote-head')
@@ -126,6 +126,7 @@ const consolidations = (f: ReturnType<typeof stubApi>) =>
   callsTo(f, '/api/sessions/1/consolidated-preview');
 const plainLoads = (f: ReturnType<typeof stubApi>) =>
   callsTo(f, '/api/sessions/1/post-preview', 'GET');
+const draftLoads = (f: ReturnType<typeof stubApi>) => callsTo(f, '/api/sessions/1/drafts', 'GET');
 
 const session = aSession();
 const NEW_HEAD = 'c'.repeat(40);
@@ -142,12 +143,7 @@ const renderSession = () => render(sessionView());
 
 async function reloadDrafts(drafts: Draft[]) {
   serverDrafts = drafts;
-  const loads = () =>
-    vi
-      .mocked(fetch)
-      .mock.calls.filter(
-        ([u, init]) => u === '/api/sessions/1/drafts' && (init?.method ?? 'GET') === 'GET',
-      ).length;
+  const loads = () => draftLoads(vi.mocked(fetch)).length;
   const before = loads();
   FakeEventSource.all.emit('run', aRun({ status: 'done' }));
   await waitFor(() => expect(loads()).toBeGreaterThan(before));
@@ -190,10 +186,12 @@ async function rebuild(user: User) {
   await user.click(rebuildButton());
   await within(dialog()).findByRole('button', { name: 'Rebuild preview' });
 }
+const replaceButton = () =>
+  within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Replace summary' });
 async function editThenRebuild(user: User) {
   await user.type(await summary(), ' mine');
   await user.click(rebuildButton());
-  await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+  await user.click(replaceButton());
 }
 const confirmRebuild = () =>
   within(dialog()).queryByRole('group', { name: 'Replace your summary?' });
@@ -240,18 +238,7 @@ describe('the kept review preview (#15)', () => {
   });
 
   it('keeps the review type, Post another review and the edited summary, and posts them', async () => {
-    const fetchMock = stubApi({
-      previous: [
-        {
-          id: 1,
-          sessionId: 1,
-          githubReviewId: '8',
-          event: 'COMMENT',
-          url: 'https://github.com/x',
-          postedAt: '',
-        },
-      ],
-    });
+    const fetchMock = stubApi({ previous: [POSTED] });
     const user = userEvent.setup();
     renderSession();
 
@@ -513,7 +500,7 @@ describe('the kept review preview (#15)', () => {
       expect((await summary()).value).toBe('S mine');
 
       await user.click(rebuildButton());
-      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+      await user.click(replaceButton());
       await waitFor(async () => expect((await summary()).value).toBe('S2'));
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
       expect(confirmSpy).not.toHaveBeenCalled();
@@ -635,14 +622,12 @@ describe('the kept review preview (#15)', () => {
       await openPreview(user);
       await user.type(await summary(), ' mine');
       await user.click(rebuildButton());
-      const replace = () =>
-        within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Replace summary' });
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));
-      await waitFor(() => expect(replace().disabled).toBe(true));
+      await waitFor(() => expect(replaceButton().disabled).toBe(true));
 
       FakeEventSource.all.emit('run', aRun({ status: 'done' }));
-      await waitFor(() => expect(replace().disabled).toBe(false));
+      await waitFor(() => expect(replaceButton().disabled).toBe(false));
     });
   });
 
@@ -669,17 +654,7 @@ describe('the kept review preview (#15)', () => {
       const fetchMock = stubApi({
         post: () =>
           new Promise((resolve) => {
-            settle = () =>
-              resolve(
-                Response.json({
-                  id: 1,
-                  sessionId: 1,
-                  githubReviewId: '9',
-                  event: 'COMMENT',
-                  url: 'https://github.com/x',
-                  postedAt: '',
-                }),
-              );
+            settle = () => resolve(Response.json(POSTED));
           }),
       });
       const user = userEvent.setup();
@@ -727,18 +702,14 @@ describe('the kept review preview (#15)', () => {
       renderSession();
       await openPreview(user);
       await user.type(await summary(), ' mine');
-      const loadsBefore = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+      const loadsBefore = draftLoads(fetchMock).length;
 
       await user.click(postButton());
 
       const alert = await within(dialog()).findByRole('alert');
       expect(alert.textContent).toContain('Rebuild preview');
       expect(alert.textContent).not.toContain('open it again');
-      await waitFor(() =>
-        expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length).toBeGreaterThan(
-          loadsBefore,
-        ),
-      );
+      await waitFor(() => expect(draftLoads(fetchMock).length).toBeGreaterThan(loadsBefore));
       expect((await summary()).value).toBe('S mine');
     });
 
@@ -753,14 +724,14 @@ describe('the kept review preview (#15)', () => {
       const user = userEvent.setup();
       renderSession();
       await openPreview(user);
-      const loadsBefore = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+      const loadsBefore = draftLoads(fetchMock).length;
 
       await user.click(postButton());
 
       const alert = await within(dialog()).findByRole('alert');
       expect(alert.textContent).toContain('Two follow-ups reply to one thread; discard one');
       expect(alert.textContent).not.toContain('Rebuild preview');
-      expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET')).toHaveLength(loadsBefore);
+      expect(draftLoads(fetchMock)).toHaveLength(loadsBefore);
     });
   });
 

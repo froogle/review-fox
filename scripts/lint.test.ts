@@ -10,6 +10,8 @@ import { executable } from './testing/releaseClone';
 
 const realFile = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 const FINDINGS = 2;
+const TOOLS = ['prettier', 'eslint'];
+const stubExit = (tool: string) => `STUB_${tool.toUpperCase()}_EXIT`;
 
 let repo: string;
 
@@ -27,25 +29,25 @@ beforeEach(() => {
   for (const dir of ['scripts/lintChecks', 'node_modules/.bin', 'web']) {
     mkdirSync(join(repo, dir), { recursive: true });
   }
-  copyFileSync(realFile('./lint.mjs'), join(repo, 'scripts/lint.mjs'));
-  copyFileSync(
-    realFile('./lintChecks/noComments.mjs'),
-    join(repo, 'scripts/lintChecks/noComments.mjs'),
-  );
+  for (const script of ['lint.mjs', 'lintChecks/noComments.mjs']) {
+    copyFileSync(realFile(`./${script}`), join(repo, 'scripts', script));
+  }
   symlinkSync(
     realFile('../node_modules/typescript-eslint'),
     join(repo, 'node_modules/typescript-eslint'),
   );
-  executable(
-    join(repo, 'node_modules/.bin/prettier'),
-    '#!/bin/sh\nexit "${STUB_PRETTIER_EXIT:-0}"\n',
-  );
-  executable(join(repo, 'node_modules/.bin/eslint'), '#!/bin/sh\nexit "${STUB_ESLINT_EXIT:-0}"\n');
+  for (const tool of TOOLS) {
+    executable(
+      join(repo, 'node_modules/.bin', tool),
+      `#!/bin/sh\nexit "\${${stubExit(tool)}:-0}"\n`,
+    );
+  }
   write('.gitignore', 'node_modules\n');
   write('web/a.ts', 'export const a = 1;\n');
   git('init', '-q', '-b', 'main');
   git('config', 'user.email', 'test@example.com');
   git('config', 'user.name', 'Test');
+  git('config', 'commit.gpgsign', 'false');
   commitAll('base');
 });
 
@@ -146,20 +148,20 @@ describe('the lint harness', () => {
     expect(output).toContain('web/a.ts:2: comment in code');
   });
 
-  it.each([['prettier'], ['eslint']])('exits 2 when %s reports problems (its exit 1)', (tool) => {
+  it.each(TOOLS)('exits 2 when %s reports problems (its exit 1)', (tool) => {
     write('web/a.ts', 'export const a = 2;\n');
 
-    const { status, output } = lint({ env: { [`STUB_${tool.toUpperCase()}_EXIT`]: '1' } });
+    const { status, output } = lint({ env: { [stubExit(tool)]: '1' } });
 
     expect(status).toBe(FINDINGS);
     expect(output).toContain(`${tool} reported problems`);
   });
 
   describe('says it broke, not that it found problems', () => {
-    it.each([['prettier'], ['eslint']])('when %s crashes (its exit 2)', (tool) => {
+    it.each(TOOLS)('when %s crashes (its exit 2)', (tool) => {
       write('web/a.ts', 'export const a = 2;\n');
 
-      const { status, output } = lint({ env: { [`STUB_${tool.toUpperCase()}_EXIT`]: '2' } });
+      const { status, output } = lint({ env: { [stubExit(tool)]: '2' } });
 
       expect([0, FINDINGS]).not.toContain(status);
       expect(output).toContain(`lint harness broke: ${tool} failed to run (exit 2)`);
