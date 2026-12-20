@@ -14,6 +14,7 @@ import {
   aRepoPrs,
   aRun,
   aSession,
+  aThread,
 } from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
@@ -88,7 +89,7 @@ interface Api {
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>;
-  more?: Record<string, () => Response>;
+  more?: Record<string, () => Response | Promise<Response>>;
 }
 
 function stubApi({
@@ -966,7 +967,10 @@ describe('the session screen (#78)', () => {
   };
   const tenLines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
   const diff = () => Response.json({ base: 'a', head: tenLines, binary: false });
-  function withDrafts(more: Record<string, () => Response> = {}, list = suggestions) {
+  function withDrafts(
+    more: Record<string, () => Response | Promise<Response>> = {},
+    list = suggestions,
+  ) {
     const drafts = list.map((d) => ({ ...d }));
     return stubApi({
       sessions: [session],
@@ -1108,6 +1112,50 @@ describe('the session screen (#78)', () => {
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back while a reply is posting asks first', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+      'POST /api/sessions/1/threads/PRRT_a/reply': () => new Promise<Response>(() => {}),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('browser Forward with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await browserBack();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
+
+    await act(async () => {
+      window.history.forward();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/session/1');
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
+    ).toContain('keep me');
   });
 
   it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
