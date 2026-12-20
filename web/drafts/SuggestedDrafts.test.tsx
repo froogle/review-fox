@@ -230,7 +230,7 @@ describe('suggested drafts in the queue', () => {
       'listitem',
     );
     expect(row.textContent).toContain('accepted');
-    await userEvent.click(within(row).getByRole('button', { name: 'Expand SQL injection' }));
+    await press(row, 'Expand SQL injection');
     expect(row.textContent).toContain('Use bind parameters.');
     const patches = callsTo(fetchMock, /^\/api\/sessions\/1\/drafts\//, 'PATCH');
     expect(patches.map(([url]) => url)).toEqual(['/api/sessions/1/drafts/1']);
