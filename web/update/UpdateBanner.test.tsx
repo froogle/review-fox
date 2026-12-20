@@ -399,7 +399,7 @@ describe('Update & restart', () => {
 
       expect(reload).toHaveBeenCalledTimes(1);
       expect(modalIsOpen()).toBe(false);
-      const done = screen.getByRole('status', { name: 'Updating' });
+      const done = screen.getByRole('status', { name: 'Update finished' });
       expect(done.textContent).toContain('Updated to v1.3.0');
       await act(() => vi.advanceTimersByTimeAsync(UPDATE_RESTART_TIMEOUT_MS));
       expect(document.body.textContent).not.toContain('taking longer than expected');
@@ -424,6 +424,22 @@ describe('Update & restart', () => {
       await poll();
 
       expect(reload).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not claim success when the reload stays after a rolled-back update', async () => {
+      await start();
+      await found('dialog', 'Updating');
+
+      answer = () => new Response('closing', { status: 503 });
+      await poll();
+      answer = () => eligible;
+      await poll();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      const done = screen.getByRole('status', { name: 'Update finished' });
+      expect(done.textContent).not.toContain('Updated to');
+      fireEvent.click(within(done).getByRole('button', { name: 'Reload' }));
+      expect(reload).toHaveBeenCalledTimes(2);
     });
 
     it('reloads after a network error once the server answers', async () => {

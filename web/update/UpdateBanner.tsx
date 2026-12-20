@@ -149,7 +149,7 @@ function UpdatingOverlay({
   reload: () => void;
 }): JSX.Element {
   const [late, setLate] = useState(false);
-  const [done, setDone] = useState(false);
+  const [backOn, setBackOn] = useState<string | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
 
@@ -165,7 +165,7 @@ function UpdatingOverlay({
           clearInterval(timer);
           clearTimeout(lateTimer);
           reload();
-          setDone(true);
+          setBackOn(s.current);
         },
         () => {
           seenDown = true; // refused, 503 while closing, or a bad gateway: down
@@ -179,10 +179,10 @@ function UpdatingOverlay({
     };
   }, [from, reload]);
 
-  if (done)
+  if (backOn !== null)
     return (
-      <div role="status" aria-label="Updating" className="update-banner">
-        Updated to v{version}.{' '}
+      <div role="status" aria-label="Update finished" className="update-banner">
+        {backOn === version ? `Updated to v${version}.` : 'The update has finished.'}{' '}
         <button type="button" className="btn-primary" onClick={reload}>
           Reload
         </button>
