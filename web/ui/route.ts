@@ -113,6 +113,10 @@ export function useRoute(): Router {
     const read = () => {
       if (window.location.hash === shown.current.hash) {
         undoing = false;
+        shown.current = {
+          ...shown.current,
+          at: position(window.history.state) ?? shown.current.at,
+        };
         return;
       }
       if (undoing) return;

@@ -1725,6 +1725,38 @@ describe('the session screen (#78)', () => {
     expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
   });
 
+  it('after a jump onto an earlier entry with the same address, a cancelled Back from a new screen keeps it, and Back and Forward still work', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await switchTo('Drafts');
+    await expectAddress('#/session/1');
+    await act(async () => {
+      window.history.go(-2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    const code = window.location.hash;
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    await browserForward();
+    await expectAddress('#/session/1');
+  });
+
   it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
