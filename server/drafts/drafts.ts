@@ -135,6 +135,7 @@ const SELECT = `SELECT drafts.id, drafts.session_id AS sessionId, drafts.origin,
   drafts.follow_up_thread_id IS NULL
     AND drafts.anchored_sha != (SELECT head_sha FROM sessions WHERE sessions.id = drafts.session_id) AS stale,
   drafts.origin = 'user' OR drafts.body != '**' || findings.title || '**' || char(10) || char(10) || findings.body
+    OR (findings.id IS NOT NULL AND drafts.suggested_fix IS NOT findings.suggested_fix)
     AS yours
   FROM drafts LEFT JOIN agent_runs ON agent_runs.id = drafts.agent_run_id
   LEFT JOIN findings ON findings.id = drafts.finding_id`;

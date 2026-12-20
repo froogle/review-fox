@@ -103,9 +103,10 @@ async function openSession(...scripts: FakeScript[]) {
       ? Number(
           db
             .prepare(
-              `INSERT INTO findings (agent_run_id, severity, file, line, title, body) VALUES (?, 'minor', ?, ?, ?, ?)`,
+              `INSERT INTO findings (agent_run_id, severity, file, line, title, body, suggested_fix) VALUES (?, 'minor', ?, ?, ?, ?, ?)`,
             )
-            .run(runId, d.file, d.line, finding.title, finding.body).lastInsertRowid,
+            .run(runId, d.file, d.line, finding.title, finding.body, d.suggestedFix ?? null)
+            .lastInsertRowid,
         )
       : null;
     const draft = insertDraft(db, {
@@ -192,6 +193,33 @@ describe('drafts written by you', () => {
       [edited, true],
       [untouched, false],
       [editedBack, false],
+    ]);
+    await app.close();
+  });
+
+  it("counts an agent draft whose fix you changed as yours, and one changed back as the agent's", async () => {
+    const { app, editDraft, addAgentDraft, addFindingDraft, drafts } = await openSession();
+    const untouched = addFindingDraft(2, { suggestedFix: 'f' });
+    const changed = addFindingDraft(3, { suggestedFix: 'f' });
+    const changedBack = addFindingDraft(4, { suggestedFix: 'f' });
+    const cleared = addFindingDraft(5, { suggestedFix: 'f' });
+    const noFinding = addAgentDraft({
+      file: 'src/long.txt',
+      line: 6,
+      body: 'B',
+      suggestedFix: 'f',
+    });
+    await editDraft(changed, { suggestedFix: 'g' });
+    await editDraft(changedBack, { suggestedFix: 'g' });
+    await editDraft(changedBack, { suggestedFix: 'f' });
+    await editDraft(cleared, { suggestedFix: null });
+
+    expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
+      [untouched, false],
+      [changed, true],
+      [changedBack, false],
+      [cleared, true],
+      [noFinding.id, false],
     ]);
     await app.close();
   });
