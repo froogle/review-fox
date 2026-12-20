@@ -43,12 +43,11 @@ const page = await openSmokePage('postReview', async (req, path) => {
 const button = (text) =>
   `[...document.querySelectorAll('button')].find((b) => b.textContent === '${text}')`;
 
-// What is wrong with the layout now, as a list.
 const layout = `(() => {
   const dialog = document.querySelector('dialog');
   const form = dialog.querySelector('form');
   const post = ${button('Post review')};
-  const summary = form.querySelector('textarea');
+  const summary = form.querySelector('textarea[aria-label="Review summary"]');
   const rect = post.getBoundingClientRect();
   const at = (y) => document.elementFromPoint(rect.x + rect.width / 2, y) === post;
   const style = getComputedStyle(form);
@@ -78,6 +77,19 @@ const focusedReviewType = `(() => {
   return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === radio
     ? [] : ['a review type reached with Tab stays behind the pinned buttons'];
 })()`;
+
+const FIRST_COMMENT = `document.querySelector('textarea[aria-label="Comment on src/file0.ts:2"]')`;
+const TYPED = ' typed in the preview';
+const typeIntoFirstComment = `(() => {
+  const box = ${FIRST_COMMENT};
+  box.focus();
+  box.setSelectionRange(box.value.length, box.value.length);
+})()`;
+const commentsDisabled = `[...document.querySelectorAll('textarea[aria-label^="Comment on"]')]
+  .filter((box) => !box.disabled)
+  .map((box) => box.getAttribute('aria-label') + ' can be edited while posting')`;
+const typedKept = `${FIRST_COMMENT}.value.endsWith(${JSON.stringify(TYPED)})
+  ? [] : ['the text typed into a comment was lost']`;
 
 const SKIP = 'Skip: use unconsolidated preview';
 const dialogFocus = `(() => {
@@ -162,16 +174,23 @@ for (const [width, height] of [
     await press(TAB);
     await page.report(`${name}-tab`, await page.evaluate(focusedReviewType));
 
+    await page.evaluate(typeIntoFirstComment);
+    await page.send('Input.insertText', { text: TYPED });
+
     await page.evaluate(`document.querySelector('dialog').scrollTop = 0`);
     const errors = page.takeErrors(); // the refused post logs one of its own
     await page.evaluate(`${button('Post review')}.click()`);
     await page.waitFor(`!!document.querySelector('form .steps')`);
-    await page.report(`${name}-posting`, await page.evaluate(layout));
+    await page.report(`${name}-posting`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(commentsDisabled)),
+    ]);
 
     github.dispatchEvent(new Event('refuse'));
     await page.waitFor(`!!document.querySelector('form [role=alert]')`);
     await page.report(`${name}-failed`, [
       ...(await page.evaluate(layout)),
+      ...(await page.evaluate(typedKept)),
       ...errors.map((e) => `console: ${e}`),
     ]);
 
