@@ -218,17 +218,17 @@ export function addDraft(db: Db, d: NewDraft): Draft {
   return draft;
 }
 
-// Changes only what it is given.
 export function updateDraft(
   db: Db,
   sessionId: number,
   id: number,
-  changes: { body?: string; state?: Draft['state'] },
+  changes: { body?: string; state?: Draft['state']; suggestedFix?: string | null },
 ): Draft | undefined {
   db.prepare(
-    `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state)
+    `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state),
+       suggested_fix = COALESCE(?, suggested_fix)
      WHERE session_id = ? AND id = ?`,
-  ).run(changes.body ?? null, changes.state ?? null, sessionId, id);
+  ).run(changes.body ?? null, changes.state ?? null, changes.suggestedFix ?? null, sessionId, id);
   return getDraft(db, sessionId, id);
 }
 

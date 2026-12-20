@@ -146,6 +146,23 @@ describe('drafts', () => {
     await app.close();
   });
 
+  it('changes the suggested fix with the body, and reads it back', async () => {
+    const { app, session, addDraft, listDrafts } = await openSession();
+    const draft = (
+      await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
+    ).json<DraftView>();
+
+    const res = await app.inject({
+      method: 'PATCH',
+      url: `/api/sessions/${session.id}/drafts/${draft.id}`,
+      payload: { body: 'b', suggestedFix: 'new' },
+    });
+
+    expect(res.json()).toEqual({ ...draft, body: 'b', suggestedFix: 'new' });
+    expect(await listDrafts()).toEqual([{ ...draft, body: 'b', suggestedFix: 'new' }]);
+    await app.close();
+  });
+
   it('lists drafts by file and line, and keeps them across a restart', async () => {
     const { app, session, addDraft } = await openSession();
     await addDraft({ file: 'src/long.txt', line: 9, body: 'b' });

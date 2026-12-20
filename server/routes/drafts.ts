@@ -100,7 +100,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   app.patch<{
     Params: { id: number; draftId: number };
-    Body: { body?: string; state?: Draft['state'] };
+    Body: { body?: string; state?: Draft['state']; suggestedFix?: string | null };
   }>(
     '/api/sessions/:id/drafts/:draftId',
     {
@@ -113,6 +113,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
           properties: {
             body: { type: 'string', minLength: 1 },
             state: { enum: ['suggested', 'accepted', 'discarded'] },
+            suggestedFix: { type: ['string', 'null'] },
           },
         },
       },
