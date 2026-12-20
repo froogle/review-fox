@@ -1,14 +1,25 @@
-import { type Expected, layoutProblems } from './measureLayout';
+import {
+  DRAFTS,
+  type Expected,
+  find,
+  findAll,
+  layoutProblems,
+  MARGIN,
+  nameOf,
+  px,
+  SLACK,
+  wait,
+} from './measureLayout';
 
-export type Place = 'list' | 'margin';
-export type Fill = 'any' | 'fits' | 'scrolls';
+type Place = 'list' | 'margin';
+type Fill = 'any' | 'fits' | 'scrolls';
+interface Edit {
+  id: number;
+  place: Place;
+  fill: Fill;
+}
 
-const DRAFTS = 'section[aria-label="Drafts"]';
-const MARGIN = 'aside[aria-label="Drafts beside the code"]';
-const SLACK = 1;
 const MIN_LINES = 4;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const px = (n: number) => `${Math.round(n)}px`;
 
 async function waitFor<T>(get: () => T | null | undefined, what: string): Promise<T> {
   for (let i = 0; i < 100; i++) {
@@ -20,27 +31,22 @@ async function waitFor<T>(get: () => T | null | undefined, what: string): Promis
 }
 
 const buttonIn = (root: ParentNode, name: string) =>
-  [...root.querySelectorAll<HTMLButtonElement>('button')].find(
-    (b) => (b.getAttribute('aria-label') ?? b.textContent.trim()) === name,
-  );
+  findAll('button', root).find((b) => nameOf(b) === name);
 
-async function openEditor(id: number, place: Place): Promise<HTMLElement> {
+async function openEditor({ id, place }: Edit): Promise<HTMLElement> {
   const card = `[data-draft-id="${id}"]`;
-  const inList = await waitFor(() => document.querySelector(`${DRAFTS} ${card}`), `draft ${id}`);
+  const inList = await waitFor(() => find(`${DRAFTS} ${card}`), `draft ${id}`);
   if (place === 'margin') {
     const open = await waitFor(() => buttonIn(inList, 'Open in code view'), `draft ${id}'s code`);
     open.click();
   }
   const root = place === 'list' ? DRAFTS : MARGIN;
   const edit = await waitFor(() => {
-    const shown = document.querySelector(`${root} ${card}`);
+    const shown = find(`${root} ${card}`);
     return shown && buttonIn(shown, 'Edit');
   }, `draft ${id}'s Edit`);
   edit.click();
-  const editor = await waitFor(
-    () => document.querySelector<HTMLElement>(`${root} ${card} .draft-editor`),
-    `draft ${id}'s editor`,
-  );
+  const editor = await waitFor(() => find(`${root} ${card} .draft-editor`), `draft ${id}'s editor`);
   await wait(500);
   return editor;
 }
@@ -50,7 +56,7 @@ async function scrollEditorToTop(editor: HTMLElement, place: Place): Promise<voi
     editor.scrollIntoView({ block: 'start' });
     return;
   }
-  const margin = document.querySelector(MARGIN);
+  const margin = find(MARGIN);
   if (!margin) throw new Error('the code view has no margin');
   const deltaY = editor.getBoundingClientRect().top - margin.getBoundingClientRect().top;
   margin.dispatchEvent(new WheelEvent('wheel', { deltaY, bubbles: true }));
@@ -82,7 +88,7 @@ function reachable(button: HTMLElement | undefined, name: string): string[] {
   return button.contains(hit) ? [] : [`${name} is covered`];
 }
 
-async function editorProblems(editor: HTMLElement, place: Place, fill: Fill): Promise<string[]> {
+async function editorProblems(editor: HTMLElement, { place, fill }: Edit): Promise<string[]> {
   await scrollEditorToTop(editor, place);
   const boxes = [...editor.querySelectorAll<HTMLTextAreaElement>('textarea')];
   const fonts = new Set(boxes.map((b) => getComputedStyle(b).fontFamily));
@@ -97,16 +103,15 @@ async function editorProblems(editor: HTMLElement, place: Place, fill: Fill): Pr
 
 declare global {
   interface Window {
-    smokeEditor?: (id: number, place: Place, fill: Fill, expected: Expected) => Promise<string[]>;
+    smokeEditor?: (edit: Edit, expected: Expected) => Promise<string[]>;
   }
 }
 
 Object.assign(window, {
-  smokeEditor: async (id: number, place: Place, fill: Fill, expected: Expected) => {
+  smokeEditor: async (edit: Edit, expected: Expected) => {
     try {
-      const editor = await openEditor(id, place);
-      const cards = layoutProblems(expected);
-      return [...cards, ...(await editorProblems(editor, place, fill))];
+      const editor = await openEditor(edit);
+      return [...layoutProblems(expected), ...(await editorProblems(editor, edit))];
     } catch (e) {
       return [String(e)];
     }

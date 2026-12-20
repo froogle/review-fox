@@ -116,28 +116,24 @@ const numbered = (n: number, line: (i: number) => string) =>
 const fixLines = (n: number) =>
   numbered(n, (i) => `const option${i} = cheapest(options, limit + ${i});`);
 
-const aboveOthersWithFix = (d: Draft, suggestedFix: string): Draft => ({
-  ...d,
+const aboveOthersWithFix = (id: number, title: string, body: string, suggestedFix: string) => ({
+  ...draft(id, title, body),
   line: AFTER - 10,
   endLine: AFTER - 10,
   suggestedFix,
 });
 const draftsToEdit = [
-  aboveOthersWithFix(draft(4, 'Name the limit', 'Call it maxPrice.'), 'const maxPrice = limit;'),
+  aboveOthersWithFix(4, 'Name the limit', 'Call it maxPrice.', 'const maxPrice = limit;'),
   aboveOthersWithFix(
-    draft(
-      5,
-      'Every option is listed',
-      numbered(200, (i) => `Line ${i} of a long comment.`),
-    ),
+    5,
+    'Every option is listed',
+    numbered(200, (i) => `Line ${i} of a long comment.`),
     fixLines(200),
   ),
   aboveOthersWithFix(
-    draft(
-      6,
-      'The options are sorted twice',
-      numbered(6, (i) => `Reason ${i}.`),
-    ),
+    6,
+    'The options are sorted twice',
+    numbered(6, (i) => `Reason ${i}.`),
     numbered(6, (i) => `sort(options${i});`),
   ),
 ];

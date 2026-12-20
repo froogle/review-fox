@@ -216,9 +216,7 @@ const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ widt
       name: `${width}-edit-draft-${id}-${place}${large ? '-large-text' : ''}`,
       width,
       query: `editing=${id}${large ? '&scale=1.5' : ''}`,
-      id,
-      fill,
-      place,
+      edit: { id, place, fill },
       expect: place === 'list' ? LIST : FULL,
     })),
   ),
@@ -246,16 +244,10 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
-for (const {
-  name,
-  width,
-  query = '',
-  clicks,
-  expect,
-  resize = false,
-  drag,
-  page: plain,
-} of CASES) {
+for (const { name, width, query = '', clicks, expect, resize = false, drag, page: plain, edit } of [
+  ...CASES,
+  ...EDIT_CASES,
+]) {
   page.takeErrors();
   await page.resize(width, 800);
   if (!resize) await page.open(query);
@@ -272,20 +264,9 @@ for (const {
     await sleep(500); // the map frames itself again
   }
   const measured = await page.evaluate(
-    `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
-  );
-  const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
-  await page.report(name, [...measured, ...errors]);
-}
-
-for (const { name, width, query, id, fill, place, expect } of EDIT_CASES) {
-  page.takeErrors();
-  await page.resize(width, 800);
-  await page.open(query);
-  await sleep(500);
-  await page.waitFor('!!window.smokeEditor');
-  const measured = await page.evaluate(
-    `window.smokeEditor(${id}, '${place}', '${fill}', ${JSON.stringify(expect)})`,
+    edit
+      ? `window.smokeEditor(${JSON.stringify(edit)}, ${JSON.stringify(expect)})`
+      : `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
   const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
   await page.report(name, [...measured, ...errors]);
