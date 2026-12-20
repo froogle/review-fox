@@ -766,6 +766,16 @@ describe('URLs', () => {
     expect(document.title).toBe('#7 Add feature · other');
   });
 
+  it("the tab title in a local session is its title, then the repo's folder name", async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const local = { ...session, kind: 'local' as const, prNumber: 0, title: 'Local changes' };
+    stubApi({ polls: [local] });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Local changes' });
+
+    expect(document.title).toBe('Local changes · other');
+  });
+
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
