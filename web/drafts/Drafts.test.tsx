@@ -201,6 +201,27 @@ describe('draft comments', () => {
     );
   });
 
+  it('keeps Add draft disabled until the box has more than whitespace', async () => {
+    const fetchMock = stubApi();
+    renderSession();
+    await openFile(/src\/app\.ts/);
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add draft' });
+    expect(add.disabled).toBe(true);
+
+    await userEvent.type(screen.getByRole('textbox', { name: /^New draft on/ }), ' '.repeat(3));
+    await userEvent.click(add);
+    expect(add.disabled).toBe(true);
+    expect(
+      fetchMock.mock.calls.filter(
+        ([url, init]) => url === '/api/sessions/1/drafts' && init?.method === 'POST',
+      ),
+    ).toEqual([]);
+
+    await userEvent.type(screen.getByRole('textbox', { name: /^New draft on/ }), 'x');
+    expect(add.disabled).toBe(false);
+  });
+
   it('says so when the drafts cannot be loaded', async () => {
     const fetchMock = stubApi();
     const ok = fetchMock.getMockImplementation();
