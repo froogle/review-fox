@@ -72,7 +72,10 @@ function ChangedFiles({
                 aria-current={f.path === selected || undefined}
                 title={f.path}
               >
-                <small title={f.status}>{f.status.charAt(0).toUpperCase()}</small>{' '}
+                <small title={f.status} aria-hidden>
+                  {f.status.charAt(0).toUpperCase()}
+                </small>
+                <span className="visually-hidden">{f.status}</span>{' '}
                 <FilePath path={f.path} oldPath={f.oldPath} />{' '}
                 {f.binary ? (
                   <small>binary</small>

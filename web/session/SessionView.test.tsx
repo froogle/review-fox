@@ -114,7 +114,7 @@ function stubApi() {
   return fetchMock;
 }
 
-const fileButton = async (name: RegExp) =>
+const fileButton = async (name: string | RegExp) =>
   within(await screen.findByRole('list', { name: 'Changed files' })).getByRole('button', { name });
 
 describe('session view', () => {
@@ -156,6 +156,28 @@ describe('session view', () => {
     expect(items[0]).toContain('−2');
     expect(items[3]).toContain('old/name.txt → new/name.txt');
     expect(items[4]).toContain('binary');
+  });
+
+  it('announces each status as its word and shows it as its letter', async () => {
+    stubApi();
+    renderSession();
+
+    const rows = [
+      ['modified src/app.ts +5 −2', 'M', 'src/app.ts'],
+      ['added feature.ts +1 −0', 'A', 'feature.ts'],
+      ['deleted gone.txt +0 −3', 'D', 'gone.txt'],
+      ['added logo.png binary', 'A', 'logo.png'],
+    ] as const;
+    for (const [name, letter, title] of rows) {
+      const row = await fileButton(name);
+      expect(within(row).getByText(letter)).toBeTruthy();
+      expect(row.title).toBe(title);
+    }
+    expect((await fileButton(/^renamed /)).textContent).toContain('R');
+    const buttons = within(screen.getByRole('list', { name: 'Changed files' })).getAllByRole(
+      'button',
+    );
+    expect(buttons.filter((b) => b.hasAttribute('aria-label'))).toEqual([]);
   });
 
   it('says so when the changed files cannot be loaded', async () => {
