@@ -93,6 +93,14 @@ export function App(): JSX.Element {
 
     if (route.screen === 'repo') {
       const repo = routeRepo.repo;
+      if (repo === null)
+        return (
+          <SessionPlaceholder
+            noun="Repo"
+            says="That repo isn't under your repo folders."
+            onHome={leaveDeadSession}
+          />
+        );
       if (!repo) return <Skeleton label="Loading repo" rows={3} />;
       return (
         <RepoStart
@@ -206,10 +214,12 @@ function useRouteSession(id: number | null) {
 }
 
 function SessionPlaceholder({
+  noun = 'Session',
   says,
   onHome,
   onRetry,
 }: {
+  noun?: string;
   says: string | null;
   onHome: () => void;
   onRetry?: (() => void) | null;
@@ -219,7 +229,7 @@ function SessionPlaceholder({
       {says === null ? (
         <Skeleton label="Loading session" rows={3} />
       ) : (
-        <h1>Session not available</h1>
+        <h1>{noun} not available</h1>
       )}
       <p role="alert">{says}</p>
       {onRetry && <button onClick={onRetry}>Retry</button>}

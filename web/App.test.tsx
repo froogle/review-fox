@@ -766,6 +766,22 @@ describe('URLs', () => {
     expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(1);
   });
 
+  it('a repo address not under the repo folders says so, and All repos replaces it', async () => {
+    window.history.replaceState(null, '', '#/');
+    window.history.pushState(null, '', `#/repo/${encodeURIComponent('/gone')}`);
+    const before = window.history.length;
+    const fetchMock = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe("That repo isn't under your repo folders.");
+    expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);
