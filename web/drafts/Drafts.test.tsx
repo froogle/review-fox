@@ -173,6 +173,34 @@ describe('draft comments', () => {
     expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull();
   });
 
+  it('keeps the typed text and follows a new selection in the comment box label', async () => {
+    const fetchMock = stubApi();
+    renderSession();
+    await openFile(/src\/app\.ts/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' }),
+      'keep me',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'click head line 9' }));
+
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'New draft on src/app.ts:9',
+    });
+    expect(box.value).toBe('keep me');
+    expect(screen.queryByRole('textbox', { name: /3–5/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ file: 'src/app.ts', line: 9, endLine: 9, body: 'keep me' }),
+      }),
+    );
+  });
+
   it('says so when the drafts cannot be loaded', async () => {
     const fetchMock = stubApi();
     const ok = fetchMock.getMockImplementation();
@@ -349,8 +377,11 @@ describe('draft comments', () => {
     ).toEqual(['2-4 on']);
 
     await userEvent.click(screen.getByRole('button', { name: 'click head line 9' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:9' }), 'later');
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:9' }),
+      'later',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
     await vi.waitFor(() =>
       expect(
         within(decorations)
