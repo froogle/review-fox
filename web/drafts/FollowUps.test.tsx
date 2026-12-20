@@ -1008,4 +1008,25 @@ describe('Reply boxes are kept for the session (#7)', () => {
     await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
     expect(unloadBlocked()).toBe(false);
   });
+
+  it('warns while a Retry resolve is being sent, and not once it is done', async () => {
+    const retry = Promise.withResolvers<Response>();
+    let resolves = 0;
+    await openSession({
+      reply: async () => Response.json({ ...listOf([a, b]), warning: null }),
+      resolve: async () =>
+        resolves++ === 0 ? Response.json({ error: 'Not allowed' }, { status: 502 }) : retry.promise,
+    });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Resolve'));
+    await on(A).findByRole('button', { name: 'Retry resolve' });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(button(A, 'Retry resolve'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => retry.resolve(Response.json(listOf([a, b]))));
+    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    expect(unloadBlocked()).toBe(false);
+  });
 });

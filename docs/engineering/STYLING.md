@@ -113,6 +113,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
 - `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`)
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
+- After Stay on the post-update reload, that dialog gives way to an `.update-banner` bar ("Update finished": the result, or that it has finished, and Reload)
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
 - `--rail-w` / `--drafts-w` are the chosen widths (set inline once resized); anything placed by a panel's width uses `--rail-fit` / `--drafts-fit`, the same widths capped to the window. `--margin-w` is the code view's draft margin.
