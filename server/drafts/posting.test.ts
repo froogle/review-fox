@@ -80,6 +80,8 @@ async function openSession(...scripts: FakeScript[]) {
   );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
+  const editDraft = (id: number, payload: object) =>
+    app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
   const preview = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/post-preview` })).json<
       ReviewPreview & { agentsRunning: boolean }
@@ -144,6 +146,7 @@ async function openSession(...scripts: FakeScript[]) {
     app,
     session,
     addDraft,
+    editDraft,
     addAgentDraft,
     preview,
     post,
@@ -166,7 +169,7 @@ const spawned = (i = 0) => {
 
 describe('drafts written by you', () => {
   it("counts your own drafts and agent drafts you edited as yours, and an agent draft edited back as the agent's", async () => {
-    const { app, session, addDraft, addAgentDraft, drafts } = await openSession();
+    const { app, addDraft, editDraft, addAgentDraft, drafts } = await openSession();
     const generated = { title: 'T', body: 'B' };
     const agentDraftAt = (line: number) =>
       addAgentDraft({ file: 'src/long.txt', line, body: '**T**\n\nB' }, generated).id;
@@ -175,15 +178,9 @@ describe('drafts written by you', () => {
     const edited = agentDraftAt(3);
     const untouched = agentDraftAt(4);
     const editedBack = agentDraftAt(5);
-    const edit = (id: number, body: string) =>
-      app.inject({
-        method: 'PATCH',
-        url: `/api/sessions/${session.id}/drafts/${id}`,
-        payload: { body },
-      });
-    await edit(edited, 'Mine now');
-    await edit(editedBack, 'x');
-    await edit(editedBack, '**T**\n\nB');
+    await editDraft(edited, { body: 'Mine now' });
+    await editDraft(editedBack, { body: 'x' });
+    await editDraft(editedBack, { body: '**T**\n\nB' });
 
     expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
       [mine, true],
@@ -241,18 +238,14 @@ describe('consolidated preview', () => {
   });
 
   it('posts an agent draft you edited as you wrote it, whatever the agent returns for it', async () => {
-    const { app, session, addAgentDraft, consolidate } = await openSession(
+    const { editDraft, addAgentDraft, consolidate } = await openSession(
       consolidated({ summary: 'Sum.', comments: [{ draftIds: [1], body: 'Reworded' }] }),
     );
     const edited = addAgentDraft(
       { file: 'src/long.txt', line: 2, body: '**T**\n\nB' },
       { title: 'T', body: 'B' },
     );
-    await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${edited.id}`,
-      payload: { body: 'Mine now' },
-    });
+    await editDraft(edited.id, { body: 'Mine now' });
 
     const res = await consolidate();
 
@@ -770,14 +763,10 @@ describe('posted drafts', () => {
   });
 
   it('refuses a preview whose drafts changed since it was built, and posts nothing', async () => {
-    const { session, app, addDraft, preview, postPreview } = await openSession();
+    const { addDraft, editDraft, preview, postPreview } = await openSession();
     const draft = (await addDraft({ file: 'src/long.txt', line: 2, body: 'Hm' })).json<DraftView>();
     const p = await preview();
-    await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${draft.id}`,
-      payload: { state: 'discarded' },
-    });
+    await editDraft(draft.id, { state: 'discarded' });
 
     const res = await postPreview(p);
 
