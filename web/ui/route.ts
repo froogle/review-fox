@@ -50,6 +50,12 @@ function parseRoute(hash: string): Route {
 
 export const currentRoute = (): Route => parseRoute(window.location.hash);
 
+const here = () => ({
+  hash: window.location.hash,
+  url: window.location.href,
+  state: window.history.state as unknown,
+});
+
 export interface Router {
   route: Route;
   go: (to: Route, replace?: boolean) => void;
@@ -57,11 +63,10 @@ export interface Router {
 
 export function useRoute(): Router {
   const [hash, setHash] = useState(() => window.location.hash);
-  const shown = useRef({ hash, url: window.location.href, state: window.history.state as unknown });
+  const shown = useRef(here());
   useEffect(() => {
     const read = () => {
-      const next = window.location.hash;
-      if (next === shown.current.hash) return;
+      if (window.location.hash === shown.current.hash) return;
       if (
         unsavedText() &&
         !window.confirm('Leave this screen? Text you have not saved will be lost.')
@@ -69,12 +74,8 @@ export function useRoute(): Router {
         window.history.pushState(shown.current.state, '', shown.current.url);
         return;
       }
-      shown.current = {
-        hash: next,
-        url: window.location.href,
-        state: window.history.state as unknown,
-      };
-      setHash(next);
+      shown.current = here();
+      setHash(shown.current.hash);
     };
     window.addEventListener('popstate', read);
     window.addEventListener('hashchange', read);
@@ -88,7 +89,7 @@ export function useRoute(): Router {
     if (next === window.location.hash) return;
     if (replace) window.history.replaceState(null, '', next);
     else window.history.pushState(null, '', next);
-    shown.current = { hash: next, url: window.location.href, state: null };
+    shown.current = here();
     setHash(next);
   }, []);
   const route = useMemo(() => parseRoute(hash), [hash]);
