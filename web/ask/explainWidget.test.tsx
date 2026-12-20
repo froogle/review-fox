@@ -1,9 +1,11 @@
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type * as monaco from 'monaco-editor';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { LineRange } from '../api';
+import { CommentForm } from '../code/CommentForm';
 import {
   fileTarget,
   type ReviewFocus,
@@ -23,12 +25,13 @@ vi.mock('monaco-editor', () => ({
   KeyCode: { Escape: 9 },
 }));
 
-const LINE = 20; // px per line: line n's top is (n - 1) * LINE
+const LINE = 20;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
   scrollTop = 0;
   selection: TextSelection | null = null;
+  container: HTMLElement | null = null;
 
   onDidChangeCursorSelection(f: (e: { selection: unknown; source: string }) => void) {
     this.onSelection.push(f);
@@ -47,6 +50,9 @@ class StubEditor {
     return { contentWidth: 800 };
   }
   focus() {}
+  getContainerDomNode() {
+    return this.container;
+  }
   getScrollTop() {
     return this.scrollTop;
   }
@@ -84,18 +90,36 @@ const sel = (line: number, endLine: number): TextSelection => ({
 const aFile = aChangedFile({ path: 'src/a.ts' });
 
 let focus: ReviewFocus;
-function Harness({ editor }: { editor: StubEditor }): ReactNode {
+function Harness({ editor, children }: { editor: StubEditor; children?: ReactNode }): ReactNode {
   const f = useReviewFocusState({ drafts: [], setState: async () => {} }, [aFile]);
   focus = f;
   return (
-    <ReviewFocusProvider value={f}>
-      <Widget editor={editor} />
-    </ReviewFocusProvider>
+    <ReviewFocusProvider value={f}>{children ?? <Widget editor={editor} />}</ReviewFocusProvider>
   );
 }
-function Widget({ editor }: { editor: StubEditor }): ReactNode {
+function Widget({
+  editor,
+  onComment = () => {},
+}: {
+  editor: StubEditor;
+  onComment?: (range: LineRange) => void;
+}): ReactNode {
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few ICodeEditor members the widget uses (above)
-  return useExplainWidget(editor as unknown as monaco.editor.ICodeEditor, 1, 'src/a.ts', () => {});
+  return useExplainWidget(editor as unknown as monaco.editor.ICodeEditor, 1, 'src/a.ts', onComment);
+}
+function FileView({ editor }: { editor: StubEditor }): ReactNode {
+  const [range, setRange] = useState<LineRange | null>(null);
+  return (
+    <section className="code-file">
+      <div
+        ref={(node) => {
+          editor.container = node;
+        }}
+      />
+      <Widget editor={editor} onComment={setRange} />
+      {range && <CommentForm file="src/a.ts" range={range} onSubmit={async () => {}} />}
+    </section>
+  );
 }
 
 beforeEach(() => {
@@ -164,5 +188,21 @@ describe('explain widget: Back to Explain (#68)', () => {
       await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' }),
     ).toBeTruthy();
     expect(focus.reopen).toBeNull(); // acknowledged, so a remount won't reopen it again
+  });
+});
+
+describe('explain widget: Comment', () => {
+  it('opens the comment form for the selected lines with the cursor in its box', async () => {
+    const editor = new StubEditor();
+    render(
+      <Harness editor={editor}>
+        <FileView editor={editor} />
+      </Harness>,
+    );
+    act(() => editor.select(sel(3, 5)));
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    const box = await screen.findByRole('textbox', { name: 'New draft on src/a.ts:3–5' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(box));
   });
 });
