@@ -30,8 +30,6 @@ import {
   type RouteContext,
 } from './context';
 
-// Posting (spec §10): the preview is only a proposal; nothing reaches GitHub until the user
-// confirms it with a POST to posted-reviews.
 export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, github, now, runner, agentRuns } = ctx;
   const pr = prOnly(db);
@@ -43,8 +41,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: idParam, preHandler: pr },
     async (req) => {
       const session = await requireSession(db, req.params.id);
-      // The drafts as they are: used when there is nothing to consolidate, and as the fallback when
-      // consolidation fails.
       const all = listDrafts(db, session.id);
       const preview = await renderPreview(
         all.filter(isPostable).map(draftItem),
@@ -55,9 +51,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  // Claude consolidation of the accepted drafts (spec §10.1). Waits for the agent; if the
-  // client goes away first, the agent is cancelled. On failure the UI falls back to
-  // GET post-preview.
   app.post<{ Params: { id: number }; Body: { polishMine?: boolean } | undefined }>(
     '/api/sessions/:id/consolidated-preview',
     {
@@ -72,7 +65,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
-      // Follow-ups are never consolidated: not merged, rewritten or mentioned (#23).
       const all = listDrafts(db, session.id);
       const drafts = all.filter(isPostable);
       const previewCtx = await previewContext(postingDeps, session, all);

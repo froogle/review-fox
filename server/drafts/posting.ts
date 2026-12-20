@@ -1,3 +1,4 @@
+import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
@@ -40,9 +41,9 @@ export interface PreviewFollowUp {
 export interface ReviewPreview {
   comments: PreviewComment[];
   body: string;
-  summaryDraftIds: number[]; // the drafts under "Comments outside the diff" in `body`
-  followUps: PreviewFollowUp[]; // never consolidated, never in `body`
-  ownPr: boolean; // the viewer wrote the PR, so GitHub won't take an approve or request changes
+  summaryDraftIds: number[];
+  followUps: PreviewFollowUp[];
+  ownPr: boolean;
   leftOut: { undecided: number; stale: number };
 }
 
@@ -97,8 +98,6 @@ export const draftItem = (d: Draft): PreviewItem => ({
   suggestion: d.suggestedFix,
 });
 
-// On-diff items become inline comments (a suggestion as a ```suggestion block); off-diff
-// items go into the summary, after `summary`, as a path:line link plus code excerpt (§9).
 export async function renderPreview(
   items: PreviewItem[],
   summary: string,
@@ -153,7 +152,6 @@ export interface PostingDeps {
   now: () => Date;
 }
 
-// The session's accepted follow-ups, each with its thread as last fetched (#24).
 function previewFollowUps(db: Db, drafts: Draft[]): PreviewFollowUp[] {
   const found: PreviewFollowUp[] = [];
   for (const d of drafts)
@@ -167,7 +165,6 @@ function previewFollowUps(db: Db, drafts: Draft[]): PreviewFollowUp[] {
   return found;
 }
 
-// Git runs in the main repo, which holds the fetched objects (same as diffs).
 export async function previewContext(
   deps: PostingDeps,
   session: Session,
@@ -202,10 +199,6 @@ export async function isOwnPr(deps: PostingDeps, session: Session): Promise<bool
   }
 }
 
-// Every draft a post names must be one the preview could include, named once: a comment or summary
-// draft is postable (isPostable); a follow-up is accepted (#24), and no other accepted follow-up
-// answers its thread (two replies to one thread: the user discards one). Returns the named
-// follow-ups, in order.
 function checkDraftsUnchanged(
   db: Db,
   session: Session,
@@ -223,7 +216,7 @@ function checkDraftsUnchanged(
     ids.some((id) => !postable.has(id)) ||
     followUpIds.some((id) => !followUps.has(id))
   )
-    throw new DraftsChanged('The drafts changed since the preview; open it again');
+    throw new DraftsChanged(DRAFTS_CHANGED_SINCE_PREVIEW);
   const threads = [...followUps.values()].map((d) => d.followUp.threadNodeId);
   const named = followUpIds.flatMap((id) => followUps.get(id) ?? []);
   if (named.some((d) => threads.filter((t) => t === d.followUp.threadNodeId).length > 1))

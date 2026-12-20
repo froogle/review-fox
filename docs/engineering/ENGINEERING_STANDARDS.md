@@ -105,8 +105,8 @@ cases apart; never `(e as Error)`.
   its answer needs more than the message. Anything else is left to Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
-- Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) has a
-  comment saying why.
+- Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) says so
+  through a well-named function or variable, not a comment.
 - Messages sent to the browser are about the user's action; they do not include stack traces.
 
 ## Tests
@@ -122,7 +122,8 @@ cases apart; never `(e as Error)`.
 - Web tests build API objects with `web/testing/builders.ts` (`aSession`, `aDraft`, `aRun`, `aThread`,
   …), passing only what the test is about. One part of a session is rendered inside
   `SessionProviders` (`web/testing/sessionProviders.tsx`); `streamed` (`web/testing/streamed.ts`) is
-  a streamed reply to feed line by line.
+  a streamed reply to feed line by line. `callsTo` and `sentJson` (`web/testing/fetchCalls.ts`)
+  find the calls a stubbed `fetch` got and read the JSON a call sent.
 - `web/testing/testSetup.ts` fills in what jsdom lacks (`matchMedia`, `ResizeObserver`, …), so the app
   never checks for a browser feature just for the tests. It also unmounts and removes stubbed
   globals after every web test; a test file's own `afterEach` is only for its extras
@@ -180,6 +181,12 @@ The security model is in the README. In code:
 ## Linting and formatting
 
 - Prettier formats everything (`npm run format`); ESLint does not check formatting.
+- `npm run lint:changed` (`-- <base>` to pick the base commit; default the merge-base with `main`)
+  runs Prettier, ESLint and the checks in `scripts/lintChecks/` on the files changed since the
+  base. Exit 0 is clean, 2 is findings (each with how to fix it), anything else means it broke.
+- No comments in code. New and changed code carries none (tool directives such as
+  `eslint-disable … -- reason` excepted): if code needs one, rename or extract until it doesn't.
+  `lint:changed` enforces this on changed lines; older comments stay until their code changes.
 - `npm run lint` is the mandatory gate and allows no warnings. Its rules are in `eslint.config.js`;
   every rule turned off there carries the reason next to it.
 - `npm run lint:advisory` adds maintainability metrics (cognitive complexity 15, cyclomatic

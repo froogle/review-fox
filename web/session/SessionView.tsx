@@ -14,6 +14,7 @@ import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
 import { SystemDiagram } from '../diagram/SystemDiagram';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
+import { KeptPreviewProvider } from '../sessionState/keptPreview';
 import { useRebase } from '../sessionState/rebase';
 import { ReplyBoxesProvider } from '../sessionState/replyBoxes';
 import {
@@ -43,13 +44,13 @@ type SessionViewProps = {
   settings: ReactNode; // the Settings gear, shown at the end of the header
 };
 
-// The session's SSE stream is opened here, above everything that reads it (the drafts included).
-// The reply boxes are held here too, above the drafts panel, which goes away when hidden (#7).
 export function SessionView(props: SessionViewProps): JSX.Element {
   return (
     <SessionEventsProvider sessionId={props.session.id}>
       <ReplyBoxesProvider>
-        <SessionLayout {...props} />
+        <KeptPreviewProvider>
+          <SessionLayout {...props} />
+        </KeptPreviewProvider>
       </ReplyBoxesProvider>
     </SessionEventsProvider>
   );

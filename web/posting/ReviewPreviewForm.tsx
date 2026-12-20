@@ -1,8 +1,9 @@
 import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { OWN_PR_REFUSED } from '../../shared/review';
+import { DRAFTS_CHANGED_SINCE_PREVIEW, OWN_PR_REFUSED } from '../../shared/review';
 import {
+  ApiError,
   type PostedReview,
   postJson,
   type PreviewComment,
@@ -12,9 +13,11 @@ import {
 } from '../api';
 import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
+import type { KeptPreview } from '../sessionState/keptPreview';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
+import type { Staleness } from './previewBasis';
 
 const EVENTS: { value: ReviewEvent; label: string }[] = [
   { value: 'COMMENT', label: 'Comment' },
@@ -30,30 +33,27 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
   );
 }
 
-// The review preview (spec §10): the editable summary, the inline comments (read-only, grouped by
-// file: a comment is edited through its draft, #15), the follow-ups under their threads (#24) and
-// the review type, posted only when Post review is pressed. `previous`: reviews already posted for this
-// session; posting another one has to be asked for.
 export function ReviewPreviewForm({
   sessionId,
-  preview,
-  previous,
+  kept: { preview, previous, body, event, another },
+  staleness,
+  onRebuild,
+  onChange,
   agentsRunning,
   onPosted,
   onPostFailed,
   onCancel,
 }: {
   sessionId: number;
-  preview: ReviewPreview;
-  previous: PostedReview[];
+  kept: KeptPreview;
+  staleness: Staleness;
+  onRebuild: () => void;
+  onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
-  onPostFailed: () => void; // after the error is shown
+  onPostFailed: (refused: boolean) => void;
   onCancel: () => void;
 }): JSX.Element {
-  const [body, setBody] = useState(preview.body);
-  const [event, setEvent] = useState<ReviewEvent>('COMMENT');
-  const [another, setAnother] = useState(false);
   const { posting, error, post } = usePosting(sessionId, onPosted, onPostFailed);
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
@@ -78,36 +78,62 @@ export function ReviewPreviewForm({
     >
       <h2>Review preview</h2>
       <RunningNotice running={agentsRunning} />
+      <StaleNotice staleness={staleness} />
       {last && (
-        <AlreadyPosted last={last} another={another} disabled={posting} onAnother={setAnother} />
+        <AlreadyPosted
+          last={last}
+          another={another}
+          disabled={posting}
+          onAnother={(a) => onChange({ another: a })}
+        />
       )}
       <MarkdownField
         heading="Review summary"
         label="Review summary"
         value={body}
         disabled={posting}
-        onChange={setBody}
+        onChange={(b) => onChange({ body: b })}
       />
       <InlineComments comments={preview.comments} />
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
-      <ReviewType event={event} disabled={posting} ownPr={preview.ownPr} onChange={setEvent} />
+      <ReviewType
+        event={event}
+        disabled={posting}
+        ownPr={preview.ownPr}
+        onChange={(ev) => onChange({ event: ev })}
+      />
       <PostActions
         leftOut={preview.leftOut}
         posting={posting}
         error={error}
-        canPost={!agentsRunning && !twoReplies && (!last || another)}
+        canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
+        canRebuild={!agentsRunning}
+        edited={body !== preview.body}
+        onRebuild={onRebuild}
         onCancel={onCancel}
       />
     </form>
   );
 }
 
-// Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
-// though a review was posted for this session before.
+const DRAFTS_CHANGED = 'The drafts changed since this preview was built.';
+
+const STALE_NOTICES = {
+  moved:
+    'The session moved to new commits since this preview was built. Rebuild preview before posting.',
+  changed: `${DRAFTS_CHANGED} Rebuild preview to include the changes.`,
+};
+
+const POST_REFUSED_DRAFTS_CHANGED = `${DRAFTS_CHANGED} Rebuild preview, then post again.`;
+
+function StaleNotice({ staleness }: { staleness: Staleness }) {
+  return staleness && <p role="status">{STALE_NOTICES[staleness]}</p>;
+}
+
 function usePosting(
   sessionId: number,
   onPosted: (review: PostedReview) => void,
-  onFailed: () => void,
+  onFailed: (refused: boolean) => void,
 ) {
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -132,29 +158,36 @@ function usePosting(
         }),
       );
     } catch (e) {
+      const refused = e instanceof ApiError && e.data.error === DRAFTS_CHANGED_SINCE_PREVIEW;
       setPosting(false);
-      setError(errorMessage(e));
-      onFailed();
+      setError(refused ? POST_REFUSED_DRAFTS_CHANGED : errorMessage(e));
+      onFailed(refused);
     }
   }
   return { posting, error, post };
 }
 
-// Posting's progress or failure, and Post review / Cancel, pinned to the bottom of the dialog.
 function PostActions({
   leftOut,
   posting,
   error,
   canPost,
+  canRebuild,
+  edited,
+  onRebuild,
   onCancel,
 }: {
   leftOut: ReviewPreview['leftOut'];
   posting: boolean;
   error: string | null;
-  canPost: boolean; // apart from a post already under way
+  canPost: boolean;
+  canRebuild: boolean;
+  edited: boolean;
+  onRebuild: () => void;
   onCancel: () => void;
 }) {
   const line = leftOutLine(leftOut);
+  const [asking, setAsking] = useState(false);
   return (
     <div className="stack post-actions">
       {line !== null && (
@@ -177,7 +210,26 @@ function PostActions({
         <button type="button" className="btn-subtle" disabled={posting} onClick={onCancel}>
           Cancel
         </button>
+        <button
+          type="button"
+          className="btn-subtle"
+          disabled={posting || !canRebuild}
+          onClick={() => (edited ? setAsking(true) : onRebuild())}
+        >
+          Rebuild preview
+        </button>
       </div>
+      {asking && (
+        <div role="group" aria-label="Rebuild and replace your summary?" className="row">
+          <span>Rebuilding updates the comments and replaces the summary you edited.</span>
+          <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
+            Replace summary
+          </button>
+          <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>
+            Don’t rebuild
+          </button>
+        </div>
+      )}
     </div>
   );
 }
