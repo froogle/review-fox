@@ -886,9 +886,7 @@ describe('posting a review', () => {
       const res = await post({ event, body: 'LGTM', comments: [], summaryDraftIds: [] });
 
       expect(res.statusCode).toBe(422);
-      expect(res.json<{ error: string }>().error).toBe(
-        "GitHub doesn't allow approving or requesting changes on your own PR",
-      );
+      expect(res.json<{ error: string }>().error).toBe(OWN_PR_REFUSED);
       expect(github.posted).toEqual([]);
     },
   );
