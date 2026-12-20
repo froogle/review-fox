@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
+import { unloadBlocked } from './testing/beforeUnload';
 import {
   aChangedFile,
   aChangedFileAt,
@@ -13,6 +14,7 @@ import {
   aRepoPrs,
   aRun,
   aSession,
+  aThread,
 } from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
@@ -87,7 +89,7 @@ interface Api {
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>;
-  more?: Record<string, () => Response>;
+  more?: Record<string, () => Response | Promise<Response>>;
 }
 
 function stubApi({
@@ -1034,7 +1036,10 @@ describe('the session screen (#78)', () => {
   };
   const tenLines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
   const diff = () => Response.json({ base: 'a', head: tenLines, binary: false });
-  function withDrafts(more: Record<string, () => Response> = {}, list = suggestions) {
+  function withDrafts(
+    more: Record<string, () => Response | Promise<Response>> = {},
+    list = suggestions,
+  ) {
     const drafts = list.map((d) => ({ ...d }));
     return stubApi({
       sessions: [session],
@@ -1123,9 +1128,121 @@ describe('the session screen (#78)', () => {
     expect(window.location.hash).toBe('#/session/1');
   });
 
+  async function editFirst(text: string, answer: boolean) {
+    const confirm = vi.fn(() => answer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, text);
+    return confirm;
+  }
+
+  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = await editFirst('keep me', false);
+    const length = window.history.length;
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+    expect(window.history.length - length).toBe(0);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
+      'keep me',
+    );
+  });
+
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
+
+  it('after a cancelled browser Back, Back in the app leaves without asking or blocking unload, and browser Back from there asks nothing', async () => {
+    const confirm = await editFirst('keep me', false);
+    await browserBack();
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(unloadBlocked()).toBe(false);
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back with a draft being edited leaves once you answer OK', async () => {
+    const confirm = await editFirst('keep me', true);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back while a reply is posting asks first', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+      'POST /api/sessions/1/threads/PRRT_a/reply': () => new Promise<Response>(() => {}),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('browser Forward with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await browserBack();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
+
+    await act(async () => {
+      window.history.forward();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/session/1');
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
+    ).toContain('keep me');
+  });
+
+  it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    const comment = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' });
+    await userEvent.type(comment, 'Why?');
+    await userEvent.clear(comment);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+  });
 
   it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
     withDrafts();
