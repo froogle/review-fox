@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { NOTHING_TO_POST } from '../../shared/review';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentInput, AgentRunner } from '../agents/runner';
 import { openDb } from '../infra/db';
@@ -902,6 +903,9 @@ describe('posting a review', () => {
     expect(github.posted.map((p) => p.review.event)).toEqual(['COMMENT']);
   });
 
+  type Opened = Awaited<ReturnType<typeof openSession>>;
+  const EMPTY = { event: 'COMMENT', body: '', comments: [], summaryDraftIds: [] };
+
   it.each([
     { event: 'COMMENT', body: '' },
     { event: 'COMMENT', body: '  \n\t' },
@@ -910,12 +914,10 @@ describe('posting a review', () => {
   ])('refuses an empty review %o without calling GitHub', async (review) => {
     const { app, session, post } = await openSession();
 
-    const res = await post({ ...review, comments: [], summaryDraftIds: [] });
+    const res = await post({ ...EMPTY, ...review });
 
     expect(res.statusCode).toBe(422);
-    expect(res.json<{ error: string }>().error).toBe(
-      'Nothing to post yet: accept drafts, or write a summary.',
-    );
+    expect(res.json<{ error: string }>().error).toBe(NOTHING_TO_POST);
     expect(github.posted).toEqual([]);
     const list = await app.inject({
       method: 'GET',
@@ -924,9 +926,6 @@ describe('posting a review', () => {
     expect(list.json()).toEqual([]);
   });
 
-  type Opened = Awaited<ReturnType<typeof openSession>>;
-  const NOTHING = 'Nothing to post yet: accept drafts, or write a summary.';
-  const EMPTY = { event: 'COMMENT', body: '', comments: [], summaryDraftIds: [] };
   const inlineComment = (body: string) => ({
     path: 'src/long.txt',
     line: 2,
@@ -995,9 +994,9 @@ describe('posting a review', () => {
       'naming a gone summary draft',
       async () => ({ ...EMPTY, summaryDraftIds: [999] }),
       422,
-      NOTHING,
+      NOTHING_TO_POST,
     ],
-    ['without a follow-up list', async () => EMPTY, 422, NOTHING],
+    ['without a follow-up list', async () => EMPTY, 422, NOTHING_TO_POST],
     [
       'naming a gone follow-up',
       async () => ({ ...EMPTY, followUpDraftIds: [999] }),
@@ -1023,7 +1022,7 @@ describe('posting a review', () => {
     const res = await post({ ...EMPTY, comments: [inlineComment(' ')] });
 
     expect(res.statusCode).toBe(422);
-    expect(res.json<{ error: string }>().error).toBe(NOTHING);
+    expect(res.json<{ error: string }>().error).toBe(NOTHING_TO_POST);
     expect(github.posted).toEqual([]);
   });
 

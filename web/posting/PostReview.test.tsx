@@ -655,12 +655,8 @@ describe('PostReview', () => {
   });
 
   it('will not post an empty review while a reviewer runs, and says both', async () => {
-    stubApi({ consolidate: async () => Response.json(empty) });
     const emit = stubEvents();
-    const user = userEvent.setup();
-    renderPostReview();
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    await screen.findByLabelText('Review summary');
+    await openEmpty();
 
     emit('run', run('working'));
 
@@ -691,7 +687,7 @@ describe('PostReview', () => {
     await user.click(postButton());
 
     expect((await within(dialog()).findByRole('alert')).textContent).toBe(
-      'Posting failed: Nothing to post yet: accept drafts, or write a summary.',
+      `Posting failed: ${NOTHING_TO_POST}`,
     );
     expect(dialog().open).toBe(true);
   });
