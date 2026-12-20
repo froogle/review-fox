@@ -125,7 +125,9 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
       if (draft?.state === 'posted') return reply.code(409).send({ error: POSTED });
       if (
         draft?.state === 'suppressed' &&
-        (req.body.body !== undefined || req.body.state !== 'suggested')
+        (req.body.body !== undefined ||
+          req.body.suggestedFix !== undefined ||
+          req.body.state !== 'suggested')
       )
         return reply.code(409).send({ error: SUPPRESSED });
       if (draft?.state === 'suppressed' && isDismissedBefore(describeDuplicate(db, draft)))

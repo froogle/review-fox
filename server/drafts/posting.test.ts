@@ -1165,7 +1165,7 @@ describe('posted drafts', () => {
     await postPreview(await preview());
     const url = `/api/sessions/${session.id}/drafts/${draft.id}`;
 
-    for (const payload of [{ body: 'Changed' }, { state: 'accepted' }]) {
+    for (const payload of [{ body: 'Changed' }, { state: 'accepted' }, { suggestedFix: 'x' }]) {
       const res = await app.inject({ method: 'PATCH', url, payload });
       expect(res.statusCode).toBe(409);
       expect(res.json<{ error: string }>().error).toBe('This draft was posted');
