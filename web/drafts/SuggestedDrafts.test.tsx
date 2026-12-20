@@ -177,7 +177,7 @@ describe('suggested drafts in the queue', () => {
     expect(FakeEventSource.instances.map((es) => es.url)).toEqual(['/api/sessions/1/events']);
   });
 
-  it('accepts, edits and discards suggested drafts; only accepted ones will be posted', async () => {
+  it('accepts and discards suggested drafts; only accepted ones will be posted', async () => {
     const { fetchMock } = stubApi(runDrafts());
     renderSession();
 
@@ -185,14 +185,6 @@ describe('suggested drafts in the queue', () => {
     expect(blocker.textContent).toContain('suggested');
     expect(blocker.textContent).toContain('Security');
     expect(screen.getByText('0 of 2 drafts will be posted')).toBeTruthy();
-
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
-    const box = within(blocker).getByRole('textbox', { name: 'Edit draft' });
-    await userEvent.clear(box);
-    await userEvent.type(box, 'Use bind parameters.');
-    await userEvent.click(within(blocker).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(blocker.textContent).toContain('Use bind parameters.'));
-    expect(blocker.textContent).toContain('suggested');
 
     await userEvent.click(within(blocker).getByRole('button', { name: 'Accept' }));
     await vi.waitFor(async () =>
@@ -216,10 +208,11 @@ describe('suggested drafts in the queue', () => {
     expect(within(queue()).queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 
-  it('Save stores the edit and accepts the draft in one request', async () => {
+  it('Save stores the edit and accepts the draft in one request; Undo keeps the text', async () => {
     const { fetchMock } = stubApi(runDrafts());
     renderSession();
     const blocker = await queueItem('auth.js:2');
+    expect(screen.getByText('0 of 2 drafts will be posted')).toBeTruthy();
     await press(blocker, 'Edit');
     await userEvent.clear(editBox(blocker));
     await userEvent.type(editBox(blocker), 'Use bind parameters.');
@@ -238,6 +231,31 @@ describe('suggested drafts in the queue', () => {
       body: '**SQL injection**\n\nUse bind parameters.',
       state: 'accepted',
     });
+    expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
+
+    await press(row, 'Undo');
+    await vi.waitFor(async () =>
+      expect((await queueItem('auth.js:2')).textContent).toContain('suggested'),
+    );
+    expect((await queueItem('auth.js:2')).textContent).toContain('Use bind parameters.');
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').at(-1))).toEqual({
+      state: 'suggested',
+    });
+    expect(screen.getByText('0 of 2 drafts will be posted')).toBeTruthy();
+  });
+
+  it('Save on a stale suggestion accepts it, but it is still not counted and keeps its notice', async () => {
+    stubApi([draft({ id: 1, stale: true })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    await press(blocker, 'Save');
+
+    const row = await draftItem('auth.js:2');
+    await vi.waitFor(() => expect(row.textContent).toContain('accepted'));
+    expect(screen.getByText('0 of 1 drafts will be posted')).toBeTruthy();
+    await press(row, 'Expand SQL injection');
+    expect(within(row).getByRole('status').textContent).toContain('won’t be posted');
   });
 
   it('warns before the page unloads while a draft edit has changed text', async () => {
@@ -255,15 +273,15 @@ describe('suggested drafts in the queue', () => {
     await userEvent.type(editBox(blocker), '{Backspace}');
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.type(editBox(blocker), 'x');
-    await press(blocker, 'Save');
-    await vi.waitFor(() => expect(blocker.textContent).toContain('Bind it.x'));
-    expect(unloadBlocked()).toBe(false);
-
-    await press(blocker, 'Edit');
     await userEvent.type(editBox(blocker), 'y');
     await press(blocker, 'Cancel');
     await press(blocker, 'Throw away edits');
+    expect(unloadBlocked()).toBe(false);
+
+    await press(blocker, 'Edit');
+    await userEvent.type(editBox(blocker), 'x');
+    await press(blocker, 'Save');
+    await screen.findByRole('group', { name: 'Decided (1)' });
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -296,18 +314,25 @@ describe('suggested drafts in the queue', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
-  it('keeps warning after a draft edit fails to save', async () => {
+  it('keeps the edit, the decision and the focus, and keeps warning, after a save fails', async () => {
     const { fetchMock } = stubApi(runDrafts());
     renderSession();
     const blocker = await queueItem('auth.js:2');
+    await userEvent.click(within(blocker).getByRole('heading'));
     await press(blocker, 'Edit');
     const box = editBox(blocker);
     await userEvent.type(box, 'x');
-    fetchMock.mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
-    await press(blocker, 'Save');
-    expect(await within(blocker).findByRole('alert')).toBeTruthy();
-    expect(editBox(blocker)).toBe(box);
-    expect(unloadBlocked()).toBe(true);
+    for (const status of [500, 409]) {
+      fetchMock.mockResolvedValueOnce(Response.json({ error: `failed ${status}` }, { status }));
+      await press(blocker, 'Save');
+      expect((await within(blocker).findByRole('alert')).textContent).toContain(String(status));
+      expect(editBox(blocker)).toBe(box);
+      expect(box).toHaveProperty('value', 'Bind it.x');
+      expect(blocker.textContent).toContain('suggested');
+      expect(blocker.getAttribute('aria-current')).toBe('true');
+      expect(screen.getByText('0 of 2 drafts will be posted')).toBeTruthy();
+      expect(unloadBlocked()).toBe(true);
+    }
   });
 });
 
@@ -659,7 +684,7 @@ describe('agent detail view', () => {
     ).toEqual(['OWASP basics default']);
   });
 
-  it('accepts, edits and discards from the detail view, in step with the queue', async () => {
+  it('saves an edit and discards from the detail view, in step with the queue', async () => {
     stubApi(runDrafts());
     renderSession();
     await queueItem('auth.js:2');
@@ -672,10 +697,11 @@ describe('agent detail view', () => {
     await userEvent.clear(box);
     await userEvent.type(box, 'Bind params.');
     await userEvent.click(within(blockers).getByRole('button', { name: 'Save' }));
-    await userEvent.click(await within(blockers).findByRole('button', { name: 'Accept' }));
+    await vi.waitFor(() => expect(blockers.textContent).toContain('accepted'));
+    expect(unloadBlocked()).toBe(false);
+    expect((await queueItem('README.md')).getAttribute('aria-current')).toBe('true');
     await userEvent.click(within(nits).getByRole('button', { name: 'Discard' }));
 
-    await vi.waitFor(() => expect(blockers.textContent).toContain('accepted'));
     expect(nits.textContent).toContain('discarded');
     expect((await draftItem('auth.js:2')).textContent).toContain('accepted');
     expect((await draftItem('README.md')).textContent).toContain('discarded');
@@ -700,7 +726,7 @@ describe('agent detail view', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
-  it('warns for an untouched queue edit once the detail view saves different text', async () => {
+  it('closes the queue editor of a draft the detail view saves, and stops warning', async () => {
     stubApi(runDrafts());
     renderSession();
     const queued = await queueItem('auth.js:2');
@@ -712,10 +738,14 @@ describe('agent detail view', () => {
     await userEvent.clear(editBox(blockers));
     await userEvent.type(editBox(blockers), 'Bind params.');
     await press(blockers, 'Save');
-    await within(blockers).findByRole('button', { name: 'Accept' });
 
-    expect(editBox(queued)).toBeTruthy();
-    expect(unloadBlocked()).toBe(true);
+    await screen.findByRole('group', { name: 'Decided (1)' });
+    expect(
+      within(screen.getByRole('region', { name: 'Drafts' })).queryByRole('textbox', {
+        name: 'Edit draft',
+      }),
+    ).toBeNull();
+    expect(unloadBlocked()).toBe(false);
   });
 
   it('reloads the drafts when a run finishes', async () => {
@@ -919,7 +949,7 @@ describe('rolling up decided drafts', () => {
   });
 
   it('Save on a suggestion that is not current moves on as Accept would; on a decided draft it leaves the current one', async () => {
-    stubApi([
+    const { fetchMock } = stubApi([
       ...runDrafts(),
       draft({ id: 3, findingId: 3, severity: 'major', line: 1, body: '**Slow**\n\nN+1.' }),
     ]);
@@ -933,6 +963,10 @@ describe('rolling up decided drafts', () => {
     await vi.waitFor(() => expect(decided().textContent).toContain('Decided (1)'));
     expect(blocker.getAttribute('aria-current')).toBe('true');
     expect(document.activeElement).toBe(blocker);
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/2', 'PATCH')[0])).toEqual({
+      body: '**Typo**\n\nteh',
+      state: 'accepted',
+    });
 
     const row = rowOf(decided(), 'README.md');
     await userEvent.click(within(row).getByRole('heading'));
@@ -941,6 +975,35 @@ describe('rolling up decided drafts', () => {
     await press(row, 'Save');
     await vi.waitFor(() => expect(within(row).queryByRole('button', { name: 'Save' })).toBeNull());
     expect(row.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('Save on a decided suggestion accepts it, discarded or accepted, and leaves the current one', async () => {
+    const { fetchMock } = stubApi([
+      draft({ id: 1, state: 'discarded' }),
+      draft({ id: 2, findingId: 2, line: 1, state: 'accepted', body: '**Typo**\n\nteh' }),
+    ]);
+    renderSession();
+    await screen.findByRole('group', { name: 'Decided (2)' });
+    expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
+
+    for (const [id, title] of [
+      [1, 'SQL injection'],
+      [2, 'Typo'],
+    ] as const) {
+      const row = rowOf(decided(), title);
+      await userEvent.click(within(row).getByRole('heading'));
+      await press(row, 'Edit');
+      await userEvent.type(editBox(row), '!');
+      await press(row, 'Save');
+      await vi.waitFor(() => expect(row.textContent).toContain('accepted'));
+      expect(row.getAttribute('aria-current')).toBe('true');
+      expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
+      expect(sentJson(callsTo(fetchMock, `/api/sessions/1/drafts/${id}`, 'PATCH')[0])).toEqual({
+        body: `**${title}**\n\n${id === 1 ? 'Bind it.' : 'teh'}!`,
+        state: 'accepted',
+      });
+    }
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('moves on without opening code when none is open', async () => {

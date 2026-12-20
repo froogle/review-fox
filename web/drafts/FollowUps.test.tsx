@@ -578,11 +578,14 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
     await userEvent.keyboard('j');
     const first = current();
     if (!first) throw new Error('no current follow-up');
+    expect(screen.getByText('0 of 4 drafts will be posted')).toBeTruthy();
 
     await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
     await userEvent.type(within(first).getByRole('textbox', { name: 'Edit draft' }), ' indeed');
     await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
     await vi.waitFor(() => expect(currentId()).toBe('8'));
+    expect(screen.getByText('1 of 4 drafts will be posted')).toBeTruthy();
+    expect(first.textContent).toContain('accepted');
 
     expect(patches(fetchMock).map(([url, init]) => [url, init?.body])).toEqual([
       ['/api/sessions/1/drafts/7', JSON.stringify({ body: 'First indeed', state: 'accepted' })],

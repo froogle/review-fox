@@ -418,13 +418,18 @@ describe('draft comments', () => {
     await userEvent.clear(box);
     await userEvent.type(box, 'rewritten');
     await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(first.textContent).toContain('rewritten'));
+    expect(first.textContent).toContain('yours');
+    expect(first.textContent).toContain('accepted');
+    expect(within(first).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
     await userEvent.click(within(second).getByRole('button', { name: 'Delete' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/1',
       expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ body: 'rewritten' }),
+        body: JSON.stringify({ body: 'rewritten', state: 'accepted' }),
       }),
     );
     expect(fetchMock).toHaveBeenCalledWith(
