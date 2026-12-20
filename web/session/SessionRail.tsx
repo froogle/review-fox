@@ -114,7 +114,7 @@ function FilePath({ path }: { path: string }) {
   const { folder, name } = shortPath(path, fit);
   return (
     <span ref={box} className="file-path" aria-hidden>
-      <span ref={probe} className="file-path-probe" aria-hidden>
+      <span ref={probe} className="file-path-probe">
         0
       </span>
       {folder !== '' && <span className="file-folder">{folder}</span>}
