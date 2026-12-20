@@ -62,7 +62,7 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
         onClick={focus.close}
         title={`Close the code and go back to the ${to} (Esc)`}
       >
-        ← Back to {to}
+        ← <span className="back-words">Back to {to}</span>
       </button>
     );
   }
@@ -72,7 +72,7 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
       onClick={onLeave}
       title="Leave this session open; its agents keep running"
     >
-      ← Back
+      ← <span className="back-words">Back</span>
     </button>
   );
 }

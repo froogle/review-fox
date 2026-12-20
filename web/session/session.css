@@ -33,6 +33,7 @@ ul.file-rows > li > button small:last-child {
   background: var(--bg);
 }
 .session-header {
+  container-type: inline-size;
   display: flex;
   align-items: center;
   gap: var(--sp-3);
@@ -106,8 +107,7 @@ ul.file-rows > li > button small:last-child {
 } /* above the agent drawer's edge */
 /* Too narrow for the rail's minimum and the main area's (200 + 480): the area under the header
    scrolls. */
-@media (width < 680px) {
-  /* The header's buttons need the room: the title shrinks further and base..head/path goes. */
+@container (width < 70em) {
   .session-header h1 {
     min-width: 4em;
   }
@@ -115,6 +115,16 @@ ul.file-rows > li > button small:last-child {
   .session-header .badge {
     display: none;
   }
+  .back-words {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+@media (width < 680px) {
   .session-body {
     overflow: auto hidden;
   }
@@ -179,6 +189,7 @@ ul.file-rows > li > button small:last-child {
 }
 .session-rail .card-label {
   white-space: normal;
+  overflow-wrap: anywhere;
 }
 .session-rail .card-sub {
   display: -webkit-box;

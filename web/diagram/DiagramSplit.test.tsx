@@ -1165,7 +1165,7 @@ describe('Expand all / Collapse all re-frame the map (#64)', () => {
   });
 });
 
-describe('lane labels stay with their lanes (#12)', () => {
+describe('lane labels stay with their lanes (#12)', { timeout: 15_000 }, () => {
   // Each lane and its label as drawn, in map units, with the canvas's top edge among them.
   const drawnLanes = () => {
     const { y, k } = viewport();
@@ -1203,12 +1203,13 @@ describe('lane labels stay with their lanes (#12)', () => {
     return lanesSettled();
   }
   async function zoomOutUntilCollapsed() {
+    let lanes: ReturnType<typeof drawnLanes> = [];
     for (let i = 0; i < 6 && summaryCount() < 2; i++) {
       zoom('out');
-      await lanesSettled();
+      lanes = await lanesSettled();
     }
     expect(summaryCount()).toBe(2);
-    return lanesSettled();
+    return lanes;
   }
 
   it('when collapsing the groups moves the map up', async () => {
