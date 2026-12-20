@@ -206,10 +206,11 @@ describe('draft comments', () => {
     renderSession();
     await openFile(/src\/app\.ts/);
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    const box = screen.getByRole('textbox', { name: /^New draft on/ });
     const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add draft' });
     expect(add.disabled).toBe(true);
 
-    await userEvent.type(screen.getByRole('textbox', { name: /^New draft on/ }), ' '.repeat(3));
+    await userEvent.type(box, ' '.repeat(3));
     await userEvent.click(add);
     expect(add.disabled).toBe(true);
     expect(
@@ -218,7 +219,7 @@ describe('draft comments', () => {
       ),
     ).toEqual([]);
 
-    await userEvent.type(screen.getByRole('textbox', { name: /^New draft on/ }), 'x');
+    await userEvent.type(box, 'x');
     expect(add.disabled).toBe(false);
   });
 
