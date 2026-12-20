@@ -151,7 +151,13 @@ describe('draft comments', () => {
     const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
     expect(screen.getByText('New draft on src/app.ts:3–5')).toBeTruthy();
     expect(box.hasAttribute('aria-label')).toBe(false);
-    expect(screen.queryByRole('button', { name: 'Add comment' })).toBeNull();
+    const form = box.closest('form');
+    if (!form) throw new Error('the comment box is not in a form');
+    expect(
+      within(form)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Add draft']);
     const note = screen.getByText('Nothing goes to GitHub until you post the review.');
     expect(note.closest('label')).toBeNull();
     await userEvent.type(box, 'Extract this');
