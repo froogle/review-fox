@@ -192,8 +192,10 @@ export function useReviewFocusState(
       show(file, line, from);
       if (!split) setFull(true);
     };
-    // Closing the code (✕, Esc, a head reload) forgets the way back.
+    const sameView = (to: CodeTarget | null) =>
+      to?.title === code?.title && to?.nodeId === code?.nodeId;
     const open = (to: CodeTarget | null) => {
+      if (!sameView(to)) setReveal(null);
       setCode(to);
       if (to) {
         leave(to.active);

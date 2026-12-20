@@ -492,6 +492,54 @@ describe('full-screen code view', () => {
     expect((await editorEl()).dataset['reveal']).toBe('60');
   });
 
+  describe('a jump to a draft at src/app.ts:7, whose first change is at 40', () => {
+    const early = aDraft({ id: 6, line: 7, endLine: 7, body: '**Early**\n\nBody.' });
+    const jumped = () =>
+      show({
+        initial: [...drafts, early],
+        changedFiles: [changedAt('src/app.ts', 40), changed('src/routes.ts')],
+      });
+    const openNode = async () => {
+      await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+      return editorEl();
+    };
+
+    it("keeps its line across the node's tabs, and forgets it once the code closes", async () => {
+      await jumped();
+      await showMap();
+      await openNode();
+      await userEvent.click(screen.getByRole('button', { name: 'Expand to code view' }));
+      await userEvent.click(within(margin()).getByRole('button', { name: 'Go to src/app.ts:7' }));
+      expect((await editorEl()).dataset['reveal']).toBe('7');
+
+      await userEvent.click(screen.getByRole('tab', { name: 'src/routes.ts' }));
+      await waitFor(async () => expect((await editorEl()).dataset['path']).toBe('src/routes.ts'));
+      await userEvent.click(screen.getByRole('tab', { name: 'src/app.ts' }));
+      await waitFor(async () => expect((await editorEl()).dataset['path']).toBe('src/app.ts'));
+      expect((await editorEl()).dataset['reveal']).toBe('7');
+
+      await userEvent.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('region', { name: /^Code of / })).toBeNull());
+      expect((await openNode()).dataset['reveal']).toBe('40');
+    });
+
+    it('forgets it on Next then Previous in the full-screen code view', async () => {
+      await jumped();
+      await userEvent.click(
+        within(queueCard('Early')).getByRole('button', { name: 'Open in code view' }),
+      );
+      expect((await editorEl()).dataset['reveal']).toBe('7');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
+      await waitFor(async () => expect((await editorEl()).dataset['path']).toBe('src/routes.ts'));
+      await userEvent.click(screen.getByRole('button', { name: 'Previous changed file' }));
+      await waitFor(async () => expect((await editorEl()).dataset['path']).toBe('src/app.ts'));
+
+      expect((await editorEl()).dataset['reveal']).toBe('40');
+      expect(codeAt).toHaveBeenLastCalledWith({ file: 'src/app.ts', line: 40 }, true);
+    });
+  });
+
   it("opens a node's file outside the PR read-only with no reveal, and full screen at line 1", async () => {
     const readmeMap = {
       ...graph,
