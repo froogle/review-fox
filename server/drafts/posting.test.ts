@@ -123,6 +123,11 @@ async function openSession(...scripts: FakeScript[]) {
     db.close();
     return draft;
   };
+  const addFindingDraft = (line: number, d: Partial<NewDraft> = {}) =>
+    addAgentDraft(
+      { file: 'src/long.txt', line, body: FINDING_BODY, ...d },
+      { title: 'T', body: 'B' },
+    ).id;
   const consolidate = (payload: object = {}) =>
     app.inject({
       method: 'POST',
@@ -148,6 +153,7 @@ async function openSession(...scripts: FakeScript[]) {
     addDraft,
     editDraft,
     addAgentDraft,
+    addFindingDraft,
     preview,
     post,
     postPreview,
@@ -155,6 +161,8 @@ async function openSession(...scripts: FakeScript[]) {
     drafts,
   };
 }
+
+const FINDING_BODY = '**T**\n\nB';
 
 const spawned = (i = 0) => {
   const call = spawn.calls[i];
@@ -169,18 +177,15 @@ const spawned = (i = 0) => {
 
 describe('drafts written by you', () => {
   it("counts your own drafts and agent drafts you edited as yours, and an agent draft edited back as the agent's", async () => {
-    const { app, addDraft, editDraft, addAgentDraft, drafts } = await openSession();
-    const generated = { title: 'T', body: 'B' };
-    const agentDraftAt = (line: number) =>
-      addAgentDraft({ file: 'src/long.txt', line, body: '**T**\n\nB' }, generated).id;
+    const { app, addDraft, editDraft, addFindingDraft, drafts } = await openSession();
     const mine = (await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' })).json<DraftView>()
       .id;
-    const edited = agentDraftAt(3);
-    const untouched = agentDraftAt(4);
-    const editedBack = agentDraftAt(5);
+    const edited = addFindingDraft(3);
+    const untouched = addFindingDraft(4);
+    const editedBack = addFindingDraft(5);
     await editDraft(edited, { body: 'Mine now' });
     await editDraft(editedBack, { body: 'x' });
-    await editDraft(editedBack, { body: '**T**\n\nB' });
+    await editDraft(editedBack, { body: FINDING_BODY });
 
     expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
       [mine, true],
@@ -238,19 +243,16 @@ describe('consolidated preview', () => {
   });
 
   it('posts an agent draft you edited as you wrote it, whatever the agent returns for it', async () => {
-    const { editDraft, addAgentDraft, consolidate } = await openSession(
+    const { editDraft, addFindingDraft, consolidate } = await openSession(
       consolidated({ summary: 'Sum.', comments: [{ draftIds: [1], body: 'Reworded' }] }),
     );
-    const edited = addAgentDraft(
-      { file: 'src/long.txt', line: 2, body: '**T**\n\nB' },
-      { title: 'T', body: 'B' },
-    );
-    await editDraft(edited.id, { body: 'Mine now' });
+    const edited = addFindingDraft(2);
+    await editDraft(edited, { body: 'Mine now' });
 
     const res = await consolidate();
 
     expect(res.json<ReviewPreview>().comments).toEqual([
-      expect.objectContaining({ body: 'Mine now', draftIds: [edited.id] }),
+      expect.objectContaining({ body: 'Mine now', draftIds: [edited] }),
     ]);
   });
 
@@ -259,21 +261,18 @@ describe('consolidated preview', () => {
       summary: '',
       comments: [1, 2, 3, 4, 5].map((id) => ({ draftIds: [id], body: `Reworded ${id}` })),
     });
-    const { addDraft, editDraft, addAgentDraft, consolidate } = await openSession(
+    const { addDraft, editDraft, addAgentDraft, addFindingDraft, consolidate } = await openSession(
       rewordEach,
       rewordEach,
     );
-    const fromFinding = (line: number) =>
-      addAgentDraft({ file: 'src/long.txt', line, body: '**T**\n\nB' }, { title: 'T', body: 'B' })
-        .id;
-    const edited = fromFinding(2);
-    fromFinding(3);
-    const editedBack = fromFinding(4);
+    const edited = addFindingDraft(2);
+    addFindingDraft(3);
+    const editedBack = addFindingDraft(4);
     await addDraft({ file: 'src/long.txt', line: 5, body: 'Mine' });
     const noFinding = addAgentDraft({ file: 'src/long.txt', line: 14, body: 'Old' }).id;
     await editDraft(edited, { body: 'Mine now' });
     await editDraft(editedBack, { body: 'x' });
-    await editDraft(editedBack, { body: '**T**\n\nB' });
+    await editDraft(editedBack, { body: FINDING_BODY });
     await editDraft(noFinding, { body: 'Old, edited' });
     const bodies = async (payload: object) =>
       (await consolidate(payload))
@@ -330,18 +329,11 @@ describe('consolidated preview', () => {
   });
 
   it("keeps an edited draft's suggested fix: a suggestion block on the diff, after your text outside it", async () => {
-    const { session, editDraft, addAgentDraft, consolidate } = await openSession(
+    const { session, editDraft, addFindingDraft, consolidate } = await openSession(
       consolidated({ summary: 'Sum.', comments: [] }),
     );
-    const generated = { title: 'T', body: 'B' };
-    const onDiff = addAgentDraft(
-      { file: 'src/long.txt', line: 2, body: '**T**\n\nB', suggestedFix: 'fixed 2' },
-      generated,
-    ).id;
-    const offDiff = addAgentDraft(
-      { file: 'src/long.txt', line: 9, body: '**T**\n\nB', suggestedFix: 'fixed 9', onDiff: false },
-      generated,
-    ).id;
+    const onDiff = addFindingDraft(2, { suggestedFix: 'fixed 2' });
+    const offDiff = addFindingDraft(9, { suggestedFix: 'fixed 9', onDiff: false });
     await editDraft(onDiff, { body: 'Mine on' });
     await editDraft(offDiff, { body: 'Mine off' });
 
@@ -424,13 +416,11 @@ describe('consolidated preview', () => {
   });
 
   it('gives the agent only its own drafts to consolidate, and yours for the summary only, unless Polish mine too is ticked', async () => {
-    const { addDraft, editDraft, addAgentDraft, consolidate } = await openSession(
+    const { addDraft, editDraft, addAgentDraft, addFindingDraft, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
     );
-    const generated = { title: 'T', body: 'B' };
     await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-TEXT' });
-    const edited = addAgentDraft({ file: 'src/long.txt', line: 3, body: '**T**\n\nB' }, generated);
-    await editDraft(edited.id, { body: 'EDITED-TEXT' });
+    await editDraft(addFindingDraft(3), { body: 'EDITED-TEXT' });
     addAgentDraft(
       { file: 'src/long.txt', line: 4, body: '**AGENT-TEXT**\n\nB' },
       { title: 'AGENT-TEXT', body: 'B' },
