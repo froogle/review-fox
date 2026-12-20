@@ -449,6 +449,26 @@ describe('consolidated preview', () => {
     expect(on).toMatch(/including the user's own/);
   });
 
+  it('tells the agent the summary covers your own comments as part of the review, and never describes the process', async () => {
+    const { addDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-TEXT' });
+
+    await consolidate();
+
+    const { systemPrompt } = spawned(0);
+    expect(systemPrompt).toMatch(
+      /"Posted as written" are the user's own comments, posted in this same review/,
+    );
+    expect(systemPrompt).toMatch(
+      /summary: [^\n]*covers every comment in the review, your entries and the user's own counted together/,
+    );
+    expect(systemPrompt).toMatch(
+      /never mention drafts, consolidation, agents or "posted as written" in the summary/,
+    );
+  });
+
   it("keeps draft text inside the fence even when it contains the fence's closing tag", async () => {
     const { addDraft, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
