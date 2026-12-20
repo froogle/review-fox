@@ -71,7 +71,8 @@ export function openedFrom(): Opened {
   )
     return home;
   const from = parseRoute(state.from);
-  return from.screen === 'session' ? home : { from, back: state.back };
+  const valid = from.screen !== 'session' && routeHash(from) === state.from;
+  return valid ? { from, back: state.back } : home;
 }
 
 function carriedState(to: Route, replace: boolean): unknown {

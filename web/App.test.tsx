@@ -583,6 +583,7 @@ describe('sessions', () => {
     await close.answer({ ...session, status: 'closed' });
 
     expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/2');
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1); // home's lists still reload
   });
 
@@ -892,6 +893,37 @@ describe('URLs', () => {
 
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('Close after a reload of a session opened from a repo still goes to that repo', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    reload();
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+  });
+
+  it.each([
+    ['no', null],
+    ['a text', 'junk'],
+    ['a numeric', { from: 7, back: true }],
+    ['a session', { from: '#/session/2', back: true }],
+    ['an undecodable', { from: '#/repo/%E0', back: true }],
+    ['a non-boolean back', { from: '#/repo/x', back: 'yes' }],
+  ])('Close with %s history state goes home', async (_, state) => {
+    window.history.replaceState(state, '', '#/session/1');
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
   });
 
   it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
