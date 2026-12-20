@@ -2,7 +2,8 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Draft, parseApiJson } from '../api';
+import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
+import { type Draft, parseApiJson, type PostedReview } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
@@ -65,11 +66,13 @@ function stubApi({
   consolidate,
   plain,
   post,
+  previous = [],
 }: {
   drafts?: Draft[];
   consolidate?: Answer;
   plain?: Answer;
   post?: () => Promise<Response>;
+  previous?: PostedReview[];
 } = {}) {
   serverDrafts = drafts;
   const builds = { S: 0, P: 0 };
@@ -105,7 +108,8 @@ function stubApi({
             url: 'https://github.com/x',
             postedAt: '',
           });
-    if (url === '/api/sessions/1/posted-reviews' && method === 'GET') return Response.json([]);
+    if (url === '/api/sessions/1/posted-reviews' && method === 'GET')
+      return Response.json(previous);
     if (url === '/api/sessions/1/remote-head')
       return Response.json({ headSha: NEW_HEAD, changed: true });
     if (url === '/api/sessions/1/rebase' && method === 'POST') {
@@ -158,6 +162,12 @@ const movedNotice = () => within(dialog()).queryByText(MOVED);
 const changedNotice = () => within(dialog()).queryByText(CHANGED);
 const postButton = () =>
   within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Post review' });
+const posts = (f: ReturnType<typeof stubApi>) => callsTo(f, '/api/sessions/1/posted-reviews');
+async function tryToPost(user: User) {
+  await user.click(postButton());
+  within(dialog()).getByLabelText('Comment').focus();
+  await user.keyboard('{Enter}');
+}
 
 type User = ReturnType<typeof userEvent.setup>;
 
@@ -225,6 +235,43 @@ describe('the kept review preview (#15)', () => {
     expect(screen.getByLabelText<HTMLInputElement>('Polish mine too').checked).toBe(true);
     await openDialog(user);
     expect((await summary()).value).toBe('S extra');
+    expect(changedNotice()).toBeNull();
+    expect(consolidations(fetchMock)).toHaveLength(1);
+  });
+
+  it('keeps the review type, Post another review and the edited summary, and posts them', async () => {
+    const fetchMock = stubApi({
+      previous: [
+        {
+          id: 1,
+          sessionId: 1,
+          githubReviewId: '8',
+          event: 'COMMENT',
+          url: 'https://github.com/x',
+          postedAt: '',
+        },
+      ],
+    });
+    const user = userEvent.setup();
+    renderSession();
+
+    await openPreview(user);
+    await user.click(screen.getByLabelText('Request changes'));
+    await user.click(screen.getByLabelText('Post another review'));
+    await user.type(await summary(), ' extra');
+    await user.keyboard('{Escape}');
+    await openPreview(user);
+
+    expect((await summary()).value).toBe('S extra');
+    expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>('Post another review').checked).toBe(true);
+    await user.click(postButton());
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(posts(fetchMock)[0])).toMatchObject({
+      event: 'REQUEST_CHANGES',
+      body: 'S extra',
+      another: true,
+    });
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
@@ -397,6 +444,8 @@ describe('the kept review preview (#15)', () => {
       expect(movedNotice()).toBeTruthy();
       expect(changedNotice()).toBeNull();
       expect(postButton().disabled).toBe(true);
+      await tryToPost(user);
+      expect(posts(fetchMock)).toHaveLength(0);
 
       await rebuild(user);
       expect(movedNotice()).toBeNull();
@@ -407,7 +456,7 @@ describe('the kept review preview (#15)', () => {
     });
 
     it('after a draft in the preview moved to other lines on the same head', async () => {
-      stubApi();
+      const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
       await buildThenClose(user);
@@ -417,6 +466,8 @@ describe('the kept review preview (#15)', () => {
 
       expect(movedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(true);
+      await tryToPost(user);
+      expect(posts(fetchMock)).toHaveLength(0);
     });
   });
 
@@ -653,11 +704,7 @@ describe('the kept review preview (#15)', () => {
 
     it('points to Rebuild preview when the post is refused because the drafts changed, and reloads them', async () => {
       const fetchMock = stubApi({
-        post: async () =>
-          Response.json(
-            { error: 'The drafts changed since the preview; open it again' },
-            { status: 409 },
-          ),
+        post: async () => Response.json({ error: DRAFTS_CHANGED_SINCE_PREVIEW }, { status: 409 }),
       });
       const user = userEvent.setup();
       renderSession();
