@@ -776,6 +776,47 @@ describe('URLs', () => {
     expect(document.title).toBe('Local changes · other');
   });
 
+  it('the tab title at home is review-fox', async () => {
+    document.title = 'stale';
+    stubApi();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox while a session address is loading', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', '#/session/1');
+    stubApi({ held: { 'GET /api/sessions/1': heldResponse() } });
+    render(<App />);
+    await screen.findByLabelText('Loading session');
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox on the "Session not available" screen', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', '#/session/99');
+    stubApi();
+    render(<App />);
+    await screen.findByRole('alert');
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox again after leaving a session for home', async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    expect(document.title).toBe('review-fox');
+  });
+
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
