@@ -829,6 +829,19 @@ describe('URLs', () => {
     },
   );
 
+  it('the settings gear stays off the page while a session URL loads', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    await screen.findByLabelText('Loading session');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+
+    await poll.answer(session);
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
   it('the reason a session URL is dead goes into a live region that was already on the page', async () => {
     window.history.replaceState(null, '', '#/session/1');
     const poll = heldResponse();

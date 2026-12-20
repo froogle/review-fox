@@ -72,11 +72,12 @@ export function App(): JSX.Element {
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
   const settings = <SettingsButton {...settingsState} onRepos={home.showRepos} />;
   const inSession = session?.worktreeOk === true;
+  const loading = shownId !== null && session === null && problem === null;
   return (
     <>
       <UpdateBanner checkForUpdates={settingsState.settings?.checkForUpdates ?? true} />
       {screen()}
-      {!inSession && settings}
+      {!inSession && !loading && settings}
     </>
   );
 
