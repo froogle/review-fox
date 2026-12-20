@@ -108,12 +108,12 @@ function PostReviewDialog({
     } else void consolidate();
   });
   useEffect(() => onOpened(), []);
-  const wasRunning = useRef(agentsRunning);
-  const onAgentsChanged = useEffectEvent(() => {
-    if (!agentsRunning && wasRunning.current && phase.kind === 'editing') void refreshLeftOut();
-    wasRunning.current = agentsRunning;
+  const onRunsFinished = useEffectEvent(() => {
+    if (phase.kind === 'editing') void refreshLeftOut();
   });
-  useEffect(() => onAgentsChanged(), [agentsRunning]);
+  useEffect(() => {
+    if (!agentsRunning) onRunsFinished();
+  }, [agentsRunning]);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
   const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');

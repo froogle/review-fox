@@ -142,6 +142,9 @@ function loadStyles() {
 
 const twoUndecided = { undecided: 2, stale: 0 };
 const twoUndecidedLine = "2 suggestions are still undecided and won't be posted.";
+const fourUndecidedPreview = async () =>
+  Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } });
+const fourUndecidedLine = "4 suggestions are still undecided and won't be posted.";
 
 const pinnedFooter = () =>
   [...screen.getByRole('form', { name: 'Review preview' }).children].find(
@@ -661,7 +664,7 @@ describe('PostReview', () => {
 
   it('brings the left-out line up to date when a reviewer run finishes while the preview is open', async () => {
     const fetchMock = stubApi({
-      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } }),
+      postPreview: fourUndecidedPreview,
     });
     const emit = stubEvents();
     const user = userEvent.setup();
@@ -672,9 +675,7 @@ describe('PostReview', () => {
     emit('run', run('working'));
     emit('run', run('done'));
 
-    expect((await screen.findByText(/won't be posted/)).textContent).toBe(
-      "4 suggestions are still undecided and won't be posted.",
-    );
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
     expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
       '**Comments outside the diff** edited',
     );
@@ -704,7 +705,7 @@ describe('PostReview', () => {
 
   it('brings the left-out line up to date when the kept preview is opened again', async () => {
     const fetchMock = stubApi({
-      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } }),
+      postPreview: fourUndecidedPreview,
     });
     const user = userEvent.setup();
     renderPostReview();
@@ -714,9 +715,7 @@ describe('PostReview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
-    expect((await screen.findByText(/won't be posted/)).textContent).toBe(
-      "4 suggestions are still undecided and won't be posted.",
-    );
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
     expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
       '**Comments outside the diff** edited',
     );
