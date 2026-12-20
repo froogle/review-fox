@@ -212,7 +212,7 @@ function PhaseView({
     <ReviewPreviewForm
       sessionId={sessionId}
       kept={kept}
-      draftsChanged={kept.fingerprint !== draftsFingerprint(drafts, kept.plain ? null : polishMine)}
+      draftsChanged={kept.fingerprint !== draftsFingerprint(drafts, kept.plain, polishMine)}
       onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
@@ -258,7 +258,7 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     setPhase({ kind: 'consolidating' });
-    const fingerprint = draftsFingerprint(drafts, polishMine);
+    const fingerprint = draftsFingerprint(drafts, false, polishMine);
     try {
       const built = await Promise.all([
         postJson<ReviewPreview>(
@@ -277,7 +277,7 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
   async function openPlain() {
     abort.current?.abort();
     setPhase({ kind: 'loading' });
-    const fingerprint = draftsFingerprint(drafts, null);
+    const fingerprint = draftsFingerprint(drafts, true, polishMine);
     try {
       const built = await Promise.all([
         getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`),
