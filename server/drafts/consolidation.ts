@@ -131,13 +131,12 @@ export function applyConsolidation(
     const [first] = named;
     if (!first) continue;
     for (const d of named) used.add(d.id);
+    const namedYourDraft = c.draftIds.some((id) => asWrittenIds.has(id));
     items.push({
       ...draftItem(first),
       draftIds: named.map((d) => d.id),
       body: c.body,
-      suggestion: c.draftIds.some((id) => asWrittenIds.has(id))
-        ? first.suggestedFix
-        : (c.suggestion ?? null),
+      suggestion: namedYourDraft ? first.suggestedFix : (c.suggestion ?? null),
     });
   }
   for (const d of drafts) if (!used.has(d.id)) items.push(draftItem(d));

@@ -251,11 +251,11 @@ interface LabelledComment {
 const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
 
 function withLabels(comments: PreviewComment[]): LabelledComment[] {
-  const labels = comments.map(commentLabel);
-  return comments.map((comment, i) => {
-    const label = commentLabel(comment);
-    const count = (upTo?: number) => labels.slice(0, upTo).filter((l) => l === label).length;
-    return { comment, label: count() === 1 ? label : `${label} (${count(i + 1)} of ${count()})` };
+  const plain = comments.map((comment) => ({ comment, label: commentLabel(comment) }));
+  return plain.map(({ comment, label }, i) => {
+    const total = plain.filter((p) => p.label === label).length;
+    const nth = plain.slice(0, i + 1).filter((p) => p.label === label).length;
+    return { comment, label: total === 1 ? label : `${label} (${nth} of ${total})` };
   });
 }
 
