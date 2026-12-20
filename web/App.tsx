@@ -6,11 +6,13 @@ import { Home } from './home/Home';
 import { RecreateWorkspace } from './home/RecreateWorkspace';
 import { RepoStart } from './home/RepoStart';
 import { useHome } from './home/useHome';
+import { recordOpened, useRouteRepo } from './home/useRouteRepo';
 import { SessionView } from './session/SessionView';
 import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
+import { ErrorState } from './ui/ErrorState';
 import { currentRoute, NO_SUCH_SESSION, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
@@ -25,6 +27,7 @@ export function App(): JSX.Element {
   const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
   const { session, setSession, problem, retry } = useRouteSession(shownId);
+  const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
   useEffect(() => {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
@@ -33,10 +36,10 @@ export function App(): JSX.Element {
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
-    await postJson('/api/repos/open', { path: repo.path }).catch(() => {
-      // Only records it as recently opened: open the repo even if that fails.
-    });
-    if (latest()) go({ screen: 'repo', path: repo.path });
+    await recordOpened(repo);
+    if (!latest()) return;
+    routeRepo.arrived(repo);
+    go({ screen: 'repo', path: repo.path });
   }
 
   function openSession(s: Session) {
@@ -90,11 +93,24 @@ export function App(): JSX.Element {
     if (route.screen === 'session') return sessionScreen(route);
 
     if (route.screen === 'repo') {
-      const repo = home.repos?.find((r) => r.path === route.path) ?? {
-        path: route.path,
-        name: baseName(route.path),
-        lastOpened: null,
-      };
+      const repo = routeRepo.repo;
+      if (repo === null)
+        return (
+          <SessionPlaceholder
+            noun="Repo"
+            says="That repo isn't under your repo folders."
+            onHome={leaveDeadSession}
+          />
+        );
+      if (!repo && home.reposError !== null)
+        return (
+          <ErrorState
+            title="Could not list repos"
+            error={home.reposError}
+            onRetry={home.reloadRepos}
+          />
+        );
+      if (!repo) return <Skeleton label="Loading repo" rows={3} />;
       return (
         <RepoStart
           repo={repo}
@@ -207,10 +223,12 @@ function useRouteSession(id: number | null) {
 }
 
 function SessionPlaceholder({
+  noun = 'Session',
   says,
   onHome,
   onRetry,
 }: {
+  noun?: string;
   says: string | null;
   onHome: () => void;
   onRetry?: (() => void) | null;
@@ -220,7 +238,7 @@ function SessionPlaceholder({
       {says === null ? (
         <Skeleton label="Loading session" rows={3} />
       ) : (
-        <h1>Session not available</h1>
+        <h1>{noun} not available</h1>
       )}
       <p role="alert">{says}</p>
       {onRetry && <button onClick={onRetry}>Retry</button>}

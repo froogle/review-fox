@@ -750,6 +750,102 @@ describe('URLs', () => {
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
   });
 
+  it("a repo's address opened before the repo list loads waits for it, then records the repo as opened once", async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    const repos = heldResponse();
+    const fetchMock = stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+
+    expect(await screen.findByLabelText('Loading repo')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Pick a repo' })).toBeNull();
+
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
+    expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(1);
+  });
+
+  it('a repo address not under the repo folders says so, and All repos replaces it', async () => {
+    window.history.replaceState(null, '', '#/');
+    window.history.pushState(null, '', `#/repo/${encodeURIComponent('/gone')}`);
+    const before = window.history.length;
+    const fetchMock = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe("That repo isn't under your repo folders.");
+    expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+  });
+
+  it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
+    const address = `#/repo/${encodeURIComponent('/dev/other')}`;
+    window.history.replaceState(null, '', address);
+    let down = true;
+    stubApi({
+      repos: () =>
+        down
+          ? Response.json({ error: 'EACCES' }, { status: 500 })
+          : Response.json([{ path: '/dev/other', name: 'other', lastOpened: null }]),
+    });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not list repos');
+    expect(window.location.hash).toBe(address);
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(address);
+  });
+
+  it('a repo path with spaces, +, &, # and non-ASCII survives a reload of its address', async () => {
+    const path = '/dev/my repo+c++ & #1 café';
+    stubApi({
+      repos: () => Response.json([{ path, name: 'my repo+c++ & #1 café', lastOpened: null }]),
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /my repo/ }));
+    await screen.findByRole('heading', { name: 'my repo+c++ & #1 café' });
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'my repo+c++ & #1 café' })).toBeTruthy();
+    expect(screen.getByText(path)).toBeTruthy();
+  });
+
+  it('arriving at a repo by browser Back or Forward records it as opened, once each time', async () => {
+    const fetchMock = stubApi();
+    const opened = () => callsTo(fetchMock, '/api/repos/open').length;
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    expect(opened()).toBe(1);
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'other' });
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([
+      { path: '/dev/other' },
+      { path: '/dev/other' },
+    ]);
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await act(async () => {
+      window.history.forward();
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(opened()).toBe(3);
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);
