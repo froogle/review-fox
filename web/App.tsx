@@ -250,7 +250,7 @@ function Placeholder({
   return (
     <main>
       {says === null ? (
-        <Skeleton label="Loading session" rows={3} />
+        <Skeleton label={`Loading ${noun.toLowerCase()}`} rows={3} />
       ) : (
         <h1>{noun} not available</h1>
       )}
