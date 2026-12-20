@@ -943,7 +943,7 @@ describe('rolling up decided drafts', () => {
     expect(document.activeElement).toBe(await queueItem('README.md'));
   });
 
-  it('Save on a suggestion that is not current moves on as Accept would; on a decided draft it leaves the current one', async () => {
+  it('Save on a suggestion that is not current moves on as Accept would', async () => {
     const { fetchMock } = stubApi([
       ...runDrafts(),
       draft({ id: 3, findingId: 3, severity: 'major', line: 1, body: '**Slow**\n\nN+1.' }),
@@ -961,13 +961,6 @@ describe('rolling up decided drafts', () => {
       body: '**Typo**\n\nteh!',
       state: 'accepted',
     });
-
-    const row = rowOf(decided(), 'README.md');
-    await userEvent.click(within(row).getByRole('heading'));
-    expect(row.getAttribute('aria-current')).toBe('true');
-    await saveEdit(row, '!');
-    await vi.waitFor(() => expect(within(row).queryByRole('button', { name: 'Save' })).toBeNull());
-    expect(row.getAttribute('aria-current')).toBe('true');
   });
 
   it('Save on a decided suggestion accepts it, discarded or accepted, and leaves the current one', async () => {
