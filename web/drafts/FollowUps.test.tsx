@@ -304,6 +304,11 @@ describe('Comment on a thread to answer (#81)', () => {
     };
   }
 
+  it('grows the reply box with its text', async () => {
+    const { box } = await openThread(() => Response.json(replied()));
+    expect(box.classList.contains('autogrow')).toBe(true);
+  });
+
   it('starts with an empty box and Comment disabled until there is text', async () => {
     const { box, button } = await openThread(() => Response.json(replied()));
     expect(box.value).toBe('');
