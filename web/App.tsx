@@ -11,7 +11,7 @@ import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
-import { currentRoute, type Route, useRoute } from './ui/route';
+import { currentRoute, NO_SUCH_SESSION, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
@@ -23,8 +23,8 @@ export function App(): JSX.Element {
   const { route, go } = useRoute();
   const startOpen = useLatest();
   const [from, setFrom] = useState<Route>(HOME);
-  const shownId = route.screen === 'session' ? route.id : null;
-  const { session, setSession, problem } = useRouteSession(shownId);
+  const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
+  const { session, setSession, problem, retry } = useRouteSession(shownId);
   const settingsState = useSettings();
   useEffect(() => {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
@@ -69,14 +69,20 @@ export function App(): JSX.Element {
     home.reload();
   }
 
+  function leaveDeadSession() {
+    go(HOME, true);
+    home.reload();
+  }
+
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
   const settings = <SettingsButton {...settingsState} onRepos={home.showRepos} />;
   const inSession = session?.worktreeOk === true;
+  const loading = shownId !== null && session === null && problem === null;
   return (
     <>
       <UpdateBanner checkForUpdates={settingsState.settings?.checkForUpdates ?? true} />
       {screen()}
-      {!inSession && settings}
+      {!inSession && !loading && settings}
     </>
   );
 
@@ -112,9 +118,11 @@ export function App(): JSX.Element {
     );
   }
 
-  function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
-    if (problem !== null) return <SessionProblem says={problem} onHome={goHome} />;
-    if (!session) return <Skeleton label="Loading session" rows={3} />;
+  function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
+    if (id === NO_SUCH_SESSION)
+      return <SessionPlaceholder says="There is no such session." onHome={leaveDeadSession} />;
+    if (!session)
+      return <SessionPlaceholder says={problem} onHome={leaveDeadSession} onRetry={retry} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
 
     if (!session.worktreeOk)
@@ -154,7 +162,8 @@ export function App(): JSX.Element {
 
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
-  const [problem, setProblem] = useState<{ id: number; says: string } | null>(null);
+  const [problem, setProblem] = useState<{ id: number; says: string; retry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [shownId, setShownId] = useState(id);
   if (shownId !== id) {
     setShownId(id);
@@ -172,6 +181,7 @@ function useRouteSession(id: number | null) {
           setProblem({
             id,
             says: `Session ${id} ${s.status === 'closed' ? 'was closed' : "isn't open"}.`,
+            retry: false,
           });
       },
       (e: unknown) => {
@@ -180,26 +190,41 @@ function useRouteSession(id: number | null) {
         const says = missing
           ? `There is no session ${id}.`
           : `Could not load session ${id}: ${errorMessage(e)}`;
-        setProblem({ id, says });
+        setProblem({ id, says, retry: !missing });
       },
     );
     return () => {
       current = false;
     };
-  }, [id, loadedId]);
+  }, [id, loadedId, attempt]);
+  const shown = loadedId !== id && problem?.id === id;
   return {
     session: session?.id === id ? session : null,
     setSession,
-    problem: loadedId !== id && problem?.id === id ? problem.says : null,
+    problem: shown ? problem.says : null,
+    retry: shown && problem.retry ? () => setAttempt((n) => n + 1) : null,
   };
 }
 
-function SessionProblem({ says, onHome }: { says: string; onHome: () => void }) {
+function SessionPlaceholder({
+  says,
+  onHome,
+  onRetry,
+}: {
+  says: string | null;
+  onHome: () => void;
+  onRetry?: (() => void) | null;
+}) {
   return (
     <main>
-      <h1>Session not available</h1>
+      {says === null ? (
+        <Skeleton label="Loading session" rows={3} />
+      ) : (
+        <h1>Session not available</h1>
+      )}
       <p role="alert">{says}</p>
-      <button onClick={onHome}>All repos</button>
+      {onRetry && <button onClick={onRetry}>Retry</button>}
+      {says !== null && <button onClick={onHome}>All repos</button>}
     </main>
   );
 }

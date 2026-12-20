@@ -12,6 +12,8 @@ export type Route =
   | { screen: 'repo'; path: string; q?: string }
   | { screen: 'session'; id: number; view?: 'diagram'; code?: CodeAt };
 
+export const NO_SUCH_SESSION = 0;
+
 function routeHash(route: Route): string {
   if (route.screen === 'home') return '#/';
   if (route.screen === 'repo') {
@@ -34,11 +36,12 @@ function parseRoute(hash: string): Route {
       return { screen: 'home' };
     }
   }
-  const session = /^\/session\/(?<id>\d+)(?<view>\/diagram)?(?<code>\/code)?$/.exec(path)?.groups;
+  const session = /^\/session\/(?<id>[^/]*)(?<view>\/diagram)?(?<code>\/code)?$/.exec(path)?.groups;
   if (session === undefined) return { screen: 'home' };
+  const id = Number(session['id']);
   const shown = {
     screen: 'session' as const,
-    id: Number(session['id']),
+    id: /^[1-9]\d*$/.test(session['id'] ?? '') && Number.isSafeInteger(id) ? id : NO_SUCH_SESSION,
     ...(session['view'] !== undefined && { view: 'diagram' as const }),
   };
   const params = new URLSearchParams(query);

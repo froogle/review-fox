@@ -883,6 +883,101 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it.each([
+    ['closed', 'Session 1 was closed.'],
+    ['failed', "Session 1 isn't open."],
+    ['creating', "Session 1 isn't open."],
+  ] as const)(
+    'a %s session URL with a missing workspace says why and never offers to recreate it',
+    async (status, says) => {
+      window.history.replaceState(null, '', '#/session/1');
+      const fetchMock = stubApi({ polls: [{ ...broken, status }] });
+      render(<App />);
+
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(screen.queryByRole('button', { name: /Recreate workspace/ })).toBeNull();
+      expect(closeRequests(fetchMock)).toEqual([]);
+    },
+  );
+
+  it('the settings gear stays off the page while a session URL loads', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    await screen.findByLabelText('Loading session');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+
+    await poll.answer(session);
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('the reason a session URL is dead goes into a live region that was already on the page', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    const live = await screen.findByRole('alert');
+    expect(live.textContent).toBe('');
+
+    await poll.answer({ error: 'not found' }, 404);
+    expect(screen.getByRole('alert')).toBe(live);
+    expect(live.textContent).toBe('There is no session 1.');
+  });
+
+  it('All repos from a dead session URL replaces it, so browser Back skips it', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    window.history.pushState(null, '', '#/session/99');
+    const before = window.history.length;
+    stubApi();
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
+
+  it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    let down = true;
+    stubApi({
+      more: {
+        'GET /api/sessions/1': () =>
+          down
+            ? Response.json({ error: 'database locked' }, { status: 500 })
+            : Response.json(session),
+      },
+    });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not load session 1: database locked',
+    );
+    expect(window.location.hash).toBe('#/session/1');
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it.each(['abc', '12abc', '0', '1.5', '-1', '007', '', '9007199254740993'])(
+    'a session URL with the id "%s" says there is no such session and asks the server nothing',
+    async (id) => {
+      window.history.replaceState(null, '', `#/session/${id}`);
+      const fetchMock = stubApi();
+      render(<App />);
+
+      expect((await screen.findByRole('alert')).textContent).toBe('There is no such session.');
+      expect(callsTo(fetchMock, /^\/api\/sessions\//, 'GET')).toEqual([]);
+    },
+  );
+
   it('Back to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
