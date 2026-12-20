@@ -436,6 +436,41 @@ describe('draft comments', () => {
   });
 });
 
+describe('editing a suggested fix (#25)', () => {
+  it('shows the fix in its own box while editing, and saves it with the comment', async () => {
+    const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
+      'listitem',
+    );
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(
+      within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
+    ).toBe('first');
+    const fix = within(card).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Edit suggested fix',
+    });
+    expect(fix.value).toBe('old()');
+    await userEvent.clear(fix);
+    await userEvent.type(fix, 'new()');
+    await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts/1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ body: 'first', suggestedFix: 'new()' }),
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(within(card).getByRole('figure', { name: 'Suggested fix' }).textContent).toContain(
+        'new()',
+      ),
+    );
+  });
+});
+
 describe('suppressed drafts (#22)', () => {
   const agent = {
     origin: 'agent' as const,

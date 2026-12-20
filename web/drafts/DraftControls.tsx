@@ -1,7 +1,7 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { Draft } from '../api';
-import type { DraftsApi } from '../sessionState/draftQueue';
+import type { DraftChange, DraftsApi } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
@@ -22,10 +22,11 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
     return (
       <DraftEditor
         body={draft.body}
+        fix={draft.suggestedFix}
         kept={kept}
         onEdit={(edit) => keepEdit(draft, edit)}
-        onSave={async (body) => {
-          await drafts.edit(draft.id, body);
+        onSave={async (change) => {
+          await drafts.edit(draft.id, change);
           close();
         }}
         onClose={close}
@@ -101,20 +102,24 @@ function SecondaryAction({
 
 function DraftEditor({
   body,
+  fix,
   kept,
   onEdit,
   onSave,
   onClose,
 }: {
   body: string;
+  fix: string | null;
   kept: DraftEdit | null;
   onEdit: (edit: DraftEdit) => void;
-  onSave: (body: string) => Promise<void>;
+  onSave: (change: DraftChange) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
   const [title, setTitle] = useState(kept?.title ?? original.title ?? '');
   const [rest, setRest] = useState(kept?.rest ?? original.rest);
+  const [fixText, setFixText] = useState(fix ?? '');
+  const hasFix = fix !== null && fix.trim() !== '';
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const [openedNow] = useState(kept === null);
@@ -163,6 +168,13 @@ function DraftEditor({
           onEdit({ title, rest: e.target.value });
         }}
       />
+      {hasFix && (
+        <textarea
+          aria-label="Edit suggested fix"
+          value={fixText}
+          onChange={(e) => setFixText(e.target.value)}
+        />
+      )}
       {asking ? (
         <div role="group" aria-label="Throw away your edits?" className="row draft-discard">
           <span>Throw away your edits?</span>
@@ -173,7 +185,10 @@ function DraftEditor({
         </div>
       ) : (
         <span className="row draft-editor-actions">
-          <ActionButton disabled={!text.trim()} onClick={() => onSave(text)}>
+          <ActionButton
+            disabled={!text.trim()}
+            onClick={() => onSave(hasFix ? { body: text, suggestedFix: fixText } : { body: text })}
+          >
             Save
           </ActionButton>
           <button onClick={cancel}>Cancel</button>
