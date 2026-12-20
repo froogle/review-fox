@@ -10,6 +10,7 @@ import type { JSX } from 'react';
 
 import type { NodeFindings } from '../../shared/nodeFindings';
 import type { DiagramNode, Finding } from '../api';
+import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import { useCanvas } from './canvasContext';
 import { FindingBadges } from './FindingBadges';
@@ -26,14 +27,17 @@ export type ComponentNodeType = Node<
 >;
 export type LaneNodeType = Node<Lane & { first: boolean } & Record<string, unknown>, 'lane'>;
 export type GroupNodeType = Node<GroupBox & Record<string, unknown>, 'featureGroup'>;
+export type GroupHeadNodeType = Node<GroupBox & Record<string, unknown>, 'groupHead'>;
 // A collapsed group (#35): one box standing for everything in it.
 export type SummaryNodeType = Node<Summary & Record<string, unknown>, 'summary'>;
-export type FlowNode = ComponentNodeType | LaneNodeType | GroupNodeType | SummaryNodeType;
+export type FlowNode =
+  ComponentNodeType | LaneNodeType | GroupNodeType | GroupHeadNodeType | SummaryNodeType;
 
 export const nodeTypes = {
   component: ComponentNode,
   lane: LaneNode,
   featureGroup: GroupNode,
+  groupHead: GroupHeadNode,
   summary: SummaryNode,
 };
 // Where each card's connectors attach (diagramEdges.ts): across lanes left in, right out; inside a
@@ -78,23 +82,27 @@ function LaneNode({ data, positionAbsoluteY }: NodeProps<LaneNodeType>): JSX.Ele
   );
 }
 
-function GroupNode({ data }: NodeProps<GroupNodeType>): JSX.Element {
+function GroupNode(): JSX.Element {
+  return <div className="diagram-group" />;
+}
+
+function GroupHeadNode({ data }: NodeProps<GroupHeadNodeType>): JSX.Element {
   const { onCollapseGroup } = useCanvas();
   return (
-    <div className="diagram-group">
-      <span className="diagram-group-head">
-        <span className="diagram-group-label">{data.label}</span>
-        <button
-          type="button"
-          className="diagram-group-collapse nopan nodrag"
-          aria-label={`Collapse ${data.label}`}
-          title="Show this group as one box"
-          onClick={() => onCollapseGroup(data.id)}
-        >
-          −
-        </button>
-      </span>
-    </div>
+    <span className="diagram-group-head">
+      <span className="diagram-group-label">{data.label}</span>
+      <button
+        type="button"
+        className="diagram-group-collapse nopan nodrag"
+        aria-label={`Collapse ${data.label}`}
+        title="Show this group as one box"
+        onClick={() => onCollapseGroup(data.id)}
+      >
+        <Icon size={12} strokeWidth={1.75}>
+          <path d="M2 2l4 4M6 2.5V6H2.5M14 14l-4-4M10 13.5V10h3.5" />
+        </Icon>
+      </button>
+    </span>
   );
 }
 
@@ -148,8 +156,8 @@ function Handles({
 // holds and how many of them changed, and their findings. Click to open it (and frame it).
 function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
   const { onExpandGroup } = useCanvas();
-  const changedNote = data.changed > 0 ? ` · ${data.changed} changed` : '';
-  const sub = `${data.count} component${data.count === 1 ? '' : 's'}${changedNote}`;
+  const members = `${data.count} component${data.count === 1 ? '' : 's'}`;
+  const sub = data.changed > 0 ? `${members} · ${data.changed} changed` : members;
   const findingClass = data.findings ? ` has-findings sev-${data.findings.worst}` : '';
   return (
     <>
@@ -162,7 +170,15 @@ function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
         onClick={() => onExpandGroup(data.id)}
       >
         <span className="diagram-summary-label">{data.label}</span>
-        <span className="diagram-summary-sub">{sub}</span>
+        <span className="diagram-summary-sub">
+          <span>{members}</span>
+          {data.changed > 0 && (
+            <>
+              {' '}
+              <span>· {data.changed} changed</span>
+            </>
+          )}
+        </span>
       </button>
       {data.findings && <FindingBadges id={id} label={data.label} findings={data.findings} />}
     </>

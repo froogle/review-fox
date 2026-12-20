@@ -3,6 +3,7 @@ import { type JSX, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { type CloseCheck, getJson, postJson, type Session } from '../api';
 import { sessionTitle } from '../sessionState/sessionWords';
+import { baseName } from '../ui/baseName';
 import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 
@@ -53,10 +54,15 @@ export function SessionCard({
   return (
     <li className="session-card">
       <button onClick={onOpen}>
-        <span className="badge">
-          {session.kind === 'local' ? 'Local' : `PR #${session.prNumber}`}
+        <span className="session-card-title">
+          <span className="badge">
+            {session.kind === 'local' ? 'Local' : `PR #${session.prNumber}`}
+          </span>{' '}
+          <strong>{session.title}</strong>
         </span>{' '}
-        <strong>{session.title}</strong> <small className="mono">{session.repo}</small>
+        <small className="mono" title={session.repo}>
+          {baseName(session.repo)}
+        </small>
       </button>
       <button
         className="session-card-close"

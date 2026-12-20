@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_SHAKE } from '../../shared/foxSprites';
 import {
   type AgentRun,
   getJson,
@@ -13,6 +14,7 @@ import {
 import type { Rebase } from '../sessionState/rebase';
 import { isActive } from '../sessionState/sessionEvents';
 import { shortSha } from '../sessionState/sessionWords';
+import { Fox } from '../ui/Fox';
 import { Step } from '../ui/Step';
 import { type Head, RerunDialog } from './RerunDialog';
 
@@ -245,6 +247,7 @@ function Progress({
 }): JSX.Element {
   return (
     <div role="status" aria-label="Re-run progress" className="rerun-progress">
+      {!over && <Fox sprite={FOX_SHAKE} />}
       <ol className="steps">
         {steps.map((s, i) => (
           <Step key={i} step={s} />

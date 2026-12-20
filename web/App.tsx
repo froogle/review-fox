@@ -22,7 +22,6 @@ export function App(): JSX.Element {
   const home = useHome();
   const { route, go } = useRoute();
   const startOpen = useLatest();
-  // Where the session on screen was opened from: Back and a close return there.
   const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' ? route.id : null;
   const { session, setSession, problem } = useRouteSession(shownId);
@@ -60,12 +59,9 @@ export function App(): JSX.Element {
     if (latest()) openSession(opened);
   }
 
-  // Back to where the session was opened from. A reply (a close, rebase progress) can come after
-  // the user has left and opened another session, so it only changes the screen while its own
-  // session is on it.
-  function leave(id: number) {
+  function leave(id: number, to: Route) {
     const now = currentRoute();
-    if (now.screen === 'session' && now.id === id) go(from);
+    if (now.screen === 'session' && now.id === id) go(to);
     home.reload();
   }
 
@@ -96,7 +92,14 @@ export function App(): JSX.Element {
         lastOpened: null,
       };
       return (
-        <RepoStart repo={repo} sessions={home.sessions} onSession={openSession} onHome={goHome} />
+        <RepoStart
+          repo={repo}
+          sessions={home.sessions}
+          search={route.q ?? null}
+          onSearch={(q) => go({ screen: 'repo', path: route.path, ...(q !== null && { q }) })}
+          onSession={openSession}
+          onHome={goHome}
+        />
       );
     }
 
@@ -111,9 +114,10 @@ export function App(): JSX.Element {
     );
   }
 
-  function sessionScreen({ code }: Extract<Route, { screen: 'session' }>) {
+  function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
     if (problem !== null) return <SessionProblem says={problem} onHome={goHome} />;
     if (!session) return <Skeleton label="Loading session" rows={3} />;
+    const back = () => leave(session.id, { screen: 'repo', path: session.repo });
 
     if (!session.worktreeOk)
       return (
@@ -123,7 +127,7 @@ export function App(): JSX.Element {
             setSession(s);
             go({ screen: 'session', id: s.id }, true);
           }}
-          onLeave={() => leave(session.id)}
+          onLeave={back}
         />
       );
 
@@ -133,11 +137,18 @@ export function App(): JSX.Element {
         settings={settings}
         codeAt={code ?? null}
         onCodeAt={(at, replace) =>
-          go({ screen: 'session', id: session.id, ...(at && { code: at }) }, replace)
+          go(
+            { screen: 'session', id: session.id, ...(view && { view }), ...(at && { code: at }) },
+            replace,
+          )
+        }
+        view={view ?? 'comments'}
+        onView={(to) =>
+          go({ screen: 'session', id: session.id, ...(to === 'diagram' && { view: to }) })
         }
         onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
-        onClosed={() => leave(session.id)}
-        onLeave={() => leave(session.id)}
+        onClosed={() => leave(session.id, from)}
+        onLeave={back}
       />
     );
   }

@@ -10,7 +10,7 @@ import {
   type ReviewThread,
 } from '../api';
 import { type DraftsApi, where } from '../sessionState/draftQueue';
-import { type CodeTab, type Reveal, useReviewFocus } from '../sessionState/reviewFocus';
+import { type CodeTab, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { CommentForm } from './CommentForm';
@@ -57,7 +57,7 @@ function fetchText(sessionId: number, path: string, diff: boolean): Promise<File
 // checked to still be in the file.
 export interface DraftAt {
   lines: LineRange;
-  reveal: Reveal;
+  fit: LineRange;
 }
 
 type Loaded = FileText | { error: string; missing: boolean };
@@ -85,6 +85,7 @@ export function CodeFileView({
   const [text, setText] = useState<Loaded | null>(null);
   const [range, setRange] = useState<LineRange | null>(null);
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);
+  const [fitHeight, setFitHeight] = useState<number | null>(null);
 
   useEffect(() => {
     setText(null);
@@ -121,7 +122,9 @@ export function CodeFileView({
     path,
     drafts: fileDrafts,
     onSelectLines: setRange,
-    reveal: at?.reveal ?? (focus.reveal?.file === path ? focus.reveal : null),
+    reveal: at || focus.reveal?.file !== path ? null : focus.reveal,
+    fit: at?.fit ?? null,
+    onFitHeight: setFitHeight,
     currentDraftId: focus.current,
     onSelectDraft: (id) => focus.select({ draftId: id }),
     onGeometry: setGeometry,
@@ -131,7 +134,7 @@ export function CodeFileView({
     <section aria-label={diff ? `Diff of ${path}` : `Read-only ${path}`} className="code-file">
       <FileNote diff={diff} />
       <div className="code-editor-row">
-        <div className="code-editor">
+        <div className="code-editor" style={fitHeight === null ? {} : { height: fitHeight }}>
           <FileEditor text={text} diff={diff} editor={editor} threads={inline} display={display} />
         </div>
         {focus.full && (

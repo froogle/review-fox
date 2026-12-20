@@ -1,6 +1,8 @@
 import type { JSX } from 'react';
 
+import { FOX_PEEK } from '../../shared/foxSprites';
 import type { StoredEntry, TranscriptEntry } from '../api';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { useJson } from '../ui/useJson';
 
@@ -40,6 +42,7 @@ export function AgentTranscript({
       )}
       {entries.length === 0 && stored && (
         <p className="empty-state">
+          <Fox sprite={FOX_PEEK} />
           <strong>No transcript yet</strong>
           Entries appear here while the agent works.
         </p>

@@ -5,6 +5,7 @@ import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
+import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
@@ -34,7 +35,8 @@ export function SessionHeader({
   const { showRail } = panels;
   return (
     <header className="session-header">
-      <BackButton onLeave={onLeave} />
+      <Brand scale={1} />
+      <BackButton focus={focus} onLeave={onLeave} />
       <button
         className="panel-toggle"
         aria-label="Agents and files"
@@ -45,7 +47,6 @@ export function SessionHeader({
         <PanelIcon />
       </button>
       <SessionTitle session={session} />
-      <span className="grow" />
       {session.kind === 'local' && <RefreshSnapshotButton rebase={rebase} />}
       <CodeViewToggle focus={focus} hasFiles={hasFiles} />
       <CloseButton onClose={onClose} />
@@ -54,8 +55,19 @@ export function SessionHeader({
   );
 }
 
-// Leaves the session open. Kept far from Close session, which acts on the first click.
-function BackButton({ onLeave }: { onLeave: () => void }) {
+function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => void }) {
+  if (focus.full && focus.code) {
+    const to = focus.split ? 'diagram' : 'drafts';
+    return (
+      <button
+        className="btn-subtle"
+        onClick={focus.close}
+        title={`Close the code and go back to the ${to} (Esc)`}
+      >
+        ← Back to {to}
+      </button>
+    );
+  }
   return (
     <button
       className="btn-subtle"
@@ -86,9 +98,18 @@ function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boo
 function SessionTitle({ session }: { session: Session }) {
   return (
     <>
-      <span className="session-mark" aria-hidden>
-        #
-      </span>
+      {session.prUrl !== null && (
+        <a
+          className="session-mark"
+          href={session.prUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`PR #${session.prNumber} on GitHub`}
+          title={`Open PR #${session.prNumber} on GitHub (new tab)`}
+        >
+          #
+        </a>
+      )}
       <h1 className="truncate">
         {session.prUrl === null ? (
           sessionTitle(session)
@@ -107,7 +128,7 @@ function SessionTitle({ session }: { session: Session }) {
       <LargePrBadge key={session.headSha} sessionId={session.id} />
       <span className="session-meta mono faint truncate" title={session.worktreePath}>
         {baseName(session.repo)} · {shortSha(session.baseSha)}..
-        {shortSha(session.headSha)} · <span>{session.worktreePath}</span>
+        {shortSha(session.headSha)}
       </span>
     </>
   );

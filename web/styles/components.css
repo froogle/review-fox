@@ -90,6 +90,17 @@ tbody tr:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.truncate-start {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  direction: rtl;
+  text-align: left;
+}
+.truncate-start::before,
+.truncate-start::after {
+  content: "\200E";
+}
 
 /* Bordered panel (sidebar card, draft queue, thread) */
 .panel {
@@ -126,6 +137,7 @@ tbody tr:hover {
    (markdown.css, loaded later) for the headings inside the comments it shows. */
 .rerun-dialog h3,
 .prompt-dialog h3,
+.start-review h3,
 dialog.post-dialog h3,
 .settings-head h2,
 .repo-panel > h2 {
@@ -280,6 +292,31 @@ button.card:hover:not(:disabled) {
   to {
     transform: rotate(360deg);
   }
+}
+
+.fox {
+  display: block;
+  flex: none;
+}
+.fox-lane {
+  border-bottom: 1px dashed var(--border-strong);
+  padding-bottom: 2px;
+}
+.fox-lane > .fox {
+  --at: 0;
+  position: relative;
+  left: calc(var(--at) * 100%);
+  translate: calc(var(--at) * -100%);
+}
+.empty-state > .fox {
+  margin: 0 auto var(--sp-2);
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-weight: 600;
+  color: var(--text-strong);
 }
 
 /* Step progress:

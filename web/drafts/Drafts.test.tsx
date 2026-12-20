@@ -168,7 +168,7 @@ describe('draft comments', () => {
     );
     expect(item.textContent).toContain('src/app.ts:3–5');
     expect(item.textContent).toContain('accepted');
-    expect(item.textContent).toContain('on-diff');
+    expect(within(item).getByText('on-diff').title).toBe('Posts as a comment on the changed lines');
     expect(item.textContent).toContain('Extract this');
   });
 
@@ -205,7 +205,9 @@ describe('draft comments', () => {
       'listitem',
     );
     expect(item.textContent).toContain('other.ts:40');
-    expect(item.textContent).toContain('off-diff');
+    expect(within(item).getByText('off-diff').title).toBe(
+      "On lines the PR didn't change, so it goes in the review summary",
+    );
   });
 
   it('lists posted drafts apart, as posted, with nothing left to do on them (#20)', async () => {
@@ -643,7 +645,7 @@ describe('follow-ups (#23)', () => {
     ).toEqual(['1-1 on']);
   });
 
-  it('counts an accepted follow-up among the drafts that will be posted, in the list and on the Comments switch', async () => {
+  it('counts an accepted follow-up among the drafts that will be posted, in the list and on the Drafts switch', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp({ state: 'accepted' })]);
     renderSession();
     await screen.findByRole('region', { name: 'Follow-ups (1)' });
@@ -651,7 +653,7 @@ describe('follow-ups (#23)', () => {
     expect(screen.getByText(/drafts will be posted/).textContent).toBe(
       '2 of 2 drafts will be posted',
     );
-    expect(screen.getByRole('button', { name: /^Comments/ }).textContent).toBe('Comments 2/2');
+    expect(screen.getByRole('button', { name: /^Drafts/ }).textContent).toBe('Drafts 2/2');
   });
 
   it('accepts, discards and edits a follow-up like any draft', async () => {

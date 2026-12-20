@@ -23,6 +23,7 @@ export interface CodeView {
 export interface Reveal {
   file: string;
   line: number;
+  from?: number;
 }
 
 // What the code side shows (null: closed), and the diagram node it was opened from.
@@ -79,7 +80,8 @@ export interface ReviewFocus {
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
   select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
-  jumpTo: (file: string, line: number, ref?: DraftRef) => void; // shows the line (the draft current)
+  // Shows the line (the draft current); `from`: the draft whose text linked to it.
+  jumpTo: (file: string, line: number, ref?: DraftRef, from?: number) => void;
   openInCodeView: (file: string, line: number, ref?: DraftRef) => void; // jumpTo, full-screen
   // Where Back to Explain returns to (#68): set by following a reference from an explanation.
   origin: ExplainOrigin | null;
@@ -104,8 +106,6 @@ export interface ReviewFocus {
   // Accepting or discarding moves on to the next undecided suggestion in queue order (#41).
   decide: (id: number, state: Draft['state']) => Promise<void>;
   open: (code: CodeTarget | null) => void;
-  // Into the code view with whatever is open; with nothing open, the current draft's file or the
-  // first changed file. Out of it: back to the split, or with no map showing, the code closes.
   toggleFull: () => void;
 }
 
@@ -167,13 +167,13 @@ export function useReviewFocusState(
     const leave = (path: string) => setReopen((r) => (r?.path === path ? r : null));
     // In the open node's tabs when the file is one of them, else on its own (as a diff when the
     // PR changed it, read-only when not).
-    const show = (path: string, line: number) => {
+    const show = (path: string, line: number, from?: number) => {
       const f = files?.find((x) => x.path === path);
       if (code?.tabs.some((t) => t.path === path))
         setCode({ ...code, active: path, ...(code.chat && { chat: 'open' }) });
       else if (f) setCode(fileTarget(f));
       else setCode({ title: path, tabs: [{ path }], active: path, nodeId: null });
-      setReveal({ file: path, line });
+      setReveal({ file: path, line, ...(from !== undefined && { from }) });
       leave(path);
     };
     const refDraft = (ref?: DraftRef) =>
@@ -200,9 +200,9 @@ export function useReviewFocusState(
       ];
       moveTo(stepIn(order, current, by));
     };
-    const jumpTo = (file: string, line: number, ref?: DraftRef) => {
+    const jumpTo = (file: string, line: number, ref?: DraftRef, from?: number) => {
       select(ref);
-      show(file, line);
+      show(file, line, from);
       if (!split) setFull(true);
     };
     // Closing the code (✕, Esc, a head reload) forgets the way back.
@@ -275,9 +275,12 @@ export function useReviewFocusState(
           return;
         }
         if (!code) {
-          const d = drafts.find((x) => x.id === current);
-          if (d) show(d.file, d.line);
-          else if (files?.[0]) setCode(fileTarget(files[0]));
+          const { undecided, yours, decided } = queueOrder(drafts);
+          const d = drafts.find((x) => x.id === current) ?? [...undecided, ...yours, ...decided][0];
+          if (d) {
+            setCurrent(d.id);
+            show(d.file, d.line);
+          } else if (files?.[0]) setCode(fileTarget(files[0]));
           else return;
         }
         setFull(true);

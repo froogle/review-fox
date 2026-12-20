@@ -30,6 +30,8 @@ const head: Omit<EditorProps, 'path'> = {
   onSelectDraft: noop,
   onGeometry: noop,
   sessionId: 1,
+  fit: null,
+  onFitHeight: noop,
 };
 
 const original2 = `export const a = 1;\n`;

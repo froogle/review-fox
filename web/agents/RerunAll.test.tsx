@@ -149,6 +149,7 @@ describe('Re-run everything', () => {
 
     es.emit('run', rerun[0]);
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    expect(progress.querySelector('[data-fox="shake"]')).not.toBeNull();
     expect(progress.textContent).toContain('0 of 3 agents finished');
     expect(screen.getByRole('button', { name: 'Re-run everything' })).toHaveProperty(
       'disabled',

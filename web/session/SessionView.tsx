@@ -51,6 +51,8 @@ type SessionViewProps = {
   // session shown without a URL (a test of one part) leaves both out.
   codeAt?: CodeAt | null;
   onCodeAt?: (at: CodeAt | null, replace: boolean) => void;
+  view?: MainView;
+  onView?: (view: MainView) => void;
 };
 
 // The session's SSE stream is opened here, above everything that reads it (the drafts included).
@@ -76,6 +78,8 @@ function SessionLayout({
   settings,
   codeAt = null,
   onCodeAt = IGNORE_CODE_AT,
+  view: routeView,
+  onView,
 }: SessionViewProps) {
   const [session, setSession] = useState(initial);
   const rebase = useRebase(session, (s) => {
@@ -84,8 +88,15 @@ function SessionLayout({
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const drafts = useDrafts(session.id);
-  const [view, setView] = useState<MainView>('comments');
+  const [ownView, setOwnView] = useState<MainView>('comments');
+  const view = routeView ?? ownView;
+  const setView = onView ?? setOwnView;
   const focus = useReviewFocusState(drafts, files, view === 'diagram');
+  const [shownView, setShownView] = useState(view);
+  if (shownView !== view) {
+    setShownView(view);
+    if (view === 'comments' && focus.code) focus.open(null);
+  }
   const inFull = focus.full && !!focus.code;
   const panels = useSessionPanels(focus.full, inFull);
 
@@ -95,12 +106,6 @@ function SessionLayout({
   async function close() {
     await postJson<Session>(`/api/sessions/${session.id}/close`);
     onClosed();
-  }
-
-  // Code beside the map closes with the map (the drafts list has no code beside it).
-  function showView(to: MainView) {
-    setView(to);
-    if (to === 'comments' && focus.code) focus.open(null);
   }
 
   const { showRail } = panels;
@@ -145,7 +150,7 @@ function SessionLayout({
               {!inFull && (
                 <ViewSwitch
                   view={view}
-                  onView={showView}
+                  onView={setView}
                   drafts={[...drafts.drafts, ...drafts.followUps]} // follow-ups are posted too (#24)
                 />
               )}

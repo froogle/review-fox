@@ -11,10 +11,13 @@ export interface Expected {
   scrolls?: boolean; // the window is under the minimum: the area under the header scrolls
   drawer?: boolean; // an agent's details are open
   expanded?: boolean; // a draft in the list is expanded, with its code under it (#80)
+  wide?: boolean;
+  linked?: boolean;
 }
 
 const SLACK = 1; // px: borders and rounding
 const MIN = { rail: 200, main: 480, map: 240, code: 360 };
+const MAX_DRAFTS = 1600;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 const find = (selector: string, root: ParentNode = document) =>
@@ -40,12 +43,13 @@ const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 const CODE = 'section[aria-label^="Code of "]';
 const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
+const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
 
 // Until the drafts and the agents are drawn.
 export async function waitForSession(): Promise<void> {
   for (let i = 0; i < 100; i++) {
-    if (find(CARDS) && find('article[aria-label="Security"]')) {
+    if ((find(CARDS) ?? find(PROGRESS)) && find('article[aria-label="Security"]')) {
       await wait(500);
       return;
     }
@@ -58,7 +62,7 @@ export async function waitForSession(): Promise<void> {
 // waits for the map or the code to load and for the slide in or out and the map's own reframing to
 // finish.
 export async function press(name: string): Promise<void> {
-  const controls = findAll('button, [aria-label], .review-card-title');
+  const controls = findAll('button, a[role=button], [aria-label], .review-card-title');
   const control =
     controls.find((el) => el.getAttribute('aria-label') === name) ??
     controls.find((el) => el.textContent.trim() === name || el.title === name);
@@ -75,6 +79,7 @@ export async function press(name: string): Promise<void> {
 export function layoutProblems(expected: Expected): string[] {
   const panels = [
     ...headerProblems(),
+    ...railProblems(),
     ...panelWidthProblems(expected),
     ...sidewaysProblems(expected),
     ...handleProblems(expected),
@@ -88,9 +93,18 @@ export function layoutProblems(expected: Expected): string[] {
     ...codeBarProblems(expected),
     ...cardProblems(expected),
     ...expandedProblems(expected),
+    ...wideProblems(expected),
+    ...openedTextProblems(),
     ...editorProblems(),
+    ...wrapProblems(),
     ...marginProblems(expected),
+    ...progressProblems(),
     ...mapBarProblems(),
+    ...diagramProblems(),
+    ...diagramTextProblems(),
+    ...draftDiagramProblems(),
+    ...buttonLookProblems(),
+    ...ligatureProblems(),
   ];
 }
 
@@ -119,13 +133,55 @@ function coveredBy(el: HTMLElement, width?: number): string | null {
 
 const WINDOW = () => ({ left: 0, right: window.innerWidth });
 
+const MAX_PILL = 100;
+const WHOLE_TITLE = 1280;
+
 function headerProblems(): string[] {
   const header = need('header');
+  const title = need('h1', header);
+  const meta = find('.session-meta', header);
+  const pill = find('.badge', header);
+  const metaShown = meta !== null && meta.getBoundingClientRect().width > SLACK;
   return [
     ...problem('the session header', sticksOut(header, WINDOW())),
     ...findAll('button', header).flatMap((b) =>
       problem(`header "${nameOf(b)}"`, sticksOut(b, WINDOW()) ?? coveredBy(b)),
     ),
+    ...(title.scrollWidth > title.clientWidth + SLACK &&
+    (metaShown || window.innerWidth >= WHOLE_TITLE)
+      ? ['the PR title is cut']
+      : []),
+    ...(pill && pill.getBoundingClientRect().width > MAX_PILL
+      ? [`the "${pill.textContent}" pill is ${px(pill.getBoundingClientRect().width)} wide`]
+      : []),
+  ];
+}
+
+const MIN_AGENT_NAME = 80;
+
+function railProblems(): string[] {
+  const rail = find(RAIL);
+  if (!rail) return [];
+  return [
+    ...fileNameProblems(rail),
+    ...findAll('article', rail).flatMap((card) => {
+      const body = need('.card-body', card);
+      const name = nameOf(card);
+      const cut = findAll('.card-label, .card-sub', body).filter(
+        (el) =>
+          el.scrollWidth > el.clientWidth + SLACK || el.scrollHeight > el.clientHeight + SLACK,
+      );
+      const under = findAll('.agent-card-actions button, :scope > button', card).filter(
+        (b) => b.getBoundingClientRect().top >= body.getBoundingClientRect().bottom - SLACK,
+      );
+      return [
+        ...under.map((b) => `the ${name} card's "${nameOf(b)}" drops under its name`),
+        ...(body.getBoundingClientRect().width < MIN_AGENT_NAME
+          ? [`the ${name} card has ${px(body.getBoundingClientRect().width)} for its name`]
+          : []),
+        ...cut.map((el) => `the ${name} card cuts off "${el.textContent.slice(0, 40)}"`),
+      ];
+    }),
   ];
 }
 
@@ -228,10 +284,23 @@ function mainProblems({ map: want, list = false }: Expected): string[] {
       const x = box.left + box.width / 2;
       return x > left && x < right;
     });
-    if (want === 'alone' ? framed < boxes.length : !centred)
+    if (want === 'alone' ? framed < boxes.length && !pannable(map, boxes) : !centred)
       problems.push(`the map is not framed (${framed} of ${boxes.length} boxes in view)`);
   }
   return problems;
+}
+
+function pannable(map: HTMLElement, boxes: HTMLElement[]): boolean {
+  const view = need('.diagram-flow', map).getBoundingClientRect();
+  const sides = [
+    { word: 'to the left', past: (r: DOMRect) => r.left < view.left - SLACK },
+    { word: 'to the right', past: (r: DOMRect) => r.right > view.right + SLACK },
+  ];
+  return sides.every(
+    ({ word, past }) =>
+      boxes.every((b) => !past(b.getBoundingClientRect())) ||
+      shown(find(`button[aria-label="Show more of the map ${word}"]`, map)),
+  );
 }
 
 // Each open panel can be resized: its handle is on its inner edge and takes the pointer. Code that
@@ -293,7 +362,8 @@ function codeBarProblems({
     problems.push(`the open file's name has ${px(width)} (want ${MIN_NAME})`);
 
   const scroller = scrolls ? sidewaysScroller() : null;
-  const tabs = need('[role=tablist]', pane);
+  const tabs = find('[role=tablist]', pane);
+  if (!tabs) return problems;
   for (const tab of findAll('[role=tab]', tabs)) {
     tab.scrollIntoView({ block: 'nearest', inline: 'start' });
     const room = Math.min(tab.offsetWidth, tabs.clientWidth);
@@ -316,7 +386,12 @@ const handlesWide = (box: Element): boolean => {
 // #80), which scrolls its own text.
 const mayBeWider = (node: Node, card: HTMLElement): boolean => {
   for (let p = node.parentElement; p && p !== card; p = p.parentElement)
-    if (handlesWide(p) || p.classList.contains('monaco-editor')) return true;
+    if (
+      handlesWide(p) ||
+      p.classList.contains('monaco-editor') ||
+      p.classList.contains('react-flow')
+    )
+      return true;
   return false;
 };
 
@@ -356,10 +431,26 @@ function oneCardProblems(card: HTMLElement, panel: HTMLElement, name: string): s
   });
   return [
     ...problem(name, out),
+    ...problem(`${name}'s actions`, spreadOut(card)),
     ...(cut === undefined ? [] : [`${name} cuts off "${cut.slice(0, 40)}"`]),
     ...covered,
     ...linkProblems(card, name),
   ];
+}
+
+const ACTION_GAP = 24;
+
+function spreadOut(card: HTMLElement): string | null {
+  const boxes = findAll('.review-card-actions button', card)
+    .filter(shown)
+    .map((b) => b.getBoundingClientRect())
+    .toSorted((a, b) => (a.top === b.top ? a.left - b.left : a.top - b.top));
+  const gaps = boxes.slice(1).map((b, i) => {
+    const before = boxes[i];
+    return before && Math.abs(b.top - before.top) < SLACK ? b.left - before.right : 0;
+  });
+  const widest = Math.max(0, ...gaps);
+  return widest > ACTION_GAP ? `${px(widest)} apart` : null;
 }
 
 function cardProblems({ scrolls = false }: Expected): string[] {
@@ -388,17 +479,143 @@ function expandedProblems({ expanded = false }: Expected): string[] {
   code.scrollIntoView({ block: 'nearest' });
   const lines = findAll('.view-line', code);
   const lineHeight = lines[0]?.getBoundingClientRect().height ?? 0;
-  const editor = find('.code-editor', code)?.getBoundingClientRect().height ?? 0;
+  const box = find('.code-editor', code)?.getBoundingClientRect();
+  const editor = box?.height ?? 0;
+  const open = findAll('button', card).find((b) => b.textContent.trim() === 'Open full file');
   return [
     ...problem('the expanded code', sticksOut(code, card.getBoundingClientRect())),
     ...(lines.length === 0 ? ['the expanded code has no lines drawn'] : []),
     ...(lineHeight > 0 && editor < MIN_ROWS_SHOWN * lineHeight - SLACK
       ? [`the expanded code is ${px(editor)} tall (want ${MIN_ROWS_SHOWN} lines)`]
       : []),
-    ...findAll('button', find('.draft-code-bar', code) ?? code).flatMap((b) =>
-      problem(`expanded code "${nameOf(b)}"`, coveredBy(b)),
-    ),
+    ...(open ? problem('"Open full file"', coveredBy(open)) : ['"Open full file" is missing']),
+    ...(box && box.top - code.getBoundingClientRect().top > STRIP
+      ? [`the expanded code starts ${px(box.top - code.getBoundingClientRect().top)} under its top`]
+      : []),
+    ...(box
+      ? halfLines(
+          lines.filter((l) => !l.closest('.editor.original')),
+          box,
+        )
+      : []),
   ];
+}
+
+const STRIP = 4;
+
+function halfLines(lines: HTMLElement[], box: DOMRect): string[] {
+  const cut = lines
+    .map((l) => l.getBoundingClientRect())
+    .find((r) => r.top < box.bottom - SLACK && r.bottom > box.bottom + SLACK);
+  return cut
+    ? [`the expanded code cuts its last line, ${px(box.bottom - cut.top)} of it shown`]
+    : [];
+}
+
+function wideProblems({ wide = false }: Expected): string[] {
+  if (!wide) return [];
+  const body = need('.session-drafts-body');
+  const want = Math.min(body.clientWidth - padding(body), MAX_DRAFTS);
+  const start = body.getBoundingClientRect().left + body.clientLeft;
+  const end = start + body.clientWidth;
+  return findAll(CARDS).flatMap((card, i) => {
+    const name = `draft card ${i + 1}`;
+    const { left, right, width } = card.getBoundingClientRect();
+    const off = (left - start - (end - right)) / 2;
+    const opened = isOpen(card);
+    return [
+      ...(opened && width < want - SLACK
+        ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
+        : []),
+      ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
+      ...problem(name, halfEmpty(card)),
+    ];
+  });
+}
+
+const isOpen = (card: HTMLElement) =>
+  find(EXPANDED, card) !== null || find('.draft-diagram', card) !== null;
+
+function openedTextProblems(): string[] {
+  const cards = findAll(CARDS);
+  const shut = cards.find((card) => !isOpen(card));
+  if (!shut) return [];
+  return cards.flatMap((card, i) =>
+    isOpen(card) ? problem(`draft card ${i + 1}`, textMoved(card, shut)) : [],
+  );
+}
+
+function textMoved(card: HTMLElement, shut: HTMLElement): string | null {
+  const head = need('.review-card-head', card).getBoundingClientRect();
+  const was = need('.review-card-head', shut).getBoundingClientRect();
+  const dx = head.left - was.left;
+  const dw = head.width - was.width;
+  return Math.abs(dx) > SLACK || Math.abs(dw) > SLACK
+    ? `opened, its text moves ${px(dx)} and is ${px(dw)} wider than a closed draft's`
+    : null;
+}
+
+const FILLED = 0.7;
+
+function halfEmpty(card: HTMLElement): string | null {
+  const text = find('.markdown', card);
+  if (!text) return null;
+  const inner = need('.review-card-head', card).getBoundingClientRect().width;
+  const used = text.getBoundingClientRect().width;
+  return used < FILLED * inner
+    ? `only ${Math.round((100 * used) / inner)}% filled by its text`
+    : null;
+}
+
+const padding = (el: HTMLElement) => {
+  const { paddingLeft, paddingRight } = getComputedStyle(el);
+  return Number(paddingLeft.replace('px', '')) + Number(paddingRight.replace('px', ''));
+};
+
+function nameCut(row: HTMLElement, name: string): boolean {
+  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+    const at = (text.textContent ?? '').lastIndexOf(name);
+    if (at === -1) continue;
+    const range = document.createRange();
+    range.setStart(text, at);
+    range.setEnd(text, at + name.length);
+    const drawn = range.getBoundingClientRect();
+    for (let box = text.parentElement; box && box !== row; box = box.parentElement) {
+      if (getComputedStyle(box).overflowX === 'visible') continue;
+      const edge = box.getBoundingClientRect();
+      if (drawn.left < edge.left - SLACK || drawn.right > edge.right + SLACK) return true;
+    }
+    return false;
+  }
+  return true;
+}
+
+function fileNameProblems(rail: HTMLElement): string[] {
+  const rows = findAll('ul[aria-label="Changed files"] button', rail);
+  const nameTop = (row: HTMLElement) =>
+    need('.file-name', row).getBoundingClientRect().top - row.getBoundingClientRect().top;
+  const tops = rows.map(nameTop);
+  return rows.flatMap((row, i) => {
+    const path = need('.file-path', row);
+    const shownText = findAll('.file-folder, .file-name', path)
+      .map((el) => el.textContent)
+      .join('');
+    const stray = shownText.split('…').filter((piece) => !row.title.includes(piece));
+    const name = row.title.split('/').at(-1) ?? '';
+    return [
+      path.scrollWidth > path.clientWidth + SLACK
+        ? `the path of ${row.title} overflows its row`
+        : null,
+      stray.length > 0 ? `the path of ${row.title} shows "${shownText}"` : null,
+      find('.file-folder', row) !== null && nameCut(row, name)
+        ? `the rail cuts off the file name of ${row.title} while its folder shows`
+        : null,
+      Math.abs((tops[i] ?? 0) - (tops[0] ?? 0)) > SLACK
+        ? `the file name of ${row.title} sits ${px((tops[0] ?? 0) - (tops[i] ?? 0))} off its row`
+        : null,
+    ].filter((p) => p !== null);
+  });
 }
 
 // Only one editor is mounted at a time: editor models are named by file.
@@ -408,28 +625,65 @@ function editorProblems(): string[] {
   return diffs + plain > 1 ? [`${diffs + plain} editors are mounted`] : [];
 }
 
+function wrapProblems(): string[] {
+  return findAll('.monaco-editor .editor-scrollable')
+    .filter((view) => shown(view) && !view.closest('.editor.original'))
+    .map((view) => {
+      const { right } = view.getBoundingClientRect();
+      const edge = right - (find('.scrollbar.vertical', view)?.offsetWidth ?? 0);
+      const range = document.createRange();
+      return findAll('.view-line', view).find((line) => {
+        range.selectNodeContents(line);
+        return range.getBoundingClientRect().right > edge + SLACK;
+      });
+    })
+    .filter((cut) => cut !== undefined)
+    .map((cut) => `the code cuts off "${cut.textContent.trim().slice(0, 40)}"`);
+}
+
+const PROGRESS_FOX = 40;
+
+function progressProblems(): string[] {
+  const fox = find(`${PROGRESS} svg`);
+  if (!shown(fox)) return [];
+  const { height } = fox.getBoundingClientRect();
+  return height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : [];
+}
+
 // The full-screen code view's cards beside the code.
-function marginProblems({ full = false }: Expected): string[] {
+function marginProblems({ full = false, linked = false }: Expected): string[] {
   if (!full) return [];
   const margin = need(MARGIN);
+  const target = find(`${CODE} .rb-link-target`);
+  const marked = linked && !shown(target) ? ['the line the link led to is not marked'] : [];
   const cards = findAll('[data-draft-id]', margin);
-  if (cards.length === 0) return ['the margin beside the code has no cards'];
+  if (cards.length === 0)
+    return linked ? marked : [...marked, 'the margin beside the code has no cards'];
   // Measured first: checking a card's buttons scrolls them into view.
   const box = margin.getBoundingClientRect();
   const above = cards.flatMap((card, i) => problem(`margin card ${i + 1}`, aboveTop(card, box)));
+  const current = find('.review-card.current', margin);
+  const low = current ? lineOf(current) - box.top : 0;
+  if (low > HIGH * box.height)
+    above.push(`the current draft's line is ${px(low)} down the code view (want its top third)`);
   const problems = cards.flatMap((card, i) =>
     oneCardProblems(card, margin, `margin card ${i + 1}`),
   );
   margin.scrollTop = 0; // only the check scrolls it: the cards follow the code
-  return [...above, ...problems];
+  return [...marked, ...above, ...problems];
 }
+
+const HIGH = 1 / 3;
+
+const lineOf = (card: HTMLElement) =>
+  card.getBoundingClientRect().top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
 
 // How far a card whose line is shown starts above the top of the code view (#80: earlier drafts
 // on the current one's lines pushed up out of sight); null when it doesn't. `--dy` is where the
 // card's line is, relative to the card.
 function aboveTop(card: HTMLElement, margin: DOMRect): string | null {
   const { top } = card.getBoundingClientRect();
-  const line = top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
+  const line = lineOf(card);
   if (line < margin.top || line > margin.bottom || top >= margin.top - SLACK) return null;
   return `${px(margin.top - top)} above the top of the code view`;
 }
@@ -485,4 +739,277 @@ function drawerProblems(): string[] {
   if (!details) return ['the agent drawer is not shown'];
   const off = details.getBoundingClientRect().left - need(RAIL).getBoundingClientRect().right;
   return Math.abs(off) > SLACK ? [`the agent drawer starts ${px(off)} off the rail's edge`] : [];
+}
+
+function ligatureProblems(): string[] {
+  const joined = [...document.querySelectorAll<HTMLElement>('code, pre, kbd, samp, textarea')].find(
+    (el) => getComputedStyle(el).fontVariantLigatures !== 'none',
+  );
+  return joined === undefined
+    ? []
+    : [`"${joined.textContent.slice(0, 40)}" lets the font join "===" into one sign`];
+}
+
+const wraps = (el: Element) =>
+  el.getBoundingClientRect().height >
+  1.5 * Number(getComputedStyle(el).lineHeight.replace('px', ''));
+
+const LARGE_TEXT = 1.25;
+const largeText = () =>
+  Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) >= LARGE_TEXT;
+
+const overlap = (a: DOMRect, b: DOMRect) =>
+  a.left < b.right - SLACK &&
+  b.left < a.right - SLACK &&
+  a.top < b.bottom - SLACK &&
+  b.top < a.bottom - SLACK;
+
+function diagramProblems(): string[] {
+  return findAll('.diagram-canvas')
+    .filter(shown)
+    .flatMap((canvas) => {
+      const legend = need('ul[aria-label="Legend"]', canvas);
+      const keys = [...legend.children].slice(0, -1);
+      const flow = need('.diagram-flow', canvas).getBoundingClientRect();
+      const labels = findAll('.react-flow__edge-textwrapper', canvas).map((l) => ({
+        text: l.textContent,
+        box: l.getBoundingClientRect(),
+        onTop: l.closest('.focus-out, .focus-in') !== null,
+      }));
+      const cards = findAll('.react-flow__node-component', canvas).map((c) =>
+        c.getBoundingClientRect(),
+      );
+      return [
+        ...keys.filter(wraps).map((k) => `the legend's "${k.textContent.trim()}" wraps`),
+        ...(legend.getBoundingClientRect().top < flow.bottom - SLACK
+          ? ['the legend covers the map']
+          : []),
+        ...findAll('.diagram-lane-label, .diagram-node .card-label', canvas)
+          .filter((el) => !largeText() && el.scrollHeight > el.clientHeight + SLACK)
+          .map((el) => `the map cuts off "${el.textContent}"`),
+        ...labels.flatMap((a, i) =>
+          labels
+            .slice(i + 1)
+            .filter((b) => overlap(a.box, b.box))
+            .map((b) => `the link labels "${a.text}" and "${b.text}" overlap`),
+        ),
+        ...labels
+          .filter((l) => !l.onTop && cards.some((c) => overlap(l.box, c)))
+          .map((l) => `the link label "${l.text}" runs under a box`),
+        ...moreOfMapProblems(canvas),
+        ...linkLabelRuleProblems(canvas),
+      ];
+    });
+}
+
+export function pageProblems(): string[] {
+  const main = need('main');
+  const { left, right } = main.getBoundingClientRect();
+  const gap = document.documentElement.clientWidth - right;
+  return [
+    ...(Math.abs(left - gap) > SLACK
+      ? [`the page is not centred (${px(left)} left of it, ${px(gap)} right)`]
+      : []),
+    ...(shown(find('.brand', main)) ? [] : ['the page has no brand mark']),
+    ...findAll('ul.card-grid', main).filter(shown).flatMap(lopsided),
+    ...findAll('.session-card .badge', main)
+      .filter((b) => b.offsetWidth > (b.closest('button')?.offsetWidth ?? 0) / 2)
+      .map((b) => `the open session's "${b.textContent}" stretches across its card`),
+  ];
+}
+
+function lopsided(grid: HTMLElement): string[] {
+  const page = need('main').getBoundingClientRect();
+  const { left, right } = grid.getBoundingClientRect();
+  const before = left - page.left;
+  const after = page.right - right;
+  return Math.abs(before - after) > SLACK
+    ? [
+        `the "${grid.getAttribute('aria-label') ?? 'card'}" grid sits ${px(before)} from the page's left and ${px(after)} from its right`,
+      ]
+    : [];
+}
+
+const MIN_MAP_TEXT = 9;
+const FIT_FLOOR = 0.45;
+const MAP_TEXT =
+  '.diagram-lane-label, .diagram-group-label, .diagram-node .card-label, .diagram-node .card-sub, .diagram-summary-label, .diagram-summary-sub, .finding-badges .badge, .react-flow__edge-text';
+const MAP_NAMES = '.diagram-node .card-label, .diagram-summary-label, .diagram-group-label';
+const MAP_DETAILS = '.diagram-node .card-sub, .diagram-summary-sub, .finding-badges .badge';
+
+const zoomOf = (canvas: HTMLElement) =>
+  Number(need('.diagram-flow', canvas).style.getPropertyValue('--zoom') || '1');
+
+const drawnSize = (el: Element, zoom: number) => {
+  const style = getComputedStyle(el);
+  const scale = style.scale === 'none' ? 1 : Number(style.scale);
+  return Number(style.fontSize.replace('px', '')) * scale * zoom;
+};
+
+const inside = (inner: DOMRect, outer: DOMRect) =>
+  inner.top >= outer.top - SLACK &&
+  inner.bottom <= outer.bottom + SLACK &&
+  inner.left >= outer.left - SLACK &&
+  inner.right <= outer.right + SLACK;
+
+const sizesOf = (selector: string, canvas: HTMLElement) => [
+  ...new Set(
+    findAll(selector, canvas)
+      .filter(shown)
+      .map((el) => getComputedStyle(el).fontSize),
+  ),
+];
+
+function typeScaleProblems(canvas: HTMLElement): string[] {
+  return [
+    ['names', sizesOf(MAP_NAMES, canvas)] as const,
+    ['details and counts', sizesOf(MAP_DETAILS, canvas)] as const,
+  ]
+    .filter(([, sizes]) => sizes.length > 1)
+    .map(([what, sizes]) => `the map's box ${what} come in ${sizes.join(', ')}`);
+}
+
+const cutShort = (el: HTMLElement) =>
+  el.scrollWidth > el.clientWidth + SLACK || el.scrollHeight > el.clientHeight + SLACK;
+
+function diagramTextProblems(): string[] {
+  return findAll('.diagram-canvas')
+    .filter(shown)
+    .flatMap((canvas) => {
+      const zoom = zoomOf(canvas);
+      if (zoom < FIT_FLOOR - 0.01) return [];
+      const small = findAll(MAP_TEXT, canvas)
+        .filter(shown)
+        .filter((el) => drawnSize(el, zoom) < MIN_MAP_TEXT)
+        .map((el) => `"${el.textContent}" on the map is drawn ${drawnSize(el, zoom).toFixed(1)}px`);
+      const spilled = findAll('.diagram-node .card-body, .diagram-summary', canvas).flatMap(
+        (box) => {
+          const r = box.getBoundingClientRect();
+          return [...box.children]
+            .filter((c) => c.getClientRects().length > 0 && !inside(c.getBoundingClientRect(), r))
+            .map(
+              (c) => `the map box "${box.textContent.slice(0, 30)}" cuts off "${c.textContent}"`,
+            );
+        },
+      );
+      const cut = findAll(
+        '.diagram-summary-label, .diagram-summary-sub, .diagram-node .card-sub',
+        canvas,
+      )
+        .filter(shown)
+        .filter((el) => !largeText() && cutShort(el))
+        .map((el) => `the map cuts off "${el.textContent}"`);
+      return [
+        ...small,
+        ...spilled,
+        ...cut,
+        ...typeScaleProblems(canvas),
+        ...groupLabelProblems(canvas),
+      ];
+    });
+}
+
+function groupLabelProblems(canvas: HTMLElement): string[] {
+  const groups = findAll('.diagram-group', canvas).map((g) => g.getBoundingClientRect());
+  return findAll('.diagram-group-label', canvas)
+    .filter(shown)
+    .flatMap((label) => {
+      const r = label.getBoundingClientRect();
+      const node = label.closest<HTMLElement>('.react-flow__node');
+      const under = node !== null && Number(getComputedStyle(node).zIndex) < 0;
+      const onBorder = groups.some(
+        (g) =>
+          r.left < g.right &&
+          g.left < r.right &&
+          ((r.top < g.top + SLACK && r.bottom > g.top - SLACK) ||
+            (r.left < g.left + SLACK && r.right > g.left - SLACK)),
+      );
+      return [
+        ...(under ? [`the group label "${label.textContent}" is drawn under the links`] : []),
+        ...(onBorder ? [`the group label "${label.textContent}" sits on a group's border`] : []),
+      ];
+    });
+}
+
+function moreOfMapProblems(canvas: HTMLElement): string[] {
+  return findAll('.diagram-more', canvas)
+    .filter(shown)
+    .filter((more) => {
+      const fill = getComputedStyle(more).backgroundColor;
+      return fill.startsWith('rgba') && Number(fill.slice(0, -1).split(',').at(-1)) < 1;
+    })
+    .map((more) => `"${nameOf(need('button', more))}" lies over the map, not in a gutter`);
+}
+
+function linkLabelRuleProblems(canvas: HTMLElement): string[] {
+  const rules = findAll('.diagram-lane.separated', canvas).map(
+    (l) => l.getBoundingClientRect().left,
+  );
+  return findAll('.react-flow__edge-textwrapper', canvas)
+    .filter((l) => l.closest('.focus-out, .focus-in') === null)
+    .filter((l) => {
+      const r = l.getBoundingClientRect();
+      return rules.some((x) => r.left < x - SLACK && r.right > x + SLACK);
+    })
+    .map((l) => `the link label "${l.textContent}" sits on a lane's separator`);
+}
+
+function draftDiagramProblems(): string[] {
+  return findAll('.draft-diagram .diagram-canvas')
+    .filter(shown)
+    .map(draftDiagramProblem)
+    .filter((p) => p !== null);
+}
+
+function draftDiagramProblem(canvas: HTMLElement): string | null {
+  const flow = need('.diagram-flow', canvas).getBoundingClientRect();
+  const lanes = findAll('.react-flow__node-lane', canvas).map((l) => l.getBoundingClientRect());
+  if (lanes.length === 0) return 'the map under the draft has no lanes';
+  const left = Math.min(...lanes.map((l) => l.left));
+  const right = Math.max(...lanes.map((l) => l.right));
+  const top = Math.min(...lanes.map((l) => l.top));
+  const bottom = Math.max(...lanes.map((l) => l.bottom));
+  const zoom = zoomOf(canvas);
+  if (zoom < FIT_FLOOR - 0.01)
+    return `the map under the draft is drawn at zoom ${zoom.toFixed(2)}, under the readable ${FIT_FLOOR}`;
+  if (right - left > flow.width || bottom - top > flow.height)
+    return zoom > FIT_FLOOR + 0.01 ? 'the map under the draft runs past its panel' : null;
+  const sideGap = left - flow.left - (flow.right - right);
+  if (Math.abs(sideGap) > 2 * SLACK)
+    return `the map under the draft sits ${px(sideGap / 2)} off-centre`;
+  const band = flow.height - (bottom - top) - 2 * MAP_PAD;
+  return band > MAP_BAND && flow.height > MIN_DRAFT_MAP + SLACK
+    ? `the map under the draft leaves ${px(band)} empty above and below it`
+    : null;
+}
+
+const MAP_PAD = 32;
+const MAP_BAND = 16;
+const MIN_DRAFT_MAP = 200;
+
+const looksPlain = (el: Element) => {
+  const style = getComputedStyle(el);
+  return style.borderTopStyle === 'none' || style.borderTopColor === 'rgba(0, 0, 0, 0)';
+};
+
+function buttonLookProblems(): string[] {
+  const top = find('.session-views .segmented > button');
+  const topSize = top ? getComputedStyle(top).fontSize : null;
+  return [
+    ...findAll('.diagram-note button, .diagram-group-collapse')
+      .filter(shown)
+      .filter(looksPlain)
+      .map((b) => `"${nameOf(b)}" looks like plain text, not a button`),
+    ...findAll('.diagram-group-collapse')
+      .filter(shown)
+      .filter((b) => b.textContent.trim() !== '' || !b.querySelector('svg'))
+      .map((b) => `"${nameOf(b)}" shows "${b.textContent.trim()}" instead of an icon`),
+    ...findAll('.draft-expansion > button')
+      .filter(shown)
+      .filter((b) => topSize !== null && getComputedStyle(b).fontSize !== topSize)
+      .map(
+        (b) =>
+          `the draft's "${b.textContent}" switch is ${getComputedStyle(b).fontSize}, the top switch ${topSize ?? ''}`,
+      ),
+  ];
 }

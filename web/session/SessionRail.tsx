@@ -1,4 +1,4 @@
-import type { JSX, RefObject } from 'react';
+import { type JSX, type RefObject, useEffect, useRef, useState } from 'react';
 
 import { AgentSidebar } from '../agents/AgentSidebar';
 import type { ChangedFile, Session } from '../api';
@@ -8,6 +8,7 @@ import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { Credit } from '../ui/Credit';
 import { type Resize, ResizeHandle } from '../ui/resizable';
 import { Skeleton } from '../ui/Skeleton';
+import { shortPath } from './shortPath';
 
 // The session's left rail: the agents, the changed files (each opens in the full-screen code
 // view), and the credit at its foot; its resize handle follows it.
@@ -73,10 +74,8 @@ function ChangedFiles({
                 aria-current={f.path === selected || undefined}
                 title={f.path}
               >
-                <small>{f.status}</small>{' '}
-                <span className="truncate">
-                  {f.oldPath === null ? f.path : `${f.oldPath} → ${f.path}`}
-                </span>{' '}
+                <small title={f.status}>{f.status.charAt(0).toUpperCase()}</small>{' '}
+                <FilePath path={f.path} oldPath={f.oldPath} />{' '}
                 {f.binary ? (
                   <small>binary</small>
                 ) : (
@@ -90,5 +89,32 @@ function ChangedFiles({
         </ul>
       )}
     </section>
+  );
+}
+
+function FilePath({ path, oldPath }: { path: string; oldPath: string | null }) {
+  const box = useRef<HTMLSpanElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+  const [fit, setFit] = useState<number | null>(null);
+  useEffect(() => {
+    const el = box.current;
+    const one = probe.current;
+    if (el === null || one === null) return;
+    const watch = new ResizeObserver(() => {
+      const ch = one.getBoundingClientRect().width;
+      setFit(ch > 0 ? Math.floor(el.clientWidth / ch) : null);
+    });
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, []);
+  const { folder, name } = shortPath(path, oldPath, fit);
+  return (
+    <span ref={box} className="file-path">
+      <span ref={probe} className="file-path-probe" aria-hidden>
+        0
+      </span>
+      {folder !== '' && <span className="file-folder">{folder}</span>}
+      <span className="file-name">{name}</span>
+    </span>
   );
 }

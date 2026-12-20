@@ -118,11 +118,35 @@ const fileButton = async (name: RegExp) =>
   within(await screen.findByRole('list', { name: 'Changed files' })).getByRole('button', { name });
 
 describe('session view', () => {
+  it("links the header's # tile to the PR on GitHub, and leaves it out with no PR to link", async () => {
+    stubApi();
+    const url = 'https://github.com/acme/widgets/pull/7';
+    const view = render(
+      <SessionView
+        session={aSession({ prUrl: url })}
+        settings={null}
+        onClosed={() => {}}
+        onLeave={() => {}}
+        onSession={() => {}}
+      />,
+    );
+    const tile = screen.getByRole('link', { name: 'PR #7 on GitHub' });
+    expect(tile.getAttribute('href')).toBe(url);
+    expect(tile.title).toBe('Open PR #7 on GitHub (new tab)');
+    view.unmount();
+
+    renderSession();
+    expect(screen.queryByRole('link', { name: /on GitHub$/ })).toBeNull();
+    expect(screen.queryByText('#', { selector: '.session-mark' })).toBeNull();
+    await screen.findByRole('list', { name: 'Changed files' });
+  });
+
   it('lists changed files with their add/delete counts', async () => {
     stubApi();
     renderSession();
 
     const list = await screen.findByRole('list', { name: 'Changed files' });
+    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
     const items = within(list)
       .getAllByRole('button')
       .map((b) => b.textContent);

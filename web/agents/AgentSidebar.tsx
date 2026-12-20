@@ -1,6 +1,7 @@
-import { type JSX, useEffect, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_BLINKER, FOX_FACE, FOX_HAPPY, FOX_SORRY } from '../../shared/foxSprites';
 import {
   type AgentRun,
   getJson,
@@ -11,7 +12,9 @@ import {
 } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
-import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
+import { useSessionEvents } from '../sessionState/sessionEvents';
+import { Fox } from '../ui/Fox';
+import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
 import { AgentDetail } from './AgentDetail';
 import { formatTokens, statusClass, statusLabel, tokenBreakdown } from './agentStatus';
@@ -167,14 +170,13 @@ function AgentCard({
   const map = run.agentKey === 'cartographer'; // draws the diagram; has no findings
   const followUp = run.agentKey === 'follow-up'; // writes follow-ups (#23), not findings
   const status = map && run.status === 'done' ? 'Map ready' : statusLabel(run);
-  const active = isActive(run);
   return (
     <article
       aria-label={run.name}
       aria-expanded={open}
       aria-current={open || undefined}
       tabIndex={0}
-      className={`card ${statusClass(run)}`}
+      className={`card agent-card ${statusClass(run)}`}
       onClick={onToggle}
       onKeyDown={(e) => {
         if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
@@ -183,7 +185,7 @@ function AgentCard({
         }
       }}
     >
-      <span className="card-icon">{active ? <Spinner /> : run.name[0]}</span>
+      <AgentTile run={run} />
       <span className="card-body">
         <span className="card-label">
           {run.name}
@@ -215,26 +217,79 @@ function AgentCard({
           <OpenInTerminal sessionId={run.sessionId} agentKey={run.agentKey} />
         )}
       </span>
-      {run.status === 'error' && (
-        <button
-          className="btn-subtle"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRetry();
-          }}
-        >
-          Retry
-        </button>
-      )}
-      <button
-        className="btn-subtle"
-        onClick={(e) => {
-          e.stopPropagation();
-          onPrompt();
-        }}
-      >
-        Prompt
-      </button>
+      <span className="agent-card-actions">
+        {run.status === 'error' && (
+          <CardAction label="Retry" title={`Run ${run.name} again`} onClick={onRetry}>
+            <path d="M13 8a5 5 0 1 1-1.5-3.5" />
+            <path d="M13 2.5V5h-2.5" />
+          </CardAction>
+        )}
+        <CardAction label="Prompt" title={`${run.name}'s prompt`} onClick={onPrompt}>
+          <path d="M4 2.5h5.5L12 5v8.5H4z" />
+          <path d="M6 7.5h4M6 10h4" />
+        </CardAction>
+      </span>
     </article>
+  );
+}
+
+function CardAction({
+  label,
+  title,
+  onClick,
+  children,
+}: {
+  label: string;
+  title: string;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <button
+      className="btn-subtle icon-button"
+      aria-label={label}
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClick();
+      }}
+    >
+      <Icon size={16} strokeWidth={1.5}>
+        {children}
+      </Icon>
+    </button>
+  );
+}
+
+const TILE_FOX = {
+  working: FOX_BLINKER,
+  error: FOX_SORRY,
+  'no-rules': FOX_FACE,
+  clean: FOX_HAPPY,
+} as const;
+
+function tileState(run: AgentRun): keyof typeof TILE_FOX | 'queued' | 'blocker' {
+  if (run.status === 'queued' || run.status === 'working' || run.status === 'error')
+    return run.status;
+  if (run.verdict === 'blocker' || run.verdict === 'no-rules') return run.verdict;
+  return 'clean';
+}
+
+const initials = (name: string): string =>
+  name
+    .match(/\b[A-Z]/g)
+    ?.slice(0, 2)
+    .join('') ?? name.slice(0, 1);
+
+function AgentTile({ run }: { run: AgentRun }): JSX.Element {
+  const state = tileState(run);
+  if (state === 'blocker') return <span className="card-icon">{run.name[0]}</span>;
+  return (
+    <span className="card-icon agent-tile" data-state={state}>
+      {state === 'queued' ? <Spinner /> : <Fox sprite={TILE_FOX[state]} />}
+      <span className="agent-initial" aria-hidden>
+        {initials(run.name)}
+      </span>
+    </span>
   );
 }

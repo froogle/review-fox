@@ -48,7 +48,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 ## 3. Core flow
 
 1. **Pick repo** — list of git repos discovered under configured roots (default `~/develops`), recents first.
-2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or opens a pasted PR URL.
+2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or looks up a pasted PR URL and then opens it like a picked PR (the Start review confirm, or straight into its open session).
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
 5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).

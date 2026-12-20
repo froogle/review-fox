@@ -204,6 +204,25 @@ describe('the fit target', () => {
     expect(small.x).toBeCloseTo(32 - Math.min(...c.lanes.map((l) => l.x)) * small.zoom);
   });
 
+  it('centres the map across a wide, short canvas it only overflows from top to bottom', async () => {
+    const s = await settledMap();
+    const m = {
+      settled: s,
+      overrides: {},
+      openNodeId: null,
+      shift: { x: 0, y: 0 },
+      edges: fdnNested.edges,
+    };
+    const canvas = { width: 3000, height: 200 };
+    const v = viewportOf(fitTarget(m, canvas, MIN_FIT_ZOOM_GROUPED));
+    const c = compactMap(s, collapsedGroups(s.groups, lodLevel(v.zoom), {}));
+    const left = Math.min(...c.lanes.map((l) => l.x));
+    const right = Math.max(...c.lanes.map((l) => l.x + l.width));
+    const top = Math.min(...c.lanes.map((l) => l.y));
+    expect(v.x + left * v.zoom).toBeCloseTo(canvas.width - (v.x + right * v.zoom));
+    expect(v.y).toBeCloseTo(32 - top * v.zoom);
+  });
+
   it('has nothing to frame before the map has lanes', () => {
     expect(
       fitTarget(

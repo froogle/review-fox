@@ -1,34 +1,42 @@
-import { type JSX, type ReactNode, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { Draft } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
+import { type DraftEdit, forgetEdit, keepEdit, readKeptEdit } from './keptEdit';
+import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
 // A draft's body and fix plus its actions: edit, accept/discard (agent drafts) or delete (yours);
 // none once it is posted (#20). Shared by the queue and the agent detail view; the card around it
 // shows the title and location.
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
-  const [editing, setEditing] = useState<string | null>(null);
+  const [kept, setKept] = useState(() => readKeptEdit(draft));
+  const [editing, setEditing] = useState(kept !== null);
   const { decide } = useReviewFocus();
-  if (editing !== null) {
+  const close = () => {
+    forgetEdit(draft);
+    setKept(null);
+    setEditing(false);
+  };
+  if (editing && draft.state !== 'posted' && draft.state !== 'suppressed') {
     return (
       <DraftEditor
-        text={editing}
-        onChange={setEditing}
-        onSave={async () => {
-          await drafts.edit(draft.id, editing);
-          setEditing(null);
+        body={draft.body}
+        kept={kept}
+        onEdit={(edit) => keepEdit(draft, edit)}
+        onSave={async (body) => {
+          await drafts.edit(draft.id, body);
+          close();
         }}
-        onCancel={() => setEditing(null)}
+        onClose={close}
       />
     );
   }
   const content = (
     <>
-      <ReviewBody text={splitTitle(draft.body).rest} />
+      <ReviewBody text={splitTitle(draft.body).rest} from={draft.id} />
       {draft.suggestedFix !== null && draft.suggestedFix !== '' && (
         <SuggestedFix fix={draft.suggestedFix} file={draft.file} />
       )}
@@ -64,7 +72,7 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
           </ActionButton>
         )}
         <span className="review-card-secondary">
-          <button onClick={() => setEditing(draft.body)}>Edit</button>
+          <button onClick={() => setEditing(true)}>Edit</button>
           <SecondaryAction draft={draft} drafts={drafts} decide={decide} />
         </span>
       </div>
@@ -95,28 +103,85 @@ function SecondaryAction({
   return <ActionButton onClick={() => decide(draft.id, 'suggested')}>Undo</ActionButton>;
 }
 
-// Editing a draft's body: Save (while it isn't blank) or Cancel.
 function DraftEditor({
-  text,
-  onChange,
+  body,
+  kept,
+  onEdit,
   onSave,
-  onCancel,
+  onClose,
 }: {
-  text: string;
-  onChange: (text: string) => void;
-  onSave: () => Promise<void>;
-  onCancel: () => void;
+  body: string;
+  kept: DraftEdit | null;
+  onEdit: (edit: DraftEdit) => void;
+  onSave: (body: string) => Promise<void>;
+  onClose: () => void;
 }) {
+  const original = splitTitle(body);
+  const [title, setTitle] = useState(kept?.title ?? original.title ?? '');
+  const [rest, setRest] = useState(kept?.rest ?? original.rest);
+  const [asking, setAsking] = useState(false);
+  const box = useRef<HTMLTextAreaElement>(null);
+  const [openedNow] = useState(kept === null);
+  useEffect(() => {
+    const b = box.current;
+    if (!openedNow || b === null) return;
+    b.focus();
+    b.setSelectionRange(b.value.length, b.value.length);
+  }, [openedNow]);
+  const changed = title !== (original.title ?? '') || rest !== original.rest;
+  const cancel = () => (changed ? setAsking(true) : onClose());
+  const keep = () => {
+    setAsking(false);
+    box.current?.focus();
+  };
+  const text = joinTitle(title, rest);
   return (
-    <>
-      <textarea aria-label="Edit draft" value={text} onChange={(e) => onChange(e.target.value)} />
-      <span className="row">
-        <ActionButton disabled={!text.trim()} onClick={onSave}>
-          Save
-        </ActionButton>
-        <button onClick={onCancel}>Cancel</button>
-      </span>
-    </>
+    <div
+      className="stack draft-editor"
+      onKeyDown={(e) => {
+        if (e.key !== 'Escape') return;
+        e.preventDefault();
+        if (asking) keep();
+        else cancel();
+      }}
+    >
+      {original.title !== null && (
+        <input
+          aria-label="Draft title"
+          value={title}
+          onChange={(e) => {
+            setTitle(e.target.value);
+            onEdit({ title: e.target.value, rest });
+          }}
+        />
+      )}
+      <textarea
+        ref={box}
+        className="autogrow"
+        aria-label="Edit draft"
+        value={rest}
+        onChange={(e) => {
+          setRest(e.target.value);
+          onEdit({ title, rest: e.target.value });
+        }}
+      />
+      {asking ? (
+        <div role="group" aria-label="Throw away your edits?" className="row draft-discard">
+          <span>Throw away your edits?</span>
+          <button className="danger" autoFocus onClick={onClose}>
+            Throw away edits
+          </button>
+          <button onClick={keep}>Keep editing</button>
+        </div>
+      ) : (
+        <span className="row draft-editor-actions">
+          <ActionButton disabled={!text.trim()} onClick={() => onSave(text)}>
+            Save
+          </ActionButton>
+          <button onClick={cancel}>Cancel</button>
+        </span>
+      )}
+    </div>
   );
 }
 

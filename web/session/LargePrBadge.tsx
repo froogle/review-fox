@@ -14,9 +14,9 @@ export function LargePrBadge({ sessionId }: { sessionId: number }): ReactNode {
   return (
     <span
       className="badge status-working"
-      title={`${size.changedLines} changed lines (threshold ${size.threshold}, excluding ${size.excluded.length} lockfile/generated/vendored files). Reviewers get the file list and stats instead of the full diff.`}
+      title={`${words.large}: review quality may degrade. ${size.changedLines} changed lines (threshold ${size.threshold}, excluding ${size.excluded.length} lockfile/generated/vendored files). Reviewers get the file list and stats instead of the full diff.`}
     >
-      {words.large} — review quality may degrade
+      {words.large}
     </span>
   );
 }

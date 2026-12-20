@@ -1,5 +1,6 @@
 import { type JSX, useState } from 'react';
 
+import { ReviewFinished, ReviewProgress } from '../agents/ReviewProgress';
 import type { ReviewThreadList, Session } from '../api';
 import { draftCardIn, DraftQueue } from '../drafts/DraftQueue';
 import {
@@ -12,6 +13,7 @@ import {
 import { PostReview } from '../posting/PostReview';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
+import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
@@ -70,6 +72,8 @@ export function DraftsList({
 
   // Warnings from threads that have left the list (#82); kept here, as the tabs may go with them.
   const [notices, setNotices] = useState<string[]>([]);
+  const { runs } = useSessionEvents();
+  const reviewing = runs !== null && runs.some(isActive) && drafts.drafts.length === 0;
 
   return (
     <section className="session-drafts" aria-label="Drafts" hidden={hidden} onKeyDown={onDraftsKey}>
@@ -95,8 +99,13 @@ export function DraftsList({
         ) : (
           <DraftQueue drafts={drafts} />
         )}
+        {reviewing && <ReviewProgress runs={runs} />}
       </div>
       <footer className="session-drafts-footer">
+        <ReviewFinished
+          runs={runs}
+          drafts={drafts.drafts.filter((d) => d.origin === 'agent').length}
+        />
         {session.kind === 'local' ? (
           <ExportReview
             sessionId={session.id}

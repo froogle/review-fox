@@ -32,12 +32,17 @@ export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] 
   const cut = useMemo(() => diagram?.graph && mapAroundFile(diagram.graph, file), [diagram, file]);
   const findings = useMemo(() => nodeFindings(cut?.nodes ?? [], runs, drafts), [cut, runs, drafts]);
   const [layout, setLayout] = useState(EMPTY_LAYOUT);
+  const [height, setHeight] = useState<number | null>(null);
 
   let body = cut ? null : waiting(mapState(map));
   if (cut?.nodes.length === 0)
     body = <NoBox sessionId={sessionId} file={file} onGraph={showGraph} />;
   return (
-    <section aria-label={`Map around ${file}`} className="diagram draft-diagram">
+    <section
+      aria-label={`Map around ${file}`}
+      className="diagram draft-diagram"
+      style={height === null ? undefined : { ['--map-h' as string]: `${height}px` }}
+    >
       {body ??
         (cut && (
           <Suspense fallback={<Loading />}>
@@ -53,6 +58,7 @@ export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] 
               onChat={undefined}
               chatNodeIds={undefined}
               expandingId={expansion.pending?.node.id ?? null}
+              onFitHeight={setHeight}
             />
             <ExpansionStatus expansion={expansion} />
           </Suspense>
@@ -133,12 +139,19 @@ function NoBox({
     onGraph(d.graph);
   });
   return (
-    <div className="empty-state diagram-message">
-      <span>{file} is on no box of the map.</span>
-      <button type="button" disabled={pending} onClick={() => void run()}>
-        {pending && <Spinner />} Expand
+    <div className="diagram-note">
+      <span>
+        <span className="mono">{file.split('/').at(-1)}</span> isn’t on the map yet.
+      </span>
+      <button
+        type="button"
+        disabled={pending}
+        title={`Add the part of the code that holds ${file}, and what it links to`}
+        onClick={() => void run()}
+      >
+        {pending && <Spinner />} Add it to the map
       </button>
-      {error !== null && <p role="alert">Could not expand: {error}</p>}
+      {error !== null && <p role="alert">Could not add it: {error}</p>}
     </div>
   );
 }

@@ -1,5 +1,16 @@
-import type { GitHub, MyPr, PrPage, PrSummary, RepoPrs, RepoRow } from './github';
+import { errorMessage } from '../../shared/errors';
+import {
+  type GitHub,
+  type MyPr,
+  PrNotFound,
+  type PrPage,
+  type PrSummary,
+  type RepoPrs,
+  type RepoRow,
+} from './github';
 import { feedbackWaiting } from './reviewThreads';
+
+export class PrLookupFailed extends Error {}
 
 const summary = ({ threads: _, ...pr }: MyPr): PrSummary => pr;
 const prSummary = ({
@@ -38,14 +49,22 @@ export async function repoPrs(github: GitHub, repo: RepoRow): Promise<RepoPrs> {
   };
 }
 
-// The repo page's search (#76): open PRs by author or title words, or a number (`8` or `#8`).
-// GitHub's text search doesn't reliably match a number, so the PR is looked up directly, and
-// shown if open; if that lookup fails (no such PR), the text search answers.
 export async function searchPrs(github: GitHub, repo: RepoRow, q: string): Promise<PrPage> {
   const number = /^#?(\d+)$/.exec(q)?.[1];
   if (number !== undefined) {
-    const pr = await github.pr(repo, Number(number)).catch(() => null);
-    if (pr) return pr.open ? { prs: [prSummary(pr)], total: 1 } : { prs: [], total: 0 };
+    const pr = await github.pr(repo, Number(number)).catch((e: unknown) => {
+      if (e instanceof PrNotFound) return null;
+      throw new PrLookupFailed(`Could not look up PR #${number} on GitHub: ${errorMessage(e)}`, {
+        cause: e,
+      });
+    });
+    return pr?.open === true ? { prs: [prSummary(pr)], total: 1 } : { prs: [], total: 0 };
   }
-  return github.openPrs(repo, { q });
+  const [found, open] = await Promise.all([github.openPrs(repo, { q }), github.openPrs(repo, {})]);
+  const text = q.toLowerCase();
+  const shown = new Set(found.prs.map((pr) => pr.number));
+  const inTitle = open.prs.filter(
+    (pr) => !shown.has(pr.number) && pr.title.toLowerCase().includes(text),
+  );
+  return { prs: [...found.prs, ...inTitle], total: found.total + inTitle.length };
 }

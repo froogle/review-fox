@@ -19,8 +19,8 @@
   height: 30px;
   box-shadow: none;
 }
-#root > main {
-  padding-right: var(--gear-reserve);
+#root > main > .home-brand {
+  padding-right: calc(var(--gear-reserve) - var(--sp-5));
 }
 .settings-gear {
   display: grid;

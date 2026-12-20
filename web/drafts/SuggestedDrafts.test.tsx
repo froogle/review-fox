@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -270,6 +270,204 @@ describe('how a draft reads in the queue', () => {
     expect(fix.querySelector('.hljs-keyword')?.textContent).toBe('const');
   });
 
+  it('shows a suggested fix that is bare code as a code block, indentation kept', async () => {
+    const code = "const x = db.query(sql, {\n  params: [name],\n  mode: 'strict',\n});";
+    stubApi([draft({ suggestedFix: code })]);
+    renderSession();
+    const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
+    const block = fix.querySelector(':scope pre code');
+    expect(block?.className).toContain('language-javascript');
+    expect(block?.textContent).toBe(`${code}\n`);
+  });
+
+  it('keeps a suggested fix written as prose as prose', async () => {
+    stubApi([draft({ suggestedFix: 'Compute `stdio` once, then call `spawn` once.' })]);
+    renderSession();
+    const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
+    expect(fix.querySelector('pre')).toBeNull();
+    expect(fix.querySelector('p')?.textContent).toBe('Compute stdio once, then call spawn once.');
+  });
+
+  it('opens Edit with the title and the body in their own boxes, the body growing to fit', async () => {
+    stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    expect(within(item).getByRole('textbox', { name: 'Draft title' })).toHaveProperty(
+      'value',
+      'SQL injection',
+    );
+    const box = within(item).getByRole('textbox', { name: 'Edit draft' });
+    expect(box).toHaveProperty('value', 'Bind it.');
+    expect(box.classList.contains('autogrow')).toBe(true);
+  });
+
+  it('saves the title and the body as one comment, the title in bold as before', async () => {
+    const { fetchMock } = stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    const title = within(item).getByRole('textbox', { name: 'Draft title' });
+    await userEvent.clear(title);
+    await userEvent.type(title, 'SQL built from input');
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' Now.');
+    await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts/1',
+      expect.objectContaining({
+        method: 'PATCH',
+        body: JSON.stringify({ body: '**SQL built from input**\n\nBind it. Now.' }),
+      }),
+    );
+  });
+
+  it('edits a draft with no title in one box', async () => {
+    stubApi([draft({ body: 'Just a note.' })]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    expect(within(item).queryByRole('textbox', { name: 'Draft title' })).toBeNull();
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Just a note.',
+    );
+  });
+
+  it('closes an unchanged editor on Escape or Cancel at once', async () => {
+    stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), '{Escape}');
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(item).getByRole('button', { name: 'Cancel' }));
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('asks before Cancel or Escape throws away typed changes', async () => {
+    const { fetchMock } = stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    const box = within(item).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.type(box, ' More.');
+
+    await userEvent.click(within(item).getByRole('button', { name: 'Cancel' }));
+    const ask = within(item).getByRole('group', { name: 'Throw away your edits?' });
+    expect(ask.closest('.draft-editor')).not.toBeNull();
+    await userEvent.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    expect(within(item).queryByRole('group', { name: 'Throw away your edits?' })).toBeNull();
+    expect(box).toHaveProperty('value', 'Bind it. More.');
+
+    await userEvent.type(box, '{Escape}');
+    expect(within(item).queryByRole('button', { name: 'Discard changes' })).toBeNull();
+    await userEvent.click(within(item).getByRole('button', { name: 'Throw away edits' }));
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+    expect(item.textContent).not.toContain('More.');
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      expect.stringMatching(/drafts\/\d+$/),
+      expect.objectContaining({ method: 'PATCH' }),
+    );
+  });
+
+  it('keeps an edit in progress across a reload, and forgets it once saved', async () => {
+    stubApi([draft({})]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    const title = within(item).getByRole('textbox', { name: 'Draft title' });
+    await userEvent.type(title, ' risk');
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' More.');
+    first.unmount();
+
+    const second = renderSession();
+    item = await queueItem('auth.js:2');
+    expect(within(item).getByRole('textbox', { name: 'Draft title' })).toHaveProperty(
+      'value',
+      'SQL injection risk',
+    );
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Bind it. More.',
+    );
+    await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
+    );
+    second.unmount();
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('forgets an edit in progress once it is thrown away', async () => {
+    stubApi([draft({})]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' More.');
+    await userEvent.click(within(item).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(item).getByRole('button', { name: 'Throw away edits' }));
+    first.unmount();
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('opens the original text after a reloaded edit is thrown away', async () => {
+    stubApi([draft({})]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' More.');
+    first.unmount();
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(item).getByRole('button', { name: 'Throw away edits' }));
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Bind it.',
+    );
+    await userEvent.click(within(item).getByRole('button', { name: 'Cancel' }));
+    expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('opens the saved text after a reloaded edit is saved', async () => {
+    stubApi([draft({})]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' More.');
+    first.unmount();
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' Again.');
+    await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
+    );
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Bind it. More. Again.',
+    );
+  });
+
+  it('puts the cursor in the text box when Edit opens', async () => {
+    stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    expect(document.activeElement).toBe(within(item).getByRole('textbox', { name: 'Edit draft' }));
+  });
+
   it('collapses long bodies behind Show more', async () => {
     stubApi([draft({ body: `**Long**\n\n${'Many words here. '.repeat(80)}` })]);
     renderSession();
@@ -383,7 +581,7 @@ describe('agent detail view', () => {
     expect((await draftItem('README.md')).textContent).toContain('discarded');
     // Rolled up in the queue; opened, it shows the edit.
     await userEvent.click(
-      within(await draftItem('auth.js:2')).getByRole('button', { name: 'Expand auth.js:2' }),
+      within(await draftItem('auth.js:2')).getByRole('button', { name: 'Expand SQL injection' }),
     );
     expect((await draftItem('auth.js:2')).textContent).toContain('Bind params.');
   });
@@ -670,6 +868,7 @@ describe('keyboard in the drafts panel (#41)', () => {
     await userEvent.type(within(blocker).getByRole('textbox', { name: 'Edit draft' }), 'adjk');
     expect(current()?.textContent).toContain('auth.js:2');
     await userEvent.click(within(blocker).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Throw away edits' }));
 
     const focused = document.activeElement;
     if (!(focused instanceof HTMLElement)) throw new TypeError('nothing is focused');

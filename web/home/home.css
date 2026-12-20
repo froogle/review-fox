@@ -26,6 +26,9 @@ ul.card-grid {
 ul.card-grid > li + li {
   border-top: 0;
 }
+ul.card-grid.prs {
+  grid-template-columns: minmax(0, 1fr);
+}
 ul.card-grid > li > button {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
@@ -64,8 +67,9 @@ ul.card-grid.prs > li > button::before {
   --c: var(--accent);
 }
 ul.card-grid.sessions > li > button::before {
-  content: "▸";
+  content: "▶\FE0E";
   --c: var(--status-pass);
+  font-size: var(--fs-sm);
 }
 ul.card-grid > li > button > * {
   grid-column: 2;
@@ -79,6 +83,17 @@ ul.card-grid > li > button strong {
 }
 ul.card-grid > li > button small {
   font-size: var(--fs-xs);
+}
+ul.card-grid > li > button > .session-card-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.session-card-title > .badge {
+  margin-right: var(--sp-1);
+  vertical-align: 1px;
 }
 
 /* Open session card (web/home/SessionCard.tsx, #39): ✕ in the top-right corner, inline close confirm
@@ -139,10 +154,6 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
   align-items: center;
   gap: var(--sp-2);
 }
-.session-card-actions button.danger {
-  border-color: var(--status-blocker);
-  color: var(--status-blocker);
-}
 
 /* Repo page (#76, web/home/RepoStart.tsx): name and path with "Review my changes" at the right,
    then the search strip and a panel per PR list (or the local review's form). */
@@ -195,4 +206,26 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
 .badge.pr-draft {
   margin-right: var(--sp-2);
   line-height: 14px;
+}
+
+.start-review {
+  width: min(32em, 92vw);
+}
+.start-review:not([open]) {
+  display: none;
+}
+.start-review p {
+  margin: 0;
+}
+.home-brand {
+  margin: 0 0 var(--sp-4);
+  font-size: var(--fs-lg);
+}
+.repo-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-4);
+}
+.repo-nav > button {
+  font-size: var(--fs);
 }

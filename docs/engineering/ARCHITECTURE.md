@@ -143,19 +143,20 @@ Look here before writing one of these again.
 
 **Web** (`web/ui/` unless a path is given):
 
-| For                                              | Use                                                                                           |
-| ------------------------------------------------ | --------------------------------------------------------------------------------------------- |
-| A button that runs something and can fail        | `useAction(fn)` gives `{ pending, error, run }`; `run` never rejects, so show `error`         |
-| Loading one URL                                  | `useJson(url)`; it clears on a new URL or a reload, so not for a list kept while it reloads   |
-| Only the newest request may land                 | `useLatest()`                                                                                 |
-| The newest props in a subscription's callback    | React's `useEffectEvent`, not a ref that holds the callback                                   |
-| Remembering something in this browser            | `readStored`, `writeStored`, `useStoredFlag` (`stored.ts`); they cope with blocked storage    |
-| Loading, failed, in progress                     | `Skeleton`, `ErrorState`, `Spinner`, `Step`, `useElapsed`                                     |
-| An outline icon, a resizable panel, Markdown     | `Icon`, `useResizableWidth` + `ResizeHandle` (`resizable.tsx`), `Markdown`                    |
-| A path's last part, a motion check               | `baseName`, `prefersReducedMotion`                                                            |
-| A screen's URL                                   | `useRoute()`, `currentRoute` (`route.ts`); a `Route` names the screen, not its URL text       |
-| The session's events, the current draft and code | `useSessionEvents`, `useReviewFocus` (`web/sessionState/`); both throw without their provider |
-| A keyboard shortcut in a session                 | `keyIsTaken` first (`web/sessionState/shortcuts.ts`)                                          |
+| For                                              | Use                                                                                                                                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| A button that runs something and can fail        | `useAction(fn)` gives `{ pending, error, run }`; `run` never rejects, so show `error`                                                     |
+| Loading one URL                                  | `useJson(url)`; it clears on a new URL or a reload, so not for a list kept while it reloads                                               |
+| Only the newest request may land                 | `useLatest()`                                                                                                                             |
+| The newest props in a subscription's callback    | React's `useEffectEvent`, not a ref that holds the callback                                                                               |
+| Remembering something in this browser            | `readStored`, `writeStored`, `forgetStored`, `useStoredFlag` (`stored.ts`); they cope with blocked storage; `'session'` for this tab only |
+| Loading, failed, in progress                     | `Skeleton`, `ErrorState`, `Spinner`, `Step`, `useElapsed`                                                                                 |
+| An outline icon, a resizable panel, Markdown     | `Icon`, `useResizableWidth` + `ResizeHandle` (`resizable.tsx`), `Markdown`                                                                |
+| The pixel fox, the app's name                    | `Fox` with a sprite from `shared/foxSprites.ts`, `Brand`                                                                                  |
+| A path's last part, a motion check               | `baseName`, `prefersReducedMotion`                                                                                                        |
+| A screen's URL                                   | `useRoute()`, `currentRoute` (`route.ts`); a `Route` names the screen, not its URL text                                                   |
+| The session's events, the current draft and code | `useSessionEvents`, `useReviewFocus` (`web/sessionState/`); both throw without their provider                                             |
+| A keyboard shortcut in a session                 | `keyIsTaken` first (`web/sessionState/shortcuts.ts`)                                                                                      |
 
 **Server:**
 

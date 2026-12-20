@@ -203,14 +203,14 @@ async function show(initial = drafts) {
   await within(queue()).findByText('Open redirect');
 }
 
-// The Comments | Diagram switch (#78); the map is drawn once it's first shown.
+// The Drafts | Diagram switch (#78); the map is drawn once it's first shown.
 async function showMap() {
   await userEvent.click(
     within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
   );
   await screen.findByText('App routes', {}, { timeout: 5000 });
 }
-const showList = () => userEvent.click(screen.getByRole('button', { name: /^Comments/ }));
+const showList = () => userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
 // A draft's file:line chip in the list: it opens the full-screen code view there (#78).
 const goTo = (title: string, where: string) =>
   userEvent.click(within(queueCard(title)).getByRole('button', { name: `Go to ${where}` }));
@@ -450,7 +450,6 @@ describe('full-screen code view', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Expand to code view' }));
     expect(screen.getByRole('main').className).toContain('full');
 
-    // The shrink button goes back to the split; Esc (like ✕ Back to diagram) to the diagram.
     await userEvent.click(screen.getByRole('button', { name: 'Code beside the diagram' }));
     expect(screen.getByRole('main').className).not.toContain('full');
     expect(screen.getByRole('region', { name: /^Code of / })).toBeTruthy();
@@ -477,6 +476,18 @@ describe('full-screen code view', () => {
     expect(screen.getByRole('region', { name: 'Drafts' })).toBeTruthy();
   });
 
+  it('names its one file once, in the picker: no title or tab repeating it', async () => {
+    await show();
+    await enterCodeView();
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Changed file' }),
+      'src/routes.ts',
+    );
+    const bar = screen.getByRole('region', { name: /^Code of / });
+    await waitFor(() => expect(within(bar).queryAllByRole('tab')).toHaveLength(0));
+    expect(within(bar).queryAllByText('src/routes.ts', { ignore: 'option' })).toHaveLength(0);
+  });
+
   it('opens a draft in the code view from its card, selected at its lines', async () => {
     await show();
 
@@ -489,6 +500,30 @@ describe('full-screen code view', () => {
     expect(ed.dataset['path']).toBe('src/routes.ts');
     expect(ed.dataset['reveal']).toBe('3');
     expect(marginCard('In routes').getAttribute('aria-current')).toBe('true');
+  });
+
+  it('marks the line a link in a draft’s text leads to, keeping the draft beside its own line', async () => {
+    const linking = drafts.map((d) =>
+      d.id === 2
+        ? { ...d, body: '**Missing rate limit**\n\nSee src/app.ts:70 and src/routes.ts:3.' }
+        : d,
+    );
+    await show(linking);
+
+    await userEvent.click(
+      within(queueCard('Missing rate limit')).getByRole('button', { name: 'src/app.ts:70' }),
+    );
+
+    expect((await editorEl()).dataset['reveal']).toBe('70');
+    expect(within(margin()).getAllByText('Missing rate limit')).toHaveLength(1);
+    expect(offset(marginCard('Missing rate limit'))).toBe(39 * LINE);
+
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    await userEvent.click(
+      within(queueCard('Missing rate limit')).getByRole('button', { name: 'src/routes.ts:3' }),
+    );
+    expect((await editorEl()).dataset['path']).toBe('src/routes.ts');
+    expect(within(margin()).queryByText('Missing rate limit')).toBeNull();
   });
 
   it('opens a finding in the code view from the agent detail', async () => {

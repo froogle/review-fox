@@ -10,6 +10,7 @@ import { isJsonObject, parseJson } from '../infra/json';
 import { ghGitHub } from './ghGitHub';
 import {
   GhPostError,
+  PrNotFound,
   ReplyUnconfirmed,
   type RepoRow,
   type ReviewPayload,
@@ -100,6 +101,21 @@ describe('ghGitHub', () => {
     await expect(ghGitHub(exec, tmp).openPrs(repo(), {})).rejects.toThrow(
       'Unexpected output from gh: expected an array',
     );
+  });
+
+  it('tells a PR that does not exist from a lookup that failed', async () => {
+    const failed = (stderr: string) => () =>
+      Object.assign(new Error('exit 1'), { stdout: '', stderr });
+    const missing = stubExec(
+      failed(
+        'GraphQL: Could not resolve to a PullRequest with the number of 99. (repository.pullRequest)\n',
+      ),
+    );
+    await expect(ghGitHub(missing.exec, tmp).pr(repo(), 99)).rejects.toBeInstanceOf(PrNotFound);
+    const offline = stubExec(failed('error connecting to api.github.com\n'));
+    const lookup = ghGitHub(offline.exec, tmp).pr(repo(), 99);
+    await expect(lookup).rejects.toThrow('exit 1');
+    await expect(lookup).rejects.not.toBeInstanceOf(PrNotFound);
   });
 
   it('views a PR with every field the review uses', async () => {

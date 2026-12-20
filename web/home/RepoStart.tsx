@@ -1,6 +1,7 @@
 import { type JSX, type SubmitEvent, useId, useState } from 'react';
 
 import type { LocalBases, Repo, Session } from '../api';
+import { Brand } from '../ui/Brand';
 import { ErrorState } from '../ui/ErrorState';
 import { Skeleton } from '../ui/Skeleton';
 import { useJson } from '../ui/useJson';
@@ -12,11 +13,15 @@ import { CreationProgress, useSessionCreation } from './SessionCreation';
 export function RepoStart({
   repo,
   sessions,
+  search,
+  onSearch,
   onSession,
   onHome,
 }: {
   repo: Repo;
   sessions: Session[];
+  search: string | null;
+  onSearch: (q: string | null) => void;
   onSession: (s: Session) => void;
   onHome: () => void;
 }): JSX.Element {
@@ -24,9 +29,12 @@ export function RepoStart({
   const id = useId();
   return (
     <main>
-      <button className="btn-subtle" onClick={onHome}>
-        All repos
-      </button>
+      <div className="home-brand repo-nav">
+        <Brand />
+        <button className="btn-subtle" onClick={onHome}>
+          ← All repos
+        </button>
+      </div>
       <div className="repo-head">
         <div>
           <h1>{repo.name}</h1>
@@ -42,7 +50,13 @@ export function RepoStart({
           <LocalPicker repo={repo} onSession={onSession} />
         </section>
       )}
-      <PrPicker repo={repo} sessions={sessions} onSession={onSession} />
+      <PrPicker
+        repo={repo}
+        sessions={sessions}
+        query={search}
+        onQuery={onSearch}
+        onSession={onSession}
+      />
     </main>
   );
 }

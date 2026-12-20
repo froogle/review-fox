@@ -10,14 +10,16 @@ export interface CodeAt {
 // full-screen code view at a file and line.
 export type Route =
   | { screen: 'home' }
-  | { screen: 'repo'; path: string }
-  | { screen: 'session'; id: number; code?: CodeAt };
+  | { screen: 'repo'; path: string; q?: string }
+  | { screen: 'session'; id: number; view?: 'diagram'; code?: CodeAt };
 
-// The hash of a screen's URL: `#/repo/<path>`, `#/session/<id>`, `#/session/<id>/code?file=…&line=…`.
 function routeHash(route: Route): string {
   if (route.screen === 'home') return '#/';
-  if (route.screen === 'repo') return `#/repo/${encodeURIComponent(route.path)}`;
-  const at = `#/session/${route.id}`;
+  if (route.screen === 'repo') {
+    const at = `#/repo/${encodeURIComponent(route.path)}`;
+    return route.q === undefined ? at : `${at}?${new URLSearchParams({ q: route.q }).toString()}`;
+  }
+  const at = `#/session/${route.id}${route.view ? '/diagram' : ''}`;
   if (!route.code) return at;
   return `${at}/code?${new URLSearchParams({ file: route.code.file, line: String(route.code.line) }).toString()}`;
 }
@@ -28,23 +30,24 @@ function parseRoute(hash: string): Route {
   const repo = /^\/repo\/(?<path>.+)$/.exec(path)?.groups?.['path'];
   if (repo !== undefined) {
     try {
-      return { screen: 'repo', path: decodeURIComponent(repo) };
+      const q = new URLSearchParams(query).get('q') ?? '';
+      return { screen: 'repo', path: decodeURIComponent(repo), ...(q !== '' && { q }) };
     } catch {
       return { screen: 'home' };
     }
   }
-  const session = /^\/session\/(?<id>\d+)(?<code>\/code)?$/.exec(path)?.groups;
+  const session = /^\/session\/(?<id>\d+)(?<view>\/diagram)?(?<code>\/code)?$/.exec(path)?.groups;
   if (session === undefined) return { screen: 'home' };
-  const id = Number(session['id']);
+  const shown = {
+    screen: 'session' as const,
+    id: Number(session['id']),
+    ...(session['view'] !== undefined && { view: 'diagram' as const }),
+  };
   const params = new URLSearchParams(query);
   const file = params.get('file') ?? '';
-  if (file === '' || session['code'] === undefined) return { screen: 'session', id };
+  if (file === '' || session['code'] === undefined) return shown;
   const line = Number(params.get('line'));
-  return {
-    screen: 'session',
-    id,
-    code: { file, line: line > 0 && Number.isSafeInteger(line) ? line : 1 },
-  };
+  return { ...shown, code: { file, line: line > 0 && Number.isSafeInteger(line) ? line : 1 } };
 }
 
 // The screen the URL shows now: for a reply that may come after the user has moved on.

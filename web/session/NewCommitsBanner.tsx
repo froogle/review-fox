@@ -1,7 +1,9 @@
 import { type ReactNode, useEffect, useState } from 'react';
 
+import { FOX_PERK } from '../../shared/foxSprites';
 import { getJson, type RemoteHead } from '../api';
 import { shortSha } from '../sessionState/sessionWords';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 
 // Spec §11: when the user returns to the tab, check whether the PR head moved.
@@ -37,7 +39,8 @@ export function NewCommitsBanner({
 
   if (newHead === null) return null;
   return (
-    <p role="status">
+    <p role="status" className="new-commits">
+      <Fox sprite={FOX_PERK} />
       PR has new commits (now at {shortSha(newHead)}).{' '}
       <button onClick={onRebase} disabled={rebasing}>
         {rebasing && <Spinner />}

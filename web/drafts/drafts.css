@@ -267,7 +267,6 @@ ul.review-cards > li + li {
   display: flex;
   flex-wrap: wrap;
   gap: var(--sp-2);
-  margin-left: auto;
 }
 
 /* file:line chip; a button when it opens the diff */
@@ -310,4 +309,28 @@ button.location[aria-expanded="true"] {
 .suggested-fix pre {
   background: var(--bg);
   margin-bottom: var(--sp-3);
+}
+.draft-discard {
+  flex-wrap: wrap;
+  padding: var(--sp-2) var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-strong);
+}
+.draft-editor > input {
+  width: 100%;
+}
+.draft-editor-actions {
+  justify-content: flex-end;
+}
+.draft-expansion-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+.draft-open-full {
+  font-size: var(--fs-sm);
 }

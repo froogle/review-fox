@@ -242,7 +242,7 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
       endLine: 3,
       body: 'Why is this here?',
     });
-    await userEvent.click(screen.getByRole('button', { name: /^Comments/ }));
+    await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
     const item = await within(screen.getByRole('list', { name: 'Draft queue' })).findByRole(
       'listitem',
     );
@@ -640,7 +640,7 @@ describe('chatting about a node (#42)', () => {
     const list = await screen.findByRole('list', { name: 'Changed files' });
     await userEvent.click(within(list).getByTitle('src/app.ts'));
     expect(codePane().getAttribute('aria-label')).toBe('Code of src/app.ts');
-    expect(tabNames()).toEqual(['src/app.ts']);
+    expect(within(codePane()).queryAllByRole('tab')).toHaveLength(0);
 
     await chatAbout('Util');
 
@@ -1100,14 +1100,14 @@ describe('Expand all / Collapse all re-frame the map (#64)', () => {
     expect(groupLabels()).toEqual(['Parcels UI', 'Parcels page', 'Parcel controllers']);
   });
 
-  it('pins a map too big to fit at the zoom floor top-left; the fit keeps the groups the button opened', async () => {
+  it('pins a map too wide to fit at the zoom floor to the left, centred top to bottom; the fit keeps the groups the button opened', async () => {
     diagram = wide;
     await onCanvas();
     await press('Expand all');
     const m = await mapSettled();
     expect(viewport().k).toBeCloseTo(0.45, 5);
     expect(m.left).toBeCloseTo(32, 0);
-    expect(m.top).toBeCloseTo(32, 0);
+    expect((m.top + m.bottom) / 2).toBeCloseTo(300, 0);
     // At this zoom the level of detail would draw each group as one box: Expand all wins.
     expect(summaries()).toEqual([]);
     expect(groupLabels()).toHaveLength(8);
@@ -1115,7 +1115,7 @@ describe('Expand all / Collapse all re-frame the map (#64)', () => {
     await press('Collapse all');
     const c = await mapSettled();
     expect(c.left).toBeCloseTo(32, 0);
-    expect(c.top).toBeCloseTo(32, 0);
+    expect((c.top + c.bottom) / 2).toBeCloseTo(300, 0);
     expect(summaries()).toHaveLength(8);
   });
 

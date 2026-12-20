@@ -770,7 +770,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
   });
 
   it.each([
-    ['switching to the diagram and back', 'Diagram', /^Comments/],
+    ['switching to the diagram and back', 'Diagram', /^Drafts/],
     ['opening and leaving the full-screen code view', 'Code view', 'Code view'],
   ])('keeps the text after %s', async (_, away, back) => {
     await openSession();

@@ -1,8 +1,10 @@
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_DIG } from '../../shared/foxSprites';
 import { getJson, postJson, type Session } from '../api';
 import { ErrorState } from '../ui/ErrorState';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
 
@@ -71,6 +73,7 @@ export function CreationProgress({ creation }: { creation: SessionCreation }): J
   const failure = session?.status === 'failed' ? session.error : error;
   return (
     <>
+      {busy && <Fox sprite={FOX_DIG} />}
       {busy && !session && (
         <p>
           <Spinner /> Starting…

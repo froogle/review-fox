@@ -1,8 +1,11 @@
 import type { JSX } from 'react';
 
+import { FOX_PEEK } from '../../shared/foxSprites';
 import type { Repo, Session, Settings } from '../api';
+import { Brand } from '../ui/Brand';
 import { Credit } from '../ui/Credit';
 import { ErrorState } from '../ui/ErrorState';
+import { Fox } from '../ui/Fox';
 import { Skeleton } from '../ui/Skeleton';
 import { RepoList } from './RepoList';
 import { ScanFolders } from './ScanFolders';
@@ -26,6 +29,9 @@ export function Home({
   const { sessions, sessionsError } = home;
   return (
     <main className="home">
+      <p className="home-brand">
+        <Brand />
+      </p>
       {sessionsError !== null && (
         <p role="alert">Could not list the open sessions: {sessionsError}</p>
       )}
@@ -74,6 +80,7 @@ function Repos({ home, onRepo }: { home: HomeState; onRepo: (repo: Repo) => void
       )}
       {repos?.length === 0 && (
         <div className="empty-state">
+          <Fox sprite={FOX_PEEK} />
           <strong>No git repos found under these folders.</strong>
         </div>
       )}

@@ -7,6 +7,7 @@ import { afterEach, vi } from 'vitest';
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  if (typeof sessionStorage !== 'undefined') sessionStorage.clear();
   if (typeof window !== 'undefined') window.history.replaceState(null, '', '/');
 });
 

@@ -16,21 +16,35 @@ import type {
   SessionConfig,
   SessionDiagram,
 } from '../api';
+import { Home } from '../home/Home';
+import { RepoStart } from '../home/RepoStart';
 import { SessionView } from '../session/SessionView';
 import { SettingsButton } from '../settings/Settings';
 import { useSettings } from '../settings/useSettings';
-import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
-import { type Expected, layoutProblems, press, waitForSession } from './measureLayout';
+import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../testing/builders';
+import {
+  type Expected,
+  layoutProblems,
+  pageProblems,
+  press,
+  waitForSession,
+} from './measureLayout';
 
 const query = new URLSearchParams(location.search);
+const reviewing = query.has('reviewing');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
+const OFF_MAP = 'packages/storefront/README.md';
 const FILES = [
   LONG_FILE,
   'packages/storefront/app/components/checkout/delivery_address_form.ts',
   'packages/storefront/app/services/shipping_rates.ts',
+  'docs/adr/0002-hc-runner.md',
+  'README.md',
 ];
-const HEAD = `export interface Option {
+const PREAMBLE = Array.from({ length: 40 }, (_, i) => `export const ZONE_${i + 1} = ${i + 1};\n`);
+const AFTER = PREAMBLE.length;
+const HEAD = `${PREAMBLE.join('')}export interface Option {
   name: string;
   price: number;
 }
@@ -39,6 +53,7 @@ const HEAD = `export interface Option {
 export function cheapest(options: Option[], limit: number): Option | undefined {
   const inTime = options.filter((option) => option.price <= limit);
   return inTime.toSorted((a, b) => a.price - b.price)[0];
+  // The options come sorted by carrier and then by speed, so they are sorted by price here: the summary, the address form and the shipping rates service all expect the cheapest first.
 }
 `;
 
@@ -56,18 +71,18 @@ const files = FILES.map((path) =>
   aChangedFile({
     path,
     additions: 4,
-    hunks: [{ oldStart: 1, oldLines: 7, newStart: 1, newLines: 10 }],
+    hunks: [{ oldStart: AFTER + 1, oldLines: 7, newStart: AFTER + 1, newLines: 11 }],
   }),
 );
 
-const draft = (id: number, title: string, body: string): Draft =>
+const draft = (id: number, title: string, body: string, lines = 2): Draft =>
   aDraft({
     id,
     agentRunId: 2,
     findingId: id,
-    file: LONG_FILE,
-    line: 8,
-    endLine: 9,
+    file: query.has('offmap') ? OFF_MAP : LONG_FILE,
+    line: AFTER + 8,
+    endLine: AFTER + 7 + lines,
     body: `**${title}**\n\n${body}`,
     anchoredSha: session.headSha,
   });
@@ -85,20 +100,25 @@ ${'The summary sorts the options each time it is drawn, and the form beside it d
   draft(
     2,
     'An empty list of options is not handled',
-    `The summary reads the first option (${LONG_FILE}:9) without checking that there is one.
+    `The summary reads the first option (${LONG_FILE}:${AFTER + 9}) without checking that there is one.
 
 \`\`\`ts
 const option = cheapest(options, limit) ?? { name: 'Collect in store', price: 0, estimatedDays: 0 };
 \`\`\``,
   ),
-  draft(3, 'The price limit is inclusive', 'Other callers treat the limit as exclusive.'),
+  draft(
+    3,
+    'The price limit is inclusive',
+    `Other callers (\`${FILES[2] ?? ''}:12\`) treat the limit as exclusive.`,
+    1,
+  ),
 ];
 
 const threads: ReviewThreadList = {
   threads: [
     aThread({
       path: LONG_FILE,
-      line: 7,
+      line: AFTER + 7,
       comments: [
         {
           id: '1',
@@ -117,16 +137,141 @@ const threads: ReviewThreadList = {
 const graph: Diagram = {
   version: 3,
   layers: [
-    { id: 'ui', label: 'UI' },
-    { id: 'services', label: 'Services' },
+    { id: 'ui', label: 'Checkout pages & components' },
+    { id: 'services', label: 'Persistence & external services' },
   ],
   groups: [],
   nodes: [
     { id: 'summary', label: 'Summary', kind: 'ui', layer: 'ui', files: FILES, changed: true },
+    { id: 'page', label: 'Checkout page', kind: 'ui', layer: 'ui', files: [], changed: false },
     { id: 'rates', label: 'Rates', kind: 'service', layer: 'services', files: [], changed: false },
+    {
+      id: 'carrier',
+      label: 'Carrier delivery rate provider',
+      kind: 'external',
+      layer: 'services',
+      files: [],
+      changed: false,
+    },
   ],
-  edges: [{ from: 'summary', to: 'rates' }],
+  edges: [
+    { from: 'summary', to: 'rates' },
+    { from: 'summary', to: 'carrier', label: 'asks for live rates' },
+    { from: 'page', to: 'rates', label: 'quotes delivery' },
+    { from: 'page', to: 'carrier', label: 'memoizes the provider' },
+  ],
 };
+
+const groupedGraph: Diagram = {
+  version: 3,
+  layers: [
+    { id: 'web', label: 'Web UI' },
+    { id: 'api', label: 'HTTP API' },
+    { id: 'services', label: 'Server services' },
+    { id: 'storage', label: 'Storage & integrations' },
+    { id: 'external', label: 'External systems' },
+  ],
+  groups: [
+    { id: 'review', label: 'Review', layer: 'services' },
+    { id: 'drafts', label: 'Drafts services', layer: 'services' },
+    { id: 'git', label: 'GitHub & git', layer: 'storage' },
+  ],
+  nodes: [
+    {
+      id: 'shell',
+      label: 'App shell & API client',
+      kind: 'ui',
+      layer: 'web',
+      files: [],
+      changed: true,
+    },
+    {
+      id: 'app',
+      label: 'Fastify app & startup',
+      kind: 'controller',
+      layer: 'api',
+      files: [],
+      changed: true,
+    },
+    {
+      id: 'plan',
+      label: 'Review plan, prompts & rules',
+      kind: 'service',
+      layer: 'services',
+      group: 'review',
+      files: FILES,
+      changed: true,
+    },
+    {
+      id: 'runs',
+      label: 'Agent runs & drivers',
+      kind: 'service',
+      layer: 'services',
+      group: 'review',
+      files: [],
+      changed: true,
+    },
+    {
+      id: 'drafts',
+      label: 'Drafts',
+      kind: 'service',
+      layer: 'services',
+      group: 'drafts',
+      files: [],
+      changed: false,
+    },
+    { id: 'db', label: 'SQLite database', kind: 'db', layer: 'storage', files: [], changed: false },
+    {
+      id: 'client',
+      label: 'GitHub client',
+      kind: 'service',
+      layer: 'storage',
+      group: 'git',
+      files: [],
+      changed: true,
+    },
+    {
+      id: 'gh',
+      label: 'GitHub (gh)',
+      kind: 'external',
+      layer: 'external',
+      files: [],
+      changed: false,
+    },
+  ],
+  edges: [
+    { from: 'shell', to: 'app', label: 'HTTP' },
+    { from: 'app', to: 'plan', label: 'auto-start' },
+    { from: 'plan', to: 'db', label: 'agent_runs.head_sha' },
+    { from: 'runs', to: 'drafts' },
+    { from: 'plan', to: 'client', label: 'threads & PR' },
+    { from: 'client', to: 'gh', label: 'gh CLI/API' },
+  ],
+};
+
+const LANES = ['Pages', 'Components', 'Client', 'Routes', 'Services', 'Storage', 'Providers'];
+const wideGraph: Diagram = {
+  version: 3,
+  layers: LANES.map((label) => ({ id: label, label })),
+  groups: [],
+  nodes: LANES.flatMap((layer) =>
+    ['one', 'two'].map((n) => ({
+      id: `${layer}-${n}`,
+      label: `${layer} ${n}`,
+      kind: 'service',
+      layer,
+      files: [],
+      changed: false,
+    })),
+  ),
+  edges: LANES.slice(1).map((layer, i) => ({ from: `${LANES[i] ?? ''}-one`, to: `${layer}-one` })),
+};
+
+function shownGraph(): Diagram {
+  if (query.has('widemap')) return wideGraph;
+  if (query.has('groupedmap')) return groupedGraph;
+  return graph;
+}
 
 const run = (id: number, agentKey: string, name: string): AgentRun =>
   aRun({
@@ -152,8 +297,9 @@ const replies: Record<string, unknown> = {
     version: '0.0.0',
   },
   '/api/runner': { fallback: null },
+  '/api/repo-prs': aRepoPrs(),
   '/api/sessions/1/files': files,
-  '/api/sessions/1/drafts': drafts,
+  '/api/sessions/1/drafts': reviewing ? [] : drafts,
   '/api/sessions/1/review-threads': threads,
   '/api/sessions/1/config': {
     error: null,
@@ -161,15 +307,15 @@ const replies: Record<string, unknown> = {
     customised: [],
   } satisfies SessionConfig,
   '/api/sessions/1/size': {
-    changedLines: 15,
+    changedLines: 1500,
     threshold: 1000,
-    large: false,
+    large: true,
     excluded: [],
   } satisfies DiffSize,
   '/api/sessions/1/diagram': {
     runId: 1,
     createdAt: '2026-01-01T12:01:00.000Z',
-    graph,
+    graph: shownGraph(),
     layout: { positions: {}, layers: {}, groups: {} },
     stale: false,
   } satisfies SessionDiagram,
@@ -184,7 +330,9 @@ window.fetch = (input) => {
   );
   if (pathname === '/api/sessions/1/diff') {
     const path = searchParams.get('path');
-    const base = HEAD.split('\n').slice(0, 7).join('\n');
+    const base = HEAD.split('\n')
+      .slice(0, AFTER + 7)
+      .join('\n');
     return Promise.resolve(Response.json({ path, oldPath: null, base, head: HEAD, binary: false }));
   }
   const reply = replies[pathname];
@@ -200,6 +348,17 @@ class FinishedRuns extends EventTarget {
   constructor() {
     super();
     const runs = [run(1, 'cartographer', 'Cartographer'), run(2, 'security', 'Security')];
+    if (reviewing)
+      runs.push(
+        {
+          ...run(3, 'tests', 'Tests'),
+          status: 'working',
+          startedAt: new Date(Date.now() - 95_000).toISOString(),
+          finishedAt: null,
+        },
+        { ...run(4, 'style', 'Style'), status: 'error', error: 'The agent exited early' },
+        { ...run(5, 'domain', 'Domain Rules'), status: 'queued', finishedAt: null },
+      );
     setTimeout(
       () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(runs) })),
       0,
@@ -213,6 +372,7 @@ class FinishedRuns extends EventTarget {
 declare global {
   interface Window {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
+    smokePage?: () => string[];
   }
 }
 
@@ -228,6 +388,7 @@ Object.assign(window, {
       return [String(e)];
     }
   },
+  smokePage: pageProblems,
 });
 
 localStorage.clear();
@@ -238,8 +399,45 @@ const noop = () => {
   // the harness has no other screen to go to
 };
 
+const repos = Array.from({ length: 12 }, (_, i) => ({
+  name: `shop-${i + 1}`,
+  path: `/code/example/shop-${i + 1}`,
+  lastOpened: null,
+}));
+
 function Harness() {
   const settings = useSettings();
+  if (query.has('repo'))
+    return (
+      <RepoStart
+        repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
+        sessions={[session]}
+        search={null}
+        onSearch={noop}
+        onSession={noop}
+        onHome={noop}
+      />
+    );
+  if (query.has('home'))
+    return (
+      <Home
+        home={{
+          repos,
+          reposError: null,
+          refreshing: false,
+          sessions: [session],
+          sessionsError: null,
+          reload: noop,
+          reloadRepos: noop,
+          showRepos: noop,
+          removeSession: noop,
+        }}
+        settings={null}
+        onSettings={noop}
+        onRepo={noop}
+        onSession={noop}
+      />
+    );
   return (
     <SessionView
       session={session}

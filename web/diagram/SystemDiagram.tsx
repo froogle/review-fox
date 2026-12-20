@@ -1,9 +1,11 @@
 import { type JSX, lazy, Suspense, useEffect, useMemo } from 'react';
 
+import { FOX_PEEK } from '../../shared/foxSprites';
 import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
 import type { Diagram, DiagramNode, Draft, Finding } from '../api';
 import { isActive } from '../sessionState/sessionEvents';
 import { useSessionWords } from '../sessionState/sessionWords';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { type Expansion, ExpansionStatus } from './diagramExpansion';
 import { DiagramSteps } from './DiagramSteps';
@@ -161,6 +163,7 @@ function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Ele
     case 'no-run': {
       return (
         <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
           <strong>No system diagram yet</strong>
           Re-run everything in the Agents sidebar and the Cartographer will map the components{' '}
           {touch}.
@@ -195,6 +198,7 @@ function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Ele
     case 'missing': {
       return (
         <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
           <strong>No map yet</strong>
           There is no map to show for this session. Generate one with Regenerate map.
           <RegenerateMapButton sessionId={sessionId} />
@@ -207,6 +211,7 @@ function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Ele
     case 'loaded': {
       return state.graph.nodes.length > 0 ? null : (
         <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
           <strong>Nothing to map</strong>
           The Cartographer found no components in this change.
         </div>

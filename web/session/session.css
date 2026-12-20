@@ -4,7 +4,7 @@ ul.file-rows > li > button {
   font-size: var(--fs-sm);
 }
 ul.file-rows > li > button small:first-child {
-  width: 5.5em;
+  width: 1.5em;
   flex: none;
 }
 ul.file-rows > li > button small:last-child {
@@ -18,8 +18,8 @@ ul.file-rows > li > button small:last-child {
    .code-pane sliding in from the right, resizable by its left edge. The full-screen code view
    covers either. The chrome around them stays flat. */
 .session {
-  --rail-w: 272px;
-  --margin-w: 340px; /* the full-screen code view's draft margin */
+  --rail-w: clamp(240px * var(--font-scale), 22vw, 360px * var(--font-scale));
+  --margin-w: clamp(300px, 36cqw, 520px * var(--font-scale));
   /* The rail's width drawn (#5): --rail-w capped so the main area keeps its 480px, but never under
      the rail's own minimum (200). Keep both in step with MIN_MAIN and MIN_RAIL in
      sessionPanels.tsx. */
@@ -45,10 +45,11 @@ ul.file-rows > li > button small:last-child {
   margin: 0;
   font-size: var(--fs-md);
   flex: 0 1 auto;
-  min-width: 12em;
+  min-width: 8em;
 }
 .session-mark {
   display: grid;
+  text-decoration: none;
   place-items: center;
   width: 26px;
   height: 26px;
@@ -59,8 +60,14 @@ ul.file-rows > li > button small:last-child {
   font-family: var(--font-mono);
   font-weight: 600;
 }
+.session-mark:hover,
+.session-mark:focus-visible {
+  color: var(--on-accent);
+  background: var(--accent);
+  text-decoration: none;
+}
 .session-meta {
-  flex: 0 1000 auto;
+  flex: 1 1 0;
   min-width: 0;
 } /* gives way before the title */
 .session-header .badge {
@@ -104,7 +111,8 @@ ul.file-rows > li > button small:last-child {
   .session-header h1 {
     min-width: 4em;
   }
-  .session-meta {
+  .session-meta,
+  .session-header .badge {
     display: none;
   }
   .session-body {
@@ -169,10 +177,29 @@ ul.file-rows > li > button small:last-child {
 .session-rail ul.rows {
   margin: 0;
 }
+.session-rail .card-label {
+  white-space: normal;
+}
+.session-rail .card-sub {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  white-space: normal;
+}
 
-ul.file-rows > li > button .truncate {
+ul.file-rows > li > button > .file-path {
+  position: relative;
   flex: 1;
   min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+.file-path-probe {
+  position: absolute;
+  visibility: hidden;
+}
+.file-folder {
+  color: var(--text-muted);
 }
 
 /* The main column: the Comments | Diagram switch over the main area. */
@@ -190,7 +217,8 @@ ul.file-rows > li > button .truncate {
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
-.session-views .segmented > button {
+.session-views .segmented > button,
+.segmented.draft-expansion > button {
   padding: var(--sp-1) var(--sp-3);
   font-size: var(--fs-sm);
 }
@@ -229,16 +257,51 @@ ul.file-rows > li > button .truncate {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  container: drafts / inline-size;
+}
+.session-drafts-body .review-card .markdown {
+  max-width: 100ch;
+}
+.session-drafts {
+  --drafts-measure: calc(64 * var(--fs-read));
 }
 .session-drafts-body > *,
 .session-drafts-footer > * {
-  max-width: 880px;
+  max-width: var(--drafts-measure);
   margin-inline: auto;
 }
+@property --open-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --shut-w {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+.session-drafts-body .review-card:has(> .draft-code, > .draft-diagram) {
+  --open-w: min(1600px, 100cqw);
+  --shut-w: min(var(--drafts-measure), 100cqw);
+  width: var(--open-w);
+  max-width: none;
+  margin-inline: calc((100% - var(--open-w)) / 2);
+}
+.session-drafts-body
+  .review-card:has(> .draft-code, > .draft-diagram)
+  > :not(.draft-code, .draft-diagram) {
+  margin-inline: calc((var(--open-w) - var(--shut-w)) / 2);
+}
 .session-drafts-body > .panel {
+  max-width: none;
   padding: 0;
   border: 0;
   background: none;
+  container: drafts-list / inline-size;
+}
+.session-drafts-body > .panel > * {
+  max-width: var(--drafts-measure);
+  margin-inline: auto;
 }
 /* Posting gets its own footer, always visible below the scrolling queue. */
 .session-drafts-footer {
@@ -252,13 +315,6 @@ ul.file-rows > li > button .truncate {
   margin: 0;
 }
 
-@media (max-width: 1280px) {
-  .session {
-    --rail-w: 240px;
-    --margin-w: 300px;
-  }
-}
-
 /* Session header: the PR title links to the PR on GitHub. */
 .session-title-link {
   color: inherit;
@@ -269,4 +325,14 @@ ul.file-rows > li > button .truncate {
   color: var(--accent);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+.session-header > .brand {
+  flex: none;
+  font-size: var(--fs-sm);
+}
+.new-commits {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
 }

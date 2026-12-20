@@ -4,16 +4,15 @@ import type { Diagram, DiagramGroup, DiagramLayer, DiagramLayout, DiagramNode } 
 import { type BlockItem, type Edge, layoutBlock } from './diagramBlock';
 import { resolveLanes } from './diagramLanes';
 
-// Fixed card size for every diagram node; labels longer than this truncate.
 export const NODE_WIDTH = 208;
-export const NODE_HEIGHT = 56;
+export const NODE_HEIGHT = 64;
 
 // Lane and group framing (flow coordinates, so they scale with zoom).
 const LANE_PAD = 24; // between a lane's separator and its cards
-const LANE_HEADER = 64; // room above the top card for the lane label
+const LANE_HEADER = 80;
 const LANE_FOOT = 32;
 export const GROUP_PAD = 14;
-const GROUP_HEADER = 30; // room for the group label
+export const GROUP_HEADER = 30;
 const GROUP_GAP = 16; // between a user-placed card and one pushed below it
 const DROP_INSET = 8; // a dropped card stays this far inside an inner separator
 
@@ -270,7 +269,7 @@ export const cardBox = (n: { x: number; y: number }): Box => ({
   height: NODE_HEIGHT,
 });
 
-const boxesOverlap = (a: Box, b: Box) =>
+export const boxesOverlap = (a: Box, b: Box): boolean =>
   a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
 
 const span = (boxes: Box[]) => ({

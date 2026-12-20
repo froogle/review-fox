@@ -1,5 +1,6 @@
 import { type JSX, useState } from 'react';
 
+import { FOX_SLEEP } from '../../shared/foxSprites';
 import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
 import { DraftControls } from '../drafts/DraftControls';
@@ -15,6 +16,7 @@ import {
 import { type DraftsApi, isDecided } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
+import { Fox } from '../ui/Fox';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
@@ -75,6 +77,7 @@ export function AgentDetail({
       })}
       {run.status === 'done' && run.findings.length === 0 && run.agentKey !== 'follow-up' && (
         <p className="empty-state">
+          <Fox sprite={FOX_SLEEP} />
           <strong>No findings</strong>
           {run.name} found nothing to comment on.
         </p>

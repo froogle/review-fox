@@ -32,8 +32,10 @@ describe('large PR badge', () => {
     stubSize({ changedLines: 5200, threshold: 3000, large: true, excluded: ['package-lock.json'] });
     renderSession();
 
-    const badge = await screen.findByText(/large PR — review quality may degrade/i);
-    expect(badge.getAttribute('title')).toMatch(/5200 changed lines.*3000/);
+    const badge = await screen.findByText('Large PR');
+    expect(badge.getAttribute('title')).toMatch(
+      /review quality may degrade.*5200 changed lines.*3000/,
+    );
   });
 
   it('is absent for a normal-sized PR', async () => {

@@ -33,6 +33,7 @@ describe('NewCommitsBanner', () => {
 
     const banner = await screen.findByRole('status');
     expect(banner.textContent).toContain('PR has new commits');
+    expect(banner.querySelector('[data-fox="perk"]')).not.toBeNull();
     expect(banner.textContent).toContain('fffffff');
   });
 

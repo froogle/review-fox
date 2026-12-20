@@ -10,10 +10,12 @@ import { openSmokePage, sleep } from './browser.mjs';
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const NODE = 'Open Summary'; // a map box with three files
 const MAP = 'Diagram'; // the Comments | Diagram switch
+const DRAFT_MAP = "The map's boxes for this file and the boxes linked to them"; // under the first draft
 const DRAFT_CODE = 'Open in code view'; // on the first draft card
 const OPEN_RAIL = 'Show agents and files'; // closed on entering the code view
 const DRAFT = 'The delivery options are sorted again on every render'; // the first draft card's title
 const LAST_DRAFT = 'The price limit is inclusive'; // the third, on the same lines as the other two
+const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
@@ -27,6 +29,11 @@ const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
   { name: '1280-list', width: 1280, clicks: [], expect: LIST },
   { name: '1024-list-large-text', width: 1024, query: 'scale=1.5', clicks: [], expect: LIST },
+  { name: '1600-list-expanded', width: 1600, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
+  { name: '2560-list-expanded', width: 2560, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
+  { name: '1600-list', width: 1600, clicks: [], expect: { ...LIST, wide: true } },
+  { name: '2560-list', width: 2560, clicks: [], expect: { ...LIST, wide: true } },
+  { name: '1280-one-line-draft-code', width: 1280, clicks: [LAST_DRAFT], expect: EXPANDED },
   // A draft expanded, with its code under it (#80); then in the full-screen code view and back.
   { name: '1024-list-expanded', width: 1024, clicks: [DRAFT], expect: EXPANDED },
   { name: '1280-list-expanded', width: 1280, clicks: [DRAFT], expect: EXPANDED },
@@ -41,11 +48,59 @@ const CASES = [
   {
     name: '1024-expanded-full-file-back',
     width: 1024,
-    clicks: [DRAFT, 'Open full file', '✕ Back to drafts'],
+    clicks: [DRAFT, 'Open full file', '← Back to drafts'],
     expect: EXPANDED,
   },
   // The map, alone and beside a box's code.
   { name: '1024-map', width: 1024, clicks: [MAP], expect: { map: 'alone' } },
+  { name: '1600-map', width: 1600, clicks: [MAP], expect: { map: 'alone' } },
+  { name: '2560-map', width: 2560, clicks: [MAP], expect: { map: 'alone' } },
+  { name: '1024-map-wide', width: 1024, query: 'widemap', clicks: [MAP], expect: { map: 'alone' } },
+  // The map around a draft's file, under the draft.
+  { name: '1024-draft-map', width: 1024, clicks: [DRAFT_MAP], expect: LIST },
+  { name: '1600-draft-map', width: 1600, clicks: [DRAFT_MAP], expect: LIST },
+  {
+    name: '1280-grouped-map',
+    width: 1280,
+    query: 'groupedmap',
+    clicks: [MAP],
+    expect: { map: 'alone' },
+  },
+  {
+    name: '1600-grouped-map',
+    width: 1600,
+    query: 'groupedmap',
+    clicks: [MAP],
+    expect: { map: 'alone' },
+  },
+  {
+    name: '1024-grouped-map-collapsed',
+    width: 1024,
+    query: 'groupedmap',
+    clicks: [MAP, 'Collapse all'],
+    expect: { map: 'alone' },
+  },
+  {
+    name: '1280-grouped-draft-map',
+    width: 1280,
+    query: 'groupedmap',
+    clicks: [DRAFT_MAP],
+    expect: LIST,
+  },
+  {
+    name: '1600-grouped-draft-map',
+    width: 1600,
+    query: 'groupedmap',
+    clicks: [DRAFT_MAP],
+    expect: LIST,
+  },
+  {
+    name: '1280-off-map-draft',
+    width: 1280,
+    query: 'groupedmap&offmap',
+    clicks: [DRAFT_MAP],
+    expect: LIST,
+  },
   {
     name: '1024-map-code',
     width: 1024,
@@ -127,6 +182,7 @@ const CASES = [
     expect: FULL,
   },
   { name: '1024-full-screen-file', width: 1024, clicks: [FILE], expect: FULL },
+  { name: '1600-full-screen-link', width: 1600, clicks: [LINK], expect: { ...FULL, linked: true } },
   {
     name: '1024-full-screen-from-map',
     width: 1024,
@@ -146,8 +202,21 @@ const CASES = [
     clicks: [DRAFT_CODE, OPEN_RAIL],
     expect: FULL,
   },
+  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: LIST },
+  {
+    name: '1024-reviewing-large-text',
+    width: 1024,
+    query: 'reviewing&scale=1.5',
+    clicks: [],
+    expect: LIST,
+  },
   // Under the rail's and the main area's minimums: the area under the header scrolls.
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
+  { name: '1024-home', width: 1024, query: 'home', page: true },
+  { name: '1600-home', width: 1600, query: 'home', page: true },
+  { name: '2560-home', width: 2560, query: 'home', page: true },
+  { name: '1280-repo', width: 1280, query: 'repo', page: true },
+  { name: '1600-repo', width: 1600, query: 'repo', page: true },
 ];
 
 const page = await openSmokePage('layout');
@@ -172,11 +241,26 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
-for (const { name, width, query = '', clicks, expect, resize = false, drag } of CASES) {
+for (const {
+  name,
+  width,
+  query = '',
+  clicks,
+  expect,
+  resize = false,
+  drag,
+  page: plain,
+} of CASES) {
   page.takeErrors();
   await page.resize(width, 800);
   if (!resize) await page.open(query);
   await sleep(500);
+  if (plain) {
+    await page.waitFor('!!document.querySelector("main")');
+    const measured = await page.evaluate('window.smokePage()');
+    await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
+    continue;
+  }
   await page.waitFor('!!window.smokeLayout');
   if (drag) {
     await dragRail(drag);

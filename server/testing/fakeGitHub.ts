@@ -8,6 +8,7 @@ import {
   type PostedReply,
   type PostedReviewIds,
   PR_LIMIT,
+  PrNotFound,
   type PrSearch,
   type PrSummary,
   type PullRequest,
@@ -108,6 +109,9 @@ const toSummary = ({
   isDraft,
 });
 
+const hasWord = (title: string, q: string) =>
+  ` ${title.toLowerCase().replaceAll(/\W+/g, ' ')} `.includes(` ${q} `);
+
 export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): FakeGitHub {
   const [owner, name] = (opts.slug ?? 'acme/widgets').split('/', 2);
   let nextCommentId = 2000;
@@ -144,7 +148,7 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
           (p) =>
             p.open &&
             (search.requested !== true || gh.requested.has(p.number)) &&
-            (q === undefined || p.title.toLowerCase().includes(q) || p.author.toLowerCase() === q),
+            (q === undefined || hasWord(p.title, q) || p.author.toLowerCase() === q),
         ),
       );
     },
@@ -170,7 +174,7 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
     async pr(repo: RepoRow, number: number) {
       record('pr', [repo.path, number]);
       const pr = gh.prs.get(number);
-      if (!pr) throw new Error(`no PR #${number}`);
+      if (!pr) throw new PrNotFound(`No PR #${number}`);
       return structuredClone(pr);
     },
     async issue(repo: RepoRow, url: string) {

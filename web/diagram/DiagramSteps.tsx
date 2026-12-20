@@ -1,5 +1,7 @@
 import type { JSX } from 'react';
 
+import { FOX_MAP } from '../../shared/foxSprites';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { minSec, useElapsed } from '../ui/useElapsed';
 
@@ -31,7 +33,7 @@ export function DiagramSteps({
         'Building the base architecture map (cached for later PRs), then mapping the change',
       )
     : STEPS;
-  return (
+  const list = (
     <ol className="steps diagram-message" role={failed ? undefined : 'status'}>
       {steps.map((label, i) => {
         let state = failed === true ? 'failed' : 'active';
@@ -48,5 +50,13 @@ export function DiagramSteps({
         );
       })}
     </ol>
+  );
+  return failed === true ? (
+    list
+  ) : (
+    <div className="diagram-progress">
+      <Fox sprite={FOX_MAP} />
+      {list}
+    </div>
   );
 }

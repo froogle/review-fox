@@ -22,6 +22,7 @@ import {
   hasSlug,
   type MyPr,
   PR_LIMIT,
+  PrNotFound,
   type PrSummary,
   type PullRequest,
   ReplyUnconfirmed,
@@ -35,6 +36,7 @@ import { readReviewThreads } from './threadQueries';
 const LATEST_RELEASE = 'repos/froogle/review-fox/releases/latest';
 
 const PR_FIELDS = 'number,title,author,additions,deletions,changedFiles,isDraft';
+const NO_SUCH_PR = 'Could not resolve to a PullRequest';
 
 const toSummary = (value: unknown): PrSummary => {
   const p = ghObject(value);
@@ -183,7 +185,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
       return { prs: ghArray(found['nodes']).map(toMyPr), total: ghNumber(found, 'issueCount') };
     },
     async pr(repo, number) {
-      const output = await gh(repo, [
+      const args = [
         'pr',
         'view',
         String(number),
@@ -191,7 +193,12 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
         await slug(repo),
         '--json',
         `${PR_FIELDS},state,baseRefName,headRefOid,body,closingIssuesReferences`,
-      ]);
+      ];
+      const output = await gh(repo, args).catch((e: unknown) => {
+        if (ghErrorText(e).includes(NO_SUCH_PR))
+          throw new PrNotFound(`No PR #${number}`, { cause: e });
+        throw e;
+      });
       return toPullRequest(output);
     },
     async issue(repo, url) {

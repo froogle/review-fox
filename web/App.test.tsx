@@ -15,9 +15,15 @@ vi.mock('./code/DiffEditor', () => {
   const Fake = (p: {
     path: string;
     reveal: Reveal | null;
+    fit: { line: number; endLine: number } | null;
     onSelectLines: (range: { line: number; endLine: number }) => void;
   }) => (
-    <div data-testid="editor" data-path={p.path} data-reveal={p.reveal?.line ?? ''}>
+    <div
+      data-testid="editor"
+      data-path={p.path}
+      data-reveal={p.reveal?.line ?? ''}
+      data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
+    >
       <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
     </div>
   );
@@ -169,12 +175,19 @@ async function pickRepo() {
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
 }
 
+// Picks PR #7 on the repo page and confirms its Start review step.
+async function startReview() {
+  await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
+}
+
 describe('repo picker', () => {
   it('lists repos in server order and opens the one you pick', async () => {
     const fetchMock = stubApi();
     render(<App />);
 
     const list = await screen.findByRole('list', { name: 'Repos' });
+    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
     expect(
       within(list)
         .getAllByRole('button')
@@ -245,6 +258,7 @@ describe('repo filter', () => {
     await userEvent.type(await screen.findByRole('searchbox', { name: 'Filter repos' }), 'zzz');
 
     expect(screen.getByText("No repos match 'zzz'")).toBeTruthy();
+    expect(document.querySelector('[data-fox="tilt"]')).not.toBeNull();
     expect(screen.queryByRole('list', { name: 'Repos' })).toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Filter repos' })).toBeTruthy();
   });
@@ -254,6 +268,7 @@ describe('repo filter', () => {
     render(<App />);
 
     expect(await screen.findByText('No git repos found under these folders.')).toBeTruthy();
+    expect(document.querySelector('[data-fox="peek"]')).not.toBeNull();
     expect(screen.queryByRole('searchbox', { name: 'Filter repos' })).toBeNull();
   });
 
@@ -285,10 +300,11 @@ describe('PR picker', () => {
     expect(pr.textContent).toContain('+12');
     expect(pr.textContent).toContain('−3');
     await userEvent.click(pr);
+    await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
 
     expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
-    expect(screen.getByText(session.worktreePath)).toBeTruthy();
+    expect(screen.getByTitle(session.worktreePath)).toBeTruthy();
     // The title opens the PR on GitHub in a new tab.
     const link = screen.getByRole('link', { name: '#7 Add feature' });
     expect(link.getAttribute('href')).toBe('https://github.com/acme/other/pull/7');
@@ -296,20 +312,22 @@ describe('PR picker', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('starts a session from a pasted PR URL', async () => {
-    const fetchMock = stubApi();
+  it('starts a session from a pasted PR URL, once you confirm it', async () => {
+    const url = 'https://github.com/acme/other/pull/7';
+    const lookup = `GET /api/prs?repo=${encodeURIComponent('/dev/other')}&q=${encodeURIComponent(url)}`;
+    const fetchMock = stubApi({
+      more: { [lookup]: () => Response.json({ prs: [aPr()], total: 1 }) },
+    });
     render(<App />);
     await pickRepo();
 
-    await userEvent.type(
-      await screen.findByRole('searchbox', { name: 'Search open PRs' }),
-      'https://github.com/acme/other/pull/7',
-    );
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search open PRs' }), url);
     await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const ask = await screen.findByRole('dialog', { name: 'Start review' });
+    expect(postedSession(fetchMock)).toEqual([]);
+    await userEvent.click(within(ask).getByRole('button', { name: 'Start review' }));
 
-    expect(postedSession(fetchMock)).toEqual([
-      { repo: '/dev/other', pr: 'https://github.com/acme/other/pull/7' },
-    ]);
+    expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
   });
 
@@ -320,9 +338,10 @@ describe('PR picker', () => {
     });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
 
     await waitFor(() => expect(document.querySelector('li.step-active')).toBeTruthy());
+    expect(document.querySelector('[data-fox="dig"]')).not.toBeNull();
     expect(stepItems()).toEqual([
       ['Resolving PR', 'step-done'],
       [expect.stringMatching(/^Fetching PR head\s*\d+s$/), 'step-active'],
@@ -350,7 +369,7 @@ describe('PR picker', () => {
     const fetchMock = stubApi({ created: [creating, session], polls: [failed] });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
 
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
     expect(alert.textContent).toContain('Fetching PR head');
@@ -388,6 +407,15 @@ describe('PR picker', () => {
 });
 
 describe('sessions', () => {
+  it("shows an open session's PR number, title and repo name, with the repo's path on hover", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    const card = within(open).getByRole('button', { name: 'PR #7 Add feature other' });
+    expect(within(card).getByText('other').title).toBe('/dev/other');
+  });
+
   it('resumes an open session and closing it returns to the picker', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
@@ -433,7 +461,7 @@ describe('sessions', () => {
     const fetchMock = stubApi();
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
@@ -467,7 +495,7 @@ describe('sessions', () => {
     expect(requests(fetchMock, '/api/repos')).toBe(1);
     expect(requests(fetchMock, '/api/sessions')).toBe(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(requests(fetchMock, '/api/repos')).toBe(2);
@@ -478,23 +506,23 @@ describe('sessions', () => {
     const fetchMock = stubApi();
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(closeRequests(fetchMock)).toEqual([]);
   });
 
-  it('Back leaves a session opened from Open sessions open, and home still lists it', async () => {
+  it("Back leaves a session opened from Open sessions open, and goes to its repo's page", async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     const loads = requests(fetchMock, '/api/sessions');
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    const open = await screen.findByRole('list', { name: 'Open sessions' });
-    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const pr = await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(within(pr).getByText('Open session')).toBeTruthy();
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
     expect(closeRequests(fetchMock)).toEqual([]);
   });
@@ -516,11 +544,11 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(1));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
 
     await poll.answer(rebasing);
 
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -535,6 +563,7 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: '← All repos' }));
     await resume(/^PR #8 Fix bug/);
     expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
     const loads = requests(fetchMock, '/api/sessions');
@@ -569,11 +598,12 @@ describe('sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
     await close.answer({ ...session, status: 'closed' });
     await fresh.answer([]);
-    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(screen.queryByText('Open session')).toBeNull();
 
     await stale.answer([session]);
 
-    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+    expect(screen.queryByText('Open session')).toBeNull();
   });
 
   it('resuming a session whose workspace is broken offers to recreate it', async () => {
@@ -601,15 +631,15 @@ describe('sessions', () => {
     ).toBeTruthy();
   });
 
-  it('Back leaves a broken session opened from Open sessions open, and home still lists it', async () => {
+  it("Back leaves a broken session opened from Open sessions open, and goes to its repo's page", async () => {
     const fetchMock = stubApi({ sessions: [broken] });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    const open = await screen.findByRole('list', { name: 'Open sessions' });
-    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const pr = await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(within(pr).getByText('Open session')).toBeTruthy();
     expect(closeRequests(fetchMock)).toEqual([]);
   });
 
@@ -617,7 +647,7 @@ describe('sessions', () => {
     const fetchMock = stubApi({ created: [broken] });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await screen.findByRole('button', { name: 'Recreate workspace' });
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
@@ -636,11 +666,11 @@ describe('sessions', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
     await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
 
     await creation.answer({ ...session, id: 2 });
 
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -655,13 +685,13 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
     expect(postedSession(fetchMock)).toEqual([]);
 
     await close.answer({ ...broken, status: 'closed' });
 
     expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -727,7 +757,7 @@ describe('URLs', () => {
     stubApi();
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await screen.findByRole('heading', { name: '#7 Add feature' });
 
     await browserBack();
@@ -737,14 +767,28 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
-  it('a reloaded session that is left with Back in the app goes home', async () => {
+  it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
     window.history.replaceState(null, '', '#/session/1');
     stubApi();
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+  });
+
+  it("Back in the app adds the repo's page to the history: browser Back returns to the session", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'other' });
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+
+    await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(window.location.hash).toBe('#/');
   });
 
   it.each([
@@ -764,7 +808,7 @@ describe('URLs', () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await screen.findByRole('heading', { name: 'other' });
 
@@ -882,7 +926,7 @@ describe('the session screen (#78)', () => {
     within(screen.getByRole('list', { name: 'Draft queue' }))
       .getByRole('heading', { name: title })
       .closest('li');
-  const switchTo = (name: 'Comments' | 'Diagram') =>
+  const switchTo = (name: 'Drafts' | 'Diagram') =>
     userEvent.click(
       within(screen.getByRole('group', { name: 'Show' })).getByRole('button', {
         name: (accessible) => accessible.startsWith(name),
@@ -895,11 +939,13 @@ describe('the session screen (#78)', () => {
     expect(main().contains(queue)).toBe(true);
     expect(within(main()).getByRole('button', { name: /Post review/ })).toBeTruthy();
     expect(screen.queryByRole('complementary', { name: 'Drafts' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Drafts/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Drafts/ })).toEqual([
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /^Drafts/ }),
+    ]);
     expect(screen.getByRole('navigation', { name: 'Session' })).toBeTruthy();
   });
 
-  it('Diagram shows the map in the main area; Comments brings the list back with the same draft current', async () => {
+  it('Diagram shows the map in the main area; Drafts brings the list back with the same draft current', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     withDrafts();
@@ -914,8 +960,29 @@ describe('the session screen (#78)', () => {
     expect(await screen.findByText('App routes', {}, { timeout: 5000 })).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
 
-    await switchTo('Comments');
+    await switchTo('Drafts');
     expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('the Diagram tab has a URL: a reload stays on it, and browser Back returns to Drafts', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    expect(window.location.hash).toBe('#/session/1/diagram');
+
+    reload();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('group', { name: 'Show' }))
+          .getByRole('button', { name: 'Diagram' })
+          .getAttribute('aria-pressed'),
+      ).toBe('true'),
+    );
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
+
+    await browserBack();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
   });
 
   const clickDraft = (title: string) =>
@@ -933,12 +1000,12 @@ describe('the session screen (#78)', () => {
       return e;
     });
     expect(code.dataset['path']).toBe('src/app.ts');
-    expect(code.dataset['reveal']).toBe('3');
+    expect(code.dataset['fit']).toBe('1–6');
     expect(card('First')?.getAttribute('aria-current')).toBe('true');
 
     await clickDraft('Second');
     expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
-    expect(codeUnder('Second')?.dataset['reveal']).toBe('8');
+    expect(codeUnder('Second')?.dataset['fit']).toBe('5–11');
     expect(screen.getAllByTestId('editor')).toHaveLength(1);
 
     await clickDraft('Second');
@@ -946,23 +1013,33 @@ describe('the session screen (#78)', () => {
     expect(card('Second')?.getAttribute('aria-current')).toBe('true');
   });
 
-  it('the code under a draft is taken to the middle of the changes around its lines', async () => {
-    const hunk = { oldStart: 10, oldLines: 2, newStart: 10, newLines: 8 };
-    const long = Array.from({ length: 40 }, (_, i) => `line ${i + 1}`).join('\n');
-    withDrafts(
-      {
-        'GET /api/sessions/1/files': () =>
-          Response.json([aChangedFile({ path: 'src/app.ts', hunks: [hunk] })]),
-        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
-          Response.json({ base: 'a', head: long, binary: false }),
-      },
-      [aDraft({ id: 1, line: 12, endLine: 12, body: '**In the hunk**\n\nOne.' })],
-    );
-    await open();
-    await clickDraft('In the hunk');
-    // Lines 10–17 changed: the middle is 14 (13.5, rounded).
-    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('14');
-  });
+  it.each([
+    { line: 12, endLine: 20, fit: '9–23', rows: '15' },
+    { line: 2, endLine: 2, fit: '1–5', rows: '5' },
+    { line: 5, endLine: 40, fit: '2–43', rows: '42' },
+  ])(
+    'the code under a draft at $line–$endLine shows its lines whole with three around them: $fit, $rows rows before the editor measures them',
+    async ({ line, endLine, fit, rows }) => {
+      const long = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n');
+      withDrafts(
+        {
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
+            Response.json({ base: 'a', head: long, binary: false }),
+        },
+        [aDraft({ id: 1, line, endLine, body: '**In the hunk**\n\nOne.' })],
+      );
+      await open();
+      await clickDraft('In the hunk');
+      const editor = await screen.findByTestId('editor');
+      expect(editor.dataset['fit']).toBe(fit);
+      expect(editor.dataset['reveal']).toBe('');
+      expect(
+        screen
+          .getByRole('region', { name: 'Code under the draft' })
+          .style.getPropertyValue('--code-rows'),
+      ).toBe(rows);
+    },
+  );
 
   it('lines selected in the code under a draft can be commented on', async () => {
     const fetchMock = withDrafts({
@@ -985,7 +1062,7 @@ describe('the session screen (#78)', () => {
     );
   });
 
-  it('its location chip opens the full-screen code view; Back to drafts shows the code under it again', async () => {
+  it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {
     withDrafts();
     await open();
     await clickDraft('First');
@@ -1000,9 +1077,13 @@ describe('the session screen (#78)', () => {
     expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('3');
     expect(screen.getAllByTestId('editor')).toHaveLength(1);
     expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=3');
+    expect(screen.getAllByRole('button', { name: /Back/ }).map((b) => b.textContent)).toEqual([
+      '← Back to drafts',
+    ]);
 
-    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
     await screen.findByRole('list', { name: 'Draft queue' });
+    expect(window.location.hash).toBe('#/session/1');
     await waitFor(() => expect(codeUnder('First')).toBeTruthy());
     expect(screen.getAllByTestId('editor')).toHaveLength(1);
   });
@@ -1201,15 +1282,17 @@ describe("a draft's diagram (#81)", () => {
     expect(posts(fetchMock).filter((u) => u.includes('/diagram'))).toEqual([]);
   });
 
-  it('says when the draft’s file is on no box, and Expand pulls its box in', async () => {
+  it('says when the draft’s file is not on the map, and Add it to the map pulls its box in', async () => {
     const fetchMock = withDrafts();
     await open();
     cartographer('done');
     await diagramOf('Nowhere');
 
     const map = within(card('Nowhere'));
-    expect(await map.findByText(/lib\/nowhere\.rb is on no box of the map/)).toBeTruthy();
-    await userEvent.click(map.getByRole('button', { name: /Expand/ }));
+    expect((await map.findByText(/isn’t on the map yet/)).textContent).toBe(
+      'nowhere.rb isn’t on the map yet.',
+    );
+    await userEvent.click(map.getByRole('button', { name: 'Add it to the map' }));
     expect(await map.findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
     expect(map.getByText('FreightDeliveryNote')).toBeTruthy();
     const expand = fetchMock.mock.calls.find(([u]) => u === '/api/sessions/1/diagram/expand');
@@ -1222,7 +1305,7 @@ describe("a draft's diagram (#81)", () => {
     cartographer('done');
     await diagramOf('Nowhere');
     const map = within(card('Nowhere'));
-    await userEvent.click(await map.findByRole('button', { name: /Expand/ }));
+    await userEvent.click(await map.findByRole('button', { name: 'Add it to the map' }));
     await map.findByText('Nowhere helper', {}, { timeout: 5000 });
 
     await userEvent.click(

@@ -25,7 +25,7 @@ export function ViewSwitch({
           onClick={() => onView('comments')}
           title="The drafts to review and post"
         >
-          Comments{' '}
+          Drafts{' '}
           <span className="badge">
             {postableCount(drafts)}/{drafts.length}
           </span>

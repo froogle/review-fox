@@ -1,6 +1,8 @@
 import { type JSX, useState } from 'react';
 
+import { FOX_TILT } from '../../shared/foxSprites';
 import type { Repo } from '../api';
+import { Fox } from '../ui/Fox';
 import { fuzzyMatch } from './fuzzy';
 
 // The scanned repos under a filter box. The filter lives here, so leaving the picker resets it.
@@ -25,6 +27,7 @@ export function RepoList({
       />
       {shown.length === 0 ? (
         <p role="status" className="empty-state">
+          <Fox sprite={FOX_TILT} />
           No repos match '{filter}'
         </p>
       ) : (
@@ -32,7 +35,8 @@ export function RepoList({
           {shown.map((repo) => (
             <li key={repo.path}>
               <button onClick={() => onOpen(repo)}>
-                <strong>{repo.name}</strong> <small className="mono">{repo.path}</small>
+                <strong>{repo.name}</strong>{' '}
+                <small className="mono truncate-start">{repo.path}</small>
               </button>
             </li>
           ))}

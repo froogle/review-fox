@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -80,6 +80,17 @@ async function searchFor(text: string) {
   await userEvent.click(screen.getByRole('button', { name: 'Search' }));
 }
 
+describe('repo page header', () => {
+  it('shows the brand and a way back to all repos', async () => {
+    await openRepo();
+    await screen.findByRole('heading', { name: 'other' });
+
+    expect(document.querySelector('.brand [data-fox="face"]')).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+});
+
 describe('repo page lists', () => {
   it('shows my PRs with feedback waiting, my review requests and all my open PRs', async () => {
     await openRepo();
@@ -129,13 +140,45 @@ describe('repo page lists', () => {
     expect(await list('My open PRs')).toBeTruthy();
   });
 
-  it('opens a listed PR', async () => {
+  it('asks before starting a review of a listed PR, saying which PR and how big it is', async () => {
     const fetchMock = await openRepo();
 
     await userEvent.click(within(await list('Review requested')).getByRole('button'));
+    const ask = screen.getByRole('dialog', { name: 'Start review' });
+    expect(ask.textContent).toContain('#7 Add feature');
+    expect(ask.textContent).toContain('octocat');
+    expect(ask.textContent).toContain('+1 −2 · 3 files');
+    expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+
+    await userEvent.click(within(ask).getByRole('button', { name: 'Start review' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 7 }]),
     );
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+  });
+
+  it.each([
+    ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    ['Escape', () => userEvent.keyboard('{Escape}')],
+  ])('%s leaves the PR unreviewed', async (_, cancel) => {
+    const fetchMock = await openRepo();
+    await userEvent.click(within(await list('Review requested')).getByRole('button'));
+
+    await cancel();
+
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+  });
+
+  it('opens a PR that already has an open session without asking', async () => {
+    const fetchMock = await openRepo();
+
+    await userEvent.click(within(await list('My open PRs')).getByRole('button', { name: /Quiet/ }));
+    await waitFor(() =>
+      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 2 }]),
+    );
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
   });
 
   it('has no filter chips, no separate PR URL box and no tabs', async () => {
@@ -166,6 +209,9 @@ describe('repo page search', () => {
     expect(screen.queryByRole('list', { name: 'My open PRs' })).toBeNull();
 
     await userEvent.click(within(results).getByRole('button'));
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    const ask = screen.getByRole('dialog', { name: 'Start review' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Start review' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 8 }]),
     );
@@ -181,6 +227,42 @@ describe('repo page search', () => {
     expect(searchBox()).toHaveProperty('value', '');
   });
 
+  it('keeps the search in the URL, so a reload shows it again', async () => {
+    const queries: string[] = [];
+    await openRepo({
+      search: (q) => {
+        queries.push(q);
+        return Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })]));
+      },
+    });
+    await searchFor('fix it');
+    await list('Search results');
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent(REPO)}?q=fix+it`);
+
+    cleanup();
+    render(<App />);
+    expect(titles(await list('Search results'))).toEqual(['#8 Fix bug']);
+    expect(searchBox()).toHaveProperty('value', 'fix it');
+    expect(queries).toEqual(['fix it', 'fix it']);
+  });
+
+  it('shows the search again on browser Back, and the lists before it', async () => {
+    await openRepo();
+    await list('My open PRs');
+    await searchFor('hubot');
+    await list('Search results');
+    await userEvent.click(screen.getByRole('button', { name: 'Clear search' }));
+    await list('My open PRs');
+
+    window.history.back();
+    expect(await list('Search results')).toBeTruthy();
+    expect(searchBox()).toHaveProperty('value', 'hubot');
+
+    window.history.back();
+    expect(await list('My open PRs')).toBeTruthy();
+    expect(searchBox()).toHaveProperty('value', '');
+  });
+
   it('says when a search result is capped', async () => {
     await openRepo({ search: () => Response.json(page([aPr()], 300)) });
     await searchFor('fix');
@@ -188,15 +270,55 @@ describe('repo page search', () => {
     expect(screen.getByText('Showing 1 of 300')).toBeTruthy();
   });
 
-  it('opens a pasted PR URL', async () => {
-    const fetchMock = await openRepo();
+  it('asks before starting a review of a pasted PR URL, after looking the PR up', async () => {
     const url = 'https://github.com/acme/other/pull/42';
+    const queries: string[] = [];
+    const fetchMock = await openRepo({
+      search: (q) => {
+        queries.push(q);
+        return Response.json(page([aPr({ number: 42, title: 'Pasted', author: 'hubot' })]));
+      },
+    });
 
     await searchFor(url);
+    const ask = await screen.findByRole('dialog', { name: 'Start review' });
+    expect(queries).toEqual([url]);
+    expect(ask.textContent).toContain('#42 Pasted');
+    expect(ask.textContent).toContain('hubot · +1 −2 · 3 files');
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    expect(await list('My open PRs')).toBeTruthy();
+
+    await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+  });
+
+  it('opens a pasted PR URL with an open session without asking', async () => {
+    const fetchMock = await openRepo({
+      search: () => Response.json(page([aPr({ number: 2, title: 'Quiet' })])),
+    });
+
+    await searchFor('https://github.com/acme/other/pull/2');
     await waitFor(() =>
-      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: url }]),
+      expect(posted(fetchMock, '/api/sessions')).toEqual([{ repo: REPO, pr: 2 }]),
     );
-    expect(searched(fetchMock)).toBe(false);
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+  });
+
+  it.each([
+    [
+      'the lookup fails',
+      () => Response.json({ error: 'PR URL is for evil/x, not acme/other' }, { status: 400 }),
+      'PR URL is for evil/x, not acme/other',
+    ],
+    ['there is no open PR there', () => Response.json(page([])), 'No open PR at that URL.'],
+  ])('says so, and starts nothing, when %s', async (_, search, message) => {
+    const fetchMock = await openRepo({ search });
+
+    await searchFor('https://github.com/acme/other/pull/42');
+    expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
   });
 
   it('says plainly what to type for an empty search, without searching', async () => {
@@ -208,6 +330,17 @@ describe('repo page search', () => {
     expect(searched(fetchMock)).toBe(false);
   });
 
+  it('an empty search after a search with no match drops its results for the lists', async () => {
+    await openRepo({ search: () => Response.json(page([])) });
+    await searchFor('nonsense-xyz');
+    await screen.findByText('No open PR matches “nonsense-xyz”.');
+
+    await searchFor('');
+    expect(screen.getByText('Type an author, title or PR number, or paste a PR URL.')).toBeTruthy();
+    expect(screen.queryByText('No open PR matches “nonsense-xyz”.')).toBeNull();
+    expect(await list('My open PRs')).toBeTruthy();
+  });
+
   it('says plainly when no open PR has that number, or matches the text', async () => {
     await openRepo({ search: () => Response.json(page([])) });
 
@@ -215,6 +348,7 @@ describe('repo page search', () => {
     expect(await screen.findByText('No open PR #99 in this repo.')).toBeTruthy();
     await searchFor('nothing like it');
     expect(await screen.findByText('No open PR matches “nothing like it”.')).toBeTruthy();
+    expect(document.querySelector('[data-fox="tilt"]')).not.toBeNull();
   });
 
   it('shows a failed search as an error with Retry', async () => {

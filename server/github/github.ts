@@ -93,6 +93,7 @@ export interface PostedReviewIds {
 }
 
 export class GhPostError extends Error {}
+export class PrNotFound extends Error {}
 // gh ran (or was cut off) but its answer can't be read: GitHub may have posted the reply.
 export class ReplyUnconfirmed extends Error {}
 

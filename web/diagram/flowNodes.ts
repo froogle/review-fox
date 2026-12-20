@@ -4,12 +4,13 @@ import {
   boxHandles,
   type ComponentNodeType,
   type FlowNode,
+  type GroupHeadNodeType,
   type GroupNodeType,
   HANDLES,
   type LaneNodeType,
   type SummaryNodeType,
 } from './diagramNodes';
-import { type Arranged, NODE_HEIGHT, NODE_WIDTH } from './layout/diagramLayout';
+import { type Arranged, GROUP_HEADER, NODE_HEIGHT, NODE_WIDTH } from './layout/diagramLayout';
 import { summaryId, type VisibleMap } from './layout/diagramLod';
 
 // The React Flow nodes for the map as drawn, back to front: lanes, open group boxes, collapsed
@@ -39,6 +40,15 @@ export function flowNodes(
       height: g.height,
       draggable: false,
       zIndex: -1,
+      data: { ...g },
+    })),
+    ...visible.groups.map((g): GroupHeadNodeType => ({
+      id: `head:${g.id}`,
+      type: 'groupHead',
+      position: { x: g.x + shift.x, y: g.y + shift.y },
+      width: g.width,
+      height: GROUP_HEADER,
+      draggable: false,
       data: { ...g },
     })),
     ...visible.summaries.map((g): SummaryNodeType => ({

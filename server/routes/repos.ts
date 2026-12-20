@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 
-import { repoPrs, searchPrs } from '../github/repoPrs';
+import { PrLookupFailed, repoPrs, searchPrs } from '../github/repoPrs';
+import { parsePrRef } from '../sessions/prSessions';
 import { listRepos, openRepo } from '../settings/repos';
 import {
   getSettings,
@@ -11,6 +12,8 @@ import {
 } from '../settings/settings';
 import { readVersion } from '../update/version';
 import { requireRepo, type RouteContext } from './context';
+
+const PR_URL = /^https?:\/\//i;
 
 // Settings, the repos under the scan roots, and a repo's PR lists and search: everything before a
 // session.
@@ -91,7 +94,13 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const q = req.query.q.trim();
       if (q === '')
         return reply.code(400).send({ error: 'Type an author, title or PR number to search' });
-      return searchPrs(github, repo, q);
+      const asked = PR_URL.test(q) ? `#${parsePrRef(q, await github.slug(repo))}` : q;
+      try {
+        return await searchPrs(github, repo, asked);
+      } catch (e) {
+        if (e instanceof PrLookupFailed) return reply.code(502).send({ error: e.message });
+        throw e;
+      }
     },
   );
 }

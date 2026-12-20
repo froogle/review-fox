@@ -82,7 +82,7 @@ At startup it prints the localhost URL and, when bound to every interface, each 
 **Reviewing a PR**
 
 1. Pick a repo. review-fox lists the git repos under your repo folders (Settings, or `REVIEW_FOX_ROOTS`; default `~/develops`).
-2. Pick a PR from the repo's page: your PRs with feedback waiting, PRs where your review was requested, or all your open PRs. The search box finds any open PR by author, title or number, and takes a pasted PR URL.
+2. Pick a PR from the repo's page: your PRs with feedback waiting, PRs where your review was requested, or all your open PRs. The search box finds any open PR by author, title or number, and takes a pasted PR URL, which it looks up and asks about like any picked PR.
 3. review-fox fetches the PR head into a worktree under `~/.review-fox/worktrees/` and starts the reviewers and the Cartographer. At most five agents run at once.
 4. Explore the map, open code, read findings and work through the draft queue. Re-run a reviewer with extra instructions, or **Re-run everything**.
 5. **Post review…**: preview the consolidated review, edit it, pick Comment / Request changes / Approve and confirm.

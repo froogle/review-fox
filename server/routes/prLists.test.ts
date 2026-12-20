@@ -132,11 +132,10 @@ describe('GET /api/prs', () => {
         fakePr({ number: 7, title: 'Add feature', author: 'octocat' }),
         fakePr({ number: 8, title: 'Fix bug', author: 'hubot' }),
         fakePr({ number: 9, title: 'Old idea', author: 'hubot', open: false }),
+        fakePr({ number: 6, title: 'Review #1 follow-ups', author: 'octocat' }),
       ],
     });
 
-  // GitHub's text search doesn't reliably match a PR's number (the fake's doesn't at all), so a
-  // number is looked up directly.
   it.each([
     ['author', 'hubot', [8]],
     ['title', 'feature', [7]],
@@ -144,6 +143,13 @@ describe('GET /api/prs', () => {
     ['#number', '#8', [8]],
     ['closed PR number', '9', []],
     ['nothing', '99', []],
+    ['number with no PR, though a title has it', '1', []],
+    ['#number with no PR, though a title has it', '#1', []],
+    ['part of a word in the title', 'e', [7, 6]],
+    ['part of a word in the title, any case', 'FEAT', [7]],
+    ['PR URL', 'https://github.com/acme/widgets/pull/8', [8]],
+    ['PR URL to one of its tabs, any case', 'https://github.com/Acme/Widgets/pull/8/files', [8]],
+    ['closed PR URL', 'https://github.com/acme/widgets/pull/9', []],
   ])('finds open PRs by %s', async (_, q, found) => {
     const res = await search(github(), q);
     expect(res.statusCode).toBe(200);
@@ -155,8 +161,9 @@ describe('GET /api/prs', () => {
   it('passes the search text through as text, whatever it looks like', async () => {
     const gh = github();
     await search(gh, '  --repo evil/x ');
-    expect(gh.calls.filter((c) => c.op === 'openPrs').map((c) => c.args)).toEqual([
-      [fixture.path, { q: '--repo evil/x' }],
+    expect(gh.calls.filter((c) => c.op === 'openPrs').map((c) => c.args)).toContainEqual([
+      fixture.path,
+      { q: '--repo evil/x' },
     ]);
   });
 
@@ -169,6 +176,22 @@ describe('GET /api/prs', () => {
     expect(res.statusCode).toBe(400);
     expect(res.json<unknown>()).toEqual({ error: 'Type an author, title or PR number to search' });
     expect(gh.calls.some((c) => c.op === 'openPrs')).toBe(false);
+  });
+
+  it('says why a PR number could not be looked up, rather than that there is no such PR', async () => {
+    const gh = github();
+    gh.fail.pr = new Error('error connecting to api.github.com');
+    const res = await search(gh, '#8');
+    expect(res.statusCode).toBe(502);
+    expect(res.json<unknown>()).toEqual({
+      error: 'Could not look up PR #8 on GitHub: error connecting to api.github.com',
+    });
+  });
+
+  it('refuses a PR URL for another repo, saying whose it is', async () => {
+    const res = await search(github(), 'https://github.com/evil/other/pull/8');
+    expect(res.statusCode).toBe(400);
+    expect(res.json<unknown>()).toEqual({ error: 'PR URL is for evil/other, not acme/widgets' });
   });
 
   it('400s on search text over 200 characters', async () => {

@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import { FOX_PEEK } from '../../shared/foxSprites';
 import type { ChangedFile, ReviewThread } from '../api';
 import type { ChatTurns } from '../ask/chatTurns';
 import { where } from '../ask/ExplainPanel';
@@ -13,6 +14,7 @@ import {
 } from '../sessionState/reviewFocus';
 import { modalIsOpen } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
+import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { CodeFileView } from './CodeFileView';
@@ -68,17 +70,23 @@ export function CodePane({
       )}
       <div className="code-pane-bar">
         {full && <FileNav files={files} active={view.active} />}
-        <span className="code-pane-title truncate" title={view.title}>
-          {view.title}
-        </span>
-        <CodeTabs
-          view={view}
-          selected={chatNode === null ? tab?.path : undefined}
-          onOpen={(path) =>
-            focus.open({ ...view, active: path, ...(view.chat && { chat: 'open' }) })
-          }
-          onChat={() => focus.open({ ...view, chat: 'selected' })}
-        />
+        {view.tabs.every((t) => t.path !== view.title) && (
+          <span className="code-pane-title truncate" title={view.title}>
+            {view.title}
+          </span>
+        )}
+        {full && view.tabs.length === 1 && !view.chat ? (
+          <span className="code-pane-fill" />
+        ) : (
+          <CodeTabs
+            view={view}
+            selected={chatNode === null ? tab?.path : undefined}
+            onOpen={(path) =>
+              focus.open({ ...view, active: path, ...(view.chat && { chat: 'open' }) })
+            }
+            onChat={() => focus.open({ ...view, chat: 'selected' })}
+          />
+        )}
         {threads.length > 0 && <ThreadModeSelect display={display} />}
         <PaneControls
           full={full}
@@ -106,6 +114,7 @@ export function CodePane({
             />
           ) : (
             <div className="empty-state">
+              <Fox sprite={FOX_PEEK} />
               <strong>No files</strong>
               The Cartographer listed no files in this repo for {view.title}.
             </div>
@@ -271,7 +280,6 @@ function PaneControls({
   onToggleFull: () => void;
   onClose: () => void;
 }) {
-  const backTo = split ? 'diagram' : 'drafts';
   return (
     <>
       {split && (
@@ -288,15 +296,7 @@ function PaneControls({
           <ExpandIcon shrink={full} />
         </button>
       )}
-      {full ? (
-        <button
-          className="code-pane-back"
-          title={`Close the code and go back to the ${backTo} (Esc)`}
-          onClick={onClose}
-        >
-          ✕ Back to {backTo}
-        </button>
-      ) : (
+      {!full && (
         <button
           className="btn-subtle code-pane-close"
           aria-label="Close code view"

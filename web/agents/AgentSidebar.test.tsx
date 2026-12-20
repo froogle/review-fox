@@ -200,6 +200,93 @@ describe('agent sidebar', () => {
     expect(c.textContent).not.toMatch(/No blockers|findings?/);
   });
 
+  it('shows a fox in the card tile: blinking while working, happy with no blockers, still with no rules, sorry on an error', () => {
+    renderSidebar();
+    const tile = (name: string) =>
+      screen
+        .getByRole('article', { name })
+        .querySelector('.card-icon')
+        ?.querySelector<SVGElement>('[data-fox]');
+    FakeEventSource.at(0).emit('runs', [
+      aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+      aRun({ id: 2, agentKey: 'tests', name: 'Tests', status: 'done', verdict: 'clean' }),
+      aRun({ id: 3, agentKey: 'style', name: 'Style', status: 'error', error: 'exited early' }),
+      aRun({ id: 4, agentKey: 'domain', name: 'Domain', status: 'queued' }),
+      aRun({ id: 5, agentKey: 'perf', name: 'Perf', status: 'done', verdict: 'blocker' }),
+      aRun({ id: 6, agentKey: 'rules', name: 'Rules', status: 'done', verdict: 'no-rules' }),
+      aRun({ id: 7, agentKey: 'follow-up', name: 'Follow-up', status: 'done', verdict: null }),
+    ]);
+    expect(tile('Security')?.dataset['fox']).toBe('blinker');
+    expect(tile('Tests')?.dataset['fox']).toBe('happy');
+    expect(tile('Style')?.dataset['fox']).toBe('sorry');
+    expect(tile('Rules')?.dataset['fox']).toBe('face');
+    expect(tile('Follow-up')?.dataset['fox']).toBe('happy');
+    expect(tile('Domain')).toBeNull();
+    expect(tile('Perf')).toBeNull();
+    expect(
+      screen.getByRole('article', { name: 'Perf' }).querySelector('.card-icon')?.textContent,
+    ).toBe('P');
+  });
+
+  it("tells the agents' fox tiles apart by their initials, and shows each one's state on its tile", () => {
+    renderSidebar();
+    const tile = (name: string) =>
+      screen.getByRole('article', { name }).querySelector<HTMLElement>('.card-icon');
+    FakeEventSource.at(0).emit('runs', [
+      aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+      aRun({
+        id: 2,
+        agentKey: 'quality',
+        name: 'Code Quality / Standards',
+        status: 'done',
+        verdict: 'clean',
+      }),
+      aRun({
+        id: 3,
+        agentKey: 'domain',
+        name: 'Domain Rules',
+        status: 'done',
+        verdict: 'no-rules',
+      }),
+      aRun({
+        id: 4,
+        agentKey: 'cartographer',
+        name: 'Cartographer',
+        status: 'done',
+        verdict: 'clean',
+      }),
+      aRun({ id: 5, agentKey: 'performance', name: 'Performance', status: 'error' }),
+      aRun({ id: 6, agentKey: 'follow-up', name: 'Follow-up', status: 'done', verdict: null }),
+      aRun({ id: 7, agentKey: 'perf', name: 'Perf', status: 'done', verdict: 'blocker' }),
+    ]);
+    const initial = (name: string) => tile(name)?.querySelector('.agent-initial')?.textContent;
+    const names = ['Security', 'Code Quality / Standards', 'Domain Rules', 'Cartographer'];
+    expect([...names, 'Performance', 'Follow-up'].map(initial)).toEqual([
+      'S',
+      'CQ',
+      'DR',
+      'C',
+      'P',
+      'F',
+    ]);
+    expect(tile('Perf')?.textContent).toBe('P');
+    expect(
+      ['Security', 'Code Quality / Standards', 'Domain Rules', 'Performance'].map(
+        (n) => tile(n)?.dataset['state'],
+      ),
+    ).toEqual(['working', 'clean', 'no-rules', 'error']);
+  });
+
+  it('shows the sleeping fox when an agent found nothing', async () => {
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
+    await userEvent.click(card());
+    const detail = screen.getByRole('region', { name: 'Security details' });
+    expect(
+      within(detail).getByText('No findings').parentElement?.querySelector('[data-fox="sleep"]'),
+    ).not.toBeNull();
+  });
+
   it("shows the repo's invalid .pr-review/config.json as an error", async () => {
     const message = 'Invalid .pr-review/config.json: /reviewers/security/model must be string';
     fetchMock.mockImplementation(async (url: string) =>

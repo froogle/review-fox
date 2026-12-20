@@ -107,9 +107,18 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
       <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
       {!inCodeView && <OpenInCodeView file={d.file} line={d.line} draftRef={{ draftId: d.id }} />}
       <span className="muted">{d.origin === 'agent' ? (d.agentName ?? 'agent') : 'you'}</span>
-      <span className={`badge ${d.onDiff ? 'on-diff' : 'off-diff'}`}>
-        {d.onDiff ? 'on-diff' : 'off-diff'}
-      </span>
+      {d.onDiff ? (
+        <span className="badge on-diff" title="Posts as a comment on the changed lines">
+          on-diff
+        </span>
+      ) : (
+        <span
+          className="badge off-diff"
+          title="On lines the PR didn't change, so it goes in the review summary"
+        >
+          off-diff
+        </span>
+      )}
     </div>
   );
 }
@@ -117,7 +126,7 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
 // Code | Diagram under a draft in the list (#80, #81): each shows that body under the draft, and
 // pressed again hides it. Only one draft is expanded at a time.
 function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
-  const { expanded, expand, select } = useReviewFocus();
+  const { expanded, expand, select, openInCodeView } = useReviewFocus();
   const body = useExpandedBody();
   const show = expanded?.draftId === d.id ? expanded.show : null;
   const toggle = (to: Expanded['show']) => {
@@ -126,18 +135,29 @@ function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
   };
   return (
     <>
-      <div role="group" aria-label="Show under the draft" className="segmented draft-expansion">
-        <button type="button" aria-pressed={show === 'code'} onClick={() => toggle('code')}>
-          Code
-        </button>
-        <button
-          type="button"
-          aria-pressed={show === 'diagram'}
-          onClick={() => toggle('diagram')}
-          title="The map's boxes for this file and the boxes linked to them"
-        >
-          Diagram
-        </button>
+      <div className="draft-expansion-row">
+        <div role="group" aria-label="Show under the draft" className="segmented draft-expansion">
+          <button type="button" aria-pressed={show === 'code'} onClick={() => toggle('code')}>
+            Code
+          </button>
+          <button
+            type="button"
+            aria-pressed={show === 'diagram'}
+            onClick={() => toggle('diagram')}
+            title="The map's boxes for this file and the boxes linked to them"
+          >
+            Diagram
+          </button>
+        </div>
+        {show === 'code' && (
+          <button
+            type="button"
+            className="btn-subtle draft-open-full"
+            onClick={() => openInCodeView(d.file, d.line, { draftId: d.id })}
+          >
+            Open full file
+          </button>
+        )}
       </div>
       {show !== null && body(d, show)}
     </>
