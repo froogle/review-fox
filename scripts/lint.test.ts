@@ -31,6 +31,7 @@ beforeEach(() => {
   }
   for (const script of [
     'lint.mjs',
+    'lintChecks/ast.mjs',
     'lintChecks/noComments.mjs',
     'lintChecks/staleComments.mjs',
     'lintChecks/fetchCallsByHand.mjs',
@@ -206,8 +207,13 @@ describe('the lint harness', () => {
       expect(lint().status).toBe(0);
     });
 
-    it('is left alone when the test uses callsTo, or outside web tests', () => {
+    it('is left alone when the test uses callsTo', () => {
       write('web/a.test.ts', "export const posts = callsTo(fetchMock, '/api/x');\n");
+
+      expect(lint().status).toBe(0);
+    });
+
+    it('is left alone outside web tests', () => {
       write('web/fetchCalls.ts', `export const posts = ${scan}\n`);
 
       expect(lint().status).toBe(0);

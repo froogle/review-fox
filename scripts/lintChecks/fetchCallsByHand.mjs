@@ -1,4 +1,4 @@
-import { parse, touchesChangedLine } from './noComments.mjs';
+import { childrenOf, parse, touchesChangedLine } from './ast.mjs';
 
 const WEB_TEST_FILE = /^web\/.+\.test\.(ts|tsx)$/;
 
@@ -42,10 +42,7 @@ const nodesIn = ({ ast, visitorKeys }) => {
   const found = [];
   const visit = (node) => {
     found.push(node);
-    const children = (visitorKeys[node.type] ?? [])
-      .flatMap((key) => [node[key]].flat())
-      .filter((child) => typeof child?.type === 'string');
-    for (const child of children) visit(child);
+    for (const child of childrenOf(node, visitorKeys)) visit(child);
   };
   visit(ast);
   return found;

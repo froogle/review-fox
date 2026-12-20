@@ -27,7 +27,7 @@ vi.mock('monaco-editor', () => ({
 
 const LINE_HEIGHT_PX = 20;
 const lineTop = (line: number) => (line - 1) * LINE_HEIGHT_PX;
-const MID_LINE_51_SCROLL = lineTop(51) + 5;
+const midLine51Scroll = lineTop(51) + 5;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
@@ -143,7 +143,7 @@ async function explained() {
   await userEvent.click(screen.getByRole('button', { name: 'Explain selection' }));
   const dialog = await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' });
   await within(dialog).findByRole('button', { name: 'src/b.ts:3' });
-  editor.setScrollTop(MID_LINE_51_SCROLL);
+  editor.setScrollTop(midLine51Scroll);
   return { editor, dialog };
 }
 
@@ -184,7 +184,7 @@ describe('explain widget: Back to Explain (#68)', () => {
     act(() => focus.back());
 
     expect(editor.selection).toEqual(sel(10, 12));
-    expect(editor.scrollTop).toBe(MID_LINE_51_SCROLL);
+    expect(editor.scrollTop).toBe(midLine51Scroll);
     expect(
       await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' }),
     ).toBeTruthy();
