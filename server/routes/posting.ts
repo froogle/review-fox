@@ -30,8 +30,6 @@ import {
   type RouteContext,
 } from './context';
 
-// Posting (spec §10): the preview is only a proposal; nothing reaches GitHub until the user
-// confirms it with a POST to posted-reviews.
 export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, github, now, runner, agentRuns } = ctx;
   const pr = prOnly(db);
@@ -55,9 +53,6 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  // Claude consolidation of the accepted drafts (spec §10.1). Waits for the agent; if the
-  // client goes away first, the agent is cancelled. On failure the UI falls back to
-  // GET post-preview.
   app.post<{ Params: { id: number }; Body: { polishMine?: boolean } | undefined }>(
     '/api/sessions/:id/consolidated-preview',
     {
@@ -79,7 +74,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
-      const prompt = buildConsolidationPrompt(drafts, req.body?.polishMine ?? false, author);
+      const polishMine = req.body?.polishMine ?? false;
+      const prompt = buildConsolidationPrompt(drafts, polishMine, author);
       const input = agentInput(session, prompt);
       let result;
       try {
@@ -91,7 +87,11 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
           return reply.code(502).send({ error: `Consolidation failed: ${e.message}` });
         throw e;
       }
-      return renderPreview(applyConsolidation(drafts, result), result.summary, previewCtx);
+      return renderPreview(
+        applyConsolidation(drafts, result, polishMine),
+        result.summary,
+        previewCtx,
+      );
     },
   );
 

@@ -102,11 +102,12 @@ ${tone(polishMine)}
 ${fenced(entries, FENCE)}`;
 }
 
-// Maps the agent's comments back onto the drafts' locations. Unknown or repeated draft ids
-// are ignored; an entry with none left is dropped; accepted drafts it skipped are appended
-// as they are.
-export function applyConsolidation(drafts: Draft[], result: ConsolidationResult): PreviewItem[] {
-  const byId = new Map(drafts.map((d) => [d.id, d]));
+export function applyConsolidation(
+  drafts: Draft[],
+  result: ConsolidationResult,
+  polishMine: boolean,
+): PreviewItem[] {
+  const byId = new Map(drafts.filter((d) => polishMine || !d.yours).map((d) => [d.id, d]));
   const used = new Set<number>();
   const items: PreviewItem[] = [];
   for (const c of result.comments) {

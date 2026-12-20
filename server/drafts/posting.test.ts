@@ -222,8 +222,9 @@ describe('consolidated preview', () => {
           line: 2,
           endLine: 2,
           body: 'Keep this lowercase.\n\n```suggestion\nline 2\n```',
-          draftIds: [1, 2],
+          draftIds: [2],
         },
+        { path: 'src/long.txt', line: 2, endLine: 2, body: 'why uppercse?', draftIds: [1] },
       ],
       body: 'One naming issue.',
       summaryDraftIds: [],
@@ -237,6 +238,27 @@ describe('consolidated preview', () => {
     );
     expect(prompt).not.toMatch(/Unused/);
     expect(inputs[0]?.labels).toEqual({ pr: '7' }); // hc: the terminal is labelled with its PR
+  });
+
+  it('posts an agent draft you edited as you wrote it, whatever the agent returns for it', async () => {
+    const { app, session, addAgentDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [{ draftIds: [1], body: 'Reworded' }] }),
+    );
+    const edited = addAgentDraft(
+      { file: 'src/long.txt', line: 2, body: '**T**\n\nB' },
+      { title: 'T', body: 'B' },
+    );
+    await app.inject({
+      method: 'PATCH',
+      url: `/api/sessions/${session.id}/drafts/${edited.id}`,
+      payload: { body: 'Mine now' },
+    });
+
+    const res = await consolidate();
+
+    expect(res.json<ReviewPreview>().comments).toEqual([
+      expect.objectContaining({ body: 'Mine now', draftIds: [edited.id] }),
+    ]);
   });
 
   it("only typo-fixes the user's comments unless Polish mine too is ticked", async () => {
@@ -275,10 +297,10 @@ describe('consolidated preview', () => {
         comments: [{ draftIds: [2, 99], body: 'Polished off-diff note' }],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'Inline one' }); // id 1, left out
-    await addDraft({ file: 'src/long.txt', line: 9, body: 'off diff' }); // id 2
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Inline one' });
+    await addDraft({ file: 'src/long.txt', line: 9, body: 'off diff' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
 
     expect(p.comments).toEqual([
       { path: 'src/long.txt', line: 2, endLine: 2, body: 'Inline one', draftIds: [1] },
@@ -684,12 +706,12 @@ describe('posted drafts', () => {
         ],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' }); // 1
-    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' }); // 2
-    await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' }); // 3, off the diff
-    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Same bug' }); // 4
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' });
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' });
+    await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Same bug' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
     expect(p.summaryDraftIds).toEqual([3, 4]);
     expect((await postPreview(p)).statusCode).toBe(200);
 
@@ -708,10 +730,10 @@ describe('posted drafts', () => {
         comments: [{ draftIds: [1, 1, 2], body: 'Keep this lowercase.' }],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' }); // 1
-    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' }); // 2
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' });
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
 
     expect(p.comments.map((c) => c.draftIds)).toEqual([[1, 2]]);
     expect((await postPreview(p)).statusCode).toBe(200);
