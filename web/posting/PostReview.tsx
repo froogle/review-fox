@@ -279,9 +279,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     }
   }
 
-  const consolidate = () => build(false);
-  const openPlain = () => build(true);
-  return { phase, setPhase, consolidate, openPlain };
+  return { phase, setPhase, consolidate: () => build(false), openPlain: () => build(true) };
 }
 
 // Before posting: start (consolidating the drafts with Claude), optionally polishing your own
