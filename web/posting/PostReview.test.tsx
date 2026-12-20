@@ -78,6 +78,7 @@ const posted = {
 
 interface ApiOpts {
   consolidate?: (init: RequestInit) => Promise<Response>;
+  postPreview?: () => Promise<Response>;
   post?: () => Promise<Response>;
   previous?: object[];
 }
@@ -87,7 +88,8 @@ function stubApi(opts: ApiOpts = {}) {
     if (url === '/api/sessions/1/consolidated-preview' && init?.method === 'POST') {
       return opts.consolidate ? opts.consolidate(init) : Response.json(preview);
     }
-    if (url === '/api/sessions/1/post-preview') return Response.json(plain);
+    if (url === '/api/sessions/1/post-preview')
+      return opts.postPreview ? opts.postPreview() : Response.json(plain);
     const method = init?.method ?? 'GET';
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET')
       return Response.json(opts.previous ?? []);
@@ -139,6 +141,12 @@ function loadStyles() {
   style.textContent = appStyles();
   document.head.append(style);
 }
+
+// The posting actions pinned to the bottom of the form; needs loadStyles.
+const pinnedFooter = () =>
+  [...screen.getByRole('form', { name: 'Review preview' }).children].find(
+    (el) => getComputedStyle(el).position === 'sticky',
+  );
 
 describe('PostReview', () => {
   it('consolidates, then posts nothing until the preview is confirmed, then posts the edited review once', async () => {
@@ -356,6 +364,101 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect((await screen.findByText(/won't be posted/)).textContent).toBe(line);
+  });
+
+  it('says nothing about left-out drafts when none are left out', async () => {
+    loadStyles();
+    stubApi();
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByRole('button', { name: 'Post review' });
+
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(pinnedFooter()?.querySelector('[role=status]')).toBeNull();
+  });
+
+  it('puts the left-out line in the pinned footer, muted, above Post review', async () => {
+    loadStyles();
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 1, stale: 2 } }),
+    });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const line = await screen.findByText(/won't be posted/);
+    const postButton = screen.getByRole('button', { name: 'Post review' });
+    expect(pinnedFooter()?.contains(line)).toBe(true);
+    expect(
+      line.compareDocumentPosition(postButton) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(line.className).toContain('muted');
+  });
+
+  it('keeps the left-out line, as a status, while posting and after a failed post', async () => {
+    loadStyles();
+    let fail!: () => void;
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 2, stale: 0 } }),
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const text = "2 suggestions are still undecided and won't be posted.";
+    expect((await screen.findByText(text)).getAttribute('role')).toBe('status');
+
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await screen.findByText('Posting review to GitHub');
+    expect(pinnedFooter()?.contains(screen.getByText(text))).toBe(true);
+
+    fail();
+    await screen.findByRole('alert');
+    expect(pinnedFooter()?.contains(screen.getByText(text))).toBe(true);
+  });
+
+  it('says what is left out in the unconsolidated preview too', async () => {
+    stubApi({
+      consolidate: () => new Promise(() => {}),
+      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 2, stale: 0 } }),
+    });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+
+    const line = await screen.findByText("2 suggestions are still undecided and won't be posted.");
+    expect(line.getAttribute('role')).toBe('status');
+  });
+
+  it('posts as before whatever is left out: same fields, no confirmation', async () => {
+    const fetchMock = stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 3, stale: 1 } }),
+    });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByText(/won't be posted/);
+
+    const postButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
+    expect(postButton.disabled).toBe(false);
+    await user.click(postButton);
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(postCalls(fetchMock)).toHaveLength(1);
+    expect(sentJson(postCalls(fetchMock)[0])).toEqual({
+      event: 'COMMENT',
+      body: preview.body,
+      comments: preview.comments,
+      summaryDraftIds: preview.summaryDraftIds,
+      followUpDraftIds: [],
+    });
   });
 
   it("disables Approve and Request changes on the viewer's own PR and says why", async () => {
@@ -761,9 +864,12 @@ describe('PostReview', () => {
 
   // A browser closes the modal anyway on a second Escape (#15): the post's outcome still shows.
   describe('closed by the browser while the review is posting', () => {
-    function postingThenClosed(result: () => Response) {
+    function postingThenClosed(result: () => Response, more: ApiOpts = {}) {
       let settle!: () => void;
-      stubApi({ post: () => new Promise((resolve) => (settle = () => resolve(result()))) });
+      stubApi({
+        ...more,
+        post: () => new Promise((resolve) => (settle = () => resolve(result()))),
+      });
       const user = userEvent.setup();
       const onPosted = vi.fn();
       render(<PostReview sessionId={1} onPosted={onPosted} />, { wrapper: SessionProviders });
@@ -796,6 +902,24 @@ describe('PostReview', () => {
         '**Comments outside the diff** edited',
       );
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+    });
+
+    it('opens again with the left-out line when the post fails', async () => {
+      const flow = postingThenClosed(
+        () => Response.json({ error: 'GitHub rejected the review: Nope' }, { status: 502 }),
+        {
+          consolidate: async () =>
+            Response.json({ ...preview, leftOut: { undecided: 2, stale: 0 } }),
+        },
+      );
+      await flow.start();
+
+      const modal = await screen.findByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
+      await within(modal).findByRole('alert');
+      const line = within(modal).getByText(
+        "2 suggestions are still undecided and won't be posted.",
+      );
+      expect(line.getAttribute('role')).toBe('status');
     });
 
     it('stays closed when the post goes through, and the footer links it', async () => {
