@@ -3,7 +3,7 @@ import { once } from 'node:events';
 
 import { openSmokePage, sleep } from './browser.mjs';
 
-let preview = {
+const preview = {
   comments: Array.from({ length: 12 }, (_, i) => ({
     path: `src/file${i}.ts`,
     line: 2,
@@ -18,7 +18,7 @@ let preview = {
   leftOut: { undecided: 1, stale: 2 },
 };
 
-const empty = {
+const emptyPreview = {
   comments: [],
   body: '',
   summaryDraftIds: [],
@@ -26,14 +26,13 @@ const empty = {
   ownPr: false,
   leftOut: { undecided: 4, stale: 0 },
 };
-const full = preview;
 
-const github = new EventTarget(); // 'refuse' answers the post under way
-const claude = new EventTarget(); // 'merge' answers the consolidation under way
+const github = new EventTarget();
+const claude = new EventTarget();
 const page = await openSmokePage('postReview', async (req, path) => {
   if (path.endsWith('/consolidated-preview')) {
-    await once(claude, 'merge');
-    return { json: preview };
+    const [merged] = await once(claude, 'merge');
+    return { json: merged.data };
   }
   if (path.endsWith('/posted-reviews') && req.method === 'GET') return { json: [] };
   if (path.endsWith('/posted-reviews')) {
@@ -148,12 +147,14 @@ const nothingToPost = `(() => {
   ].filter((p) => p !== true);
 })()`;
 
-async function openPreview(scale) {
+const merge = (json) => claude.dispatchEvent(new MessageEvent('merge', { data: json }));
+
+async function openPreview(scale, json) {
   await page.open(`scale=${scale}`);
   await page.waitFor(`!!${button('Post review…')}`);
   await page.evaluate(`${button('Post review…')}.click()`);
   await page.waitFor(`!!${button(SKIP)}`);
-  claude.dispatchEvent(new Event('merge'));
+  merge(json);
   if (!(await page.waitFor(`!!document.querySelector('dialog form')`)))
     throw new Error('the preview did not show');
 }
@@ -195,7 +196,7 @@ for (const [width, height] of [
       ...(skipped ? ['a second Enter skips the merge'] : []),
     ]);
 
-    claude.dispatchEvent(new Event('merge'));
+    merge(preview);
     if (!(await page.waitFor(`!!document.querySelector('dialog form')`)))
       throw new Error('the preview did not show');
     await page.report(`${name}-focus`, await page.evaluate(dialogFocus));
@@ -237,8 +238,7 @@ for (const [width, height] of [
       ...(await page.evaluate(staleState('The session moved to new commits', false))),
     ]);
 
-    preview = empty;
-    await openPreview(scale);
+    await openPreview(scale, emptyPreview);
     await page.report(`${name}-empty`, [
       ...(await page.evaluate(layout)).filter((p) => p !== TOO_SHORT),
       ...(await page.evaluate(nothingToPost)),
@@ -246,7 +246,6 @@ for (const [width, height] of [
     await page.evaluate(hideReviewType);
     await press(TAB);
     await page.report(`${name}-empty-tab`, await page.evaluate(focusedReviewType));
-    preview = full;
   }
 }
 
