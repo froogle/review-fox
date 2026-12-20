@@ -1054,6 +1054,30 @@ describe('the session screen (#78)', () => {
     expect(window.location.hash).toBe('#/session/1');
   });
 
+  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'keep me');
+    const length = window.history.length;
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+    expect(window.history.length - length).toBe(0);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
+      'keep me',
+    );
+  });
+
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');

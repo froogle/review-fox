@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { unsavedText } from './useBlockUnload';
 
 export interface CodeAt {
   file: string;
@@ -55,8 +57,25 @@ export interface Router {
 
 export function useRoute(): Router {
   const [hash, setHash] = useState(() => window.location.hash);
+  const shown = useRef({ hash, url: window.location.href, state: window.history.state as unknown });
   useEffect(() => {
-    const read = () => setHash(window.location.hash);
+    const read = () => {
+      const next = window.location.hash;
+      if (next === shown.current.hash) return;
+      if (
+        unsavedText() &&
+        !window.confirm('Leave this screen? Text you have not saved will be lost.')
+      ) {
+        window.history.pushState(shown.current.state, '', shown.current.url);
+        return;
+      }
+      shown.current = {
+        hash: next,
+        url: window.location.href,
+        state: window.history.state as unknown,
+      };
+      setHash(next);
+    };
     window.addEventListener('popstate', read);
     window.addEventListener('hashchange', read);
     return () => {
@@ -69,6 +88,7 @@ export function useRoute(): Router {
     if (next === window.location.hash) return;
     if (replace) window.history.replaceState(null, '', next);
     else window.history.pushState(null, '', next);
+    shown.current = { hash: next, url: window.location.href, state: null };
     setHash(next);
   }, []);
   const route = useMemo(() => parseRoute(hash), [hash]);
