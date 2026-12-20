@@ -11,7 +11,7 @@ import {
 import { type DraftsApi, where } from '../sessionState/draftQueue';
 import { useReplyBox } from '../sessionState/replyBoxes';
 import {
-  decideAndMoveOn,
+  decisions,
   type ReviewFocus,
   ReviewFocusProvider,
   stepIn,
@@ -37,7 +37,7 @@ export const listedFollowUps = (list: ReviewThreadList, drafts: DraftsApi): Draf
 export function useFollowUpsFocus(
   focus: ReviewFocus,
   order: Draft[],
-  { setState, edit }: Pick<DraftsApi, 'setState' | 'edit'>,
+  drafts: Pick<DraftsApi, 'setState' | 'acceptEdit'>,
 ): ReviewFocus {
   const [current, setCurrent] = useState<number | null>(null);
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
@@ -49,15 +49,16 @@ export function useFollowUpsFocus(
     setCurrent(d?.id ?? null);
     if (d) setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
   };
-  const undecided = order.filter((d) => d.state === 'suggested');
   return {
     ...focus,
     current,
     next: () => moveTo(stepIn(order, current, 1)),
     prev: () => moveTo(stepIn(order, current, -1)),
-    decide: (id, state) => decideAndMoveOn(undecided, { id, state }, setState, moveTo),
-    save: (id, body) =>
-      decideAndMoveOn(undecided, { id, state: 'accepted' }, () => edit(id, body), moveTo),
+    ...decisions(
+      order.filter((d) => d.state === 'suggested'),
+      drafts,
+      moveTo,
+    ),
   };
 }
 

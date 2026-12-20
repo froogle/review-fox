@@ -16,7 +16,6 @@ const drafts = [
   draft(3, 500, 'Past the end'),
 ];
 
-// The margin only shows cards; none of these tests reach the queue.
 const api: DraftsApi = {
   drafts: [],
   suppressed: [],
@@ -25,7 +24,7 @@ const api: DraftsApi = {
   loadError: null,
   reload: () => {},
   add: () => Promise.resolve(),
-  edit: () => Promise.resolve(),
+  acceptEdit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),
 };

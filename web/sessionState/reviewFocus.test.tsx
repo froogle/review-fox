@@ -21,12 +21,12 @@ const drafts = [
 
 function setup(ds = drafts, fs: ChangedFile[] | null = files) {
   const setState = vi.fn(async () => {});
-  const edit = vi.fn(async () => {});
+  const acceptEdit = vi.fn(async () => {});
   const hook = renderHook(
-    (props) => useReviewFocusState({ drafts: props.ds, setState, edit }, props.fs),
+    (props) => useReviewFocusState({ drafts: props.ds, setState, acceptEdit }, props.fs),
     { initialProps: { ds, fs } },
   );
-  return { ...hook, focus: () => hook.result.current, setState, edit };
+  return { ...hook, focus: () => hook.result.current, setState, acceptEdit };
 }
 
 // Where an explanation was opened (#68): the explained lines, the selection and the scroll.
@@ -300,15 +300,15 @@ describe('review focus', () => {
   });
 
   it('save stores the text and moves on as decide does; a decided draft stays current', async () => {
-    const { focus, edit } = setup();
+    const { focus, acceptEdit } = setup();
     act(() => focus().select({ draftId: 1 }));
     await act(() => focus().save(1, 'x'));
-    expect(edit).toHaveBeenCalledWith(1, 'x');
+    expect(acceptEdit).toHaveBeenCalledWith(1, 'x');
     expect(focus().current).toBe(2);
 
     act(() => focus().select({ draftId: 4 }));
     await act(() => focus().save(4, 'y'));
-    expect(edit).toHaveBeenCalledWith(4, 'y');
+    expect(acceptEdit).toHaveBeenCalledWith(4, 'y');
     expect(focus().current).toBe(4);
   });
 

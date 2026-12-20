@@ -113,23 +113,26 @@ export function stepIn(order: Draft[], current: number | null, by: number): Draf
   return (at === -1 ? order[0] : order[Math.max(0, Math.min(order.length - 1, at + by))]) ?? null;
 }
 
-// Accepting or discarding moves on (#41): to the suggestion after the decided one in `undecided`
-// (as it was before deciding), else the first one left.
-export async function decideAndMoveOn(
+export function decisions(
   undecided: Draft[],
-  { id, state }: { id: number; state: Draft['state'] },
-  setState: DraftsApi['setState'],
+  { setState, acceptEdit }: Pick<DraftsApi, 'setState' | 'acceptEdit'>,
   moveTo: (d: Draft | null) => void,
-): Promise<void> {
-  await setState(id, state);
-  const at = undecided.findIndex((d) => d.id === id);
-  if (state === 'suggested' || at === -1) return;
-  const rest = undecided.filter((d) => d.id !== id);
-  moveTo(rest[at] ?? rest[0] ?? null);
+): Pick<ReviewFocus, 'decide' | 'save'> {
+  const moveOn = async (id: number, state: Draft['state'], stored: Promise<void>) => {
+    await stored;
+    const at = undecided.findIndex((d) => d.id === id);
+    if (state === 'suggested' || at === -1) return;
+    const rest = undecided.filter((d) => d.id !== id);
+    moveTo(rest[at] ?? rest[0] ?? null);
+  };
+  return {
+    decide: (id, state) => moveOn(id, state, setState(id, state)),
+    save: (id, body) => moveOn(id, 'accepted', acceptEdit(id, body)),
+  };
 }
 
 export function useReviewFocusState(
-  { drafts, setState, edit }: Pick<DraftsApi, 'drafts' | 'setState' | 'edit'>,
+  { drafts, setState, acceptEdit }: Pick<DraftsApi, 'drafts' | 'setState' | 'acceptEdit'>,
   files: ChangedFile[] | null,
   split = true,
 ): ReviewFocus {
@@ -251,15 +254,7 @@ export function useReviewFocusState(
       close,
       next: () => step(1),
       prev: () => step(-1),
-      decide: (id, state) =>
-        decideAndMoveOn(queueOrder(drafts).undecided, { id, state }, setState, moveTo),
-      save: (id, body) =>
-        decideAndMoveOn(
-          queueOrder(drafts).undecided,
-          { id, state: 'accepted' },
-          () => edit(id, body),
-          moveTo,
-        ),
+      ...decisions(queueOrder(drafts).undecided, { setState, acceptEdit }, moveTo),
       open,
       toggleFull() {
         if (full) {
@@ -279,7 +274,20 @@ export function useReviewFocusState(
         setFull(true);
       },
     };
-  }, [drafts, setState, edit, files, split, expanded, code, reveal, current, full, origin, reopen]);
+  }, [
+    drafts,
+    setState,
+    acceptEdit,
+    files,
+    split,
+    expanded,
+    code,
+    reveal,
+    current,
+    full,
+    origin,
+    reopen,
+  ]);
 }
 
 const Focus = createContext<ReviewFocus | null>(null);

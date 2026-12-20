@@ -19,7 +19,7 @@ export interface DraftsApi {
   loadError: string | null;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<void>;
-  edit: (id: number, body: string) => Promise<void>;
+  acceptEdit: (id: number, body: string) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
 }
@@ -61,7 +61,7 @@ export function useDrafts(sessionId: number): DraftsApi {
     [patch],
   );
 
-  const edit = useCallback(
+  const acceptEdit = useCallback(
     (id: number, body: string) => patch(id, { body, state: 'accepted' }),
     [patch],
   );
@@ -77,7 +77,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
     },
-    edit,
+    acceptEdit,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {
