@@ -829,6 +829,21 @@ describe('URLs', () => {
     },
   );
 
+  it('All repos from a dead session URL replaces it, so browser Back skips it', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    window.history.pushState(null, '', '#/session/99');
+    const before = window.history.length;
+    stubApi();
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
+
   it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
     window.history.replaceState(null, '', '#/session/1');
     let down = true;

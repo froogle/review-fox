@@ -64,6 +64,11 @@ export function App(): JSX.Element {
     home.reload();
   }
 
+  function leaveDeadSession() {
+    go(HOME, true);
+    home.reload();
+  }
+
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
   const settings = <SettingsButton {...settingsState} onRepos={home.showRepos} />;
   const inSession = session?.worktreeOk === true;
@@ -109,8 +114,9 @@ export function App(): JSX.Element {
 
   function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
     if (id === NO_SUCH_SESSION)
-      return <SessionProblem says="There is no such session." onHome={goHome} />;
-    if (problem !== null) return <SessionProblem says={problem} onHome={goHome} onRetry={retry} />;
+      return <SessionProblem says="There is no such session." onHome={leaveDeadSession} />;
+    if (problem !== null)
+      return <SessionProblem says={problem} onHome={leaveDeadSession} onRetry={retry} />;
     if (!session) return <Skeleton label="Loading session" rows={3} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
 
