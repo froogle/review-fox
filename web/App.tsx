@@ -10,7 +10,7 @@ import { SessionView } from './session/SessionView';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
-import { currentRoute, type Route, useRoute } from './ui/route';
+import { currentRoute, NO_SUCH_SESSION, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
@@ -22,7 +22,7 @@ export function App(): JSX.Element {
   const { route, go } = useRoute();
   const startOpen = useLatest();
   const [from, setFrom] = useState<Route>(HOME);
-  const shownId = route.screen === 'session' ? route.id : null;
+  const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
   const { session, setSession, problem } = useRouteSession(shownId);
   const settingsState = useSettings();
 
@@ -107,7 +107,9 @@ export function App(): JSX.Element {
     );
   }
 
-  function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
+  function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
+    if (id === NO_SUCH_SESSION)
+      return <SessionProblem says="There is no such session." onHome={goHome} />;
     if (problem !== null) return <SessionProblem says={problem} onHome={goHome} />;
     if (!session) return <Skeleton label="Loading session" rows={3} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
@@ -157,7 +159,7 @@ function useRouteSession(id: number | null) {
   }
   const loadedId = session?.id ?? null;
   useEffect(() => {
-    if (id === null || id === 0 || loadedId === id) return;
+    if (id === null || loadedId === id) return;
     let current = true;
     getJson<Session>(`/api/sessions/${id}`).then(
       (s) => {
@@ -182,11 +184,10 @@ function useRouteSession(id: number | null) {
       current = false;
     };
   }, [id, loadedId]);
-  const says = loadedId !== id && problem?.id === id ? problem.says : null;
   return {
     session: session?.id === id ? session : null,
     setSession,
-    problem: id === 0 ? 'There is no such session.' : says,
+    problem: loadedId !== id && problem?.id === id ? problem.says : null,
   };
 }
 
