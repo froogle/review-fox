@@ -224,7 +224,45 @@ describe('suggested drafts in the queue', () => {
     await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
     expect(unloadBlocked()).toBe(false);
 
-    await userEvent.type(within(blocker).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    const box = () => within(blocker).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.type(box(), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.type(box(), '{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(box(), 'x');
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(blocker.textContent).toContain('Bind it.x'));
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(box(), 'y');
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Cancel' }));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('does not warn for a draft edit typed and deleted again when the body has CRLF line endings', async () => {
+    stubApi([draft({ id: 1, body: 'a\r\nb' })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    const box = within(blocker).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.type(box, 'x{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning after a draft edit fails to save', async () => {
+    const { fetchMock } = stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    const box = within(blocker).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.type(box, 'x');
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Save' }));
+    expect(await within(blocker).findByRole('alert')).toBeTruthy();
+    expect(within(blocker).getByRole('textbox', { name: 'Edit draft' })).toBe(box);
     expect(unloadBlocked()).toBe(true);
   });
 });

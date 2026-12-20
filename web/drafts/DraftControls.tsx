@@ -11,7 +11,7 @@ import { ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
   const [editing, setEditing] = useState<string | null>(null);
   const { decide } = useReviewFocus();
-  useBlockUnload(editing !== null && editing !== draft.body);
+  useBlockUnload(editing !== null && editing !== draft.body.replaceAll('\r\n', '\n'));
   if (editing !== null) {
     return (
       <DraftEditor
