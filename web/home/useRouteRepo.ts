@@ -19,15 +19,15 @@ export function useRouteRepo(
 ): { repo: Repo | null | undefined; arrived: (repo: Repo) => void } {
   const [arrival, setArrival] = useState<Arrival>({ path, repo: undefined });
   if (arrival.path !== path) setArrival({ path, repo: undefined });
-  const resolved = arrival.path === path && arrival.repo !== undefined;
+  const repo = arrival.path === path ? arrival.repo : undefined;
   useEffect(() => {
-    if (path === null || repos === null || resolved) return;
-    const repo = repos.find((r) => r.path === path) ?? null;
-    setArrival({ path, repo });
-    if (repo) void recordOpened(repo);
-  }, [path, repos, resolved]);
+    if (path === null || repos === null || repo !== undefined) return;
+    const found = repos.find((r) => r.path === path) ?? null;
+    setArrival({ path, repo: found });
+    if (found) void recordOpened(found);
+  }, [path, repos, repo]);
   return {
-    repo: arrival.path === path ? arrival.repo : undefined,
-    arrived: (repo: Repo) => setArrival({ path: repo.path, repo }),
+    repo,
+    arrived: (opened: Repo) => setArrival({ path: opened.path, repo: opened }),
   };
 }
