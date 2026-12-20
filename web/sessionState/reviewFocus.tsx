@@ -105,6 +105,8 @@ export const fileTarget = (f: ChangedFile): CodeTarget => ({
   nodeId: null,
 });
 
+export const firstChangedLine = (f: ChangedFile): number => Math.max(1, f.hunks[0]?.newStart ?? 1);
+
 // j / k (#41): the draft `by` places from the current one in `order`, stopping at either end; the
 // first when none of them is current.
 export function stepIn(order: Draft[], current: number | null, by: number): Draft | null {
@@ -190,8 +192,10 @@ export function useReviewFocusState(
       show(file, line, from);
       if (!split) setFull(true);
     };
-    // Closing the code (✕, Esc, a head reload) forgets the way back.
+    const sameView = (to: CodeTarget | null) =>
+      to?.title === code?.title && to?.nodeId === code?.nodeId;
     const open = (to: CodeTarget | null) => {
+      if (!sameView(to)) setReveal(null);
       setCode(to);
       if (to) {
         leave(to.active);
