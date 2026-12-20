@@ -170,6 +170,44 @@ describe('Follow-ups tab (#80)', () => {
     expect(second.textContent).not.toContain('Fair point');
   });
 
+  it('warns while a follow-up draft edit has changed text, and not once it is saved', async () => {
+    stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
+    const [first] = within(screen.getByRole('list', { name: 'Threads to answer' })).getAllByRole(
+      'listitem',
+      { name: /^Thread / },
+    );
+    if (!first) throw new Error('no thread');
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(first).getByRole('textbox', { name: 'Edit draft' }), ' indeed');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await within(first).findByText('Fair point indeed');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('does not warn with nothing typed, on the Follow-ups tab or in the code view', async () => {
+    const api = stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/files' ? Response.json([aChangedFile()]) : api(url, init),
+    );
+    renderSession();
+    const followUps = await screen.findByRole('tab', { name: 'Follow-ups (2)' });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(followUps);
+    expect(unloadBlocked()).toBe(false);
+
+    const codeView = screen.getByRole<HTMLButtonElement>('button', { name: 'Code view' });
+    await vi.waitFor(() => expect(codeView.disabled).toBe(false));
+    await userEvent.click(codeView);
+    expect(screen.getByRole('main').className).toContain('full');
+    expect(unloadBlocked()).toBe(false);
+  });
+
   it('keeps listed follow-ups off the Drafts tab, leaves unlisted ones there, and counts both', async () => {
     const gone = thread('PRRT_gone', '30');
     stubApi(
