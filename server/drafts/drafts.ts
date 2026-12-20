@@ -107,6 +107,11 @@ export type NewDraft = Omit<
 export const isPostable = (d: Draft): boolean =>
   d.state === 'accepted' && !d.stale && d.followUp === null;
 
+export const countLeftOut = (drafts: Draft[]): { undecided: number; stale: number } => ({
+  undecided: drafts.filter((d) => d.state === 'suggested').length,
+  stale: drafts.filter((d) => d.state === 'accepted' && d.stale).length,
+});
+
 // A place in a file, as `path:line` or `path:line-endLine`.
 export const span = (file: string, line: number, endLine: number): string =>
   endLine === line ? `${file}:${line}` : `${file}:${line}-${endLine}`;

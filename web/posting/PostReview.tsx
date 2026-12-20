@@ -6,7 +6,8 @@ import { type KeptPreview, type PreviewBasis, useKeptPreview } from '../sessionS
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
-import { previewBasis, staleness } from './previewBasis';
+import { useLatest } from '../ui/useLatest';
+import { previewBasis, type Staleness, staleness } from './previewBasis';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
 
 function Elapsed() {
@@ -90,14 +91,26 @@ function PostReviewDialog({
   onClose: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
-  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, basisOf);
+  const { phase, setPhase, consolidate, openPlain, refreshLeftOut } = usePostingPhase(
+    sessionId,
+    basisOf,
+  );
   const { kept } = useKeptPreview(sessionId);
+  const keptStaleness = kept && staleness(kept, basisOf(kept.plain));
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
-    if (kept) setPhase({ kind: 'editing' });
-    else void consolidate();
+    if (kept) {
+      setPhase({ kind: 'editing' });
+      void refreshLeftOut();
+    } else void consolidate();
   });
   useEffect(() => onOpened(), []);
+  const onRunsFinished = useEffectEvent(() => {
+    if (phase.kind === 'editing') void refreshLeftOut();
+  });
+  useEffect(() => {
+    if (!agentsRunning) onRunsFinished();
+  }, [agentsRunning]);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
   const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');
@@ -118,7 +131,7 @@ function PostReviewDialog({
       <PhaseView
         phase={phase}
         sessionId={sessionId}
-        basisOf={basisOf}
+        keptStaleness={keptStaleness}
         agentsRunning={agentsRunning}
         consolidate={consolidate}
         openPlain={openPlain}
@@ -142,7 +155,7 @@ function PostReviewDialog({
 function PhaseView({
   phase,
   sessionId,
-  basisOf,
+  keptStaleness,
   agentsRunning,
   consolidate,
   openPlain,
@@ -152,7 +165,7 @@ function PhaseView({
 }: {
   phase: Phase;
   sessionId: number;
-  basisOf: (plain: boolean) => PreviewBasis;
+  keptStaleness: Staleness;
   agentsRunning: boolean;
   consolidate: () => Promise<void>;
   openPlain: () => Promise<void>;
@@ -160,7 +173,7 @@ function PhaseView({
   onPostFailed: (refused: boolean) => void;
   onClose: () => void;
 }): JSX.Element | null {
-  const { kept, update } = useKeptPreview(sessionId);
+  const { kept, changeKept } = useKeptPreview(sessionId);
   if (phase.kind === 'opening') return null;
   if (phase.kind === 'consolidating') return <Consolidating onSkip={() => void openPlain()} />;
   if (phase.kind === 'consolidateFailed') {
@@ -208,9 +221,9 @@ function PhaseView({
     <ReviewPreviewForm
       sessionId={sessionId}
       kept={kept}
-      staleness={staleness(kept, basisOf(kept.plain))}
+      staleness={keptStaleness}
       onRebuild={() => void (kept.plain ? openPlain() : consolidate())}
-      onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
+      onChange={(change) => changeKept(() => change)}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
       onPostFailed={onPostFailed}
@@ -228,10 +241,14 @@ type Phase =
   | { kind: 'editing' }
   | { kind: 'posted'; review: PostedReview };
 
+const keepOldLine = () => null;
+
 function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => PreviewBasis) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
-  const { polishMine, update } = useKeptPreview(sessionId);
+  const { polishMine, update, changeKept } = useKeptPreview(sessionId);
+
+  const startRead = useLatest();
 
   useEffect(() => () => abort.current?.abort(), []);
 
@@ -254,6 +271,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
   };
 
   async function build(plain: boolean) {
+    startRead();
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -279,7 +297,22 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     }
   }
 
-  return { phase, setPhase, consolidate: () => build(false), openPlain: () => build(true) };
+  const refreshLeftOut = async () => {
+    const latest = startRead();
+    const fresh = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`).catch(
+      keepOldLine,
+    );
+    if (!fresh || !latest()) return;
+    const { leftOut } = fresh;
+    changeKept(({ preview }) => ({ preview: { ...preview, leftOut } }));
+  };
+  return {
+    phase,
+    setPhase,
+    consolidate: () => build(false),
+    openPlain: () => build(true),
+    refreshLeftOut,
+  };
 }
 
 // Before posting: start (consolidating the drafts with Claude), optionally polishing your own

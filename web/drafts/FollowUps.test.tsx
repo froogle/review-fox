@@ -11,6 +11,7 @@ import {
   type ThreadReplyResult,
 } from '../api';
 import { SessionView } from '../session/SessionView';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
@@ -167,6 +168,44 @@ describe('Follow-ups tab (#80)', () => {
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'accepted' }) }),
     );
     expect(second.textContent).not.toContain('Fair point');
+  });
+
+  it('warns while a follow-up draft edit has changed text, and not once it is saved', async () => {
+    stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
+    const [first] = within(screen.getByRole('list', { name: 'Threads to answer' })).getAllByRole(
+      'listitem',
+      { name: /^Thread / },
+    );
+    if (!first) throw new Error('no thread');
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(first).getByRole('textbox', { name: 'Edit draft' }), ' indeed');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await within(first).findByText('Fair point indeed');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('does not warn with nothing typed, on the Follow-ups tab or in the code view', async () => {
+    const api = stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/files' ? Response.json([aChangedFile()]) : api(url, init),
+    );
+    renderSession();
+    const followUps = await screen.findByRole('tab', { name: 'Follow-ups (2)' });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(followUps);
+    expect(unloadBlocked()).toBe(false);
+
+    const codeView = screen.getByRole<HTMLButtonElement>('button', { name: 'Code view' });
+    await vi.waitFor(() => expect(codeView.disabled).toBe(false));
+    await userEvent.click(codeView);
+    expect(screen.getByRole('main').className).toContain('full');
+    expect(unloadBlocked()).toBe(false);
   });
 
   it('keeps listed follow-ups off the Drafts tab, leaves unlisted ones there, and counts both', async () => {
@@ -896,5 +935,98 @@ describe('Reply boxes are kept for the session (#7)', () => {
 
     await screen.findByRole('listitem', { name: A });
     expect(box(A).value).toBe('Half a');
+  });
+
+  it('warns before the page unloads while a reply box holds text, even out of view', async () => {
+    await openSession({ reply: async () => Response.json({ ...listOf([a, b]), warning: null }) });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(box(A), 'Half a');
+    expect(unloadBlocked()).toBe(true);
+
+    await openDrafts();
+    expect(unloadBlocked()).toBe(true);
+
+    await openFollowUps();
+    await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
+    await openFollowUps();
+    await userEvent.click(button(A, 'Comment'));
+    await vi.waitFor(() => expect(box(A).value).toBe(''));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning when a reply fails with its text kept', async () => {
+    await openSession({
+      reply: async () => Response.json({ error: 'Not allowed' }, { status: 502 }),
+    });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+
+    expect((await on(A).findByRole('alert')).textContent).toContain('Not allowed');
+    expect(box(A).value).toBe('Done.');
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('keeps warning for the text of a thread that left the list when another was resolved', async () => {
+    await openSession();
+    await userEvent.type(box(A), 'Half a');
+    const stubbed = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/threads/PRRT_b/resolve'
+        ? Response.json(listOf([b]))
+        : stubbed(url, init),
+    );
+
+    await userEvent.click(button(B, 'Resolve'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: A })).toBeNull());
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('warns while a reply is being sent, and not once it has posted', async () => {
+    const reply = Promise.withResolvers<Response>();
+    await openSession({ reply: () => reply.promise });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => reply.resolve(Response.json({ ...listOf([a, b]), warning: null })));
+    await vi.waitFor(() => expect(box(A).value).toBe(''));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns while a resolve is being sent from an empty box, and not once it is done', async () => {
+    const resolve = Promise.withResolvers<Response>();
+    await openSession({ resolve: () => resolve.promise });
+    await userEvent.click(button(A, 'Resolve'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => resolve.resolve(Response.json(listOf([a, b]))));
+    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns while a Retry resolve is being sent, and not once it is done', async () => {
+    const retry = Promise.withResolvers<Response>();
+    let resolves = 0;
+    await openSession({
+      reply: async () => Response.json({ ...listOf([a, b]), warning: null }),
+      resolve: async () =>
+        resolves++ === 0 ? Response.json({ error: 'Not allowed' }, { status: 502 }) : retry.promise,
+    });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Resolve'));
+    await on(A).findByRole('button', { name: 'Retry resolve' });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(button(A, 'Retry resolve'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => retry.resolve(Response.json(listOf([a, b]))));
+    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    expect(unloadBlocked()).toBe(false);
   });
 });

@@ -2,6 +2,9 @@ import { type JSX, useState } from 'react';
 
 import type { LineRange } from '../api';
 import { where } from '../sessionState/draftQueue';
+import { useSessionWords } from '../sessionState/sessionWords';
+import { useAction } from '../ui/useAction';
+import { useBlockUnload } from '../ui/useBlockUnload';
 
 export function CommentForm({
   file,
@@ -13,21 +16,27 @@ export function CommentForm({
   onSubmit: (body: string) => Promise<void>;
 }): JSX.Element {
   const [body, setBody] = useState('');
+  const words = useSessionWords();
+  const blank = body.trim() === '';
+  const { error, run } = useAction(() => onSubmit(body));
+  useBlockUnload(!blank);
   return (
     <form
+      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
-        void onSubmit(body);
+        void run();
       }}
     >
-      <textarea
-        aria-label={`Comment on ${where(file, range)}`}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-      />
-      <button type="submit" disabled={!body.trim()}>
-        Add comment
+      <label className="stack comment-form-label">
+        {`New draft on ${where(file, range)}`}
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} />
+      </label>
+      <button type="submit" disabled={blank}>
+        Add draft
       </button>
+      <p className="faint">{words.draftNote}</p>
+      {error !== null && <span role="alert">{error}</span>}
     </form>
   );
 }

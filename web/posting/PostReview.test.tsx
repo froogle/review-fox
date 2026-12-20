@@ -20,6 +20,7 @@ const preview = {
   summaryDraftIds: [3],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
 };
 
 const plain = {
@@ -28,6 +29,7 @@ const plain = {
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
   agentsRunning: false,
 };
 
@@ -77,6 +79,7 @@ const posted = {
 
 interface ApiOpts {
   consolidate?: (init: RequestInit) => Promise<Response>;
+  postPreview?: () => Promise<Response>;
   post?: () => Promise<Response>;
   previous?: object[];
 }
@@ -86,7 +89,8 @@ function stubApi(opts: ApiOpts = {}) {
     if (url === '/api/sessions/1/consolidated-preview' && init?.method === 'POST') {
       return opts.consolidate ? opts.consolidate(init) : Response.json(preview);
     }
-    if (url === '/api/sessions/1/post-preview') return Response.json(plain);
+    if (url === '/api/sessions/1/post-preview')
+      return opts.postPreview ? opts.postPreview() : Response.json(plain);
     const method = init?.method ?? 'GET';
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET')
       return Response.json(opts.previous ?? []);
@@ -140,6 +144,17 @@ function loadStyles() {
   style.textContent = appStyles();
   document.head.append(style);
 }
+
+const twoUndecided = { undecided: 2, stale: 0 };
+const twoUndecidedLine = "2 suggestions are still undecided and won't be posted.";
+const fourUndecidedPreview = async () =>
+  Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } });
+const fourUndecidedLine = "4 suggestions are still undecided and won't be posted.";
+
+const pinnedFooter = () =>
+  [...screen.getByRole('form', { name: 'Review preview' }).children].find(
+    (el) => getComputedStyle(el).position === 'sticky',
+  );
 
 describe('PostReview', () => {
   it('consolidates, then posts nothing until the preview is confirmed, then posts the edited review once', async () => {
@@ -206,7 +221,9 @@ describe('PostReview', () => {
         { path: 'src/app.ts', line: 4, endLine: 6, body: 'Extract this', draftIds: [2] },
       ],
     });
-    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toEqual([]);
+    expect(
+      [1, 4].flatMap((id) => callsTo(fetchMock, `/api/sessions/1/drafts/${id}`, 'PATCH')),
+    ).toEqual([]);
   });
 
   it('keeps the summary edit and the review type when a comment is edited after them', async () => {
@@ -352,6 +369,7 @@ describe('PostReview', () => {
           summaryDraftIds: [],
           followUps: [followUp(7)],
           ownPr: false,
+          leftOut: { undecided: 0, stale: 0 },
         }),
     });
     const user = userEvent.setup();
@@ -449,6 +467,124 @@ describe('PostReview', () => {
 
     expect(sentJson(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')[0])).toEqual({
       polishMine: true,
+    });
+  });
+
+  it.each([
+    [{ undecided: 1, stale: 0 }, "1 suggestion is still undecided and won't be posted."],
+    [{ undecided: 3, stale: 0 }, "3 suggestions are still undecided and won't be posted."],
+    [{ undecided: 0, stale: 1 }, "1 accepted draft is stale and won't be posted."],
+    [{ undecided: 0, stale: 2 }, "2 accepted drafts are stale and won't be posted."],
+    [
+      { undecided: 1, stale: 1 },
+      "1 suggestion is still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+    [
+      { undecided: 1, stale: 2 },
+      "1 suggestion is still undecided and 2 accepted drafts are stale; they won't be posted.",
+    ],
+    [
+      { undecided: 2, stale: 1 },
+      "2 suggestions are still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+  ])('says what is left out of the review for %o', async (leftOut, line) => {
+    stubApi({ consolidate: async () => Response.json({ ...preview, leftOut }) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(line);
+  });
+
+  it('says nothing about left-out drafts when none are left out', async () => {
+    loadStyles();
+    stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByRole('button', { name: 'Post review' });
+
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(pinnedFooter()?.querySelector('[role=status]')).toBeNull();
+  });
+
+  it('puts the left-out line in the pinned footer, muted, above Post review', async () => {
+    loadStyles();
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 1, stale: 2 } }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const line = await screen.findByText(/won't be posted/);
+    expect(pinnedFooter()?.contains(line)).toBe(true);
+    expect(
+      line.compareDocumentPosition(postButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(line.className).toContain('muted');
+  });
+
+  it('keeps the left-out line, as a status, while posting and after a failed post', async () => {
+    loadStyles();
+    let fail!: () => void;
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    expect((await screen.findByText(twoUndecidedLine)).getAttribute('role')).toBe('status');
+
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await screen.findByText('Posting review to GitHub');
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
+
+    fail();
+    await screen.findByRole('alert');
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
+  });
+
+  it('says what is left out in the unconsolidated preview too', async () => {
+    stubApi({
+      consolidate: () => new Promise(() => {}),
+      postPreview: async () => Response.json({ ...plain, leftOut: twoUndecided }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+
+    const line = await screen.findByText(twoUndecidedLine);
+    expect(line.getAttribute('role')).toBe('status');
+  });
+
+  it('posts as before whatever is left out: same fields, no confirmation', async () => {
+    const fetchMock = stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 3, stale: 1 } }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByText(/won't be posted/);
+
+    expect(postButton().disabled).toBe(false);
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(postCalls(fetchMock)).toHaveLength(1);
+    expect(sentJson(postCalls(fetchMock)[0])).toEqual({
+      event: 'COMMENT',
+      body: preview.body,
+      comments: preview.comments,
+      summaryDraftIds: preview.summaryDraftIds,
+      followUpDraftIds: [],
     });
   });
 
@@ -659,6 +795,67 @@ describe('PostReview', () => {
     expect(postButton().disabled).toBe(false);
   });
 
+  it('brings the left-out line up to date when a reviewer run finishes while the preview is open', async () => {
+    const fetchMock = stubApi({
+      postPreview: fourUndecidedPreview,
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
+    );
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
+  });
+
+  it('keeps the old left-out line when bringing it up to date fails', async () => {
+    const fetchMock = stubApi({
+      postPreview: async () => Response.json({ error: 'Boom' }, { status: 500 }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByLabelText('Review summary');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    await vi.waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1),
+    );
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Review summary')).toBeTruthy();
+  });
+
+  it('brings the left-out line up to date when the kept preview is opened again', async () => {
+    const fetchMock = stubApi({
+      postPreview: fourUndecidedPreview,
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
+    );
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
+  });
+
   it('shows progress while posting and a clear error when GitHub rejects it, keeping the edits', async () => {
     let fail!: () => void;
     const fetchMock = stubApi({
@@ -863,9 +1060,12 @@ describe('PostReview', () => {
   });
 
   describe('closed by the browser while the review is posting', () => {
-    function postingThenClosed(result: () => Response) {
+    function postingThenClosed(result: () => Response, more: ApiOpts = {}) {
       let settle!: () => void;
-      stubApi({ post: () => new Promise((resolve) => (settle = () => resolve(result()))) });
+      stubApi({
+        ...more,
+        post: () => new Promise((resolve) => (settle = () => resolve(result()))),
+      });
       const user = userEvent.setup();
       const reloadDrafts = vi.fn();
       renderPostReview(reloadDrafts);
@@ -900,6 +1100,21 @@ describe('PostReview', () => {
       );
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
       expect(commentBox('src/app.ts:2').value).toBe('Why uppercase?!');
+    });
+
+    it('opens again with the left-out line when the post fails', async () => {
+      const flow = postingThenClosed(
+        () => Response.json({ error: 'GitHub rejected the review: Nope' }, { status: 502 }),
+        {
+          consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+        },
+      );
+      await flow.start();
+
+      const modal = await screen.findByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
+      await within(modal).findByRole('alert');
+      const line = within(modal).getByText(twoUndecidedLine);
+      expect(line.getAttribute('role')).toBe('status');
     });
 
     it('stays closed when the post goes through, and the footer links it', async () => {

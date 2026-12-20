@@ -5,6 +5,7 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import {
+  countLeftOut,
   describeThread,
   type Draft,
   type FollowUpThread,
@@ -41,9 +42,10 @@ export interface PreviewFollowUp {
 export interface ReviewPreview {
   comments: PreviewComment[];
   body: string;
-  summaryDraftIds: number[]; // the drafts under "Comments outside the diff" in `body`
-  followUps: PreviewFollowUp[]; // never consolidated, never in `body`
-  ownPr: boolean; // the viewer wrote the PR, so GitHub won't take an approve or request changes
+  summaryDraftIds: number[];
+  followUps: PreviewFollowUp[];
+  ownPr: boolean;
+  leftOut: { undecided: number; stale: number };
 }
 
 // The drafts a post names aren't all still accepted (discarded, deleted or already posted since
@@ -64,6 +66,7 @@ export interface PreviewContext {
   headSha: string;
   ownPr: boolean;
   followUps: PreviewFollowUp[];
+  leftOut: ReviewPreview['leftOut'];
   // Head-side contents of a file, or null when it can't be read.
   readFile: (path: string) => Promise<string | null>;
 }
@@ -96,8 +99,6 @@ export const draftItem = (d: Draft): PreviewItem => ({
   suggestion: d.suggestedFix,
 });
 
-// On-diff items become inline comments (a suggestion as a ```suggestion block); off-diff
-// items go into the summary, after `summary`, as a path:line link plus code excerpt (§9).
 export async function renderPreview(
   items: PreviewItem[],
   summary: string,
@@ -141,6 +142,7 @@ export async function renderPreview(
     summaryDraftIds: items.filter((d) => !d.onDiff).flatMap((d) => d.draftIds),
     followUps: ctx.followUps,
     ownPr: ctx.ownPr,
+    leftOut: ctx.leftOut,
   };
 }
 
@@ -151,10 +153,9 @@ export interface PostingDeps {
   now: () => Date;
 }
 
-// The session's accepted follow-ups, each with its thread as last fetched (#24).
-function previewFollowUps(db: Db, sessionId: number): PreviewFollowUp[] {
+function previewFollowUps(db: Db, drafts: Draft[]): PreviewFollowUp[] {
   const found: PreviewFollowUp[] = [];
-  for (const d of listDrafts(db, sessionId))
+  for (const d of drafts)
     if (d.state === 'accepted' && d.followUp !== null)
       found.push({
         draftId: d.id,
@@ -165,14 +166,18 @@ function previewFollowUps(db: Db, sessionId: number): PreviewFollowUp[] {
   return found;
 }
 
-// Git runs in the main repo, which holds the fetched objects (same as diffs).
-export async function previewContext(deps: PostingDeps, session: Session): Promise<PreviewContext> {
+export async function previewContext(
+  deps: PostingDeps,
+  session: Session,
+  drafts: Draft[],
+): Promise<PreviewContext> {
   const repo = knownRepo(deps.db, session.repo);
   return {
     slug: await deps.github.slug(repo),
     headSha: session.headSha,
     ownPr: await isOwnPr(deps, session),
-    followUps: previewFollowUps(deps.db, session.id),
+    followUps: previewFollowUps(deps.db, drafts),
+    leftOut: countLeftOut(drafts),
     readFile: (path) => fileAt(deps.exec, session.repo, session.headSha, path),
   };
 }

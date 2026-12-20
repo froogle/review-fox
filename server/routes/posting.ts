@@ -41,13 +41,11 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: idParam, preHandler: pr },
     async (req) => {
       const session = await requireSession(db, req.params.id);
-      // The drafts as they are: used when there is nothing to consolidate, and as the fallback when
-      // consolidation fails.
-      const drafts = listDrafts(db, session.id).filter(isPostable);
+      const sessionDrafts = listDrafts(db, session.id);
       const preview = await renderPreview(
-        drafts.map(draftItem),
+        sessionDrafts.filter(isPostable).map(draftItem),
         '',
-        await previewContext(postingDeps, session),
+        await previewContext(postingDeps, session, sessionDrafts),
       );
       return { ...preview, agentsRunning: agentRuns.running(session.id) };
     },
@@ -67,15 +65,15 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
-      // Follow-ups are never consolidated: not merged, rewritten or mentioned (#23).
-      const drafts = listDrafts(db, session.id).filter(isPostable);
-      const previewCtx = await previewContext(postingDeps, session);
-      if (drafts.length === 0) return renderPreview([], '', previewCtx);
+      const sessionDrafts = listDrafts(db, session.id);
+      const postable = sessionDrafts.filter(isPostable);
+      const previewCtx = await previewContext(postingDeps, session, sessionDrafts);
+      if (postable.length === 0) return renderPreview([], '', previewCtx);
 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
       const polishMine = req.body?.polishMine ?? false;
-      const prompt = buildConsolidationPrompt(drafts, polishMine, author);
+      const prompt = buildConsolidationPrompt(postable, polishMine, author);
       const input = agentInput(session, prompt);
       let result;
       try {
@@ -88,7 +86,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         throw e;
       }
       return renderPreview(
-        applyConsolidation(drafts, result, polishMine),
+        applyConsolidation(postable, result, polishMine),
         result.summary,
         previewCtx,
       );
