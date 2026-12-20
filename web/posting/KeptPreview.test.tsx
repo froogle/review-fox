@@ -677,6 +677,27 @@ describe('the kept review preview (#15)', () => {
       );
       expect((await summary()).value).toBe('S mine');
     });
+
+    it("shows the server's own message for another refusal, and reloads nothing", async () => {
+      const fetchMock = stubApi({
+        post: async () =>
+          Response.json(
+            { error: 'Two follow-ups reply to one thread; discard one' },
+            { status: 409 },
+          ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      const loadsBefore = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+
+      await user.click(postButton());
+
+      const alert = await within(dialog()).findByRole('alert');
+      expect(alert.textContent).toContain('Two follow-ups reply to one thread; discard one');
+      expect(alert.textContent).not.toContain('Rebuild preview');
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET')).toHaveLength(loadsBefore);
+    });
   });
 
   it("never shows another session's kept preview", async () => {

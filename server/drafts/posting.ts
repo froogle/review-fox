@@ -1,3 +1,4 @@
+import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
 import type { Db } from '../infra/db';
@@ -212,7 +213,7 @@ function checkDraftsUnchanged(
     ids.some((id) => !postable.has(id)) ||
     followUpIds.some((id) => !followUps.has(id))
   )
-    throw new DraftsChanged('The drafts changed since the preview; open it again');
+    throw new DraftsChanged(DRAFTS_CHANGED_SINCE_PREVIEW);
   const threads = [...followUps.values()].map((d) => d.followUp.threadNodeId);
   const named = followUpIds.flatMap((id) => followUps.get(id) ?? []);
   if (named.some((d) => threads.filter((t) => t === d.followUp.threadNodeId).length > 1))

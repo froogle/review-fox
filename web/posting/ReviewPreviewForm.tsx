@@ -1,7 +1,7 @@
 import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { OWN_PR_REFUSED } from '../../shared/review';
+import { DRAFTS_CHANGED_SINCE_PREVIEW, OWN_PR_REFUSED } from '../../shared/review';
 import {
   ApiError,
   type PostedReview,
@@ -162,7 +162,7 @@ function usePosting(
         }),
       );
     } catch (e) {
-      const refused = e instanceof ApiError && e.status === 409;
+      const refused = e instanceof ApiError && e.data.error === DRAFTS_CHANGED_SINCE_PREVIEW;
       setPosting(false);
       setError(refused ? REFUSED : errorMessage(e));
       onFailed(refused);
