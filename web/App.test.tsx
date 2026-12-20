@@ -813,6 +813,30 @@ describe('URLs', () => {
     expect(window.location.hash).toBe(address);
   });
 
+  it('a reload while a session is being created shows the repo page, and home lists the session once it is ready', async () => {
+    let open: Session[] = [];
+    stubApi({
+      created: [creating],
+      held: { 'GET /api/sessions/1': heldResponse() },
+      more: { 'GET /api/sessions': () => Response.json(open) },
+    });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('list', { name: 'Creating workspace' });
+    const address = window.location.hash;
+    open = [session];
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Creating workspace' })).toBeNull();
+    expect(window.location.hash).toBe(address);
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
+    const list = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(list).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+  });
+
   it('a repo path with spaces, +, &, # and non-ASCII survives a reload of its address', async () => {
     const path = '/dev/my repo+c++ & #1 café';
     stubApi({
