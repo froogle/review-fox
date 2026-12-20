@@ -218,11 +218,13 @@ export function addDraft(db: Db, d: NewDraft): Draft {
   return draft;
 }
 
+export type DraftChanges = Partial<Pick<Draft, 'body' | 'state' | 'suggestedFix'>>;
+
 export function updateDraft(
   db: Db,
   sessionId: number,
   id: number,
-  changes: { body?: string; state?: Draft['state']; suggestedFix?: string | null },
+  changes: DraftChanges,
 ): Draft | undefined {
   db.prepare(
     `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state),

@@ -6,6 +6,7 @@ import {
   describeDuplicate,
   describeThread,
   type Draft,
+  type DraftChanges,
   type DraftView,
   getDraft,
   isDismissedBefore,
@@ -100,7 +101,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   app.patch<{
     Params: { id: number; draftId: number };
-    Body: { body?: string; state?: Draft['state']; suggestedFix?: string | null };
+    Body: DraftChanges;
   }>(
     '/api/sessions/:id/drafts/:draftId',
     {

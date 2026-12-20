@@ -158,8 +158,9 @@ describe('drafts', () => {
       payload: { body: 'b', suggestedFix: 'new' },
     });
 
-    expect(res.json()).toEqual({ ...draft, body: 'b', suggestedFix: 'new' });
-    expect(await listDrafts()).toEqual([{ ...draft, body: 'b', suggestedFix: 'new' }]);
+    const changed = { ...draft, body: 'b', suggestedFix: 'new' };
+    expect(res.json()).toEqual(changed);
+    expect(await listDrafts()).toEqual([changed]);
     await app.close();
   });
 
