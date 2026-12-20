@@ -2,6 +2,8 @@ import { type JSX, useState } from 'react';
 
 import type { LineRange } from '../api';
 import { where } from '../sessionState/draftQueue';
+import { useAction } from '../ui/useAction';
+import { useBlockUnload } from '../ui/useBlockUnload';
 
 export function CommentForm({
   file,
@@ -13,11 +15,13 @@ export function CommentForm({
   onSubmit: (body: string) => Promise<void>;
 }): JSX.Element {
   const [body, setBody] = useState('');
+  const add = useAction(() => onSubmit(body));
+  useBlockUnload(body.trim() !== '');
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void onSubmit(body);
+        void add.run();
       }}
     >
       <textarea
@@ -28,6 +32,7 @@ export function CommentForm({
       <button type="submit" disabled={!body.trim()}>
         Add comment
       </button>
+      {add.error !== null && <span role="alert">{add.error}</span>}
     </form>
   );
 }
