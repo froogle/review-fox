@@ -414,7 +414,10 @@ describe('how a draft reads in the queue', () => {
       '/api/sessions/1/drafts/1',
       expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ body: '**SQL built from input**\n\nBind it. Now.' }),
+        body: JSON.stringify({
+          body: '**SQL built from input**\n\nBind it. Now.',
+          state: 'accepted',
+        }),
       }),
     );
   });
@@ -490,13 +493,12 @@ describe('how a draft reads in the queue', () => {
       'Bind it. More.',
     );
     await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit draft' })).toBeNull());
     second.unmount();
 
     renderSession();
-    item = await queueItem('auth.js:2');
+    item = await draftItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('heading'));
     expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
   });
 
@@ -548,9 +550,9 @@ describe('how a draft reads in the queue', () => {
     item = await queueItem('auth.js:2');
     await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' Again.');
     await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
-    await waitFor(() =>
-      expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit draft' })).toBeNull());
+    item = await draftItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('heading'));
     await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
     expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
       'value',
@@ -899,6 +901,46 @@ describe('rolling up decided drafts', () => {
       within(await queueItem('README.md')).getByRole('button', { name: 'Discard' }),
     );
     expect(await screen.findByText('All suggestions reviewed')).toBeTruthy();
+  });
+
+  it('Save moves on to the next undecided suggestion, as Accept does', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await userEvent.click(within(blocker).getByRole('heading'));
+    await press(blocker, 'Edit');
+    await userEvent.type(editBox(blocker), 'x');
+    await press(blocker, 'Save');
+
+    await vi.waitFor(async () =>
+      expect((await queueItem('README.md')).getAttribute('aria-current')).toBe('true'),
+    );
+    expect(document.activeElement).toBe(await queueItem('README.md'));
+  });
+
+  it('Save on a suggestion that is not current moves on as Accept would; on a decided draft it leaves the current one', async () => {
+    stubApi([
+      ...runDrafts(),
+      draft({ id: 3, findingId: 3, severity: 'major', line: 1, body: '**Slow**\n\nN+1.' }),
+    ]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await userEvent.click(within(blocker).getByRole('heading'));
+    const nit = await queueItem('README.md');
+    await press(nit, 'Edit');
+    await press(nit, 'Save');
+
+    await vi.waitFor(() => expect(decided().textContent).toContain('Decided (1)'));
+    expect(blocker.getAttribute('aria-current')).toBe('true');
+    expect(document.activeElement).toBe(blocker);
+
+    const row = rowOf(decided(), 'README.md');
+    await userEvent.click(within(row).getByRole('heading'));
+    expect(row.getAttribute('aria-current')).toBe('true');
+    await press(row, 'Edit');
+    await press(row, 'Save');
+    await vi.waitFor(() => expect(within(row).queryByRole('button', { name: 'Save' })).toBeNull());
+    expect(row.getAttribute('aria-current')).toBe('true');
   });
 
   it('moves on without opening code when none is open', async () => {

@@ -34,13 +34,10 @@ const followUpsOf = (t: ReviewThread, drafts: DraftsApi): Draft[] =>
 export const listedFollowUps = (list: ReviewThreadList, drafts: DraftsApi): Draft[] =>
   list.toAnswer.flatMap((t) => followUpsOf(t, drafts));
 
-// The Follow-ups tab's review focus (#83): the session's, with its own current draft, which j / k
-// move through `order` (listedFollowUps) and accepting or discarding moves on from, as on the
-// Drafts tab. The moved-to card gets focus.
 export function useFollowUpsFocus(
   focus: ReviewFocus,
   order: Draft[],
-  setState: DraftsApi['setState'],
+  { setState, edit }: Pick<DraftsApi, 'setState' | 'edit'>,
 ): ReviewFocus {
   const [current, setCurrent] = useState<number | null>(null);
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
@@ -52,18 +49,15 @@ export function useFollowUpsFocus(
     setCurrent(d?.id ?? null);
     if (d) setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
   };
+  const undecided = order.filter((d) => d.state === 'suggested');
   return {
     ...focus,
     current,
     next: () => moveTo(stepIn(order, current, 1)),
     prev: () => moveTo(stepIn(order, current, -1)),
-    decide: (id, state) =>
-      decideAndMoveOn(
-        order.filter((d) => d.state === 'suggested'),
-        { id, state },
-        setState,
-        moveTo,
-      ),
+    decide: (id, state) => decideAndMoveOn(undecided, { id, state }, setState, moveTo),
+    save: (id, body) =>
+      decideAndMoveOn(undecided, { id, state: 'accepted' }, () => edit(id, body), moveTo),
   };
 }
 

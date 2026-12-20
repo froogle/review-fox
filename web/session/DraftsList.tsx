@@ -39,7 +39,7 @@ export function DraftsList({
   const followUpsFocus = useFollowUpsFocus(
     focus,
     tabbed ? listedFollowUps(threads, drafts) : [],
-    drafts.setState,
+    drafts,
   );
   const keysFocus = tabbed && tab === 'follow-ups' ? followUpsFocus : focus;
 

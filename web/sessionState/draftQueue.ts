@@ -61,6 +61,11 @@ export function useDrafts(sessionId: number): DraftsApi {
     [patch],
   );
 
+  const edit = useCallback(
+    (id: number, body: string) => patch(id, { body, state: 'accepted' }),
+    [patch],
+  );
+
   return {
     drafts,
     suppressed,
@@ -72,7 +77,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
     },
-    edit: (id: number, body: string) => patch(id, { body, state: 'accepted' }),
+    edit,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {

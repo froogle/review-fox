@@ -94,6 +94,7 @@ export interface ReviewFocus {
   prev: () => void;
   // Accepting or discarding moves on to the next undecided suggestion in queue order (#41).
   decide: (id: number, state: Draft['state']) => Promise<void>;
+  save: (id: number, body: string) => Promise<void>;
   open: (code: CodeTarget | null) => void;
   toggleFull: () => void;
 }
@@ -128,7 +129,7 @@ export async function decideAndMoveOn(
 }
 
 export function useReviewFocusState(
-  { drafts, setState }: Pick<DraftsApi, 'drafts' | 'setState'>,
+  { drafts, setState, edit }: Pick<DraftsApi, 'drafts' | 'setState' | 'edit'>,
   files: ChangedFile[] | null,
   split = true,
 ): ReviewFocus {
@@ -252,6 +253,13 @@ export function useReviewFocusState(
       prev: () => step(-1),
       decide: (id, state) =>
         decideAndMoveOn(queueOrder(drafts).undecided, { id, state }, setState, moveTo),
+      save: (id, body) =>
+        decideAndMoveOn(
+          queueOrder(drafts).undecided,
+          { id, state: 'accepted' },
+          () => edit(id, body),
+          moveTo,
+        ),
       open,
       toggleFull() {
         if (full) {
@@ -271,7 +279,7 @@ export function useReviewFocusState(
         setFull(true);
       },
     };
-  }, [drafts, setState, files, split, expanded, code, reveal, current, full, origin, reopen]);
+  }, [drafts, setState, edit, files, split, expanded, code, reveal, current, full, origin, reopen]);
 }
 
 const Focus = createContext<ReviewFocus | null>(null);

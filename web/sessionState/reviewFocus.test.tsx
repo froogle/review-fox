@@ -21,11 +21,12 @@ const drafts = [
 
 function setup(ds = drafts, fs: ChangedFile[] | null = files) {
   const setState = vi.fn(async () => {});
+  const edit = vi.fn(async () => {});
   const hook = renderHook(
-    (props) => useReviewFocusState({ drafts: props.ds, setState }, props.fs),
+    (props) => useReviewFocusState({ drafts: props.ds, setState, edit }, props.fs),
     { initialProps: { ds, fs } },
   );
-  return { ...hook, focus: () => hook.result.current, setState };
+  return { ...hook, focus: () => hook.result.current, setState, edit };
 }
 
 // Where an explanation was opened (#68): the explained lines, the selection and the scroll.
@@ -296,6 +297,19 @@ describe('review focus', () => {
     act(() => focus().select({ draftId: 2 }));
     await act(() => focus().decide(2, 'discarded')); // the last undecided: back to the first
     expect(focus().current).toBe(1);
+  });
+
+  it('save stores the text and moves on as decide does; a decided draft stays current', async () => {
+    const { focus, edit } = setup();
+    act(() => focus().select({ draftId: 1 }));
+    await act(() => focus().save(1, 'x'));
+    expect(edit).toHaveBeenCalledWith(1, 'x');
+    expect(focus().current).toBe(2);
+
+    act(() => focus().select({ draftId: 4 }));
+    await act(() => focus().save(4, 'y'));
+    expect(edit).toHaveBeenCalledWith(4, 'y');
+    expect(focus().current).toBe(4);
   });
 
   it('a code link clicked again finds its code showing (so it closes); another draft’s does not', () => {

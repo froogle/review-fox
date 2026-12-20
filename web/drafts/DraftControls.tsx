@@ -12,7 +12,7 @@ import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
   const [kept, setKept] = useState(() => readKeptEdit(draft));
   const [editing, setEditing] = useState(kept !== null);
-  const { decide } = useReviewFocus();
+  const { decide, save } = useReviewFocus();
   const close = () => {
     forgetEdit(draft);
     setKept(null);
@@ -25,7 +25,7 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
         kept={kept}
         onEdit={(edit) => keepEdit(draft, edit)}
         onSave={async (body) => {
-          await drafts.edit(draft.id, body);
+          await save(draft.id, body);
           close();
         }}
         onClose={close}

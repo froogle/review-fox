@@ -571,6 +571,24 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
     ]);
   });
 
+  it('Save on a follow-up accepts it and moves on to the next undecided one', async () => {
+    const fetchMock = stubApi(drafts(), listOf([a, b, c]));
+    renderSession();
+    await openFollowUps();
+    await userEvent.keyboard('j');
+    const first = current();
+    if (!first) throw new Error('no current follow-up');
+
+    await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(first).getByRole('textbox', { name: 'Edit draft' }), ' indeed');
+    await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(currentId()).toBe('8'));
+
+    expect(patches(fetchMock).map(([url, init]) => [url, init?.body])).toEqual([
+      ['/api/sessions/1/drafts/7', JSON.stringify({ body: 'First indeed', state: 'accepted' })],
+    ]);
+  });
+
   it('on the Drafts tab, j / a act on the queue as before, not on the follow-ups', async () => {
     const fetchMock = stubApi(drafts(), listOf([a, b, c]));
     renderSession();
