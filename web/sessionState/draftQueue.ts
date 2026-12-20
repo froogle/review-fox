@@ -77,7 +77,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
     },
-    edit: (id: number, change: DraftChange) => patch(id, change),
+    edit: patch,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {
