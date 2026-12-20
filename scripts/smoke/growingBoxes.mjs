@@ -70,43 +70,46 @@ async function clickCodeLine(page) {
     const r = line.getBoundingClientRect();
     return { x: r.left + 30, y: r.top + r.height / 2 };
   })()`);
-  if (at === null) return;
+  if (at === null) throw new Error('the code view shows no head line to select');
   for (const type of ['mousePressed', 'mouseReleased'])
     await page.send('Input.dispatchMouseEvent', { type, ...at, button: 'left', clickCount: 1 });
   await sleep(500);
 }
 
-export async function checkGrowingBoxes(page, file) {
+async function openSession(page, clicks, expected) {
   page.takeErrors();
-  await page.resize(1280, 800);
   await page.open('toanswer');
   await page.waitFor('!!window.smokeLayout');
-  await page.evaluate(
-    `window.smokeLayout(${JSON.stringify([file])}, { code: true, full: true, map: 'hidden' })`,
+  return page.evaluate(
+    `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expected)})`,
   );
+}
+
+const consoleErrors = (page) => page.takeErrors().map((e) => `console: ${e}`);
+
+export async function checkGrowingBoxes(page, file) {
+  await page.resize(1280, 800);
+  const draftLayout = await openSession(page, [file], { code: true, full: true, map: 'hidden' });
   await clickCodeLine(page);
   await typeInto(page, 'New draft on', lines(40));
-  const draft = [
+  await page.report('1280-new-draft-grows', [
+    ...draftLayout,
     ...(await boxProblems(page, 'New draft on', 40, { scrolls: true })),
     ...(await hitProblems(page, 'Add draft')),
-  ];
-  await page.report('1280-new-draft-grows', draft);
+    ...consoleErrors(page),
+  ]);
   await empty(page, 'New draft on');
 
-  await page.open('toanswer');
-  await page.waitFor('!!window.smokeLayout');
-  await page.evaluate(`window.smokeLayout([], { list: true, map: 'hidden' })`);
+  const replyLayout = await openSession(page, [], { list: true, map: 'hidden' });
   await page.evaluate(
     `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
   );
   await typeInto(page, 'Your reply', lines(15));
-  const reply = [
+  await page.report('1280-reply-grows', [
+    ...replyLayout,
     ...(await boxProblems(page, 'Your reply', 15, { scrolls: false })),
     ...(await hitProblems(page, 'Comment')),
-  ];
-  await empty(page, 'Your reply');
-  await page.report('1280-reply-grows', [
-    ...reply,
-    ...page.takeErrors().map((e) => `console: ${e}`),
+    ...consoleErrors(page),
   ]);
+  await empty(page, 'Your reply');
 }
