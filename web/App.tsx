@@ -7,6 +7,7 @@ import { RecreateWorkspace } from './home/RecreateWorkspace';
 import { RepoStart } from './home/RepoStart';
 import { useHome } from './home/useHome';
 import { SessionView } from './session/SessionView';
+import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
@@ -25,6 +26,10 @@ export function App(): JSX.Element {
   const shownId = route.screen === 'session' ? route.id : null;
   const { session, setSession, problem } = useRouteSession(shownId);
   const settingsState = useSettings();
+  useEffect(() => {
+    if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
+    else document.title = route.screen === 'repo' ? baseName(route.path) : 'review-fox';
+  }, [route, session]);
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();

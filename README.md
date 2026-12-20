@@ -92,6 +92,8 @@ At startup it prints the localhost URL and, when bound to every interface, each 
 
 **Updates**: when a newer release is out, a banner at the top of every page says so, with its release notes and **Skip this version**. See [Updating](#updating).
 
+**Addresses**: each screen has its own address, so you can bookmark a repo's page or a session, reload it, or use the browser's Back and Forward. The tab title names the screen.
+
 Keyboard: `[` shows or hides the left rail (agents and changed files); Esc leaves the code view; with focus in the drafts list, `a` / `d` accept / discard the current suggestion and `j` / `k` move between drafts.
 
 ## Configuration
