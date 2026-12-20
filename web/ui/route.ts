@@ -53,6 +53,33 @@ function parseRoute(hash: string): Route {
 
 export const currentRoute = (): Route => parseRoute(window.location.hash);
 
+interface Opened {
+  from: Route;
+  back: boolean;
+}
+
+export function openedFrom(): Opened {
+  const state: unknown = window.history.state;
+  const home = { from: { screen: 'home' as const }, back: false };
+  if (
+    typeof state !== 'object' ||
+    state === null ||
+    !('from' in state) ||
+    typeof state.from !== 'string' ||
+    !('back' in state) ||
+    typeof state.back !== 'boolean'
+  )
+    return home;
+  const from = parseRoute(state.from);
+  return from.screen === 'session' ? home : { from, back: state.back };
+}
+
+function carriedState(to: Route, replace: boolean): unknown {
+  if (to.screen !== 'session' || currentRoute().screen !== 'session') return null;
+  const opened = openedFrom();
+  return { from: routeHash(opened.from), back: replace && opened.back };
+}
+
 const here = () => ({
   hash: window.location.hash,
   url: window.location.href,
@@ -62,6 +89,7 @@ const here = () => ({
 export interface Router {
   route: Route;
   go: (to: Route, replace?: boolean) => void;
+  open: (to: Route, from: Route) => void;
 }
 
 export function useRoute(): Router {
@@ -87,14 +115,22 @@ export function useRoute(): Router {
       window.removeEventListener('hashchange', read);
     };
   }, []);
-  const go = useCallback((to: Route, replace = false) => {
+  const write = useCallback((to: Route, replace: boolean, state: unknown) => {
     const next = routeHash(to);
     if (next === window.location.hash) return;
-    if (replace) window.history.replaceState(null, '', next);
-    else window.history.pushState(null, '', next);
+    if (replace) window.history.replaceState(state, '', next);
+    else window.history.pushState(state, '', next);
     shown.current = here();
     setHash(next);
   }, []);
+  const go = useCallback(
+    (to: Route, replace = false) => write(to, replace, carriedState(to, replace)),
+    [write],
+  );
+  const open = useCallback(
+    (to: Route, from: Route) => write(to, false, { from: routeHash(from), back: true }),
+    [write],
+  );
   const route = useMemo(() => parseRoute(hash), [hash]);
-  return { route, go };
+  return { route, go, open };
 }

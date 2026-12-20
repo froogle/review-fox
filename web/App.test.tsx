@@ -878,6 +878,22 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
   });
 
+  it('Close steps back to the repo the session was opened from, so browser Back goes home', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    const length = window.history.length;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.history).toHaveLength(length);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
   it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
     window.history.replaceState(null, '', '#/session/1');
     stubApi();
@@ -1010,7 +1026,7 @@ describe('URLs', () => {
     },
   );
 
-  it('Back to a session closed since says it was closed', async () => {
+  it('Forward to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
     await pickRepo();
@@ -1018,7 +1034,7 @@ describe('URLs', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await screen.findByRole('heading', { name: 'other' });
 
-    await browserBack();
+    await browserForward();
 
     expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
   });
