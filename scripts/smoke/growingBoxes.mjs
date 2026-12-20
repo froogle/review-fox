@@ -1,7 +1,6 @@
 import { sleep } from './browser.mjs';
 
 const CODE = 'section[aria-label^="Code of "]';
-const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const lines = (n) => Array.from({ length: n }, (_, i) => `line ${i + 1}`).join('\n');
 
 const boxOf = (label) => `[...document.querySelectorAll('textarea')].find(
@@ -77,13 +76,13 @@ async function clickCodeLine(page) {
   await sleep(500);
 }
 
-export async function checkGrowingBoxes(page) {
+export async function checkGrowingBoxes(page, file) {
   page.takeErrors();
   await page.resize(1280, 800);
   await page.open('toanswer');
   await page.waitFor('!!window.smokeLayout');
   await page.evaluate(
-    `window.smokeLayout(${JSON.stringify([FILE])}, { code: true, full: true, map: 'hidden' })`,
+    `window.smokeLayout(${JSON.stringify([file])}, { code: true, full: true, map: 'hidden' })`,
   );
   await clickCodeLine(page);
   await typeInto(page, 'New draft on', lines(40));

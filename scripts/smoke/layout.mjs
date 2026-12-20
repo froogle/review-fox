@@ -256,5 +256,5 @@ for (const {
   await page.report(name, [...measured, ...errors]);
 }
 
-await checkGrowingBoxes(page);
+await checkGrowingBoxes(page, FILE);
 await page.finish();
