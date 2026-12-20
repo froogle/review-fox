@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { checkGrowingBoxes } from './growingBoxes.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const NODE = 'Open Summary';
@@ -255,4 +256,5 @@ for (const {
   await page.report(name, [...measured, ...errors]);
 }
 
+await checkGrowingBoxes(page, FILE);
 await page.finish();
