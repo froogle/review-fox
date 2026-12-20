@@ -76,8 +76,8 @@ function ChangedFiles({
                   {f.status.charAt(0).toUpperCase()}
                 </small>
                 <span className="visually-hidden">
-                  {f.status}
-                  {f.oldPath !== null && ` ${f.oldPath} →`}
+                  {f.status} {f.oldPath !== null && `${f.oldPath} → `}
+                  {f.path}
                 </span>{' '}
                 <FilePath path={f.path} />{' '}
                 {f.binary ? (
@@ -113,7 +113,7 @@ function FilePath({ path }: { path: string }) {
   }, []);
   const { folder, name } = shortPath(path, fit);
   return (
-    <span ref={box} className="file-path">
+    <span ref={box} className="file-path" aria-hidden>
       <span ref={probe} className="file-path-probe" aria-hidden>
         0
       </span>

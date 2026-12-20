@@ -255,4 +255,41 @@ for (const {
   await page.report(name, [...measured, ...errors]);
 }
 
+const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';
+const FILE_NAMES = [
+  `modified ${FILE} +4 −1`,
+  'modified packages/storefront/app/components/checkout/delivery_address_form.ts +4 −1',
+  'modified packages/storefront/app/services/shipping_rates.ts +4 −1',
+  'modified docs/adr/0002-hc-runner.md +4 −1',
+  'modified README.md +4 −1',
+  `renamed ${OLD_PATH} → packages/storefront/app/components/checkout/delivery_estimate.ts +0 −0`,
+];
+
+async function fileNameProblems() {
+  const { nodes } = await page.send('Accessibility.getFullAXTree');
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const list = nodes.find((n) => n.role?.value === 'list' && n.name?.value === 'Changed files');
+  const inList = (n) => n !== undefined && (n === list || inList(byId.get(n.parentId)));
+  const buttons = nodes
+    .filter((n) => n.role?.value === 'button' && inList(n))
+    .map((n) => n.name?.value);
+  const shown =
+    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button *')]
+    .filter((el) => el.getBoundingClientRect().width > 1)
+    .map((el) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(''))`);
+  return [
+    ...FILE_NAMES.filter((name) => !buttons.includes(name)).map(
+      (name) => `no Changed files button is named "${name}" (names: ${JSON.stringify(buttons)})`,
+    ),
+    ...shown
+      .filter((text) => text.includes(OLD_PATH))
+      .map((text) => `a Changed files row shows the old path: "${text}"`),
+  ];
+}
+
+await page.resize(1600, 800);
+await page.open('');
+await page.waitFor('!!window.smokeLayout');
+await page.report('1600-file-names-read', await fileNameProblems());
+
 await page.finish();
