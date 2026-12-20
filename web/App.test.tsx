@@ -1058,6 +1058,67 @@ describe('URLs', () => {
     },
   );
 
+  it('browser Back to a session closed from its card since says it was closed', async () => {
+    let closed = false;
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+        'GET /api/sessions/1/close-check': () =>
+          Response.json({ unsentDrafts: 0, runningAgents: [] }),
+        'POST /api/sessions/1/close': () => {
+          closed = true;
+          return Response.json({ ...session, status: 'closed' });
+        },
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: '← All repos' }));
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    await userEvent.click(
+      within(open).getByRole('button', { name: 'Close session #7 Add feature' }),
+    );
+    await userEvent.click(await within(open).findByRole('button', { name: 'Close session' }));
+    await waitFor(() => expect(closed).toBe(true));
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'other' });
+    await browserBack();
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it("jumping straight from one session to another shows the other's own data", async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const fetchMock = stubApi({
+      sessions: [session, other],
+      prs: () =>
+        Response.json(aRepoPrs({ requested: [aPr(), aPr({ number: 8, title: 'Fix bug' })] })),
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: /#8 Fix bug/ }));
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+
+    await act(async () => {
+      window.history.go(-2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length).toBeGreaterThan(drafts),
+    );
+  });
+
   it('Forward to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
