@@ -504,6 +504,32 @@ describe('the kept review preview (#15)', () => {
       expect(confirmSpy).not.toHaveBeenCalled();
     });
 
+    it("keeps the rebuilt preview's left-out line when a refresh started before the rebuild answers after it", async () => {
+      let answerRefresh = (_: Response) => {};
+      const refresh = new Promise<Response>((resolve) => (answerRefresh = resolve));
+      stubApi({
+        plain: (n) => (n === 1 ? refresh : undefined),
+        consolidate: answersSecond(
+          Response.json({ ...previewOf(DRAFTS, 'S2'), leftOut: { undecided: 2, stale: 0 } }),
+        ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await openPreview(user);
+
+      await rebuild(user);
+      const line = "2 suggestions are still undecided and won't be posted.";
+      expect((await within(dialog()).findByText(/won't be posted/)).textContent).toBe(line);
+      await act(async () =>
+        answerRefresh(
+          Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 4, stale: 0 } }),
+        ),
+      );
+
+      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
+    });
+
     it('asks in the page before replacing an edited summary, and keeps the review type', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();

@@ -6,6 +6,7 @@ import { type KeptPreview, type PreviewBasis, useKeptPreview } from '../sessionS
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
+import { useLatest } from '../ui/useLatest';
 import { previewBasis, staleness } from './previewBasis';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
 
@@ -90,16 +91,11 @@ function PostReviewDialog({
   onClose: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
-  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, basisOf);
-  const { kept, update } = useKeptPreview(sessionId);
-  const refreshLeftOut = async () => {
-    try {
-      const { leftOut } = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`);
-      update(({ kept: k }) => ({ kept: k && { ...k, preview: { ...k.preview, leftOut } } }));
-    } catch {
-      return;
-    }
-  };
+  const { phase, setPhase, consolidate, openPlain, refreshLeftOut } = usePostingPhase(
+    sessionId,
+    basisOf,
+  );
+  const { kept } = useKeptPreview(sessionId);
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     if (kept) {
@@ -249,6 +245,8 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
   const abort = useRef<AbortController | null>(null);
   const { polishMine, update } = useKeptPreview(sessionId);
 
+  const startRead = useLatest();
+
   useEffect(() => () => abort.current?.abort(), []);
 
   const show = (
@@ -269,6 +267,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
   };
 
   async function build(plain: boolean) {
+    startRead();
     abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
@@ -296,7 +295,17 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
 
   const consolidate = () => build(false);
   const openPlain = () => build(true);
-  return { phase, setPhase, consolidate, openPlain };
+  const refreshLeftOut = async () => {
+    const latest = startRead();
+    const keepOldLineOnFailure = null;
+    const fresh = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`).catch(
+      () => keepOldLineOnFailure,
+    );
+    if (!fresh || !latest()) return;
+    const { leftOut } = fresh;
+    update(({ kept: k }) => ({ kept: k && { ...k, preview: { ...k.preview, leftOut } } }));
+  };
+  return { phase, setPhase, consolidate, openPlain, refreshLeftOut };
 }
 
 // Before posting: start (consolidating the drafts with Claude), optionally polishing your own
