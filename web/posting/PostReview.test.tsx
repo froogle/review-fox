@@ -635,34 +635,26 @@ describe('PostReview', () => {
     expect(style.alignItems).toBe('stretch');
   });
 
-  it('closes on Cancel or Escape without posting, stopping a running consolidation', async () => {
+  it('closes on Escape during the first consolidation, stopping it, and consolidates again on reopening', async () => {
     let signal: AbortSignal | undefined;
-    let slow = false;
     const fetchMock = stubApi({
       consolidate: (init) => {
         signal = init.signal ?? undefined;
-        return slow ? new Promise(() => {}) : Promise.resolve(Response.json(preview));
+        return new Promise(() => {});
       },
     });
     const user = userEvent.setup();
     render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
 
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    await screen.findByLabelText('Review summary');
-    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    await screen.findByLabelText('Review summary');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    slow = true;
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByText(/Consolidating drafts with Claude/);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(signal?.aborted).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    expect(await screen.findByText(/Consolidating drafts with Claude/)).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(2);
     expect(postCalls(fetchMock)).toEqual([]);
   });
 

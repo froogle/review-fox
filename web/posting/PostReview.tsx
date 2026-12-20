@@ -2,6 +2,7 @@ import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
+import { useKeptPreview } from '../sessionState/keptPreview';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
@@ -92,10 +93,12 @@ function PostReviewDialog({
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, polishMine);
-  // Once, on opening: consolidate starts a new run each time it is called.
+  const { kept } = useKeptPreview(sessionId);
+  // Once, on opening: the kept preview, or else a new consolidation (it starts one each call).
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
-    void consolidate();
+    if (kept) setPhase({ kind: 'editing' });
+    else void consolidate();
   });
   useEffect(() => onOpened(), []);
   const close = () => ref.current?.close();
@@ -157,6 +160,7 @@ function PhaseView({
   onPostFailed: () => void;
   onClose: () => void;
 }): JSX.Element | null {
+  const { kept, update } = useKeptPreview(sessionId);
   if (phase.kind === 'opening') return null;
   if (phase.kind === 'consolidating') return <Consolidating onSkip={() => void openPlain()} />;
   if (phase.kind === 'consolidateFailed') {
@@ -197,11 +201,12 @@ function PhaseView({
       </div>
     );
   }
+  if (!kept) return null;
   return (
     <ReviewPreviewForm
       sessionId={sessionId}
-      preview={phase.preview}
-      previous={phase.previous}
+      kept={kept}
+      onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
       onPostFailed={onPostFailed}
@@ -218,7 +223,7 @@ type Phase =
   | { kind: 'consolidateFailed'; error: string }
   | { kind: 'loading' }
   | { kind: 'loadFailed'; error: string }
-  | { kind: 'editing'; preview: ReviewPreview; previous: PostedReview[] }
+  | { kind: 'editing' } // the kept preview
   | { kind: 'posted'; review: PostedReview };
 
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
@@ -226,11 +231,16 @@ type Phase =
 function usePostingPhase(sessionId: number, polishMine: boolean) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
+  const { update } = useKeptPreview(sessionId);
 
   useEffect(() => () => abort.current?.abort(), []);
 
-  const show = (preview: ReviewPreview, previous: PostedReview[]) =>
-    setPhase({ kind: 'editing', preview, previous });
+  const show = (preview: ReviewPreview, previous: PostedReview[]) => {
+    update(() => ({
+      kept: { preview, previous, body: preview.body, event: 'COMMENT', another: false },
+    }));
+    setPhase({ kind: 'editing' });
+  };
 
   const loadPosted = () => getJson<PostedReview[]>(`/api/sessions/${sessionId}/posted-reviews`);
 

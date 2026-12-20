@@ -8,10 +8,10 @@ import {
   type PreviewComment,
   type PreviewFollowUp,
   type ReviewEvent,
-  type ReviewPreview,
 } from '../api';
 import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
+import type { KeptPreview } from '../sessionState/keptPreview';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
@@ -32,28 +32,26 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 // The review preview (spec §10): the editable summary, the inline comments (read-only, grouped by
 // file: a comment is edited through its draft, #15), the follow-ups under their threads (#24) and
-// the review type, posted only when Post review is pressed. `previous`: reviews already posted for this
-// session; posting another one has to be asked for.
+// the review type, posted only when Post review is pressed. Every change goes to `onChange`, so it
+// is kept when the dialog closes (#15). `previous`: reviews already posted for this session; posting
+// another one has to be asked for.
 export function ReviewPreviewForm({
   sessionId,
-  preview,
-  previous,
+  kept: { preview, previous, body, event, another },
+  onChange,
   agentsRunning,
   onPosted,
   onPostFailed,
   onCancel,
 }: {
   sessionId: number;
-  preview: ReviewPreview;
-  previous: PostedReview[];
+  kept: KeptPreview;
+  onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
   onPostFailed: () => void; // after the error is shown
   onCancel: () => void;
 }): JSX.Element {
-  const [body, setBody] = useState(preview.body);
-  const [event, setEvent] = useState<ReviewEvent>('COMMENT');
-  const [another, setAnother] = useState(false);
   const { posting, error, post } = usePosting(sessionId, onPosted, onPostFailed);
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
@@ -79,18 +77,28 @@ export function ReviewPreviewForm({
       <h2>Review preview</h2>
       <RunningNotice running={agentsRunning} />
       {last && (
-        <AlreadyPosted last={last} another={another} disabled={posting} onAnother={setAnother} />
+        <AlreadyPosted
+          last={last}
+          another={another}
+          disabled={posting}
+          onAnother={(a) => onChange({ another: a })}
+        />
       )}
       <MarkdownField
         heading="Review summary"
         label="Review summary"
         value={body}
         disabled={posting}
-        onChange={setBody}
+        onChange={(b) => onChange({ body: b })}
       />
       <InlineComments comments={preview.comments} />
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
-      <ReviewType event={event} disabled={posting} ownPr={preview.ownPr} onChange={setEvent} />
+      <ReviewType
+        event={event}
+        disabled={posting}
+        ownPr={preview.ownPr}
+        onChange={(ev) => onChange({ event: ev })}
+      />
       <PostActions
         posting={posting}
         error={error}
