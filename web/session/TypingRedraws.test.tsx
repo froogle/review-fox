@@ -38,7 +38,7 @@ function stubApi() {
         binary: false,
       });
     if (url === '/api/sessions/1/drafts')
-      return Response.json([aDraft({ id: 1, body: 'note', state: 'accepted', origin: 'user' })]);
+      return Response.json([aDraft({ body: 'note', state: 'accepted', origin: 'user' })]);
     if (url === '/api/sessions/1/review-threads')
       return Response.json({ threads: [thread], toAnswer: [thread], error: null });
     return new Response('not found', { status: 404 });
