@@ -11,6 +11,7 @@ import {
   type ThreadReplyResult,
 } from '../api';
 import { SessionView } from '../session/SessionView';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession, aThread } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
@@ -896,5 +897,77 @@ describe('Reply boxes are kept for the session (#7)', () => {
 
     await screen.findByRole('listitem', { name: A });
     expect(box(A).value).toBe('Half a');
+  });
+
+  it('warns before the page unloads while a reply box holds text, even out of view', async () => {
+    await openSession({ reply: async () => Response.json({ ...listOf([a, b]), warning: null }) });
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(box(A), 'Half a');
+    expect(unloadBlocked()).toBe(true);
+
+    await openDrafts();
+    expect(unloadBlocked()).toBe(true);
+
+    await openFollowUps();
+    await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
+    await openFollowUps();
+    await userEvent.click(button(A, 'Comment'));
+    await vi.waitFor(() => expect(box(A).value).toBe(''));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning when a reply fails with its text kept', async () => {
+    await openSession({
+      reply: async () => Response.json({ error: 'Not allowed' }, { status: 502 }),
+    });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+
+    expect((await on(A).findByRole('alert')).textContent).toContain('Not allowed');
+    expect(box(A).value).toBe('Done.');
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('keeps warning for the text of a thread that left the list when another was resolved', async () => {
+    await openSession();
+    await userEvent.type(box(A), 'Half a');
+    const server = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/threads/PRRT_b/resolve'
+        ? Response.json(listOf([b]))
+        : server(url, init),
+    );
+
+    await userEvent.click(button(B, 'Resolve'));
+
+    await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: A })).toBeNull());
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('warns while a reply is being sent, and not once it has posted', async () => {
+    const reply = Promise.withResolvers<Response>();
+    await openSession({ reply: () => reply.promise });
+    await userEvent.type(box(A), 'Done.');
+    await userEvent.click(button(A, 'Comment'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => reply.resolve(Response.json({ ...listOf([a, b]), warning: null })));
+    await vi.waitFor(() => expect(box(A).value).toBe(''));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns while a resolve is being sent from an empty box, and not once it is done', async () => {
+    const resolve = Promise.withResolvers<Response>();
+    await openSession({ resolve: () => resolve.promise });
+    await userEvent.click(button(A, 'Resolve'));
+    expect(unloadBlocked()).toBe(true);
+
+    await act(async () => resolve.resolve(Response.json(listOf([a, b]))));
+    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    expect(unloadBlocked()).toBe(false);
   });
 });
