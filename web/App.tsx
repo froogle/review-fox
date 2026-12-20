@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../shared/errors';
 import { ApiError, getJson, postJson, type Repo, type Session } from './api';
@@ -30,6 +30,13 @@ export function App(): JSX.Element {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
     else document.title = route.screen === 'repo' ? baseName(route.path) : 'review-fox';
   }, [route, session]);
+  const atHome = route.screen === 'home';
+  const wasHome = useRef(atHome);
+  const { reload } = home;
+  useEffect(() => {
+    if (atHome && !wasHome.current) reload();
+    wasHome.current = atHome;
+  }, [atHome, reload]);
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
@@ -60,18 +67,17 @@ export function App(): JSX.Element {
 
   function leave(id: number, to: Route) {
     const now = currentRoute();
-    if (now.screen === 'session' && now.id === id) go(to);
-    home.reload();
+    const shown = now.screen === 'session' && now.id === id;
+    if (shown) go(to);
+    if (!shown || to.screen !== 'home') home.reload();
   }
 
   function goHome() {
     go(HOME);
-    home.reload();
   }
 
   function leaveDeadSession() {
     go(HOME, true);
-    home.reload();
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).

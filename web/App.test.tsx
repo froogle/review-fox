@@ -736,6 +736,12 @@ const browserBack = () =>
     await new Promise((r) => setTimeout(r, 0));
   });
 
+const browserForward = () =>
+  act(async () => {
+    window.history.forward();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
 describe('URLs', () => {
   it("a repo's page has a URL: a reload stays on it", async () => {
     stubApi();
@@ -844,6 +850,32 @@ describe('URLs', () => {
 
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('browser Back to home reloads its lists, and Forward returns to the repo and the session', async () => {
+    let open: Session[] = [];
+    const fetchMock = stubApi({ more: { 'GET /api/sessions': () => Response.json(open) } });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    open = [session];
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const loads = requests(fetchMock, '/api/sessions');
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(list).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
   });
 
   it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
