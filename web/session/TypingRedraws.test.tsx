@@ -67,6 +67,7 @@ it('typing in a comment form, a draft edit or a reply box does not redraw the ma
     />,
   );
 
+  await userEvent.click(screen.getByRole('button', { name: 'Diagram' }));
   expect(screen.getByTestId('system-diagram')).toBeTruthy();
   const files = await screen.findByRole('list', { name: 'Changed files' });
   await userEvent.click(within(files).getByRole('button', { name: /src\/app\.ts/ }));
@@ -75,11 +76,14 @@ it('typing in a comment form, a draft edit or a reply box does not redraw the ma
   await typeWithoutRedrawingTheMap(comment);
   await userEvent.clear(comment);
 
+  await userEvent.click(screen.getByRole('button', { name: /Back to diagram/ }));
+  await userEvent.click(screen.getByRole('button', { name: /^Drafts/ }));
   const queue = await screen.findByRole('list', { name: 'Draft queue' });
   await userEvent.click(await within(queue).findByRole('button', { name: 'Edit' }));
   const edit = within(queue).getByRole('textbox', { name: 'Edit draft' });
   await typeWithoutRedrawingTheMap(edit);
   await userEvent.click(within(queue).getByRole('button', { name: 'Cancel' }));
+  await userEvent.click(within(queue).getByRole('button', { name: 'Throw away edits' }));
 
   await userEvent.click(screen.getByRole('tab', { name: /^Follow-ups/ }));
   await typeWithoutRedrawingTheMap(screen.getByRole('textbox', { name: 'Your reply' }));

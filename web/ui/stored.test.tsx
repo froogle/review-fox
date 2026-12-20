@@ -1,21 +1,21 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { readStored, useStoredFlag, writeStored } from './stored';
+import { forgetStored, readStored, useStoredFlag, writeStored } from './stored';
 
 const KEY = 'review-fox.test';
 
 afterEach(() => {
   vi.unstubAllGlobals();
   localStorage.clear();
+  sessionStorage.clear();
 });
 
-// A browser set to block site data throws on every use of localStorage.
 function blockStorage() {
   const blocked = () => {
     throw new DOMException('The operation is insecure.', 'SecurityError');
   };
-  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked });
+  vi.stubGlobal('localStorage', { getItem: blocked, setItem: blocked, removeItem: blocked });
 }
 
 describe('stored values', () => {
@@ -24,6 +24,20 @@ describe('stored values', () => {
     writeStored(KEY, '320');
     expect(localStorage.getItem(KEY)).toBe('320');
     expect(readStored(KEY)).toBe('320');
+  });
+
+  it('keeps a value for this tab only in session storage, and forgets it', () => {
+    writeStored(KEY, 'typed', 'session');
+    expect(sessionStorage.getItem(KEY)).toBe('typed');
+    expect(localStorage.getItem(KEY)).toBeNull();
+    expect(readStored(KEY, 'session')).toBe('typed');
+    forgetStored(KEY, 'session');
+    expect(readStored(KEY, 'session')).toBeNull();
+  });
+
+  it('does not throw forgetting a value when storage is blocked', () => {
+    blockStorage();
+    expect(() => forgetStored(KEY)).not.toThrow();
   });
 
   it('finds nothing and does not throw when storage is blocked', () => {

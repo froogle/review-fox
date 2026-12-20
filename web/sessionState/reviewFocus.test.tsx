@@ -322,6 +322,23 @@ describe('review focus', () => {
     expect(focus()).toMatchObject({ full: true, code: { active: 'README.md' } });
   });
 
+  it('toggleFull with no draft current opens the first draft in the list, at its line, as current', () => {
+    const { focus } = setup(drafts, [file('README.md'), file('auth.js')]);
+    act(() => focus().toggleFull());
+    expect(focus()).toMatchObject({
+      full: true,
+      current: 1,
+      code: { active: 'auth.js' },
+      reveal: { file: 'auth.js', line: 2 },
+    });
+  });
+
+  it('toggleFull with no drafts at all opens the first changed file', () => {
+    const { focus } = setup([], [file('README.md'), file('auth.js')]);
+    act(() => focus().toggleFull());
+    expect(focus()).toMatchObject({ full: true, current: null, code: { active: 'README.md' } });
+  });
+
   it('is the same object across renders until something in it changes', () => {
     const { focus, rerender } = setup();
     const before = focus();

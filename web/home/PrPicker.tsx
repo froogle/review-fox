@@ -1,141 +1,254 @@
 import { type JSX, type SubmitEvent, useState } from 'react';
 
-import type { PrSummary, Repo, Session } from '../api';
+import { errorMessage } from '../../shared/errors';
+import { FOX_TILT } from '../../shared/foxSprites';
+import {
+  getJson,
+  type PrPage,
+  type PrSummary,
+  type Repo,
+  type RepoPrs,
+  type Session,
+} from '../api';
 import { ErrorState } from '../ui/ErrorState';
+import { Fox } from '../ui/Fox';
 import { Skeleton } from '../ui/Skeleton';
+import { Spinner } from '../ui/Spinner';
 import { useJson } from '../ui/useJson';
-import { PrFilterBar, usePrFilters } from './PrFilters';
 import { CreationProgress, useSessionCreation } from './SessionCreation';
+import { prFacts, StartReviewDialog } from './StartReview';
 
-// The "Open a PR" side of the repo screen (RepoStart).
+const PR_URL = /^https?:\/\//i;
+const PR_NUMBER = /^#?(\d+)$/;
+
+const searchUrl = (repo: Repo, q: string) =>
+  `/api/prs?repo=${encodeURIComponent(repo.path)}&q=${encodeURIComponent(q)}`;
+
+interface Opener {
+  busy: boolean;
+  withSession: Set<number>;
+  onOpen: (pr: PrSummary) => void;
+}
+
 export function PrPicker({
   repo,
+  sessions,
+  query,
+  onQuery,
   onSession,
 }: {
   repo: Repo;
+  sessions: Session[];
+  query: string | null;
+  onQuery: (q: string | null) => void;
   onSession: (s: Session) => void;
 }): JSX.Element {
-  const prFilters = usePrFilters(repo.path);
-  const { url, filtered } = prFilters;
-  const { data: prs, error: loadError, reload } = useJson<PrSummary[]>(url);
   const creation = useSessionCreation(onSession);
-  const busy = creation.busy;
+  const [text, setText] = useState(query ?? '');
+  const [shownQuery, setShownQuery] = useState(query);
+  if (shownQuery !== query) {
+    setShownQuery(query);
+    setText(query ?? '');
+  }
+  const [hint, setHint] = useState(false);
+  const [asked, setAsked] = useState<PrSummary | null>(null);
+  const withSession = new Set(
+    sessions.filter((s) => s.kind === 'pr' && s.repo === repo.path).map((s) => s.prNumber),
+  );
+  const opener: Opener = {
+    busy: creation.busy,
+    withSession,
+    onOpen: (pr) => {
+      if (withSession.has(pr.number)) void creation.start(repo.path, pr.number);
+      else setAsked(pr);
+    },
+  };
+  const pasted = usePastedPr(repo, opener.onOpen);
+
+  function submit(e: SubmitEvent) {
+    e.preventDefault();
+    const typed = text.trim();
+    setHint(typed === '');
+    pasted.forget();
+    if (typed === '') {
+      onQuery(null);
+      return;
+    }
+    if (PR_URL.test(typed)) void pasted.lookUp(typed);
+    else onQuery(typed);
+  }
+
+  function clear() {
+    setText('');
+    onQuery(null);
+    setHint(false);
+    pasted.forget();
+  }
 
   return (
     <>
-      <div className="mode-panel-head">
-        <h2>Open a pull request</h2>
-        <PastedPr busy={busy} onOpen={(pr) => void creation.start(repo.path, pr)} />
-      </div>
+      <form role="search" className="pr-search" onSubmit={submit}>
+        <input
+          type="search"
+          aria-label="Search open PRs"
+          placeholder="Author, title, #number or a PR URL"
+          maxLength={200}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+        />
+        <button type="submit" disabled={creation.busy || pasted.pending}>
+          {pasted.pending && <Spinner />} Search
+        </button>
+        {query !== null && (
+          <button type="button" className="btn-subtle" onClick={clear}>
+            Clear search
+          </button>
+        )}
+      </form>
+      {hint && <p className="muted">Type an author, title or PR number, or paste a PR URL.</p>}
+      {pasted.error !== null && <ErrorState title="Could not open that PR" error={pasted.error} />}
       <CreationProgress creation={creation} />
-      <PrFilterBar prFilters={prFilters} />
-      <PrList
-        prs={prs}
-        loadError={loadError}
-        filtered={filtered}
-        busy={busy}
-        onRetry={reload}
-        onClear={prFilters.clearAll}
-        onOpen={(n) => void creation.start(repo.path, n)}
+      {asked && (
+        <StartReviewDialog
+          pr={asked}
+          onStart={() => {
+            setAsked(null);
+            void creation.start(repo.path, asked.number);
+          }}
+          onCancel={() => setAsked(null)}
+        />
+      )}
+      {query === null ? (
+        <RepoLists repo={repo} opener={opener} />
+      ) : (
+        <SearchResults repo={repo} query={query} opener={opener} />
+      )}
+    </>
+  );
+}
+
+function usePastedPr(repo: Repo, onFound: (pr: PrSummary) => void) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  async function lookUp(url: string) {
+    setPending(true);
+    try {
+      const [pr] = (await getJson<PrPage>(searchUrl(repo, url))).prs;
+      if (pr) onFound(pr);
+      else setError('No open PR at that URL.');
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setPending(false);
+    }
+  }
+  return { pending, error, lookUp, forget: () => setError(null) };
+}
+
+function RepoLists({ repo, opener }: { repo: Repo; opener: Opener }): JSX.Element {
+  const { data, error, reload } = useJson<RepoPrs>(
+    `/api/repo-prs?repo=${encodeURIComponent(repo.path)}`,
+  );
+  if (error !== null) {
+    return <ErrorState title="Could not load the PRs" error={error} onRetry={reload} />;
+  }
+  if (data === null) return <Skeleton label="Loading PRs" rows={3} />;
+  return (
+    <>
+      <PrSection
+        title="Feedback waiting"
+        page={{ prs: data.feedbackWaiting, total: data.feedbackWaiting.length }}
+        empty="No PRs with feedback waiting."
+        opener={opener}
+      />
+      <PrSection
+        title="Review requested"
+        page={data.requested}
+        empty="No review requests."
+        opener={opener}
+      />
+      <PrSection
+        title="My open PRs"
+        page={data.mine}
+        empty="You have no open PRs."
+        opener={opener}
       />
     </>
   );
 }
 
-// Opens a PR that isn't in the list, by its URL or number.
-function PastedPr({ busy, onOpen }: { busy: boolean; onOpen: (pr: string) => void }) {
-  const [pasted, setPasted] = useState('');
-  function submit(e: SubmitEvent) {
-    e.preventDefault();
-    if (pasted.trim()) onOpen(pasted.trim());
-  }
-  return (
-    <form onSubmit={submit}>
-      <label>
-        PR URL or number <input value={pasted} onChange={(e) => setPasted(e.target.value)} />
-      </label>
-      <button type="submit" disabled={busy}>
-        Open PR
-      </button>
-    </form>
-  );
-}
-
-// The open PRs (each opens a session), or why there are none.
-function PrList({
-  prs,
-  loadError,
-  filtered,
-  busy,
-  onRetry,
-  onClear,
-  onOpen,
+function SearchResults({
+  repo,
+  query,
+  opener,
 }: {
-  prs: PrSummary[] | null;
-  loadError: string | null;
-  filtered: boolean;
-  busy: boolean;
-  onRetry: () => void;
-  onClear: () => void;
-  onOpen: (pr: number) => void;
+  repo: Repo;
+  query: string;
+  opener: Opener;
 }): JSX.Element {
-  if (loadError !== null) {
-    return <ErrorState title="Could not load open PRs" error={loadError} onRetry={onRetry} />;
+  const { data, error, reload } = useJson<PrPage>(searchUrl(repo, query));
+  if (error !== null) {
+    return <ErrorState title="Could not search the PRs" error={error} onRetry={reload} />;
   }
-  if (prs === null) {
-    return <Skeleton label="Loading PRs" rows={3} />;
-  }
-  if (filtered && prs.length === 0) {
-    return (
-      <div className="empty-state">
-        <strong>No open PRs match these filters</strong>
-        <button onClick={onClear}>Clear filters</button>
-      </div>
-    );
-  }
-  if (prs.length === 0) {
-    return (
-      <div className="empty-state">
-        <strong>No open PRs</strong>
-        Paste a PR URL or number above to open one anyway.
-      </div>
-    );
-  }
-  const match = prs.length === 1 ? ' matches' : ' match';
+  if (data === null) return <Skeleton label="Searching" rows={2} />;
+  const number = PR_NUMBER.exec(query)?.[1];
+  const empty =
+    number === undefined ? `No open PR matches “${query}”.` : `No open PR #${number} in this repo.`;
+  return <PrSection title="Search results" page={data} empty={empty} opener={opener} noMatch />;
+}
+
+function PrSection({
+  title,
+  page,
+  empty,
+  opener,
+  noMatch = false,
+}: {
+  title: string;
+  page: PrPage;
+  empty: string;
+  opener: Opener;
+  noMatch?: boolean;
+}): JSX.Element {
+  const { prs, total } = page;
   return (
-    <>
-      <p className="muted pr-count">
-        {prs.length} open PR{prs.length === 1 ? '' : 's'}
-        {filtered ? match : ''}
-      </p>
-      <ul aria-label="Open PRs" className="rows card-grid prs">
-        {prs.map((pr) => (
-          <li key={pr.number}>
-            <PrButton pr={pr} busy={busy} onOpen={onOpen} />
-          </li>
-        ))}
-      </ul>
-    </>
+    <section className="repo-panel pr-section">
+      <h2>{title}</h2>
+      {total > prs.length && (
+        <p className="muted pr-count">
+          Showing {prs.length} of {total}
+        </p>
+      )}
+      {prs.length === 0 ? (
+        <p className={noMatch ? 'muted row' : 'muted'}>
+          {noMatch && <Fox sprite={FOX_TILT} />}
+          {empty}
+        </p>
+      ) : (
+        <ul aria-label={title} className="rows card-grid prs">
+          {prs.map((pr) => (
+            <li key={pr.number}>
+              <PrButton pr={pr} opener={opener} />
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
-function PrButton({
-  pr,
-  busy,
-  onOpen,
-}: {
-  pr: PrSummary;
-  busy: boolean;
-  onOpen: (pr: number) => void;
-}) {
+function PrButton({ pr, opener }: { pr: PrSummary; opener: Opener }) {
   return (
-    <button disabled={busy} onClick={() => onOpen(pr.number)}>
+    <button disabled={opener.busy} onClick={() => opener.onOpen(pr)}>
       <strong>
         #{pr.number} {pr.title}
       </strong>{' '}
       <small>
+        {opener.withSession.has(pr.number) && (
+          <span className="badge status-pass pr-session">Open session</span>
+        )}
         {pr.isDraft && <span className="badge pr-draft">Draft</span>}
-        {pr.author} · +{pr.additions} −{pr.deletions} · {pr.changedFiles} files
+        {prFacts(pr)}
       </small>
     </button>
   );

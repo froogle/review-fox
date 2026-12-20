@@ -1,3 +1,59 @@
+.agent-card {
+  container-type: inline-size;
+  align-items: flex-start;
+}
+.agent-card > .card-icon {
+  align-self: center;
+}
+.agent-tile {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border: 1px solid color-mix(in srgb, var(--c) 55%, transparent);
+}
+@container (width < 240px) {
+  .agent-tile {
+    width: 36px;
+    height: 36px;
+    margin-right: calc(-1 * var(--sp-1));
+  }
+}
+.agent-tile[data-state="no-rules"] {
+  border-style: dashed;
+  background: var(--surface-hover);
+}
+.agent-tile[data-state="no-rules"] > .fox {
+  opacity: 0.55;
+}
+.agent-initial {
+  position: absolute;
+  right: -6px;
+  bottom: -6px;
+  min-width: 18px;
+  padding: 0 3px;
+  border: 1px solid var(--c);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  color: var(--text-strong);
+  font-size: var(--fs-xs);
+  font-weight: 650;
+  line-height: 16px;
+  text-align: center;
+}
+.agent-card-actions {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  gap: var(--sp-1);
+  margin-right: calc(-1 * var(--sp-2));
+}
+.agent-card-actions > button {
+  color: var(--text-muted);
+}
+.agent-card-actions > button:hover:not(:disabled) {
+  color: var(--accent);
+}
+
 /* Agent detail: a drawer over the main area, next to the rail. */
 .agent-drawer {
   z-index: 20;
@@ -139,4 +195,40 @@ ul.rules-used code {
 .rerun-progress progress {
   width: 100%;
   accent-color: var(--status-working);
+}
+
+.review-progress {
+  display: grid;
+  justify-items: start;
+  gap: var(--sp-3);
+}
+.review-progress > [role="status"] {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted);
+}
+.review-progress-list {
+  width: 100%;
+}
+.review-progress-list > li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+}
+.review-progress-state {
+  color: var(--c, var(--text-muted));
+}
+.review-progress-list .mono {
+  margin-left: auto;
+}
+.review-finished {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: 0 0 var(--sp-2);
+  color: var(--text-muted);
 }

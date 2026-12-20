@@ -1,4 +1,12 @@
-import type { AgentRun, ChangedFile, Draft, ReviewThread, Session } from '../api';
+import type {
+  AgentRun,
+  ChangedFile,
+  Draft,
+  PrSummary,
+  RepoPrs,
+  ReviewThread,
+  Session,
+} from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
@@ -27,6 +35,25 @@ export const aSession = (over: Partial<Session> = {}): Session => ({
   ...over,
 });
 
+export const aPr = (over: Partial<PrSummary> = {}): PrSummary => ({
+  number: 7,
+  title: 'Add feature',
+  author: 'octocat',
+  additions: 1,
+  deletions: 2,
+  changedFiles: 3,
+  isDraft: false,
+  ...over,
+});
+
+export const aRepoPrs = (
+  over: { feedbackWaiting?: PrSummary[]; mine?: PrSummary[]; requested?: PrSummary[] } = {},
+): RepoPrs => ({
+  feedbackWaiting: over.feedbackWaiting ?? [],
+  mine: { prs: over.mine ?? [], total: over.mine?.length ?? 0 },
+  requested: { prs: over.requested ?? [], total: over.requested?.length ?? 0 },
+});
+
 export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   id: 1,
   sessionId: 1,
@@ -51,11 +78,11 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   followUp: null,
   yours: false,
   duplicateOf: null,
+  dismissedBefore: false,
   thread: null,
   ...over,
 });
 
-// A reviewer at work, with nothing to show yet.
 export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   id: 1,
   sessionId: 1,
@@ -77,6 +104,7 @@ export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   summary: null,
   error: null,
   extraInstructions: null,
+  headSha: null,
   findings: [],
   rulesUsed: [],
   rulesSent: [],
@@ -139,12 +167,14 @@ export const aRebase = (): Rebase => ({
   dismiss: () => Promise.resolve(),
 });
 
-// A review focus with nothing current, no code open and nowhere to jump to.
 export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   current: null,
   code: null,
   reveal: null,
   full: false,
+  split: true,
+  expanded: null,
+  expand: () => {},
   canJump: () => false,
   select: () => {},
   jumpTo: () => {},

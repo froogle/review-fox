@@ -10,15 +10,16 @@ import type { Exec } from '../infra/exec';
 import { type Session, sessionRange } from '../sessions/session';
 import { largePrOptions, type RepoConfig } from './config';
 import { type ReviewDiff, reviewDiff } from './largePr';
+import { type LaterReview, laterReview } from './laterReview';
 import { findPushback, type Pushback } from './pushback';
 import { type DiscoveredRules, discoverRules } from './rules';
 
-// What every reviewer is given up front (spec §6.3).
 export interface ReviewContext {
   title: string;
   body: string;
   linkedIssues: { number: number; title: string; body: string }[];
-  diff: ReviewDiff; // changed files + full diff, or stats only for a large PR (§6.5)
+  diff: ReviewDiff;
+  later: LaterReview | null;
   // Discovered rules (§5), read from the BASE commit so a PR can't rewrite its own rules (ADR 0001).
   rules: DiscoveredRules;
   threads: ReviewThread[]; // existing GitHub review threads, so covered points aren't re-raised
@@ -35,11 +36,11 @@ export type PushbackCheck = { threads: Pushback[] } | { error: string };
 // The states of a prior issue (#21); suggested and suppressed drafts were never decided.
 const PRIOR_STATES = new Set<Draft['state']>(['accepted', 'discarded', 'posted']);
 
-// `config`: the repo config, already parsed (see ReviewPlan).
 export async function gatherContext(
   { db, exec, github }: { db: Db; exec: Exec; github: GitHub },
   session: Session,
   config: RepoConfig,
+  wholePr = false,
 ): Promise<ReviewContext> {
   const range = { ...sessionRange(exec, session), cwd: session.worktreePath };
   // Both sides of a rename count as changed when scoping nested AGENTS.md/CLAUDE.md; files the
@@ -50,6 +51,7 @@ export async function gatherContext(
     .filter((p) => exclusions.every((g) => !matchesGlob(p, g)));
   const rules = await discoverRules(exec, session.worktreePath, session.baseSha, changedPaths);
   const diff = await reviewDiff(range, largePrOptions(config));
+  const later = wholePr ? null : await laterReview({ db, exec }, session, largePrOptions(config));
   const history = listPrHistory(db, session.id);
   // A follow-up is a reply in a thread, not an issue of its own: the thread is the prior issue.
   const priorDrafts = history.filter((d) => d.followUp === null && PRIOR_STATES.has(d.state));
@@ -59,7 +61,6 @@ export async function gatherContext(
       d.state === 'suggested' &&
       (d.duplicateOfDraftId !== null || d.duplicateOfThreadId !== null),
   );
-  // A local session (#32) has no PR: no description, linked issues or GitHub threads.
   if (session.kind === 'local') {
     return {
       title: session.title,
@@ -70,6 +71,7 @@ export async function gatherContext(
       restoredDrafts,
       pushback: { threads: [] },
       diff,
+      later,
       rules,
     };
   }
@@ -106,6 +108,7 @@ export async function gatherContext(
     body: pr.body,
     linkedIssues,
     diff,
+    later,
     rules,
   };
 }

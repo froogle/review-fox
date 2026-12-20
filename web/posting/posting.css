@@ -47,11 +47,3 @@
 .post-dialog form > :not(.post-actions) * {
   scroll-margin-bottom: calc(120px * var(--font-scale));
 }
-
-/* Post-review text boxes grow to fit their text, up to a cap, then scroll. */
-textarea.autogrow {
-  field-sizing: content;
-  min-height: 4lh;
-  max-height: 60vh;
-  overflow-y: auto;
-}

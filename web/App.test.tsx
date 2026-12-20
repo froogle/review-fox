@@ -1,10 +1,33 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Session } from './api';
 import { App } from './App';
-import { aSession } from './testing/builders';
+import type { Reveal } from './sessionState/reviewFocus';
+import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
+import { fdnLayered } from './testing/diagramFixtures';
+import { FakeEventSource } from './testing/fakeEventSource';
+import { callsTo, sentJson } from './testing/fetchCalls';
+
+vi.mock('./code/DiffEditor', () => {
+  const Fake = (p: {
+    path: string;
+    reveal: Reveal | null;
+    fit: { line: number; endLine: number } | null;
+    onSelectLines: (range: { line: number; endLine: number }) => void;
+  }) => (
+    <div
+      data-testid="editor"
+      data-path={p.path}
+      data-reveal={p.reveal?.line ?? ''}
+      data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
+    >
+      <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
+    </div>
+  );
+  return { DiffEditor: Fake, CodeEditor: Fake };
+});
 
 const LABELS = [
   'Resolving PR',
@@ -47,10 +70,10 @@ interface Api {
   repos?: () => Response;
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
-  // Responses for POST /api/sessions, then successive GET /api/sessions/1 polls (last repeats).
   created?: Session[];
   polls?: Session[];
-  held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
+  held?: Record<string, { response: Promise<Response> }>;
+  more?: Record<string, () => Response>;
 }
 
 function stubApi({
@@ -58,9 +81,10 @@ function stubApi({
   repos,
   openRepo,
   prs,
-  created = [session],
+  created,
   polls = [session],
   held = {},
+  more = {},
 }: Api = {}) {
   let posts = 0;
   let gets = 0;
@@ -69,6 +93,8 @@ function stubApi({
     const route = `${method} ${url}`;
     const waiting = held[route];
     if (waiting) return waiting.response;
+    const other = more[route];
+    if (other) return other();
     if (route === 'GET /api/repos') {
       if (repos) return repos();
       return Response.json([
@@ -79,21 +105,18 @@ function stubApi({
     if (route === 'POST /api/repos/open')
       return openRepo ? openRepo() : Response.json({ ok: true });
     if (route === 'GET /api/sessions') return Response.json(sessions);
-    if (route === `GET /api/prs?repo=${encodeURIComponent('/dev/other')}`) {
+    if (route === `GET /api/repo-prs?repo=${encodeURIComponent('/dev/other')}`) {
       if (prs) return prs();
-      return Response.json([
-        {
-          number: 7,
-          title: 'Add feature',
-          author: 'octocat',
-          additions: 12,
-          deletions: 3,
-          changedFiles: 2,
-        },
-      ]);
+      return Response.json(
+        aRepoPrs({ requested: [aPr({ additions: 12, deletions: 3, changedFiles: 2 })] }),
+      );
     }
-    if (route === 'POST /api/sessions')
-      return Response.json(created[Math.min(posts++, created.length - 1)]);
+    if (route === 'POST /api/sessions') {
+      if (created) return Response.json(created[Math.min(posts++, created.length - 1)]);
+      const body: unknown = JSON.parse(typeof init?.body === 'string' ? init.body : '{}');
+      const pr = typeof body === 'object' && body !== null && 'pr' in body ? body.pr : null;
+      return Response.json(sessions.find((s) => s.prNumber === pr) ?? session);
+    }
     if (route === 'GET /api/sessions/1')
       return Response.json(polls[Math.min(gets++, polls.length - 1)]);
     if (route === 'POST /api/sessions/1/close')
@@ -149,12 +172,18 @@ async function pickRepo() {
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
 }
 
+async function startReview() {
+  await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+  await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
+}
+
 describe('repo picker', () => {
   it('lists repos in server order and opens the one you pick', async () => {
     const fetchMock = stubApi();
     render(<App />);
 
     const list = await screen.findByRole('list', { name: 'Repos' });
+    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
     expect(
       within(list)
         .getAllByRole('button')
@@ -225,6 +254,7 @@ describe('repo filter', () => {
     await userEvent.type(await screen.findByRole('searchbox', { name: 'Filter repos' }), 'zzz');
 
     expect(screen.getByText("No repos match 'zzz'")).toBeTruthy();
+    expect(document.querySelector('[data-fox="tilt"]')).not.toBeNull();
     expect(screen.queryByRole('list', { name: 'Repos' })).toBeNull();
     expect(screen.getByRole('searchbox', { name: 'Filter repos' })).toBeTruthy();
   });
@@ -234,6 +264,7 @@ describe('repo filter', () => {
     render(<App />);
 
     expect(await screen.findByText('No git repos found under these folders.')).toBeTruthy();
+    expect(document.querySelector('[data-fox="peek"]')).not.toBeNull();
     expect(screen.queryByRole('searchbox', { name: 'Filter repos' })).toBeNull();
   });
 
@@ -265,10 +296,11 @@ describe('PR picker', () => {
     expect(pr.textContent).toContain('+12');
     expect(pr.textContent).toContain('−3');
     await userEvent.click(pr);
+    await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
 
     expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
-    expect(screen.getByText(session.worktreePath)).toBeTruthy();
+    expect(screen.getByTitle(session.worktreePath)).toBeTruthy();
     // The title opens the PR on GitHub in a new tab.
     const link = screen.getByRole('link', { name: '#7 Add feature' });
     expect(link.getAttribute('href')).toBe('https://github.com/acme/other/pull/7');
@@ -276,20 +308,22 @@ describe('PR picker', () => {
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
-  it('starts a session from a pasted PR URL', async () => {
-    const fetchMock = stubApi();
+  it('starts a session from a pasted PR URL, once you confirm it', async () => {
+    const url = 'https://github.com/acme/other/pull/7';
+    const lookup = `GET /api/prs?repo=${encodeURIComponent('/dev/other')}&q=${encodeURIComponent(url)}`;
+    const fetchMock = stubApi({
+      more: { [lookup]: () => Response.json({ prs: [aPr()], total: 1 }) },
+    });
     render(<App />);
     await pickRepo();
 
-    await userEvent.type(
-      await screen.findByLabelText('PR URL or number'),
-      'https://github.com/acme/other/pull/7',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Open PR' }));
+    await userEvent.type(await screen.findByRole('searchbox', { name: 'Search open PRs' }), url);
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    const ask = await screen.findByRole('dialog', { name: 'Start review' });
+    expect(postedSession(fetchMock)).toEqual([]);
+    await userEvent.click(within(ask).getByRole('button', { name: 'Start review' }));
 
-    expect(postedSession(fetchMock)).toEqual([
-      { repo: '/dev/other', pr: 'https://github.com/acme/other/pull/7' },
-    ]);
+    expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
   });
 
@@ -300,9 +334,10 @@ describe('PR picker', () => {
     });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
 
     await waitFor(() => expect(document.querySelector('li.step-active')).toBeTruthy());
+    expect(document.querySelector('[data-fox="dig"]')).not.toBeNull();
     expect(stepItems()).toEqual([
       ['Resolving PR', 'step-done'],
       [expect.stringMatching(/^Fetching PR head\s*\d+s$/), 'step-active'],
@@ -313,7 +348,7 @@ describe('PR picker', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: /#7 Add feature/ }).disabled).toBe(
       true,
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Open PR' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Search' }).disabled).toBe(true);
 
     expect(
       await screen.findByRole('heading', { name: '#7 Add feature' }, { timeout: 3000 }),
@@ -330,7 +365,7 @@ describe('PR picker', () => {
     const fetchMock = stubApi({ created: [creating, session], polls: [failed] });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
 
     const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
     expect(alert.textContent).toContain('Fetching PR head');
@@ -353,7 +388,9 @@ describe('PR picker', () => {
     let fail = true;
     stubApi({
       prs: () =>
-        fail ? Response.json({ error: 'gh: not logged in' }, { status: 500 }) : Response.json([]),
+        fail
+          ? Response.json({ error: 'gh: not logged in' }, { status: 500 })
+          : Response.json(aRepoPrs()),
     });
     render(<App />);
     await pickRepo();
@@ -361,11 +398,20 @@ describe('PR picker', () => {
     expect((await screen.findByRole('alert')).textContent).toContain('gh: not logged in');
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect((await screen.findByText('No open PRs')).closest('.empty-state')).toBeTruthy();
+    expect(await screen.findByText('You have no open PRs.')).toBeTruthy();
   });
 });
 
 describe('sessions', () => {
+  it("shows an open session's PR number, title and repo name, with the repo's path on hover", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    const card = within(open).getByRole('button', { name: 'PR #7 Add feature other' });
+    expect(within(card).getByText('other').title).toBe('/dev/other');
+  });
+
   it('resumes an open session and closing it returns to the picker', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
@@ -383,16 +429,40 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it('resuming a PR session opens it again on the server and shows the rebase that starts (#77)', async () => {
+    const rebasing: Session = {
+      ...session,
+      rebase: {
+        status: 'running',
+        fromHead: session.headSha,
+        steps: [],
+        error: null,
+        result: null,
+      },
+    };
+    const poll = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [session],
+      created: [rebasing],
+      held: { 'GET /api/sessions/1': poll },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+
+    expect(await screen.findByRole('list', { name: 'Rebasing session' })).toBeTruthy();
+    expect(postedSession(fetchMock)).toEqual([{ repo: session.repo, pr: 7 }]);
+  });
+
   it('closing a session opened from a repo returns to that repo with its PRs fetched again', async () => {
     const fetchMock = stubApi();
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
-    expect(requests(fetchMock, `/api/prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
+    expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(2);
   });
 
   it('closing a session from the list returns home even if a repo was still opening', async () => {
@@ -421,7 +491,7 @@ describe('sessions', () => {
     expect(requests(fetchMock, '/api/repos')).toBe(1);
     expect(requests(fetchMock, '/api/sessions')).toBe(1);
 
-    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(requests(fetchMock, '/api/repos')).toBe(2);
@@ -432,23 +502,23 @@ describe('sessions', () => {
     const fetchMock = stubApi();
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(closeRequests(fetchMock)).toEqual([]);
   });
 
-  it('Back leaves a session opened from Open sessions open, and home still lists it', async () => {
+  it("Back leaves a session opened from Open sessions open, and goes to its repo's page", async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     const loads = requests(fetchMock, '/api/sessions');
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    const open = await screen.findByRole('list', { name: 'Open sessions' });
-    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const pr = await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(within(pr).getByText('Open session')).toBeTruthy();
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
     expect(closeRequests(fetchMock)).toEqual([]);
   });
@@ -470,11 +540,11 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(1));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
 
     await poll.answer(rebasing);
 
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -489,6 +559,7 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: '← All repos' }));
     await resume(/^PR #8 Fix bug/);
     expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
     const loads = requests(fetchMock, '/api/sessions');
@@ -523,11 +594,12 @@ describe('sessions', () => {
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
     await close.answer({ ...session, status: 'closed' });
     await fresh.answer([]);
-    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(screen.queryByText('Open session')).toBeNull();
 
     await stale.answer([session]);
 
-    expect(screen.queryByRole('list', { name: 'Open sessions' })).toBeNull();
+    expect(screen.queryByText('Open session')).toBeNull();
   });
 
   it('resuming a session whose workspace is broken offers to recreate it', async () => {
@@ -555,15 +627,15 @@ describe('sessions', () => {
     ).toBeTruthy();
   });
 
-  it('Back leaves a broken session opened from Open sessions open, and home still lists it', async () => {
+  it("Back leaves a broken session opened from Open sessions open, and goes to its repo's page", async () => {
     const fetchMock = stubApi({ sessions: [broken] });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
 
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    const open = await screen.findByRole('list', { name: 'Open sessions' });
-    expect(within(open).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const pr = await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(within(pr).getByText('Open session')).toBeTruthy();
     expect(closeRequests(fetchMock)).toEqual([]);
   });
 
@@ -571,7 +643,7 @@ describe('sessions', () => {
     const fetchMock = stubApi({ created: [broken] });
     render(<App />);
     await pickRepo();
-    await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
+    await startReview();
     await screen.findByRole('button', { name: 'Recreate workspace' });
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
@@ -590,11 +662,11 @@ describe('sessions', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
     await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
 
     await creation.answer({ ...session, id: 2 });
 
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -609,13 +681,13 @@ describe('sessions', () => {
     await resume(/^PR #7 Add feature/);
     await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await screen.findByRole('heading', { name: 'other' });
     expect(postedSession(fetchMock)).toEqual([]);
 
     await close.answer({ ...broken, status: 'closed' });
 
     expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
-    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -634,5 +706,635 @@ describe('sessions', () => {
     await close.answer({ error: 'disk full' }, 500);
     expect(screen.getByRole('alert').textContent).toContain('disk full');
     expect(tooltip()).toBe(staysOpen);
+  });
+});
+
+function reload() {
+  cleanup();
+  render(<App />);
+}
+
+const browserBack = () =>
+  act(async () => {
+    window.history.back();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+describe('URLs', () => {
+  it("a repo's page has a URL: a reload stays on it", async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
+  });
+
+  it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
+    const fetchMock = stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    expect(window.location.hash).toBe('#/session/1');
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions/1')).toBe(1);
+  });
+
+  it('Back goes to the previous screen in the app: from a session to its repo, then home', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+  });
+
+  it("Back in the app adds the repo's page to the history: browser Back returns to the session", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'other' });
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it.each([
+    ['an unknown', '#/session/99', 'There is no session 99.'],
+    ['a closed', '#/session/1', 'Session 1 was closed.'],
+  ])('%s session URL says so plainly and offers the repo list', async (_, hash, says) => {
+    window.history.replaceState(null, '', hash);
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(says);
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('Back to a session closed since says it was closed', async () => {
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    await screen.findByRole('heading', { name: 'other' });
+
+    await browserBack();
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+  });
+
+  describe('the full-screen code view', () => {
+    const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+    const withFiles = () =>
+      stubApi({
+        sessions: [session],
+        more: {
+          'GET /api/sessions/1/files': () => Response.json(files),
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/b.ts')}`]: () =>
+            Response.json({ base: 'a', head: 'b', binary: false }),
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
+            Response.json({ base: 'a', head: 'b', binary: false }),
+        },
+      });
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    const editor = () => screen.findByTestId('editor');
+
+    it('opening its URL opens that file at that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=20');
+      withFiles();
+      render(<App />);
+
+      expect((await editor()).dataset['path']).toBe('src/b.ts');
+      expect((await editor()).dataset['reveal']).toBe('20');
+      expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    });
+
+    it('entering it writes its URL; a reload stays in it and Back leaves it', async () => {
+      withFiles();
+      render(<App />);
+      await resume(/^PR #7 Add feature/);
+      await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+
+      await userEvent.click(codeView());
+      await editor();
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=1');
+
+      reload();
+      expect((await editor()).dataset['path']).toBe('src/app.ts');
+      expect(codeView().getAttribute('aria-pressed')).toBe('true');
+
+      await browserBack();
+      await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
+      expect(window.location.hash).toBe('#/session/1');
+      expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
+  });
+});
+
+describe('the session screen (#78)', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+  });
+  const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+  const suggestions = [
+    aDraft({ id: 1, line: 3, endLine: 3, body: '**First**\n\nOne.' }),
+    aDraft({ id: 2, file: 'src/b.ts', line: 8, endLine: 8, body: '**Second**\n\nTwo.' }),
+  ];
+  const diagram = {
+    runId: 4,
+    createdAt: '2026-11-28T12:01:00.000Z',
+    layout: { positions: {}, layers: {}, groups: {} },
+    graph: {
+      layers: [{ id: 'controller', label: 'Controllers' }],
+      groups: [],
+      nodes: [
+        {
+          id: 'app',
+          label: 'App routes',
+          kind: 'controller',
+          layer: 'controller',
+          files: ['src/app.ts'],
+          changed: true,
+        },
+      ],
+      edges: [],
+    },
+  };
+  const tenLines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
+  const diff = () => Response.json({ base: 'a', head: tenLines, binary: false });
+  function withDrafts(more: Record<string, () => Response> = {}, list = suggestions) {
+    const drafts = list.map((d) => ({ ...d }));
+    return stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json(files),
+        'GET /api/sessions/1/drafts': () => Response.json(drafts),
+        'GET /api/sessions/1/diagram': () => Response.json(diagram),
+        'GET /api/sessions/1/diagram/chat': () => Response.json({ nodeIds: [] }),
+        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: diff,
+        [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/b.ts')}`]: diff,
+        'PATCH /api/sessions/1/drafts/1': () => {
+          const d = drafts[0];
+          if (d) d.state = 'accepted';
+          return Response.json(d);
+        },
+        ...more,
+      },
+    });
+  }
+  const open = async () => {
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    return screen.findByRole('list', { name: 'Draft queue' });
+  };
+  const main = () => screen.getByRole('main');
+  const card = (title: string) =>
+    within(screen.getByRole('list', { name: 'Draft queue' }))
+      .getByRole('heading', { name: title })
+      .closest('li');
+  const switchTo = (name: 'Drafts' | 'Diagram') =>
+    userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', {
+        name: (accessible) => accessible.startsWith(name),
+      }),
+    );
+
+  it('fills the main area with the drafts list, its tabs and the Post footer; there is no side panel', async () => {
+    withDrafts();
+    const queue = await open();
+    expect(main().contains(queue)).toBe(true);
+    expect(within(main()).getByRole('button', { name: /Post review/ })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: 'Drafts' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Drafts/ })).toEqual([
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: /^Drafts/ }),
+    ]);
+    expect(screen.getByRole('navigation', { name: 'Session' })).toBeTruthy();
+  });
+
+  it('Diagram shows the map in the main area; Drafts brings the list back with the same draft current', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('Second') ?? document.body).getByRole('heading', { name: 'Second' }),
+    );
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+
+    await switchTo('Diagram');
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status: 'done' })]);
+    expect(await screen.findByText('App routes', {}, { timeout: 5000 })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
+
+    await switchTo('Drafts');
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it('the Diagram tab has a URL: a reload stays on it, and browser Back returns to Drafts', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    expect(window.location.hash).toBe('#/session/1/diagram');
+
+    reload();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('group', { name: 'Show' }))
+          .getByRole('button', { name: 'Diagram' })
+          .getAttribute('aria-pressed'),
+      ).toBe('true'),
+    );
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
+
+    await browserBack();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  const clickDraft = (title: string) =>
+    userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
+  const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
+
+  it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    const code = await waitFor(() => {
+      const e = codeUnder('First');
+      if (!e) throw new Error('no code under First');
+      return e;
+    });
+    expect(code.dataset['path']).toBe('src/app.ts');
+    expect(code.dataset['fit']).toBe('1–6');
+    expect(card('First')?.getAttribute('aria-current')).toBe('true');
+
+    await clickDraft('Second');
+    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+    expect(codeUnder('Second')?.dataset['fit']).toBe('5–11');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+
+    await clickDraft('Second');
+    expect(screen.queryByTestId('editor')).toBeNull();
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+  });
+
+  it.each([
+    { line: 12, endLine: 20, fit: '9–23', rows: '15' },
+    { line: 2, endLine: 2, fit: '1–5', rows: '5' },
+    { line: 5, endLine: 40, fit: '2–43', rows: '42' },
+  ])(
+    'the code under a draft at $line–$endLine shows its lines whole with three around them: $fit, $rows rows before the editor measures them',
+    async ({ line, endLine, fit, rows }) => {
+      const long = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n');
+      withDrafts(
+        {
+          [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
+            Response.json({ base: 'a', head: long, binary: false }),
+        },
+        [aDraft({ id: 1, line, endLine, body: '**In the hunk**\n\nOne.' })],
+      );
+      await open();
+      await clickDraft('In the hunk');
+      const editor = await screen.findByTestId('editor');
+      expect(editor.dataset['fit']).toBe(fit);
+      expect(editor.dataset['reveal']).toBe('');
+      expect(
+        screen
+          .getByRole('region', { name: 'Code under the draft' })
+          .style.getPropertyValue('--code-rows'),
+      ).toBe(rows);
+    },
+  );
+
+  it('lines selected in the code under a draft can be commented on', async () => {
+    const fetchMock = withDrafts({
+      'POST /api/sessions/1/drafts': () => Response.json(aDraft({ id: 9, origin: 'user' })),
+    });
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+    await waitFor(() => expect(callsTo(fetchMock, '/api/sessions/1/drafts')).not.toEqual([]));
+  });
+
+  it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await screen.findByTestId('editor');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:3' }));
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+        'true',
+      ),
+    );
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('3');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=3');
+    expect(screen.getAllByRole('button', { name: /Back/ }).map((b) => b.textContent)).toEqual([
+      '← Back to drafts',
+    ]);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await screen.findByRole('list', { name: 'Draft queue' });
+    expect(window.location.hash).toBe('#/session/1');
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+  });
+
+  it('Open full file opens the full-screen code view at the draft, with the draft margin and its URL', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('Second');
+    await screen.findByTestId('editor');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open full file' }));
+    await waitFor(() =>
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=8'),
+    );
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+    expect((await screen.findByTestId('editor')).dataset['reveal']).toBe('8');
+    expect(screen.getByRole('complementary', { name: 'Drafts beside the code' })).toBeTruthy();
+  });
+
+  it('a draft whose lines are no longer in its file says so, and one whose file is gone says so', async () => {
+    withDrafts(
+      {
+        [`GET /api/sessions/1/file?path=${encodeURIComponent('src/gone.ts')}`]: () =>
+          Response.json({ error: 'No such file at the PR head' }, { status: 404 }),
+      },
+      [
+        aDraft({ id: 1, line: 30, endLine: 31, body: '**Past the end**\n\nOne.' }),
+        aDraft({ id: 2, file: 'src/gone.ts', line: 2, endLine: 2, body: '**Gone**\n\nTwo.' }),
+        aDraft({ id: 3, line: 2, endLine: 2, stale: true, body: '**Moved**\n\nThree.' }),
+      ],
+    );
+    await open();
+    await clickDraft('Past the end');
+    expect(
+      await within(card('Past the end') ?? document.body).findByText(
+        'src/app.ts:30–31 is no longer in the file.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('editor')).toBeNull();
+
+    await clickDraft('Gone');
+    expect(
+      await within(card('Gone') ?? document.body).findByText('src/gone.ts no longer exists.'),
+    ).toBeTruthy();
+
+    await clickDraft('Moved');
+    expect(
+      await within(card('Moved') ?? document.body).findByText(
+        'src/app.ts:2 is no longer in the file.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('a draft that starts in its file but runs past the end still shows its code', async () => {
+    withDrafts({}, [aDraft({ id: 1, line: 8, endLine: 14, body: '**Runs over**\n\nOne.' })]);
+    await open();
+    await clickDraft('Runs over');
+    expect(await screen.findByTestId('editor')).toBeTruthy();
+    expect(screen.queryByText(/is no longer in the file/)).toBeNull();
+  });
+
+  it('a changed file in the rail opens the full-screen code view at that file', async () => {
+    withDrafts();
+    await open();
+    const list = screen.getByRole('list', { name: 'Changed files' });
+    await userEvent.click(within(list).getByRole('button', { name: /src\/b\.ts/ }));
+
+    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
+  });
+
+  it('j / k move through the list and a accepts the current draft', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('heading', { name: 'First' }),
+    );
+    await userEvent.keyboard('j');
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+    await userEvent.keyboard('k');
+    expect(card('First')?.getAttribute('aria-current')).toBe('true');
+
+    await userEvent.keyboard('a');
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')).not.toEqual([]),
+    );
+  });
+
+  it('j / k and a / d move the expanded draft along', async () => {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+
+    await userEvent.keyboard('j');
+    await waitFor(() => expect(codeUnder('Second')?.dataset['path']).toBe('src/b.ts'));
+    expect(codeUnder('First')).toBeNull();
+    await userEvent.keyboard('k');
+    await waitFor(() => expect(codeUnder('First')).toBeTruthy());
+
+    await userEvent.keyboard('a');
+    await waitFor(() => expect(codeUnder('Second')).toBeTruthy());
+    expect(card('Second')?.getAttribute('aria-current')).toBe('true');
+    expect(screen.getAllByTestId('editor')).toHaveLength(1);
+  });
+});
+
+describe("a draft's diagram (#81)", () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = () => {};
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+  });
+  const badge =
+    'packs/logistics_ui/app/components/logistics_ui/freight_delivery_notes/parcel_status_badge.rb';
+  const suggestions = [
+    aDraft({ id: 1, file: badge, line: 3, endLine: 3, body: '**Badge**\n\nOne.' }),
+    aDraft({ id: 2, file: 'lib/nowhere.rb', line: 8, endLine: 8, body: '**Nowhere**\n\nTwo.' }),
+  ];
+  const stored =
+    (graph = fdnLayered) =>
+    () =>
+      Response.json({
+        runId: 4,
+        createdAt: '2026-11-28T12:01:00.000Z',
+        layout: { positions: {}, layers: {}, groups: {} },
+        graph,
+      });
+  const nowhere = {
+    ...fdnLayered,
+    nodes: [
+      ...fdnLayered.nodes,
+      {
+        id: 'nowhere',
+        label: 'Nowhere helper',
+        kind: 'service' as const,
+        layer: fdnLayered.nodes[0]?.layer ?? '',
+        files: ['lib/nowhere.rb'],
+        changed: true,
+      },
+    ],
+    edges: [...fdnLayered.edges, { from: 'nowhere', to: 'fdn-model' }],
+  };
+  function withDrafts() {
+    return stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json([aChangedFile({ path: badge })]),
+        'GET /api/sessions/1/drafts': () => Response.json(suggestions),
+        'GET /api/sessions/1/diagram': stored(),
+        'POST /api/sessions/1/diagram/expand': stored(nowhere),
+      },
+    });
+  }
+  const open = async () => {
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('list', { name: 'Draft queue' });
+  };
+  const card = (title: string) => {
+    const li = within(screen.getByRole('list', { name: 'Draft queue' }))
+      .getByRole('heading', { name: title })
+      .closest('li');
+    if (!li) throw new Error(`no card ${title}`);
+    return li;
+  };
+  const diagramOf = (title: string) =>
+    userEvent.click(within(card(title)).getByRole('button', { name: 'Diagram' }));
+  const cartographer = (status: 'done' | 'working') =>
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status })]);
+  const maps = () => screen.queryAllByRole('region', { name: /^Map around / });
+
+  it("shows the boxes on the draft's file and their neighbours under the draft, with no agent run", async () => {
+    const fetchMock = withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+
+    const map = await within(card('Badge')).findByRole('region', { name: `Map around ${badge}` });
+    expect(await within(map).findByText('ParcelStatusBadge', {}, { timeout: 5000 })).toBeTruthy();
+    for (const neighbour of ['FDN Parcels Table', 'Carrier Parcel & Submissions', 'Locales (i18n)'])
+      expect(within(map).getByText(neighbour)).toBeTruthy();
+    expect(within(map).queryByText('FDN Controller (logistics)')).toBeNull();
+    expect(screen.getByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(callsTo(fetchMock, /\/diagram/)).toEqual([]);
+  });
+
+  it('says when the draft’s file is not on the map, and Add it to the map pulls its box in', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Nowhere');
+
+    const map = within(card('Nowhere'));
+    expect((await map.findByText(/isn’t on the map yet/)).textContent).toBe(
+      'nowhere.rb isn’t on the map yet.',
+    );
+    await userEvent.click(map.getByRole('button', { name: 'Add it to the map' }));
+    expect(await map.findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
+    expect(map.getByText('FreightDeliveryNote')).toBeTruthy();
+    const [expand] = callsTo(fetchMock, '/api/sessions/1/diagram/expand');
+    expect(sentJson(expand)).toEqual({ file: 'lib/nowhere.rb' });
+  });
+
+  it('shows a box pulled in under a draft on the full map too', async () => {
+    withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Nowhere');
+    const map = within(card('Nowhere'));
+    await userEvent.click(await map.findByRole('button', { name: 'Add it to the map' }));
+    await map.findByText('Nowhere helper', {}, { timeout: 5000 });
+
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
+    );
+    const full = await screen.findByRole('region', { name: 'System diagram' });
+    expect(await within(full).findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
+  });
+
+  it('says the map could not be loaded, with no empty brackets when there is no reason', async () => {
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1/files': () => Response.json([aChangedFile({ path: badge })]),
+        'GET /api/sessions/1/drafts': () => Response.json(suggestions),
+        'GET /api/sessions/1/diagram': () => Response.json({ error: '' }, { status: 500 }),
+      },
+    });
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+    const alert = await within(card('Badge')).findByRole('alert');
+    expect(alert.textContent).toMatch(/Could not load the map\.$/);
+  });
+
+  it('says the map is being built while the Cartographer runs with no map yet', async () => {
+    withDrafts();
+    await open();
+    cartographer('working');
+    await diagramOf('Badge');
+    expect(within(card('Badge')).getByRole('status').textContent).toMatch(/map is being built/);
+  });
+
+  it('shows one draft expanded at a time, and Code takes the diagram away', async () => {
+    withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+    expect(await within(card('Badge')).findByRole('region', { name: /^Map around/ })).toBeTruthy();
+
+    await diagramOf('Nowhere');
+    expect(maps()).toHaveLength(1);
+    expect(within(card('Nowhere')).getByRole('region', { name: /^Map around/ })).toBeTruthy();
+    expect(
+      within(card('Badge')).getByRole('button', { name: 'Diagram' }).getAttribute('aria-pressed'),
+    ).toBe('false');
+
+    await userEvent.click(within(card('Nowhere')).getByRole('button', { name: 'Code' }));
+    expect(maps()).toHaveLength(0);
+    await diagramOf('Nowhere');
+    expect(maps()).toHaveLength(1);
   });
 });

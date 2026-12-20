@@ -5,10 +5,6 @@ import { FOLLOW_UP } from '../followUp';
 import type { Finding, ReviewResult } from '../reviewers';
 import { dirOf, type ReviewerRules } from '../rules';
 
-// Agent runs as stored in agent_runs, findings and transcript_entries, read back as the API and
-// SSE send them. AgentRuns (agentRuns.ts) writes them.
-
-// One row of agent_runs plus its findings, as the API and SSE send it.
 export interface AgentRun {
   id: number;
   sessionId: number;
@@ -35,7 +31,8 @@ export interface AgentRun {
   costUsd: number | null;
   summary: string | null;
   error: string | null;
-  extraInstructions: string | null; // the user's text for a re-run (spec §6.9)
+  extraInstructions: string | null;
+  headSha: string | null;
   findings: StoredFinding[];
   rulesUsed: ReviewResult['rulesUsed']; // as reported by the reviewer; [] until done
   rulesSent: SentRule[]; // what the server put in the prompt; [] until the context is gathered
@@ -85,8 +82,6 @@ export interface StoredEntry {
   entry: TranscriptEntry;
 }
 
-// One run with its findings; undefined for an unknown id. `names`: an agent's display name, for
-// rows stored before agent_name.
 export function readRun(
   db: Db,
   id: number,
@@ -105,7 +100,7 @@ export function readRun(
          step, finished_at AS finishedAt, input_tokens AS inputTokens,
          fresh_input_tokens AS freshInputTokens, cache_read_tokens AS cacheReadTokens,
          cache_creation_tokens AS cacheCreationTokens, num_turns AS numTurns, output_tokens AS outputTokens, cost_usd AS costUsd,
-         summary, error, extra_instructions AS extraInstructions, raw_result AS rawResult, agent_name AS agentName,
+         summary, error, extra_instructions AS extraInstructions, head_sha AS headSha, raw_result AS rawResult, agent_name AS agentName,
          rules_sent AS rulesSent FROM agent_runs WHERE id = ?`,
     )
     .get(id);

@@ -1,6 +1,6 @@
 import { errorMessage } from '../../shared/errors';
 import type { Db } from '../infra/db';
-import type { GitHub, RepoRow } from './github';
+import type { GitHub, RepoRow, ThreadTip } from './github';
 
 // Existing GitHub review threads on the PR (spec §8, §6.3): fetched over GraphQL, stored per
 // session, shown read-only in the diff view and handed to agents as context. Ids are GitHub's
@@ -140,25 +140,23 @@ export const isViewer =
   (login: string): boolean =>
     login.toLowerCase() === viewer.toLowerCase();
 
-// The threads to answer (#80): unresolved, with a node id to reply to, and either started by the
-// viewer (whoever spoke last) or started by someone else where the viewer commented and someone
-// else commented after the viewer's last comment. Outdated threads count. Pushback is the part of
-// these the follow-up agent answers.
-function threadsToAnswer(threads: ReviewThread[], viewer: string): ReviewThread[] {
+export const feedbackWaiting = (thread: ThreadTip, viewer: string): boolean =>
+  !thread.resolved && (thread.newestAuthor === null || !isViewer(viewer)(thread.newestAuthor));
+
+function threadsToAnswer(threads: ReviewThread[], viewer: string, ownPr: boolean): ReviewThread[] {
   const mine = isViewer(viewer);
   return threads.filter((thread) => {
     const authors = thread.comments.map((c) => c.author);
     const [root] = authors;
     if (root === undefined || thread.resolved || thread.nodeId === null) return false;
+    if (ownPr)
+      return feedbackWaiting({ resolved: false, newestAuthor: authors.at(-1) ?? root }, viewer);
     if (mine(root)) return true;
     const last = authors.findLastIndex(mine);
     return last !== -1 && last < authors.length - 1;
   });
 }
 
-// The PR's review threads fetched again from GitHub, with the threads to answer. If the sync
-// fails, the last stored threads stand in; if the viewer can't be read, none are to answer. Either
-// way the error comes with them (the sync's, if both fail).
 export async function reviewThreadList(
   deps: { db: Db; github: GitHub },
   repo: RepoRow,
@@ -166,17 +164,23 @@ export async function reviewThreadList(
 ): Promise<ReviewThreadList> {
   let threads: ReviewThread[];
   let error: string | null = null;
+  const failed = (e: unknown) => {
+    error ??= errorMessage(e);
+  };
   try {
     threads = await syncReviewThreads(deps, repo, session);
   } catch (e) {
     threads = getReviewThreads(deps.db, session.id);
-    error = errorMessage(e);
+    failed(e);
   }
-  let toAnswer: ReviewThread[] = [];
-  try {
-    toAnswer = threadsToAnswer(threads, await deps.github.viewer(repo));
-  } catch (e) {
-    error ??= errorMessage(e);
-  }
+  const [viewer, author] = await Promise.all([
+    deps.github.viewer(repo).catch((e: unknown) => failed(e)),
+    deps.github.pr(repo, session.prNumber).then(
+      (pr) => pr.author,
+      (e: unknown) => failed(e),
+    ),
+  ]);
+  const ownPr = viewer !== undefined && author !== undefined && isViewer(viewer)(author);
+  const toAnswer = viewer === undefined ? [] : threadsToAnswer(threads, viewer, ownPr);
   return { threads, toAnswer, error };
 }

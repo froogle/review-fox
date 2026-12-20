@@ -45,6 +45,7 @@ export interface AppOptions {
   checkUpdatesOnStart?: boolean;
   // Started by bin/review-fox (main.ts, REVIEW_FOX_LAUNCHER=1): Update & restart can be offered.
   launcher?: Launcher;
+  reviewOnOpen?: boolean;
 }
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
@@ -86,7 +87,15 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     names: agentName,
   });
   const openStreams = new Set<() => void>();
-  const sessions = new SessionStore({ db, exec, github, home: opts.home, now, agents: agentRuns });
+  const sessions = new SessionStore({
+    db,
+    exec,
+    github,
+    home: opts.home,
+    now,
+    agents: agentRuns,
+    reviewOnOpen: opts.reviewOnOpen === true,
+  });
   app.addHook('onReady', () => sessions.recover());
   const update = new UpdateCheck({
     github,

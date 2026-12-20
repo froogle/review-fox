@@ -93,27 +93,46 @@ export function dropLayout(
   };
 }
 
-// What a fit frames: the open node with its direct neighbours (as drawn: a collapsed group stands
-// for those in it), or the whole map at a viewport for a canvas of `view` size. The whole map: the
-// zoom that fits it with every group open (at most 1, at least `floor`), or closer while its level
-// of detail stays the same, if the map as drawn at that level (#42) still fits; centred, or, too
-// big to fit, from its top-left (first lane) rather than its middle. Null: nothing to frame.
 export type FitTarget =
   { nodeIds: string[] } | { viewport: { x: number; y: number; zoom: number } };
+
+type FitInputs = {
+  settled: Arranged | null;
+  overrides: Record<string, boolean>;
+  openNodeId: string | null;
+  shift: Point;
+  edges: DiagramEdge[];
+  rep?: Map<string, string> | undefined;
+};
+
 export function fitTarget(
-  m: {
-    settled: Arranged | null;
-    overrides: Record<string, boolean>;
-    openNodeId: string | null;
-    shift: Point;
-    edges: DiagramEdge[];
-    rep?: Map<string, string> | undefined;
-  },
+  m: FitInputs,
   view: { width: number; height: number },
   floor: number,
 ): FitTarget | null {
   const framed = focusOf(m.edges, m.openNodeId);
   if (framed) return { nodeIds: [...new Set([...framed].map((id) => m.rep?.get(id) ?? id))] };
+  const fit = wholeMapFit(m, view, floor);
+  if (!fit) return null;
+  const { b, zoom } = fit;
+  const pad = FIT_PADDING_PX;
+  const along = (room: number, start: number, length: number) =>
+    (length * zoom > room - 2 * pad ? pad : (room - length * zoom) / 2) - start * zoom;
+  return {
+    viewport: { x: along(view.width, b.x, b.width), y: along(view.height, b.y, b.height), zoom },
+  };
+}
+
+export function fittedHeight(m: FitInputs, width: number, floor: number): number | null {
+  const fit = wholeMapFit(m, { width, height: Infinity }, floor);
+  return fit && Math.ceil(fit.b.height * fit.zoom + 2 * FIT_PADDING_PX);
+}
+
+function wholeMapFit(
+  m: FitInputs,
+  view: { width: number; height: number },
+  floor: number,
+): { b: Box; zoom: number } | null {
   const full = m.settled;
   if (!full || full.lanes.length === 0) return null;
   const pad = FIT_PADDING_PX;
@@ -123,14 +142,8 @@ export function fitTarget(
   const level = lodLevel(first);
   const c = lanesBox(compactMap(full, collapsedGroups(full.groups, level, m.overrides)));
   const b = { ...c, x: c.x + m.shift.x, y: c.y + m.shift.y };
-  const fits = fitsIn(b);
-  const zoom = Math.max(first, Math.min(fits, (ZOOM_LEVELS[level] ?? Infinity) - 0.01));
-  const centred = {
-    x: (view.width - b.width * zoom) / 2 - b.x * zoom,
-    y: (view.height - b.height * zoom) / 2 - b.y * zoom,
-  };
-  const at = fits < zoom ? { x: pad - b.x * zoom, y: pad - b.y * zoom } : centred;
-  return { viewport: { ...at, zoom } };
+  const zoom = Math.max(first, Math.min(fitsIn(b), (ZOOM_LEVELS[level] ?? Infinity) - 0.01));
+  return { b, zoom };
 }
 
 // The box the lanes span (they run the map's full height and take in everything on it).

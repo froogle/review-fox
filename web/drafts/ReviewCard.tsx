@@ -18,6 +18,9 @@ export function splitTitle(body: string): { title: string | null; rest: string }
     : { title: null, rest: body };
 }
 
+export const joinTitle = (title: string, rest: string): string =>
+  title.trim() === '' ? rest : `**${title.trim()}**\n\n${rest}`;
+
 // Opens and closes a decided draft's card (#41).
 export function Chevron({
   open,
@@ -142,9 +145,15 @@ export function OpenInCodeView({
   );
 }
 
-// A Markdown body that collapses behind "Show more" when long.
-export function ReviewBody({ text }: { text: string }): ReactNode {
-  const jump = useReviewFocus();
+export function ReviewBody({ text, from }: { text: string; from?: number | undefined }): ReactNode {
+  const focus = useReviewFocus();
+  const jump =
+    from === undefined
+      ? focus
+      : {
+          ...focus,
+          jumpTo: (file: string, line: number) => focus.jumpTo(file, line, undefined, from),
+        };
   const long = text.length > 600 || text.split('\n').length > 12;
   const [open, setOpen] = useState(false);
   if (!text.trim()) return null;
@@ -166,12 +175,21 @@ export function ReviewBody({ text }: { text: string }): ReactNode {
   );
 }
 
-// Wrapped, with fenced code highlighted in the commented file's language.
 export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element {
   return (
     <figure className="suggested-fix" aria-label="Suggested fix">
       <figcaption>Suggested fix</figcaption>
-      <Markdown language={languageOf(file)}>{fix}</Markdown>
+      <Markdown language={languageOf(file)}>{fixMarkdown(fix)}</Markdown>
     </figure>
   );
+}
+
+const FENCE_LINE = /^ {0,3}(?:```|~~~)/m;
+const PROSE_START = /^[A-Z][a-z]*[ ,]/;
+
+function fixMarkdown(fix: string): string {
+  if (FENCE_LINE.test(fix) || PROSE_START.test(fix)) return fix;
+  const longest = Math.max(2, ...(fix.match(/`+/g) ?? []).map((run) => run.length));
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}\n${fix}\n${fence}`;
 }

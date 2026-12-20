@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LineRange, SessionStep } from '../api';
 import { App } from '../App';
-import { aChangedFile, aSession } from '../testing/builders';
+import { aChangedFile, aRepoPrs, aSession } from '../testing/builders';
 
 vi.mock('../code/DiffEditor', () => ({
   DiffEditor: (p: { onSelectLines?: (r: LineRange) => void }) => (
@@ -55,7 +55,8 @@ function stubApi({ sessions = [], refresh = running }: Api = {}) {
       return Response.json([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     if (route === 'POST /api/repos/open') return Response.json({ ok: true });
     if (route === 'GET /api/sessions') return Response.json(sessions);
-    if (route === `GET /api/prs?repo=${encodeURIComponent('/dev/other')}`) return Response.json([]);
+    if (route === `GET /api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)
+      return Response.json(aRepoPrs());
     if (route === `GET /api/local-bases?repo=${encodeURIComponent('/dev/other')}`) {
       return Response.json({
         defaultBase: 'origin/main',
@@ -99,20 +100,19 @@ async function openLocalSession(api: Parameters<typeof stubApi>[0] = {}) {
   const fetchMock = stubApi(api);
   render(<App />);
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
-  await userEvent.click(screen.getByRole('tab', { name: 'Review my changes' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Start reviewing my changes' }));
   await screen.findByRole('heading', { name: 'Local changes on mywork' });
   return fetchMock;
 }
 
 describe('reviewing local changes', () => {
-  it('offers PR or local review for a repo; local defaults to the merge-base with the default branch', async () => {
+  it('offers local review on a repo page; it defaults to the merge-base with the default branch', async () => {
     const fetchMock = stubApi();
     render(<App />);
     await userEvent.click(await screen.findByRole('button', { name: /other/ }));
 
-    expect(screen.getByRole('tab', { name: 'Open a PR', selected: true })).toBeTruthy();
-    await userEvent.click(screen.getByRole('tab', { name: 'Review my changes' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
 
     const base = await screen.findByRole<HTMLInputElement>('combobox', { name: /Base/ });
     expect(base.value).toBe('origin/main');
@@ -163,6 +163,9 @@ describe('reviewing local changes', () => {
 
     expect(await screen.findByText('0 of 0 drafts will be exported')).toBeTruthy();
     expect(screen.queryByText(/will be posted/)).toBeNull();
+    await userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
+    );
     expect(await screen.findByText(/the components these changes touch/)).toBeTruthy();
     expect(screen.queryByText(/this PR/)).toBeNull();
   });

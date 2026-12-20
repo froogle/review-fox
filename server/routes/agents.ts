@@ -4,7 +4,6 @@ import { errorMessage } from '../../shared/errors';
 import { terminalName } from '../agents/hcTerminal';
 import { type PromptView, type ReviewPlan, reviewPlan } from '../review/plan';
 import { overriddenAgents } from '../review/promptOverrides';
-import { ActiveRunError } from '../review/runs/agentRuns';
 import type { SessionEvent } from '../review/runs/storedRuns';
 import { runName } from '../sessions/runNames';
 import { getSession, hasSession } from '../sessions/sessionStore';
@@ -31,38 +30,36 @@ export interface RunnerInfo {
   fallback: string | null; // why agents run with claude -p instead of the default hc
 }
 
-// Running the reviewers and the Cartographer, their state, transcripts and terminals, and the
-// session's event stream.
 export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, agentRuns, sessions, terminals, runnerFallback, openStreams } = ctx;
 
-  // Starts every reviewer that isn't already running, plus the Cartographer, then the follow-up
-  // agent if there's pushback (#23).
   app.post<{ Params: { id: number } }>(
     '/api/sessions/:id/review',
     { schema: idParam },
     async (req) => {
       const session = await requireOpenSession(db, req.params.id);
-      const started = [];
-      const p = await reviewPlan(ctx, session);
-      for (const r of p.agents) {
-        try {
-          started.push(agentRuns.start(p, r));
-        } catch (e) {
-          if (!(e instanceof ActiveRunError)) throw e;
-        }
-      }
-      void agentRuns.startFollowUp(p);
-      return started;
+      return agentRuns.startReview(await reviewPlan(ctx, session));
     },
   );
 
-  // Re-run everything (#33): a new run of every reviewer (built-in + extra) and the Cartographer,
-  // `regenerateBaseMap` also rebuilding the cached base map. The UI rebases (PR) or refreshes the
-  // snapshot (local) first. 409 while an agent or a rebase/refresh is running.
-  app.post<{ Params: { id: number }; Body: { regenerateBaseMap?: boolean } | undefined }>(
+  app.post<{
+    Params: { id: number };
+    Body: { regenerateBaseMap?: boolean; wholePr?: boolean } | undefined;
+  }>(
     '/api/sessions/:id/rerun-all',
-    { schema: idParam },
+    {
+      preValidation: (req, _reply, done) => {
+        req.body ??= {};
+        done();
+      },
+      schema: {
+        ...idParam,
+        body: {
+          type: 'object',
+          properties: { regenerateBaseMap: { type: 'boolean' }, wholePr: { type: 'boolean' } },
+        },
+      },
+    },
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
       const busy = sessions.busy(session);
@@ -70,7 +67,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
         return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
-      const p = await reviewPlan(ctx, session);
+      const p = await reviewPlan(ctx, session, { wholePr: req.body?.wholePr === true });
       const regenerateBaseMap = req.body?.regenerateBaseMap === true;
       const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
       void agentRuns.startFollowUp(p); // on pushback (#23)

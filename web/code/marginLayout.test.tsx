@@ -24,12 +24,31 @@ describe('stackCards (margin cards beside their lines)', () => {
     );
   });
 
-  it('keeps the current card at its line and pushes earlier cards up', () => {
-    expect(stackCards([card(1, 0), card(2, 20), card(3, 30)], 8, 2)).toEqual(
+  it('keeps the current card at its line and pushes earlier cards up, when there is room', () => {
+    expect(stackCards([card(1, 100), card(2, 120), card(3, 130)], 8, 2)).toEqual(
       new Map([
-        [1, -38],
-        [2, 20],
-        [3, 78],
+        [1, 62],
+        [2, 120],
+        [3, 178],
+      ]),
+    );
+  });
+
+  it('moves the current card down rather than push a card on a shown line above the top', () => {
+    expect(stackCards([card(1, 10), card(2, 10), card(3, 10)], 8, 2)).toEqual(
+      new Map([
+        [1, 10],
+        [2, 68],
+        [3, 126],
+      ]),
+    );
+  });
+
+  it('leaves a card whose own line is scrolled above the top where its line is', () => {
+    expect(stackCards([card(1, -300), card(2, 10)], 8, 2)).toEqual(
+      new Map([
+        [1, -300],
+        [2, 10],
       ]),
     );
   });

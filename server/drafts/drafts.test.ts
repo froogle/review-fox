@@ -75,6 +75,7 @@ describe('drafts', () => {
       followUp: null,
       yours: true,
       duplicateOf: null,
+      dismissedBefore: false,
       thread: null,
     };
     expect(res.json()).toEqual(draft);

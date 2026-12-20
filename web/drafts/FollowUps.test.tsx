@@ -119,7 +119,7 @@ const listOf = (toAnswer: ReviewThread[], error: string | null = null): ReviewTh
   error,
 });
 
-const panel = () => screen.getByRole('complementary', { name: 'Drafts' });
+const panel = () => screen.getByRole('region', { name: 'Drafts' });
 
 describe('Follow-ups tab (#80)', () => {
   const a = thread('PRRT_a', '10');
@@ -809,15 +809,15 @@ describe('Reply boxes are kept for the session (#7)', () => {
   });
 
   it.each([
-    ['hiding and reopening the drafts panel', /^Drafts/],
-    ['opening and leaving the full-screen code view', 'Code view'],
-  ])('keeps the text after %s', async (_, name) => {
+    ['switching to the diagram and back', 'Diagram', /^Drafts/],
+    ['opening and leaving the full-screen code view', 'Code view', 'Code view'],
+  ])('keeps the text after %s', async (_, away, back) => {
     await openSession();
     await userEvent.type(box(A), 'Half a');
 
-    await userEvent.click(screen.getByRole('button', { name }));
-    expect(screen.queryByRole('complementary', { name: 'Drafts' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name }));
+    await userEvent.click(screen.getByRole('button', { name: away }));
+    expect(screen.queryByRole('region', { name: 'Drafts' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: back }));
     await openFollowUps();
 
     expect(box(A).value).toBe('Half a');

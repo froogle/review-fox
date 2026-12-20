@@ -1,8 +1,10 @@
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_DIG } from '../../shared/foxSprites';
 import { getJson, postJson, type Session } from '../api';
 import { ErrorState } from '../ui/ErrorState';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
 
@@ -64,13 +66,13 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
   };
 }
 
-// Step list while creating, plus the failed step's error and Retry.
 export function CreationProgress({ creation }: { creation: SessionCreation }): JSX.Element {
   const { session, error, busy } = creation;
   const failedStep = session?.steps.find((s) => s.status === 'failed');
   const failure = session?.status === 'failed' ? session.error : error;
   return (
     <>
+      {busy && <Fox sprite={FOX_DIG} />}
       {busy && !session && (
         <p>
           <Spinner /> Starting…

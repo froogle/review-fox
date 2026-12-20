@@ -12,8 +12,10 @@ import {
 } from '../api';
 import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
+import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
+import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
 import { KeptPreviewProvider } from '../sessionState/keptPreview';
 import { useRebase } from '../sessionState/rebase';
 import { ReplyBoxesProvider } from '../sessionState/replyBoxes';
@@ -25,33 +27,39 @@ import {
 } from '../sessionState/reviewFocus';
 import { SessionEventsProvider } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
-import { ResizeHandle } from '../ui/resizable';
-import { DraftsPanel } from './DraftsPanel';
+import type { CodeAt } from '../ui/route';
+import { useCodeViewUrl } from './codeViewUrl';
+import { DraftsList } from './DraftsList';
+import { ExpandedDraft } from './ExpandedDraft';
 import { NewCommitsBanner } from './NewCommitsBanner';
 import { RebaseStatus } from './RebaseStatus';
 import { SessionHeader } from './SessionHeader';
-import { PanelTabs, useSessionPanels } from './sessionPanels';
+import { PanelTab, useSessionPanels } from './sessionPanels';
 import { SessionRail } from './SessionRail';
+import { type MainView, ViewSwitch } from './ViewSwitch';
 
-// The session screen (spec §4): a full-viewport shell. Header with the PR; left rail with the
-// agents and changed files; the diagram fills the middle and splits with a code pane when a
-// node or file is opened; the draft queue and posting sit in a right panel that can be hidden.
 type SessionViewProps = {
   session: Session;
-  onClosed: () => void; // may come after the user has left (a slow close)
-  onLeave: () => void; // Back: leaves the session open
-  onSession: (s: Session) => void; // told about changes made here (rebase), also after leaving
-  settings: ReactNode; // the Settings gear, shown at the end of the header
+  onClosed: () => void;
+  onLeave: () => void;
+  onSession: (s: Session) => void;
+  settings: ReactNode;
+  codeAt?: CodeAt | null;
+  onCodeAt?: (at: CodeAt | null, replace: boolean) => void;
+  view?: MainView;
+  onView?: (view: MainView) => void;
 };
 
 export function SessionView(props: SessionViewProps): JSX.Element {
   return (
     <SessionEventsProvider sessionId={props.session.id}>
-      <ReplyBoxesProvider>
-        <KeptPreviewProvider>
-          <SessionLayout {...props} />
-        </KeptPreviewProvider>
-      </ReplyBoxesProvider>
+      <SessionMapProvider sessionId={props.session.id}>
+        <ReplyBoxesProvider>
+          <KeptPreviewProvider>
+            <SessionLayout {...props} />
+          </KeptPreviewProvider>
+        </ReplyBoxesProvider>
+      </SessionMapProvider>
     </SessionEventsProvider>
   );
 }
@@ -62,6 +70,10 @@ function SessionLayout({
   onLeave,
   onSession,
   settings,
+  codeAt = null,
+  onCodeAt = IGNORE_CODE_AT,
+  view: routeView,
+  onView,
 }: SessionViewProps) {
   const [session, setSession] = useState(initial);
   const rebase = useRebase(session, (s) => {
@@ -69,33 +81,38 @@ function SessionLayout({
     onSession(s);
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
-  const threads = threadList?.threads ?? NO_THREADS;
   const drafts = useDrafts(session.id);
-  const focus = useReviewFocusState(drafts, files);
-  const panels = useSessionPanels(focus.full, focus.full && !!focus.code);
+  const [ownView, setOwnView] = useState<MainView>('comments');
+  const view = routeView ?? ownView;
+  const setView = onView ?? setOwnView;
+  const focus = useReviewFocusState(drafts, files, view === 'diagram');
+  const [shownView, setShownView] = useState(view);
+  if (shownView !== view) {
+    setShownView(view);
+    if (view === 'comments' && focus.code) focus.open(null);
+  }
+  const inFull = focus.full && !!focus.code;
+  const panels = useSessionPanels(focus.full, inFull);
 
   useReloadOnNewHead(session.headSha, drafts.reload, focus.open);
+  useCodeViewUrl(focus, files, codeAt, onCodeAt);
 
   async function close() {
     await postJson<Session>(`/api/sessions/${session.id}/close`);
     onClosed();
   }
 
-  const { showRail, showDrafts } = panels;
+  const { showRail } = panels;
   return (
     <SessionKindProvider value={session.kind}>
       <ReviewFocusProvider value={focus}>
-        <div
-          className={`session${showRail ? ' rail-open' : ''}${showDrafts ? ' drafts-open' : ''}`}
-          style={panels.widths}
-        >
+        <div className={`session${showRail ? ' rail-open' : ''}`} style={panels.widths}>
           <SessionHeader
             session={session}
             rebase={rebase}
             panels={panels}
             focus={focus}
             hasFiles={(files ?? []).length > 0}
-            drafts={[...drafts.drafts, ...drafts.followUps]} // follow-ups are posted too (#24)
             onLeave={onLeave}
             onClose={close}
             settings={settings}
@@ -110,7 +127,7 @@ function SessionLayout({
           )}
           <RebaseStatus session={session} rebase={rebase} />
           <div className="session-body">
-            <PanelTabs panels={panels} />
+            <PanelTab panels={panels} />
             {showRail && (
               <SessionRail
                 railRef={panels.railEl}
@@ -123,30 +140,24 @@ function SessionLayout({
                 focus={focus}
               />
             )}
-            {showDrafts && (
-              <ResizeHandle
-                resize={panels.draftsWidth}
-                label="Resize drafts"
-                className="drafts-resize"
-              />
-            )}
-            <SessionMain
-              sessionId={session.id}
-              files={files}
-              threads={threads}
-              drafts={drafts}
-              focus={focus}
-            />
-            {showDrafts && (
-              <DraftsPanel
-                panelRef={panels.draftsEl}
+            <div className="session-center">
+              {!inFull && (
+                <ViewSwitch
+                  view={view}
+                  onView={setView}
+                  drafts={[...drafts.drafts, ...drafts.followUps]}
+                />
+              )}
+              <SessionMain
                 session={session}
+                view={view}
+                files={files}
+                threadList={threadList}
+                onThreads={setThreadList}
                 drafts={drafts}
                 focus={focus}
-                threads={threadList}
-                onThreads={setThreadList}
               />
-            )}
+            </div>
           </div>
         </div>
       </ReviewFocusProvider>
@@ -154,21 +165,27 @@ function SessionLayout({
   );
 }
 
-// The main area: the diagram, split with the code pane when a node or file is open (or the code
-// alone in the code view).
 function SessionMain({
-  sessionId,
+  session,
+  view,
   files,
-  threads,
+  threadList,
+  onThreads,
   drafts,
-  focus: { code, full, open },
+  focus,
 }: {
-  sessionId: number;
+  session: Session;
+  view: MainView;
   files: ChangedFile[] | null;
-  threads: ReviewThread[];
+  threadList: ReviewThreadList | null;
+  onThreads: (list: ReviewThreadList) => void;
   drafts: DraftsApi;
   focus: ReviewFocus;
 }) {
+  const { code, full, open } = focus;
+  const sessionId = session.id;
+  const [mapShown, setMapShown] = useState(view === 'diagram');
+  if (view === 'diagram' && !mapShown) setMapShown(true);
   // Changed node -> its changed files as diffs; unchanged node (or a changed node whose files
   // don't match the diff) -> its files read-only. From its 💬, on the Chat tab (#42).
   const openNode = useCallback(
@@ -193,17 +210,46 @@ function SessionMain({
     () => [...drafts.drafts, ...drafts.suppressed],
     [drafts.drafts, drafts.suppressed],
   );
-  return (
-    <main className={`session-main${code ? ' split' : ''}${full && code ? ' full' : ''}`}>
-      <SystemDiagram
+  const threads = threadList?.threads ?? NO_THREADS;
+  const expandedBody = useCallback<ExpandedBody>(
+    (draft, show) => (
+      <ExpandedDraft
+        draft={draft}
+        show={show}
+        drafts={drafts}
+        badgeDrafts={diagramDrafts}
         sessionId={sessionId}
-        openNodeId={code?.nodeId ?? null}
-        onOpenNode={openNode}
-        onChatNode={chatNode}
-        chatNodeIds={chatNodes.ids}
-        onMapChange={chatNodes.reload}
-        drafts={diagramDrafts}
+        files={files ?? NO_FILES}
+        threads={threads}
       />
+    ),
+    [diagramDrafts, sessionId, files, threads, drafts],
+  );
+  return (
+    <main
+      className={`session-main view-${view}${code ? ' split' : ''}${full && code ? ' full' : ''}`}
+    >
+      <ExpandedBodyProvider value={expandedBody}>
+        <DraftsList
+          hidden={view !== 'comments' || (full && !!code)}
+          session={session}
+          drafts={drafts}
+          focus={focus}
+          threads={threadList}
+          onThreads={onThreads}
+        />
+      </ExpandedBodyProvider>
+      {mapShown && (
+        <SystemDiagram
+          sessionId={sessionId}
+          openNodeId={code?.nodeId ?? null}
+          onOpenNode={openNode}
+          onChatNode={chatNode}
+          chatNodeIds={chatNodes.ids}
+          onMapChange={chatNodes.reload}
+          drafts={diagramDrafts}
+        />
+      )}
       {code && (
         <CodePane
           sessionId={sessionId}
@@ -259,6 +305,8 @@ function useReloadOnNewHead(headSha: string, reloadDrafts: () => void, open: Rev
 }
 
 const NO_THREADS: ReviewThread[] = [];
+const NO_FILES: ChangedFile[] = [];
+const IGNORE_CODE_AT = () => undefined;
 
 // The session's changed files and, for a PR, its GitHub review threads (null until loaded, or if
 // they can't be); reloaded when the head moves, and replaced by a thread action's list (#81).

@@ -19,10 +19,10 @@ export interface CodeView {
   chat?: 'open' | 'selected';
 }
 
-// A new object on every jump, so jumping to the same line again re-reveals.
 export interface Reveal {
   file: string;
   line: number;
+  from?: number;
 }
 
 // What the code side shows (null: closed), and the diagram node it was opened from.
@@ -51,17 +51,26 @@ export interface ExplainFrom {
 // The Back bar's origin: that, and the code view to return to.
 export type ExplainOrigin = ExplainFrom & { code: CodeTarget };
 
-// The review focus (spec §9): the current draft, and where the code is showing. Chosen from the
-// diagram, the queue or the code, and shown in all three.
+export interface Expanded {
+  draftId: number;
+  show: 'code' | 'diagram';
+}
+
+export const toggled = (expanded: Expanded | null, to: Expanded): Expanded | null =>
+  expanded?.draftId === to.draftId && expanded.show === to.show ? null : to;
+
 export interface ReviewFocus {
   current: number | null; // the current draft's id
   code: CodeTarget | null;
-  reveal: Reveal | null; // the line the code was last taken to
-  full: boolean; // the full-screen code view (spec §8)
+  reveal: Reveal | null;
+  full: boolean;
+  split: boolean;
+  expanded: Expanded | null;
+  expand: (to: Expanded | null) => void;
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
-  select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
-  jumpTo: (file: string, line: number, ref?: DraftRef) => void; // shows the line (the draft current)
+  select: (ref: DraftRef) => void;
+  jumpTo: (file: string, line: number, ref?: DraftRef, from?: number) => void;
   openInCodeView: (file: string, line: number, ref?: DraftRef) => void; // jumpTo, full-screen
   // Where Back to Explain returns to (#68): set by following a reference from an explanation.
   origin: ExplainOrigin | null;
@@ -86,8 +95,6 @@ export interface ReviewFocus {
   // Accepting or discarding moves on to the next undecided suggestion in queue order (#41).
   decide: (id: number, state: Draft['state']) => Promise<void>;
   open: (code: CodeTarget | null) => void;
-  // Into the code view with whatever is open; with nothing open, the current draft's file or the
-  // first changed file.
   toggleFull: () => void;
 }
 
@@ -123,20 +130,21 @@ export async function decideAndMoveOn(
 export function useReviewFocusState(
   { drafts, setState }: Pick<DraftsApi, 'drafts' | 'setState'>,
   files: ChangedFile[] | null,
+  split = true,
 ): ReviewFocus {
   const [code, setCode] = useState<CodeTarget | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [current, setCurrent] = useState<number | null>(null);
   const [full, setFull] = useState(false);
+  const [expanded, setExpanded] = useState<Expanded | null>(null);
   const [origin, setOrigin] = useState<ExplainOrigin | null>(null);
   const [reopen, setReopen] = useState<ExplainFrom | null>(null);
-  // A moved-to draft's card gets focus: in the drafts panel, else the code view's margin.
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
   useEffect(() => {
     if (!focusReq) return;
     const sel = `[data-draft-id="${focusReq.id}"]`;
     const card =
-      document.querySelector<HTMLElement>(`.session-drafts ${sel}`) ??
+      document.querySelector<HTMLElement>(`.session-drafts:not([hidden]) ${sel}`) ??
       document.querySelector<HTMLElement>(`.draft-margin ${sel}`);
     card?.focus({ preventScroll: true }); // the queue scrolls it into view (respecting reduced motion)
   }, [focusReq]);
@@ -144,15 +152,13 @@ export function useReviewFocusState(
   return useMemo(() => {
     // A reopen not yet done is for its own file: moving to another one first drops it (#66).
     const leave = (path: string) => setReopen((r) => (r?.path === path ? r : null));
-    // In the open node's tabs when the file is one of them, else on its own (as a diff when the
-    // PR changed it, read-only when not).
-    const show = (path: string, line: number) => {
+    const show = (path: string, line: number, from?: number) => {
       const f = files?.find((x) => x.path === path);
       if (code?.tabs.some((t) => t.path === path))
         setCode({ ...code, active: path, ...(code.chat && { chat: 'open' }) });
       else if (f) setCode(fileTarget(f));
       else setCode({ title: path, tabs: [{ path }], active: path, nodeId: null });
-      setReveal({ file: path, line });
+      setReveal({ file: path, line, ...(from !== undefined && { from }) });
       leave(path);
     };
     const refDraft = (ref?: DraftRef) =>
@@ -164,6 +170,7 @@ export function useReviewFocusState(
     };
     const moveTo = (d: Draft | null) => {
       setCurrent(d?.id ?? null);
+      setExpanded((e) => e && d && { ...e, draftId: d.id });
       if (!d) return;
       if (code) show(d.file, d.line);
       setFocusReq({ id: d.id }); // a new object every time, so the card gets focus again
@@ -178,9 +185,10 @@ export function useReviewFocusState(
       ];
       moveTo(stepIn(order, current, by));
     };
-    const jumpTo = (file: string, line: number, ref?: DraftRef) => {
+    const jumpTo = (file: string, line: number, ref?: DraftRef, from?: number) => {
       select(ref);
-      show(file, line);
+      show(file, line, from);
+      if (!split) setFull(true);
     };
     // Closing the code (✕, Esc, a head reload) forgets the way back.
     const open = (to: CodeTarget | null) => {
@@ -206,6 +214,12 @@ export function useReviewFocusState(
       code,
       reveal,
       full,
+      split,
+      expanded,
+      expand(to) {
+        setExpanded(to);
+        if (to) setCurrent(to.draftId);
+      },
       canJump,
       select,
       jumpTo,
@@ -241,19 +255,23 @@ export function useReviewFocusState(
       open,
       toggleFull() {
         if (full) {
-          setFull(false);
+          if (split) setFull(false);
+          else close();
           return;
         }
         if (!code) {
-          const d = drafts.find((x) => x.id === current);
-          if (d) show(d.file, d.line);
-          else if (files?.[0]) setCode(fileTarget(files[0]));
+          const { undecided, yours, decided } = queueOrder(drafts);
+          const d = drafts.find((x) => x.id === current) ?? [...undecided, ...yours, ...decided][0];
+          if (d) {
+            setCurrent(d.id);
+            show(d.file, d.line);
+          } else if (files?.[0]) setCode(fileTarget(files[0]));
           else return;
         }
         setFull(true);
       },
     };
-  }, [drafts, setState, files, code, reveal, current, full, origin, reopen]);
+  }, [drafts, setState, files, split, expanded, code, reveal, current, full, origin, reopen]);
 }
 
 const Focus = createContext<ReviewFocus | null>(null);

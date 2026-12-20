@@ -3,7 +3,7 @@ import { type RefObject, useEffect, useRef } from 'react';
 
 import type { FlowNode } from './diagramNodes';
 import type { AutoLayout } from './layout/diagramLayout';
-import { FIT_PADDING, type FitTarget, fitTarget } from './layout/mapView';
+import { FIT_PADDING, type FitTarget, fitTarget, fittedHeight } from './layout/mapView';
 
 const MIN_FOCUS_ZOOM = 0.65;
 
@@ -16,15 +16,11 @@ interface FitInputs {
   openNodeId: string | null;
   refitKey: number;
   fitFloor: number;
+  onHeight?: ((px: number) => void) | undefined;
 }
 
-// Re-frames the canvas (`box`) after a new layout (`placed`), when a node is opened or closed,
-// when `refitKey` changes, and whenever the canvas resizes (the split, the drafts panel, the
-// window): the open node with its direct neighbours, or the whole map (mapView.ts, fitTarget),
-// as `live` holds it then. `fitting` is set while our own fit runs. Opening another node while
-// one is open only pans to it, at the zoom the canvas has (#49).
 export function useFit(inputs: FitInputs): void {
-  const { box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor } = inputs;
+  const { box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight } = inputs;
   const shown = useRef(openNodeId);
   useEffect(() => {
     const switched = shown.current !== null && openNodeId !== null && shown.current !== openNodeId;
@@ -36,8 +32,6 @@ export function useFit(inputs: FitInputs): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refit = () => {
       cancelAnimationFrame(frame);
-      // Two frames: React Flow takes in the canvas's new size a frame after a resize, and a fit
-      // before that used the old width (seen when the drafts panel closed: the map stayed small).
       frame = requestAnimationFrame(() => (frame = requestAnimationFrame(fit)));
     };
     const fit = () => {
@@ -50,6 +44,8 @@ export function useFit(inputs: FitInputs): void {
       const prior = fitting.current;
       const reflowing = prior !== null && prior.reflowed && performance.now() < prior.until;
       fitting.current = { until: performance.now() + 400, reflowed: reflowing };
+      const height = onHeight && fittedHeight(live.current, el.clientWidth, fitFloor);
+      if (onHeight && height !== null && height !== undefined) onHeight(height);
       const target = fitTarget(
         live.current,
         { width: el.clientWidth, height: el.clientHeight },
@@ -95,7 +91,7 @@ export function useFit(inputs: FitInputs): void {
       cancelAnimationFrame(frame);
       clearTimeout(timer);
     };
-  }, [box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor]);
+  }, [box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight]);
 }
 
 // The whole map is set directly: React Flow's fitView, called again before an earlier one

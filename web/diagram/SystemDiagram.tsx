@@ -1,34 +1,23 @@
-import {
-  type Dispatch,
-  type JSX,
-  lazy,
-  type SetStateAction,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useState,
-} from 'react';
+import { type JSX, lazy, Suspense, useEffect, useMemo } from 'react';
 
-import { errorMessage } from '../../shared/errors';
+import { FOX_PEEK } from '../../shared/foxSprites';
 import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
-import {
-  type AgentRun,
-  ApiError,
-  type Diagram,
-  type DiagramLayout,
-  type DiagramNode,
-  type Draft,
-  type Finding,
-  getJson,
-  type SessionDiagram,
-} from '../api';
-import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
+import type { Diagram, DiagramNode, Draft, Finding } from '../api';
+import { isActive } from '../sessionState/sessionEvents';
 import { useSessionWords } from '../sessionState/sessionWords';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
-import { type Expansion, ExpansionStatus, useExpansion } from './diagramExpansion';
+import { type Expansion, ExpansionStatus } from './diagramExpansion';
 import { DiagramSteps } from './DiagramSteps';
 import { RegenerateMapButton } from './RegenerateMapButton';
+import {
+  type CartographerRun,
+  couldNotLoad,
+  type MapState,
+  mapState,
+  type StoredDiagram,
+  useSessionMap,
+} from './sessionMap';
 import { type UserLayout, useUserLayout } from './userLayout';
 
 // React Flow + ELK are big: load them only when there is a diagram to show.
@@ -36,13 +25,6 @@ const DiagramCanvas = lazy(() =>
   import('./DiagramCanvas').then((m) => ({ default: m.DiagramCanvas })),
 );
 
-// Main area (spec §4, §7): the Cartographer's map of this session. Follows the Cartographer's
-// run over the session's SSE stream: progress while it maps, then the stored diagram.
-// Clicking a node opens it (`onOpenNode`), its 💬 opens it on the Chat tab (`onChatNode`); each
-// node can be expanded to pull in its neighbours.
-// Nodes are marked with the reviewers' findings in their files (live from the same stream),
-// minus `drafts` the user discarded or that were suppressed (#22); each finding opens its line
-// (reviewFocus.tsx).
 export function SystemDiagram({
   sessionId,
   openNodeId = null,
@@ -60,24 +42,14 @@ export function SystemDiagram({
   onMapChange?: () => void; // the map was loaded or changed (the chat list follows it)
   drafts?: Draft[];
 }): JSX.Element {
-  const { runs: latest } = useSessionEvents();
   const words = useSessionWords();
-  const runs = useMemo(() => latest ?? [], [latest]);
-  // undefined = not connected yet; null = the Cartographer hasn't run in this session.
-  const run =
-    latest === null ? undefined : (runs.find((r) => r.agentKey === 'cartographer') ?? null);
   const userLayout = useUserLayout(sessionId);
-  const [diagram, setDiagram] = useStoredDiagram(
-    sessionId,
-    run?.status === 'done' ? run.id : null,
-    userLayout.setLayout,
-  );
-
-  const showGraph = useCallback(
-    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
-    [setDiagram],
-  );
-  const expansion = useExpansion(sessionId, showGraph);
+  const { runs, run, diagram, expansion } = useSessionMap();
+  const { setLayout } = userLayout;
+  const saved = diagram?.layout;
+  useEffect(() => {
+    if (saved) setLayout(saved);
+  }, [saved, setLayout]);
 
   const graph = diagram?.graph;
   const findings = useMemo(
@@ -89,7 +61,7 @@ export function SystemDiagram({
     if (graph) onMapChange?.();
   }, [graph, onMapChange]);
 
-  const progress = mapProgress(sessionId, run, diagram, words.touch);
+  const progress = mapProgress(sessionId, mapState({ run, diagram }), words.touch);
   return (
     <section aria-label="System diagram" className="canvas diagram">
       <DiagramBar
@@ -169,119 +141,73 @@ function DiagramView({
   );
 }
 
-// undefined = not connected yet; null = the Cartographer hasn't run in this session.
-type CartographerRun = AgentRun | null | undefined;
-interface StoredDiagram {
-  graph?: Diagram;
-  stale?: boolean;
-  missing?: boolean; // the run finished but left no map to draw (e.g. one saved before layers)
-  error?: string;
-}
-
-// The stored diagram of the Cartographer's finished run (`doneRunId`), loaded again for each new
-// run; its saved layout goes to `setLayout`.
-function useStoredDiagram(
-  sessionId: number,
-  doneRunId: number | null,
-  setLayout: (layout: DiagramLayout) => void,
-): [StoredDiagram | null, Dispatch<SetStateAction<StoredDiagram | null>>] {
-  const [diagram, setDiagram] = useState<StoredDiagram | null>(null);
-  useEffect(() => {
-    if (doneRunId === null) return;
-    let current = true;
-    setDiagram({});
-    getJson<SessionDiagram>(`/api/sessions/${sessionId}/diagram`).then(
-      (d) => {
-        if (!current) return;
-        setDiagram({ graph: d.graph, stale: d.stale });
-        setLayout(d.layout);
-      },
-      (e: unknown) => {
-        if (!current) return;
-        setDiagram(
-          e instanceof ApiError && e.status === 404
-            ? { missing: true }
-            : { error: errorMessage(e) },
-        );
-      },
-    );
-    return () => {
-      current = false;
-    };
-  }, [sessionId, doneRunId, setLayout]);
-  return [diagram, setDiagram];
-}
-
-// What the main area shows until there is a map to draw (null once there is): the Cartographer's
-// progress, its failure, or why there is no map.
-function mapProgress(
-  sessionId: number,
-  run: CartographerRun,
-  diagram: StoredDiagram | null,
-  touch: string,
-): JSX.Element | null {
-  if (run === undefined) {
-    return (
-      <p role="status" className="diagram-message">
-        <Spinner /> Loading the system diagram…
-      </p>
-    );
+function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Element | null {
+  switch (state.kind) {
+    case 'connecting': {
+      return (
+        <p role="status" className="diagram-message">
+          <Spinner /> Loading the system diagram…
+        </p>
+      );
+    }
+    case 'no-run': {
+      return (
+        <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
+          <strong>No system diagram yet</strong>
+          Re-run everything in the Agents sidebar and the Cartographer will map the components{' '}
+          {touch}.
+        </div>
+      );
+    }
+    case 'run-failed': {
+      return (
+        <div role="alert" className="diagram-message">
+          <DiagramSteps active={1} failed />
+          Cartographer failed: {state.error}. Retry from its card in the Agents sidebar.
+        </div>
+      );
+    }
+    case 'building': {
+      return (
+        <DiagramSteps
+          active={state.run.status === 'queued' ? 0 : 1}
+          startedAt={state.run.startedAt}
+          baseMap={state.run.step === 'base-map'}
+        />
+      );
+    }
+    case 'load-failed': {
+      return (
+        <div role="alert" className="diagram-message">
+          <DiagramSteps active={2} failed />
+          {couldNotLoad('diagram', state.error)}
+        </div>
+      );
+    }
+    case 'missing': {
+      return (
+        <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
+          <strong>No map yet</strong>
+          There is no map to show for this session. Generate one with Regenerate map.
+          <RegenerateMapButton sessionId={sessionId} />
+        </div>
+      );
+    }
+    case 'loading': {
+      return <DiagramSteps active={2} />;
+    }
+    case 'loaded': {
+      return state.graph.nodes.length > 0 ? null : (
+        <div className="empty-state diagram-message">
+          <Fox sprite={FOX_PEEK} />
+          <strong>Nothing to map</strong>
+          The Cartographer found no components in this change.
+        </div>
+      );
+    }
   }
-  if (run === null) {
-    return (
-      <div className="empty-state diagram-message">
-        <strong>No system diagram yet</strong>
-        Start review in the Agents sidebar and the Cartographer will map the components {touch}.
-      </div>
-    );
-  }
-  if (run.status === 'error') {
-    return (
-      <div role="alert" className="diagram-message">
-        <DiagramSteps active={1} failed />
-        Cartographer failed: {run.error}. Retry from its card in the Agents sidebar.
-      </div>
-    );
-  }
-  if (run.status !== 'done') {
-    return (
-      <DiagramSteps
-        active={run.status === 'queued' ? 0 : 1}
-        startedAt={run.startedAt}
-        baseMap={run.step === 'base-map'}
-      />
-    );
-  }
-  return diagramProgress(sessionId, diagram);
-}
-
-// After the Cartographer's run: loading its diagram, a failure to, no map, or an empty map.
-function diagramProgress(sessionId: number, diagram: StoredDiagram | null): JSX.Element | null {
-  if (diagram?.error !== undefined && diagram.error !== '') {
-    return (
-      <div role="alert" className="diagram-message">
-        <DiagramSteps active={2} failed />
-        Could not load the diagram ({diagram.error}).
-      </div>
-    );
-  }
-  if (diagram?.missing === true) {
-    return (
-      <div className="empty-state diagram-message">
-        <strong>No map yet</strong>
-        There is no map to show for this session. Generate one with Regenerate map.
-        <RegenerateMapButton sessionId={sessionId} />
-      </div>
-    );
-  }
-  if (!diagram?.graph) return <DiagramSteps active={2} />;
-  if (diagram.graph.nodes.length > 0) return null;
-  return (
-    <div className="empty-state diagram-message">
-      <strong>Nothing to map</strong>
-      The Cartographer found no components in this change.
-    </div>
-  );
 }
 
 // The canvas buttons (and a stale-map notice) sit in a band of their own above the canvas, so the

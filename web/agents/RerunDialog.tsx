@@ -12,8 +12,6 @@ export type Head =
   | { state: 'same' }
   | { state: 'error'; error: string };
 
-// Re-run everything's confirm (#33): lists what will run, with the rebase (when the head moved)
-// and rebuilding the base architecture map as options.
 export function RerunDialog({
   session,
   head,
@@ -24,12 +22,13 @@ export function RerunDialog({
   session: Session;
   head: Head;
   reviewers: AgentRun[];
-  onConfirm: (doRebase: boolean, rebuildMap: boolean) => void;
+  onConfirm: (choice: { doRebase: boolean; wholePr: boolean; rebuildMap: boolean }) => void;
   onCancel: () => void;
 }): JSX.Element {
   const local = session.kind === 'local';
   const [doRebase, setDoRebase] = useState(true);
   const [rebuildMap, setRebuildMap] = useState(false);
+  const [wholePr, setWholePr] = useState(false);
   return (
     <div
       role="dialog"
@@ -52,6 +51,17 @@ export function RerunDialog({
         <li>
           Re-run {reviewers.length} reviewer{reviewers.length === 1 ? '' : 's'}:{' '}
           {reviewers.map((r) => r.name).join(', ')}
+          {!local && (
+            <label className="rerun-option">
+              <input
+                type="checkbox"
+                checked={wholePr}
+                onChange={(e) => setWholePr(e.target.checked)}
+              />{' '}
+              Review the whole PR (otherwise reviewers look only at what is new since the last
+              review)
+            </label>
+          )}
         </li>
         <li>
           Regenerate the diagram
@@ -73,7 +83,7 @@ export function RerunDialog({
       <span className="row">
         <button
           className="btn-primary"
-          onClick={() => onConfirm(doRebase, rebuildMap)}
+          onClick={() => onConfirm({ doRebase, wholePr, rebuildMap })}
           disabled={!local && head.state === 'checking'}
         >
           Re-run everything

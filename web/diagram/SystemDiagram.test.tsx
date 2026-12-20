@@ -131,7 +131,9 @@ describe('SystemDiagram', () => {
     render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [security]);
     expect(screen.getByText('No system diagram yet')).toBeTruthy();
-    expect(screen.getByText(/Start review/)).toBeTruthy();
+    expect(document.querySelector('[data-fox="peek"]')).not.toBeNull();
+    expect(screen.getByText(/Re-run everything/)).toBeTruthy();
+    expect(screen.queryByText(/Start review/)).toBeNull();
   });
 
   it('shows the Cartographer step and its elapsed time while it maps the change', () => {
@@ -143,6 +145,7 @@ describe('SystemDiagram', () => {
     events().emit('runs', [security, run({ status: 'working' })]);
     const progress = screen.getByRole('status');
     expect(progress.textContent).toMatch(/Mapping the change/);
+    expect(document.querySelector('[data-fox="map"]')).not.toBeNull();
     expect(progress.textContent).toMatch('1:05');
     act(() => {
       vi.advanceTimersByTime(2000);
@@ -824,7 +827,10 @@ describe('SystemDiagram', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Expand FDN page' }));
       expect(screen.getByText('FDN show')).toBeTruthy();
 
-      fireEvent.click(screen.getByRole('button', { name: 'Collapse FDN page' }));
+      const collapse = screen.getByRole('button', { name: 'Collapse FDN page' });
+      expect(collapse.textContent).toBe('');
+      expect(collapse.querySelector('svg')).not.toBeNull();
+      fireEvent.click(collapse);
       expect(screen.queryByText('FDN show')).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
       expect(summaries()).toEqual([]);

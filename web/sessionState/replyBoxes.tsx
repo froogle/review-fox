@@ -2,10 +2,6 @@ import { createContext, type JSX, type ReactNode, useContext, useState } from 'r
 
 import { useBlockUnload } from '../ui/useBlockUnload';
 
-// The session's reply boxes (#7): what the Follow-ups tab's box on each thread holds, by the
-// thread's GitHub node ID. SessionView provides them above the drafts panel, so a box stays as it
-// was left while its tab or the panel is away. In a provider, not the session layout's state, so
-// typing redraws only the boxes, not the map or the code.
 interface ReplyBox {
   text: string;
   busy: boolean; // a reply or resolve is being sent

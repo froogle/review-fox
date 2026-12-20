@@ -15,9 +15,16 @@
   max-width: 520px;
   margin: var(--sp-6) auto;
 }
-.diagram-flow {
+.diagram-canvas {
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
+}
+.diagram-flow {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
 }
 /* The canvas under the header band; toasts float at its bottom. */
 .diagram-body {
@@ -182,7 +189,7 @@
 }
 .finding-badges {
   position: absolute;
-  top: -10px;
+  top: calc(-10px * var(--far));
   right: var(--sp-2);
 }
 .finding-badges-button {
@@ -195,8 +202,11 @@
 }
 /* Opaque so the card border doesn't show through. */
 .finding-badges-button .badge {
+  padding: 0 calc(6px * var(--far));
+  font-size: var(--map-detail);
+  font-weight: 650;
+  line-height: 1.5;
   background: color-mix(in srgb, var(--c) 18%, var(--surface-raised));
-  line-height: 16px;
 }
 ul.finding-popover {
   width: 340px;
@@ -234,21 +244,28 @@ ul.finding-popover > li > button {
   padding: 2px var(--sp-2);
   font-size: var(--fs-xs);
 }
-ul.diagram-legend {
+.diagram-legend {
   display: flex;
-  gap: var(--sp-3);
+  flex: none;
+  flex-wrap: wrap;
+  gap: var(--sp-1) var(--sp-3);
   margin: 0;
   padding: var(--sp-1) var(--sp-3);
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+  list-style: none;
   font-size: var(--fs-xs);
   color: var(--text-muted);
-}
-ul.diagram-legend > li + li {
-  border-top: 0;
+  overflow-wrap: normal;
 }
 .diagram-legend > li {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
+  white-space: nowrap;
+}
+.diagram-legend > li:last-child {
+  white-space: normal;
 }
 .diagram-legend .diagram-changed {
   --c: var(--accent);
@@ -270,6 +287,11 @@ ul.diagram-legend > li + li {
 .diagram .react-flow__edge-textbg {
   fill: var(--bg);
 }
+.diagram .react-flow__edge-textwrapper > :is(text, rect) {
+  transform-box: fill-box;
+  transform-origin: center;
+  scale: var(--far);
+}
 /* Lanes and groups (#23): React Flow nodes behind the cards, so they pan and zoom with the map.
    A lane is a full-height column with a dashed separator on its left (all but the first), an
    alternating faint tint and its label at the top; a group is a dashed rounded box around its
@@ -286,16 +308,17 @@ ul.diagram-legend > li + li {
   background: color-mix(in srgb, var(--surface) 45%, transparent);
 }
 .diagram-lane-label {
-  display: block;
-  padding: var(--sp-3) var(--sp-4);
-  font-size: var(--fs-lg);
+  display: -webkit-box;
+  margin: var(--sp-3) var(--sp-4) 0;
+  font-size: calc(var(--fs-lg) * max(1, 0.7 * var(--far)));
   font-weight: 650;
+  line-height: 1.2;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .diagram-group {
   width: 100%;
@@ -307,7 +330,10 @@ ul.diagram-legend > li + li {
 }
 .diagram-group-label {
   display: block;
-  padding: 6px var(--sp-3) 0;
+  padding: 0 var(--sp-1);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  line-height: 1.1;
   font-size: var(--fs-sm);
   font-weight: 600;
   color: var(--text-muted);
@@ -438,13 +464,46 @@ ul.diagram-legend > li + li {
    count and changes; it fades in when its group collapses, and the cards fade back in. */
 .diagram-flow {
   --zoom: 1;
-  --far: clamp(1, 0.7 / var(--zoom), 1.6);
+  --far: 1;
+  --map-name: calc(var(--fs-sm) * var(--far));
+  --map-detail: calc(var(--fs-xs) * var(--far));
+  --more-gutter: 36px;
 } /* --zoom set inline by DiagramCanvas */
 .diagram-node .card-label {
-  font-size: calc(var(--fs-sm) * var(--far));
+  font-size: var(--map-name);
+}
+.diagram-node {
+  padding-block: 6px;
+}
+.diagram-node .card-body {
+  align-self: stretch;
+  justify-content: safe center;
+  min-height: 0;
+  overflow: hidden;
+}
+.diagram-node .card-label {
+  display: -webkit-box;
+  flex: none;
+  line-height: 1.15;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.diagram-node .card-sub {
+  font-size: var(--map-detail);
+  line-height: 1.2;
+}
+.diagram-flow.far .diagram-node {
+  padding-block: 2px;
+}
+.diagram-flow.far .diagram-node :is(.card-icon, .card-sub) {
+  display: none;
+}
+.diagram-flow.far .diagram-node .card-label {
+  line-height: 1.05;
 }
 .diagram-group-head .diagram-group-label {
-  font-size: calc(var(--fs-sm) * var(--far));
+  font-size: var(--map-name);
 }
 @keyframes diagram-fade {
   from {
@@ -464,10 +523,10 @@ ul.diagram-legend > li + li {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: calc(var(--sp-1) * var(--far));
+  gap: calc(2px * var(--far));
   width: 100%;
   height: 100%;
-  padding: var(--sp-3);
+  padding: var(--sp-1) var(--sp-2);
   border: 1.5px solid var(--border-strong);
   border-radius: var(--radius-lg);
   background: var(--surface-raised);
@@ -480,33 +539,36 @@ ul.diagram-legend > li + li {
 }
 .diagram-summary-label {
   max-width: 100%;
-  font-size: calc(var(--fs-lg) * clamp(1, 0.8 / var(--zoom), 3));
+  font-size: var(--map-name);
   font-weight: 650;
   line-height: 1.15;
   color: var(--text-strong);
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
-/* One line: the box is compact (#42, SUMMARY_WIDTH x SUMMARY_HEIGHT in diagramLod.ts). */
 .diagram-summary-sub {
   max-width: 100%;
-  font-size: calc(var(--fs-sm) * clamp(1, 0.6 / var(--zoom), 2.4));
+  font-size: var(--map-detail);
+  line-height: 1.2;
   color: var(--text-muted);
+}
+.diagram-summary-sub > span {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .diagram-summary.changed .diagram-summary-sub {
   color: var(--accent-strong);
-}
-.react-flow__node-summary .finding-badges {
-  top: -12px;
 }
 /* An open group's label row: its name and a small collapse (−) button. */
 .diagram-group-head {
   display: flex;
   align-items: center;
   gap: var(--sp-1);
-  padding-right: var(--sp-2);
+  height: 100%;
+  padding: 0 var(--sp-2);
+  pointer-events: none;
 }
 .diagram-group-head .diagram-group-label {
   flex: 0 1 auto;
@@ -516,23 +578,24 @@ ul.diagram-legend > li + li {
   flex: none;
   display: grid;
   place-items: center;
-  width: 18px;
-  height: 18px;
-  margin-top: 6px;
+  width: min(calc(18px * var(--far)), 24px);
+  height: min(calc(18px * var(--far)), 24px);
   padding: 0;
   border-radius: var(--radius-sm);
-  font-family: var(--font-mono);
-  font-size: var(--fs-sm);
-  line-height: 1;
   color: var(--text-muted);
-  background: transparent;
-  border-color: transparent;
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
   pointer-events: all;
 }
-.diagram-group-collapse:hover,
+.diagram-group-collapse > svg {
+  width: 70%;
+  height: 70%;
+}
+.diagram-group-collapse:hover:not(:disabled),
 .diagram-group-collapse:focus-visible {
-  border-color: var(--border-strong);
-  background: var(--surface-raised);
+  border-color: var(--accent);
+  background: var(--surface-hover);
+  color: var(--accent-strong);
 }
 
 .diagram-legend .legend-out {
@@ -553,4 +616,85 @@ ul.diagram-legend > li + li {
   background: color-mix(in srgb, var(--status-working) 12%, var(--surface-raised));
   color: var(--text-strong);
   font-size: var(--fs-sm);
+}
+/* A draft's diagram (#81): under the draft in the list, a fixed height so the list scrolls past. */
+.draft-diagram {
+  --map-h: 360px;
+  flex: none;
+  margin-top: var(--sp-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.draft-diagram .diagram-flow {
+  flex: none;
+  height: clamp(200px, var(--map-h), min(60vh, 560px));
+}
+.diagram-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2) var(--sp-3);
+  margin: 0;
+  padding: var(--sp-2) var(--sp-3);
+  font-size: var(--fs-sm);
+  color: var(--text-muted);
+}
+.diagram-progress > .fox {
+  margin: var(--sp-6) auto calc(-1 * var(--sp-4));
+}
+.diagram-more {
+  position: absolute;
+  z-index: 5;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  border: 0 solid var(--border);
+}
+.diagram-more-left,
+.diagram-more-right {
+  top: 0;
+  bottom: 0;
+  width: var(--more-gutter);
+}
+.diagram-more-top,
+.diagram-more-bottom {
+  left: 0;
+  right: 0;
+  height: var(--more-gutter);
+}
+.diagram-more-left {
+  left: 0;
+  border-right-width: 1px;
+}
+.diagram-more-right {
+  right: 0;
+  border-left-width: 1px;
+}
+.diagram-more-top {
+  top: 0;
+  border-bottom-width: 1px;
+}
+.diagram-more-bottom {
+  bottom: 0;
+  border-top-width: 1px;
+}
+.diagram-more > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--accent-strong);
+  background: var(--surface-raised);
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+}
+.diagram-more > button:hover {
+  background: var(--surface-hover);
+}
+.diagram-flow:has(.diagram-more-right) .react-flow__panel.right {
+  right: var(--more-gutter);
+}
+.diagram-flow:has(.diagram-more-bottom) .react-flow__panel.bottom {
+  bottom: var(--more-gutter);
 }

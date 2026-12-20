@@ -10,9 +10,6 @@ export interface MarginCard {
   height: number;
 }
 
-// Where each margin card goes: at its line when there's room, else nudged so cards don't
-// overlap (in line order, `gap` apart). The current card (`anchor`) stays at its line; cards
-// before it are pushed up, cards after it down.
 export function stackCards(
   cards: MarginCard[],
   gap: number,
@@ -27,13 +24,7 @@ export function stackCards(
   const fixed = sorted[at];
   if (!fixed) return pos;
   pos.set(fixed.id, fixed.top);
-  let below = fixed.top + fixed.height + gap; // where the next card down may start
-  const after = sorted.slice(at + 1);
-  for (const c of after) {
-    const top = Math.max(c.top, below);
-    pos.set(c.id, top);
-    below = top + c.height + gap;
-  }
+  flowDown(sorted.slice(at + 1), fixed.top + fixed.height + gap, gap, pos);
   let above = fixed.top; // the top of the card below the next one up
   const before = sorted.slice(0, at).toReversed(); // nearest first
   for (const c of before) {
@@ -41,7 +32,22 @@ export function stackCards(
     pos.set(c.id, top);
     above = top;
   }
+  const pushedOut = (c: MarginCard) => c.top >= 0 && (pos.get(c.id) ?? 0) < 0;
+  if (!before.some(pushedOut)) return pos;
+  const shownFrom = sorted.findIndex((c) => c.top >= 0);
+  const offAbove = sorted.slice(0, shownFrom);
+  const free = Math.max(0, ...offAbove.map((c) => (pos.get(c.id) ?? 0) + c.height + gap));
+  flowDown(sorted.slice(shownFrom), free, gap, pos);
   return pos;
+}
+
+function flowDown(cards: MarginCard[], from: number, gap: number, pos: Map<number, number>) {
+  let below = from;
+  for (const c of cards) {
+    const top = Math.max(c.top, below);
+    pos.set(c.id, top);
+    below = top + c.height + gap;
+  }
 }
 
 // What the margin needs of the editor beside it: where a line is now, and when that changes.
