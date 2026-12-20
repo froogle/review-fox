@@ -112,21 +112,15 @@ export function ReviewPreviewForm({
   );
 }
 
+const STALE_NOTICES = {
+  moved:
+    'The session moved to new commits since this preview was built. Rebuild preview before posting.',
+  changed:
+    'The drafts changed since this preview was built. Rebuild preview to include the changes.',
+};
+
 function StaleNotice({ staleness }: { staleness: Staleness }) {
-  if (staleness === 'moved')
-    return (
-      <p role="status">
-        The session moved to new commits since this preview was built. Rebuild preview before
-        posting.
-      </p>
-    );
-  return (
-    staleness === 'changed' && (
-      <p role="status">
-        The drafts changed since this preview was built. Rebuild preview to include the changes.
-      </p>
-    )
-  );
+  return staleness && <p role="status">{STALE_NOTICES[staleness]}</p>;
 }
 
 // Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
