@@ -19,6 +19,7 @@ const preview = {
   summaryDraftIds: [3],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
 };
 
 const plain = {
@@ -27,6 +28,7 @@ const plain = {
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
   agentsRunning: false,
 };
 
@@ -227,6 +229,7 @@ describe('PostReview', () => {
           summaryDraftIds: [],
           followUps: [followUp(7)],
           ownPr: false,
+          leftOut: { undecided: 0, stale: 0 },
         }),
     });
     const user = userEvent.setup();
@@ -327,6 +330,32 @@ describe('PostReview', () => {
     expect(sentJson(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')[0])).toEqual({
       polishMine: true,
     });
+  });
+
+  it.each([
+    [{ undecided: 1, stale: 0 }, "1 suggestion is still undecided and won't be posted."],
+    [{ undecided: 3, stale: 0 }, "3 suggestions are still undecided and won't be posted."],
+    [{ undecided: 0, stale: 1 }, "1 accepted draft is stale and won't be posted."],
+    [{ undecided: 0, stale: 2 }, "2 accepted drafts are stale and won't be posted."],
+    [
+      { undecided: 1, stale: 1 },
+      "1 suggestion is still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+    [
+      { undecided: 1, stale: 2 },
+      "1 suggestion is still undecided and 2 accepted drafts are stale; they won't be posted.",
+    ],
+    [
+      { undecided: 2, stale: 1 },
+      "2 suggestions are still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+  ])('says what is left out of the review for %o', async (leftOut, line) => {
+    stubApi({ consolidate: async () => Response.json({ ...preview, leftOut }) });
+    const user = userEvent.setup();
+    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(line);
   });
 
   it("disables Approve and Request changes on the viewer's own PR and says why", async () => {

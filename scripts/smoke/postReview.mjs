@@ -21,6 +21,7 @@ const preview = {
   summaryDraftIds: [],
   followUps: [],
   ownPr: true,
+  leftOut: { undecided: 1, stale: 2 },
 };
 
 const github = new EventTarget(); // 'refuse' answers the post under way

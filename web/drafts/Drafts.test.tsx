@@ -94,6 +94,7 @@ function stubApi(initial: Draft[] = []) {
         summaryDraftIds: [],
         followUps: [],
         ownPr: false,
+        leftOut: { undecided: 0, stale: 0 },
       });
     }
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET') return Response.json([]);

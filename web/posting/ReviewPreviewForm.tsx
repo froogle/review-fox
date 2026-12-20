@@ -92,6 +92,7 @@ export function ReviewPreviewForm({
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
       <ReviewType event={event} disabled={posting} ownPr={preview.ownPr} onChange={setEvent} />
       <PostActions
+        leftOut={preview.leftOut}
         posting={posting}
         error={error}
         canPost={!agentsRunning && !twoReplies && (!last || another)}
@@ -141,18 +142,26 @@ function usePosting(
 
 // Posting's progress or failure, and Post review / Cancel, pinned to the bottom of the dialog.
 function PostActions({
+  leftOut,
   posting,
   error,
   canPost,
   onCancel,
 }: {
+  leftOut: ReviewPreview['leftOut'];
   posting: boolean;
   error: string | null;
   canPost: boolean; // apart from a post already under way
   onCancel: () => void;
 }) {
+  const line = leftOutLine(leftOut);
   return (
     <div className="stack post-actions">
+      {line !== null && (
+        <p role="status" className="muted">
+          {line}
+        </p>
+      )}
       {posting && (
         <ol className="steps">
           <li className="step-active">
@@ -171,6 +180,17 @@ function PostActions({
       </div>
     </div>
   );
+}
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | null {
+  const undecidedPart = `${count(undecided, 'suggestion is', 'suggestions are')} still undecided`;
+  const stalePart = `${count(stale, 'accepted draft is', 'accepted drafts are')} stale`;
+  if (undecided > 0 && stale > 0) return `${undecidedPart} and ${stalePart}; they won't be posted.`;
+  if (undecided > 0) return `${undecidedPart} and won't be posted.`;
+  if (stale > 0) return `${stalePart} and won't be posted.`;
+  return null;
 }
 
 // The review's inline comments, read-only and grouped by file (each file where its first comment
