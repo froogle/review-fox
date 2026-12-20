@@ -862,6 +862,43 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
     ]);
     await app.close();
   });
+
+  it('keeps a draft whose only edit is its fix on a re-run, and removes its untouched sibling', async () => {
+    const f = (title: string) => ({
+      severity: 'minor',
+      file: 'auth.js',
+      line: 1,
+      title,
+      body: title,
+      suggestedFix: 'theirs',
+    });
+    const first = { summary: 'Two.', findings: [f('Fixed'), f('Sibling')], rulesUsed: [] };
+    const second = { summary: 'None.', findings: [], rulesUsed: [] };
+    const { app, session } = await openSession(
+      { events: withResult(sample, { structured_output: first }) },
+      { events: withResult(sample, { structured_output: second }) },
+    );
+    const run = `/api/sessions/${session.id}/agents/security/run`;
+    await app.inject({ method: 'POST', url: run });
+    await waitFor(app, session.id, 'done');
+    const url = `/api/sessions/${session.id}/drafts`;
+    const list = async () => (await app.inject({ method: 'GET', url })).json<DraftView[]>();
+    const fixed = (await list()).find((d) => d.body.startsWith('**Fixed**'));
+    if (!fixed) throw new Error('no draft titled Fixed');
+    await app.inject({
+      method: 'PATCH',
+      url: `${url}/${fixed.id}`,
+      payload: { suggestedFix: 'mine' },
+    });
+
+    await app.inject({ method: 'POST', url: run, payload: {} });
+    await waitFor(app, session.id, 'done');
+
+    expect((await list()).map((d) => [d.body, d.suggestedFix, d.yours])).toEqual([
+      ['**Fixed**\n\nFixed', 'mine', true],
+    ]);
+    await app.close();
+  });
 });
 
 describe('prior issues (#21)', () => {
@@ -1554,6 +1591,7 @@ describe('suppressing duplicate findings (#22)', () => {
       { state: 'discarded' },
       { body: 'Edited.' },
       { body: 'Edited.', state: 'suggested' },
+      { suggestedFix: 'x', state: 'suggested' },
     ])('refuses %o on a suppressed draft, changing nothing', async (payload) => {
       const { app, session, d } = await suppressed();
       const res = await setState(app, session.id, d.id, payload);

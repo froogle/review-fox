@@ -6,6 +6,7 @@ import {
   describeDuplicate,
   describeThread,
   type Draft,
+  type DraftChanges,
   type DraftView,
   getDraft,
   isDismissedBefore,
@@ -100,7 +101,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
 
   app.patch<{
     Params: { id: number; draftId: number };
-    Body: { body?: string; state?: Draft['state'] };
+    Body: DraftChanges;
   }>(
     '/api/sessions/:id/drafts/:draftId',
     {
@@ -113,6 +114,7 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
           properties: {
             body: { type: 'string', minLength: 1 },
             state: { enum: ['suggested', 'accepted', 'discarded'] },
+            suggestedFix: { type: ['string', 'null'] },
           },
         },
       },
@@ -123,7 +125,9 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
       if (draft?.state === 'posted') return reply.code(409).send({ error: POSTED });
       if (
         draft?.state === 'suppressed' &&
-        (req.body.body !== undefined || req.body.state !== 'suggested')
+        (req.body.body !== undefined ||
+          req.body.suggestedFix !== undefined ||
+          req.body.state !== 'suggested')
       )
         return reply.code(409).send({ error: SUPPRESSED });
       if (draft?.state === 'suppressed' && isDismissedBefore(describeDuplicate(db, draft)))

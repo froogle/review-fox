@@ -407,21 +407,20 @@ describe('local sessions', () => {
     await app.close();
   });
 
-  it('exports accepted drafts as Markdown with path:line, leaving out discarded ones', async () => {
+  it('exports accepted drafts as Markdown with path:line and an edited fix, leaving out discarded ones', async () => {
     const { app } = await openApp();
     const session = await createLocal(app);
     const draft = async (payload: object) =>
       (
         await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload })
       ).json<DraftView>();
-    await draft({ file: 'untracked.ts', line: 1, body: 'Name this `freshCount`.' });
+    const fixed = await draft({ file: 'untracked.ts', line: 1, body: 'Name this `freshCount`.' });
     await draft({ file: 'later.md', line: 1, endLine: 2, body: 'Say why.' });
     const dropped = await draft({ file: 'README.md', line: 2, body: 'Never mind.' });
-    await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${dropped.id}`,
-      payload: { state: 'discarded' },
-    });
+    const edit = (id: number, payload: object) =>
+      app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
+    await edit(dropped.id, { state: 'discarded' });
+    await edit(fixed.id, { suggestedFix: 'export const freshCount = 1;' });
 
     const res = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
 
@@ -445,6 +444,12 @@ Say why.
 ### \`untracked.ts:1\`
 
 Name this \`freshCount\`.
+
+Suggested fix:
+
+\`\`\`
+export const freshCount = 1;
+\`\`\`
 `,
     });
     await app.close();
