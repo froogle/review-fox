@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
+import { unloadBlocked } from './testing/beforeUnload';
 import {
   aChangedFile,
   aChangedFileAt,
@@ -1054,8 +1055,8 @@ describe('the session screen (#78)', () => {
     expect(window.location.hash).toBe('#/session/1');
   });
 
-  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
-    const confirm = vi.fn(() => false);
+  async function editFirst(text: string, answer: boolean) {
+    const confirm = vi.fn(() => answer);
     vi.stubGlobal('confirm', confirm);
     withDrafts();
     await open();
@@ -1064,7 +1065,12 @@ describe('the session screen (#78)', () => {
     );
     const box = screen.getByRole('textbox', { name: 'Edit draft' });
     await userEvent.clear(box);
-    await userEvent.type(box, 'keep me');
+    await userEvent.type(box, text);
+    return confirm;
+  }
+
+  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = await editFirst('keep me', false);
     const length = window.history.length;
 
     await browserBack();
@@ -1081,6 +1087,45 @@ describe('the session screen (#78)', () => {
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
+
+  it('after a cancelled browser Back, Back in the app leaves without asking or blocking unload, and browser Back from there asks nothing', async () => {
+    const confirm = await editFirst('keep me', false);
+    await browserBack();
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(unloadBlocked()).toBe(false);
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back with a draft being edited leaves once you answer OK', async () => {
+    const confirm = await editFirst('keep me', true);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    const comment = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' });
+    await userEvent.type(comment, 'Why?');
+    await userEvent.clear(comment);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+  });
 
   it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
     withDrafts();
