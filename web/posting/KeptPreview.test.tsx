@@ -200,20 +200,28 @@ const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
 
 describe('the kept review preview (#15)', () => {
-  it('opens again after Cancel with the edited summary and the same comments, without consolidating again', async () => {
+  it('opens again after Cancel with the edited summary and edited comment, without consolidating again', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
     renderSession();
 
     await openDialog(user);
     await user.type(await summary(), ' extra');
+    await user.type(
+      within(dialog()).getByRole('textbox', { name: 'Comment on src/app.ts:2' }),
+      '!',
+    );
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await openDialog(user);
 
     expect((await summary()).value).toBe('S extra');
-    expect(within(dialog()).getByText('Why uppercase?')).toBeTruthy();
+    expect(
+      within(dialog()).getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Comment on src/app.ts:2',
+      }).value,
+    ).toBe('Why uppercase?!');
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 

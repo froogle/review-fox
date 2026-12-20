@@ -305,6 +305,7 @@ describe('PostReview', () => {
     expect(screen.getByRole('alert').textContent).toMatch(
       'Comment on src/app.ts:2 (2 of 2) is empty',
     );
+    expect(screen.getByRole('alert').textContent).not.toMatch('(1 of 2)');
   });
 
   it('shows each follow-up under its thread, apart from the inline comments, and posts it by its draft id', async () => {
@@ -584,7 +585,7 @@ describe('PostReview', () => {
 
   it('says which step failed when consolidation fails, and offers the unconsolidated preview', async () => {
     let attempts = 0;
-    stubApi({
+    const fetchMock = stubApi({
       consolidate: async () => {
         attempts++;
         return Response.json(
@@ -606,7 +607,15 @@ describe('PostReview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
-    expect(commentBox('src/app.ts:2')).toBeTruthy();
+    await user.type(commentBox('src/app.ts:2'), ' Edited');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [
+        { path: 'src/app.ts', line: 2, body: expect.stringMatching(/ Edited$/) as unknown },
+      ],
+    });
   });
 
   it('requires an explicit "post another review" once a review was posted for this session', async () => {
