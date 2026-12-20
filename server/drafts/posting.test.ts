@@ -398,6 +398,22 @@ describe('consolidated preview', () => {
     );
   });
 
+  it('treats a blank stored fix as no fix: not in the consolidation prompt, the preview or the posted review', async () => {
+    const { addFindingDraft, consolidate, postPreview } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    addFindingDraft(2, { suggestedFix: ' \t ' });
+    addFindingDraft(9, { suggestedFix: ' \n ', onDiff: false });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+    await postPreview(p);
+
+    expect(spawned().prompt).not.toMatch(/Suggested fix:/);
+    expect(p.comments.map((c) => c.body)).toEqual([FINDING_BODY]);
+    expect(p.body).not.toMatch(/Suggested fix:/);
+    expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([FINDING_BODY]);
+  });
+
   it('posts a changed fix as written, on and off the diff, and a removed fix not at all', async () => {
     const { editDraft, addFindingDraft, consolidate, postPreview } = await openSession(
       consolidated({ summary: 'Sum.', comments: [] }),

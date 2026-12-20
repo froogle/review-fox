@@ -1,3 +1,4 @@
+import { hasFix } from '../../shared/fix';
 import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
@@ -110,8 +111,7 @@ export async function renderPreview(
       path: d.file,
       line: d.line,
       endLine: d.endLine,
-      body:
-        d.suggestion === null ? d.body : `${d.body}\n\n${codeBlock(d.suggestion, 'suggestion')}`,
+      body: hasFix(d.suggestion) ? `${d.body}\n\n${codeBlock(d.suggestion, 'suggestion')}` : d.body,
       draftIds: d.draftIds,
     }));
 
@@ -131,7 +131,7 @@ export async function renderPreview(
       if (excerpt) entry.push(codeBlock(excerpt));
     }
     entry.push(d.body);
-    if (d.suggestion !== null) entry.push('', 'Suggested fix:', codeBlock(d.suggestion));
+    if (hasFix(d.suggestion)) entry.push('', 'Suggested fix:', codeBlock(d.suggestion));
     offDiff.push(entry.join('\n'));
   }
   const offDiffSection =

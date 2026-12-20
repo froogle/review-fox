@@ -22,7 +22,7 @@ async function empty(page, label) {
   await sleep(300);
 }
 
-const boxProblems = (page, label, typed, fill, button) =>
+const growingBoxProblems = (page, label, typed, fill, button) =>
   page.evaluate(
     `window.smokeGrowingBox(${[label, typed, fill, button].map((a) => JSON.stringify(a)).join(', ')})`,
   );
@@ -35,38 +35,36 @@ async function clickCodeLine(page) {
   await sleep(500);
 }
 
-async function openSession(page, clicks, expected) {
-  page.takeErrors();
-  await page.open('toanswer');
-  await page.waitFor('!!window.smokeLayout');
-  return page.evaluate(
-    `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expected)})`,
-  );
+async function growsAsTyped(page, label, typed, fill, button) {
+  await typeInto(page, label, lines(typed));
+  const problems = await growingBoxProblems(page, label, typed, fill, button);
+  await empty(page, label);
+  return problems;
 }
 
-const consoleErrors = (page) => page.takeErrors().map((e) => `console: ${e}`);
-
-export async function checkGrowingBoxes(page, file) {
-  await page.resize(1280, 800);
-  const draftLayout = await openSession(page, [file], { code: true, full: true, map: 'hidden' });
-  await clickCodeLine(page);
-  await typeInto(page, 'New draft on', lines(40));
-  await page.report('1280-new-draft-grows', [
-    ...draftLayout,
-    ...(await boxProblems(page, 'New draft on', 40, 'scrolls', 'Add draft')),
-    ...consoleErrors(page),
-  ]);
-  await empty(page, 'New draft on');
-
-  const replyLayout = await openSession(page, [], { list: true, map: 'hidden' });
-  await page.evaluate(
-    `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
-  );
-  await typeInto(page, 'Your reply', lines(15));
-  await page.report('1280-reply-grows', [
-    ...replyLayout,
-    ...(await boxProblems(page, 'Your reply', 15, 'fits', 'Comment')),
-    ...consoleErrors(page),
-  ]);
-  await empty(page, 'Your reply');
-}
+export const growingBoxCases = (file) => [
+  {
+    name: '1280-new-draft-grows',
+    width: 1280,
+    query: 'toanswer',
+    clicks: [file],
+    expect: { code: true, full: true, map: 'hidden' },
+    after: async (page) => {
+      await clickCodeLine(page);
+      return growsAsTyped(page, 'New draft on', 40, 'scrolls', 'Add draft');
+    },
+  },
+  {
+    name: '1280-reply-grows',
+    width: 1280,
+    query: 'toanswer',
+    clicks: [],
+    expect: { list: true, map: 'hidden' },
+    after: async (page) => {
+      await page.evaluate(
+        `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
+      );
+      return growsAsTyped(page, 'Your reply', 15, 'fits', 'Comment');
+    },
+  },
+];

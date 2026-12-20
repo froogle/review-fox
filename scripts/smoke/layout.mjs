@@ -1,5 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
-import { checkGrowingBoxes } from './growingBoxes.mjs';
+import { growingBoxCases } from './growingBoxes.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const NODE = 'Open Summary';
@@ -244,10 +244,18 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
-for (const { name, width, query = '', clicks, expect, resize = false, drag, page: plain, edit } of [
-  ...CASES,
-  ...EDIT_CASES,
-]) {
+for (const {
+  name,
+  width,
+  query = '',
+  clicks,
+  expect,
+  resize = false,
+  drag,
+  page: plain,
+  edit,
+  after,
+} of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, 800);
   if (!resize) await page.open(query);
@@ -268,9 +276,9 @@ for (const { name, width, query = '', clicks, expect, resize = false, drag, page
       ? `window.smokeEditor(${JSON.stringify(edit)}, ${JSON.stringify(expect)})`
       : `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
+  const extra = after ? await after(page) : [];
   const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
-  await page.report(name, [...measured, ...errors]);
+  await page.report(name, [...measured, ...extra, ...errors]);
 }
 
-await checkGrowingBoxes(page, FILE);
 await page.finish();

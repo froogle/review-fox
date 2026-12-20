@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { DraftView } from '../drafts/drafts';
 import type { ChangedFile } from '../git/diff';
+import { openDb } from '../infra/db';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub } from '../testing/fakeGitHub';
 import {
@@ -450,6 +451,26 @@ export const freshCount = 1;
 \`\`\`
 `,
     });
+    await app.close();
+  });
+
+  it('exports a draft whose stored fix is blank without a suggested fix', async () => {
+    const { app } = await openApp();
+    const session = await createLocal(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/drafts`,
+      payload: { file: 'untracked.ts', line: 1, body: 'Name this.' },
+    });
+    const db = openDb(home);
+    db.prepare(`UPDATE drafts SET suggested_fix = '   ' WHERE id = ?`).run(
+      res.json<DraftView>().id,
+    );
+    db.close();
+
+    const exported = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
+
+    expect(exported.json<{ markdown: string }>().markdown).not.toMatch(/Suggested fix:/);
     await app.close();
   });
 

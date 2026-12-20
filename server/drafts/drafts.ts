@@ -1,3 +1,4 @@
+import { hasFix } from '../../shared/fix';
 import type { Severity } from '../../shared/nodeFindings';
 import type { Hunk } from '../git/diff';
 import { getReviewThreads, type ReviewComment } from '../github/reviewThreads';
@@ -227,6 +228,7 @@ export function updateDraft(
   id: number,
   changes: DraftChanges,
 ): Draft | undefined {
+  const fix = changes.suggestedFix ?? null;
   db.prepare(
     `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state),
        suggested_fix = CASE WHEN ? THEN ? ELSE suggested_fix END
@@ -235,7 +237,7 @@ export function updateDraft(
     changes.body ?? null,
     changes.state ?? null,
     changes.suggestedFix === undefined ? 0 : 1,
-    changes.suggestedFix?.trim() === '' ? null : (changes.suggestedFix ?? null),
+    hasFix(fix) ? fix : null,
     sessionId,
     id,
   );

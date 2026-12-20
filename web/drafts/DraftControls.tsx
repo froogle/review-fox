@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 
+import { hasFix } from '../../shared/fix';
 import type { Draft } from '../api';
 import type { DraftsApi, DraftTextEdit } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
@@ -203,8 +204,6 @@ function DraftEditor({
     </div>
   );
 }
-
-const hasFix = (fix: string | null): fix is string => fix !== null && fix.trim() !== '';
 
 const sameLineEnds = (text: string) => text.replaceAll('\r\n', '\n');
 
