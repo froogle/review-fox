@@ -240,13 +240,11 @@ function InlineComments({
   onChange: (index: number, body: string) => void;
 }) {
   if (comments.length === 0) return <p className="muted">No inline comments.</p>;
-  const byFile = new Map<string, { c: PreviewComment; i: number }[]>();
-  for (const [i, c] of comments.entries())
-    byFile.set(c.path, [...(byFile.get(c.path) ?? []), { c, i }]);
+  const byFile = Map.groupBy(comments.entries(), ([, c]) => c.path);
   return [...byFile].map(([path, cs]) => (
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
-      {cs.map(({ c, i }) => (
+      {cs.map(([i, c]) => (
         <article
           key={c.draftIds.join(',')}
           aria-label={`Comment on ${where(c.path, c)}`}
