@@ -748,6 +748,15 @@ describe('URLs', () => {
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
   });
 
+  it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+
+    expect(document.title).toBe('other');
+  });
+
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);

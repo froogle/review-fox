@@ -25,6 +25,9 @@ export function App(): JSX.Element {
   const shownId = route.screen === 'session' ? route.id : null;
   const { session, setSession, problem } = useRouteSession(shownId);
   const settingsState = useSettings();
+  useEffect(() => {
+    document.title = route.screen === 'repo' ? baseName(route.path) : 'review-fox';
+  }, [route]);
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
