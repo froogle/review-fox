@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type Diagram, type Draft, type LineRange, parseApiJson } from '../api';
+import { type ChangedFile, type Diagram, type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
@@ -84,6 +84,8 @@ const session = aSession();
 const changed = (path: string) =>
   aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 50, newStart: 1, newLines: 50 }] });
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
+const changedAt = (path: string, newStart: number) =>
+  aChangedFile({ path, hunks: [{ oldStart: newStart, oldLines: 2, newStart, newLines: 3 }] });
 
 const graph: Diagram = {
   layers: [{ id: 'controller', label: 'Controllers' }],
@@ -157,7 +159,13 @@ const drafts = [
   aDraft({ id: 5, file: 'src/routes.ts', line: 3, endLine: 3, body: '**In routes**\n\nBody.' }),
 ];
 
-function stubApi(initial = drafts) {
+interface Shown {
+  initial?: Draft[];
+  changedFiles?: ChangedFile[];
+  map?: Diagram;
+}
+
+function stubApi({ initial = drafts, changedFiles = files, map = graph }: Shown) {
   const stored = initial.map((d) => ({ ...d }));
   vi.stubGlobal(
     'fetch',
@@ -169,19 +177,21 @@ function stubApi(initial = drafts) {
         Object.assign(d, JSON.parse(init.body));
         return Response.json(d);
       }
-      if (url === '/api/sessions/1/files') return Response.json(files);
+      if (url === '/api/sessions/1/files') return Response.json(changedFiles);
       if (url === '/api/sessions/1/diagram')
         return Response.json({
           runId: 4,
           createdAt: '2026-11-28T12:01:00.000Z',
           layout: { positions: {}, layers: {}, groups: {} },
-          graph,
+          graph: map,
         });
       if (url.startsWith('/api/sessions/1/diff?path=')) {
         const [, encoded = ''] = url.split('=', 2);
         const path = decodeURIComponent(encoded);
         return Response.json({ path, oldPath: null, base: 'old\n', head: 'new\n', binary: false });
       }
+      if (url.startsWith('/api/sessions/1/file?path='))
+        return Response.json({ path: 'README.md', content: 'readme\n', binary: false });
       if (url === '/api/sessions/1/drafts' && init?.method === 'POST') {
         if (typeof init.body !== 'string') throw new TypeError('unexpected POST');
         const d = aDraft({ id: 100 + stored.length, ...parseApiJson<Partial<Draft>>(init.body) });
@@ -196,8 +206,10 @@ function stubApi(initial = drafts) {
   );
 }
 
-async function show(initial = drafts) {
-  stubApi(initial);
+const codeAt = vi.fn();
+async function show(shown: Shown = {}) {
+  codeAt.mockClear();
+  stubApi(shown);
   render(
     <SessionView
       session={session}
@@ -205,6 +217,7 @@ async function show(initial = drafts) {
       onClosed={() => {}}
       onLeave={() => {}}
       onSession={() => {}}
+      onCodeAt={codeAt}
     />,
   );
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer, security]);
@@ -233,11 +246,11 @@ const editorEl = () => screen.findByTestId('editor');
 
 describe('suppressed drafts (#22)', () => {
   it('leaves a suppressed finding off the diagram, the queue and the code margin', async () => {
-    await show(
-      drafts.map((d) =>
+    await show({
+      initial: drafts.map((d) =>
         d.id === 2 ? { ...d, state: 'suppressed' as const, duplicateOfThreadId: '11' } : d,
       ),
-    );
+    });
     expect(within(queue()).queryByText('Missing rate limit')).toBeNull();
 
     await showMap();
@@ -465,6 +478,38 @@ describe('full-screen code view', () => {
     expect(screen.getByRole('main').className).not.toContain('full');
   });
 
+  it("opens a node's files at their first change: the first file, then another tab", async () => {
+    await show({ changedFiles: [changedAt('src/app.ts', 40), changedAt('src/routes.ts', 60)] });
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+
+    const ed = await editorEl();
+    expect(ed.dataset['path']).toBe('src/app.ts');
+    expect(ed.dataset['reveal']).toBe('40');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'src/routes.ts' }));
+    await waitFor(async () => expect((await editorEl()).dataset['path']).toBe('src/routes.ts'));
+    expect((await editorEl()).dataset['reveal']).toBe('60');
+  });
+
+  it("opens a node's file outside the PR read-only with no reveal, and full screen at line 1", async () => {
+    const readme = {
+      ...graph,
+      nodes: graph.nodes.map((n) => ({ ...n, files: ['README.md'] })),
+    };
+    await show({ map: readme });
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+
+    expect(await screen.findByRole('region', { name: 'Read-only README.md' })).toBeTruthy();
+    expect((await editorEl()).dataset['reveal']).toBe('');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Expand to code view' }));
+    await waitFor(() =>
+      expect(codeAt).toHaveBeenLastCalledWith({ file: 'README.md', line: 1 }, false),
+    );
+  });
+
   it('shows only the code: no rail or drafts list, with its own file picker and Back to drafts', async () => {
     await show();
     await enterCodeView();
@@ -494,7 +539,7 @@ describe('full-screen code view', () => {
   });
 
   it('opens a draft in the code view from its card, selected at its lines', async () => {
-    await show();
+    await show({ changedFiles: [changed('src/app.ts'), changedAt('src/routes.ts', 118)] });
 
     await userEvent.click(
       within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
@@ -513,7 +558,7 @@ describe('full-screen code view', () => {
         ? { ...d, body: '**Missing rate limit**\n\nSee src/app.ts:70 and src/routes.ts:3.' }
         : d,
     );
-    await show(linking);
+    await show({ initial: linking });
 
     await userEvent.click(
       within(queueCard('Missing rate limit')).getByRole('button', { name: 'src/app.ts:70' }),
@@ -552,7 +597,7 @@ describe('Back to Explain (#68)', () => {
   const backBar = () => screen.queryByRole('button', { name: BACK });
   const codeOf = (title: string) => screen.queryByRole('region', { name: `Code of ${title}` });
   async function followFromApp(ref: 'Follow to README.md:5' | 'Follow within the file') {
-    await show();
+    await show({ changedFiles: [changedAt('src/app.ts', 30), changed('src/routes.ts')] });
     await goTo('Open redirect', 'src/app.ts:10–12');
     const ed = await editorEl();
     expect(document.querySelector('.explain-back')).toBeNull(); // no origin yet: no bar at all

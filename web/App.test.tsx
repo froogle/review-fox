@@ -10,22 +10,28 @@ import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
 
-vi.mock('./code/DiffEditor', () => {
+vi.mock('./code/DiffEditor', async () => {
+  const { useState } = await import('react');
   const Fake = (p: {
     path: string;
     reveal: Reveal | null;
     fit: { line: number; endLine: number } | null;
     onSelectLines: (range: { line: number; endLine: number }) => void;
-  }) => (
-    <div
-      data-testid="editor"
-      data-path={p.path}
-      data-reveal={p.reveal?.line ?? ''}
-      data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
-    >
-      <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
-    </div>
-  );
+  }) => {
+    const [reveals] = useState(() => new Set<Reveal>());
+    if (p.reveal) reveals.add(p.reveal);
+    return (
+      <div
+        data-testid="editor"
+        data-path={p.path}
+        data-reveal={p.reveal?.line ?? ''}
+        data-reveals={reveals.size}
+        data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
+      >
+        <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
+      </div>
+    );
+  };
   return { DiffEditor: Fake, CodeEditor: Fake };
 });
 
@@ -813,7 +819,10 @@ describe('URLs', () => {
 
   describe('the full-screen code view', () => {
     const files = [
-      aChangedFile({ path: 'src/app.ts' }),
+      aChangedFile({
+        path: 'src/app.ts',
+        hunks: [{ oldStart: 30, oldLines: 2, newStart: 30, newLines: 3 }],
+      }),
       aChangedFile({
         path: 'src/b.ts',
         hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
@@ -833,13 +842,13 @@ describe('URLs', () => {
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
     const editor = () => screen.findByTestId('editor');
 
-    it('opening its URL opens that file at that line', async () => {
-      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=20');
+    it.each(['20', '1'])('opening its URL opens that file at that line: %s', async (line) => {
+      window.history.replaceState(null, '', `#/session/1/code?file=src%2Fb.ts&line=${line}`);
       withFiles();
       render(<App />);
 
       expect((await editor()).dataset['path']).toBe('src/b.ts');
-      expect((await editor()).dataset['reveal']).toBe('20');
+      expect((await editor()).dataset['reveal']).toBe(line);
       expect(codeView().getAttribute('aria-pressed')).toBe('true');
     });
 
@@ -850,8 +859,8 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
 
       await userEvent.click(codeView());
-      await editor();
-      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=1');
+      expect((await editor()).dataset['reveal']).toBe('30');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=30');
 
       reload();
       expect((await editor()).dataset['path']).toBe('src/app.ts');
@@ -874,6 +883,54 @@ describe('URLs', () => {
       await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/b.ts'));
       expect((await editor()).dataset['reveal']).toBe('118');
       expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+
+      reload();
+
+      expect((await editor()).dataset['path']).toBe('src/b.ts');
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+    });
+
+    it('Previous changed file opens the previous file at its first change and writes that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=5');
+      withFiles();
+      render(<App />);
+      expect((await editor()).dataset['reveal']).toBe('5');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Previous changed file' }));
+
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/app.ts'));
+      expect((await editor()).dataset['reveal']).toBe('30');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=30');
+    });
+
+    const pickB = async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fapp.ts&line=5');
+      withFiles();
+      render(<App />);
+      await editor();
+      await userEvent.selectOptions(
+        screen.getByRole('combobox', { name: 'Changed file' }),
+        'src/b.ts',
+      );
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/b.ts'));
+    };
+
+    it('picking a changed file opens it at its first change and writes that line', async () => {
+      await pickB();
+
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+    });
+
+    it('re-renders of the open file keep its one first-change reveal', async () => {
+      await pickB();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Select lines 3–4' }));
+      await userEvent.type(await screen.findByRole('textbox'), 'Hm');
+
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect((await editor()).dataset['reveals']).toBe('1');
     });
   });
 });
@@ -1035,6 +1092,14 @@ describe('the session screen (#78)', () => {
       const long = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n');
       withDrafts(
         {
+          'GET /api/sessions/1/files': () =>
+            Response.json([
+              aChangedFile({
+                path: 'src/app.ts',
+                hunks: [{ oldStart: 40, oldLines: 2, newStart: 40, newLines: 3 }],
+              }),
+              aChangedFile({ path: 'src/b.ts' }),
+            ]),
           [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
             Response.json({ base: 'a', head: long, binary: false }),
         },
