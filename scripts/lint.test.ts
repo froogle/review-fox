@@ -36,6 +36,7 @@ beforeEach(() => {
     'lintChecks/staleComments.mjs',
     'lintChecks/fetchCallsByHand.mjs',
     'lintChecks/silentCatches.mjs',
+    'lintChecks/typeErrors.mjs',
   ]) {
     copyFileSync(realFile(`./${script}`), join(repo, 'scripts', script));
   }
@@ -49,6 +50,10 @@ beforeEach(() => {
       `#!/bin/sh\nexit "\${${stubExit(tool)}:-0}"\n`,
     );
   }
+  executable(
+    join(repo, 'node_modules/.bin/tsc'),
+    `#!/bin/sh\nprintf '%s\\n' "$STUB_TSC_OUTPUT"\nexit "\${${stubExit('tsc')}:-0}"\n`,
+  );
   write('.gitignore', 'node_modules\n');
   write('web/a.ts', 'export const a = 1;\n');
   git('init', '-q', '-b', 'main');
@@ -264,6 +269,48 @@ describe('the lint harness', () => {
     });
   });
 
+  describe('a type error', () => {
+    const typeError = (line: number) => ({
+      [stubExit('tsc')]: '2',
+      STUB_TSC_OUTPUT: [
+        `web/a.ts(${String(line)},14): error TS2322: Type 'string' is not assignable to type 'number'.`,
+        '  The expected type comes from here.',
+      ].join('\n'),
+    });
+
+    it("is flagged on a changed line, with tsc's message and the fix", () => {
+      write('web/a.ts', 'export const a = 1;\nexport const b: number = "b";\n');
+
+      const { status, output } = lint({ env: typeError(2) });
+
+      expect(status).toBe(FINDINGS);
+      expect(output).toContain(
+        "web/a.ts:2: type error TS2322: Type 'string' is not assignable to type 'number'.\n    The expected type comes from here.",
+      );
+      expect(output).toContain('Fix: Fix the type error at this line');
+      expect(output).not.toContain('this line did not change');
+    });
+
+    it('is flagged on a line that did not change, saying an edit elsewhere broke it', () => {
+      write('web/a.ts', 'export const a = 1;\nexport const b = 2;\n');
+
+      const { status, output } = lint({ env: typeError(1) });
+
+      expect(status).toBe(FINDINGS);
+      expect(output).toContain('web/a.ts:1: type error TS2322');
+      expect(output).toContain('this line did not change');
+    });
+
+    it('is not reported when tsc passes', () => {
+      write('web/a.ts', 'export const a = 2;\n');
+
+      const { status, output } = lint({ env: { STUB_TSC_OUTPUT: '' } });
+
+      expect(status).toBe(0);
+      expect(output).not.toContain('type error');
+    });
+  });
+
   it('counts committed changes since the merge-base with main when no base is given', () => {
     git('checkout', '-q', '-b', 'topic');
     write('web/a.ts', 'export const a = 1;\n// why\n');
@@ -292,6 +339,19 @@ describe('the lint harness', () => {
 
       expect([0, FINDINGS]).not.toContain(status);
       expect(output).toContain(`lint harness broke: ${tool} failed to run (exit 2)`);
+    });
+
+    it('when tsc fails with output it cannot read', () => {
+      write('web/a.ts', 'export const a = 2;\n');
+
+      const { status, output } = lint({
+        env: { [stubExit('tsc')]: '1', STUB_TSC_OUTPUT: 'tsc: out of memory' },
+      });
+
+      expect([0, FINDINGS]).not.toContain(status);
+      expect(output).toContain(
+        'lint harness broke: tsc failed to run (exit 1): tsc: out of memory',
+      );
     });
 
     it('when the base does not exist', () => {
