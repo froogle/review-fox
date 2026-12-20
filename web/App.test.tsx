@@ -848,10 +848,7 @@ describe('URLs', () => {
 
     await browserBack();
     await screen.findByRole('heading', { name: 'Pick a repo' });
-    await act(async () => {
-      window.history.forward();
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await browserForward();
     await screen.findByRole('button', { name: /#7 Add feature/ });
     expect(opened()).toBe(3);
   });
@@ -1605,10 +1602,7 @@ describe('the session screen (#78)', () => {
     );
     await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
 
-    await act(async () => {
-      window.history.forward();
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await browserForward();
 
     expect(confirm).toHaveBeenCalledOnce();
     await expectAddress('#/session/1');
