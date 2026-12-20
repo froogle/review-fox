@@ -68,6 +68,17 @@ const followUp = (draftId: number, over: object = {}) => ({
   ...over,
 });
 
+const EMPTY = {
+  comments: [],
+  body: '',
+  summaryDraftIds: [],
+  followUps: [],
+  ownPr: false,
+  leftOut: { undecided: 4, stale: 0 },
+};
+
+const NOTHING_TO_POST = 'Nothing to post yet: accept drafts, or write a summary.';
+
 const posted = {
   id: 1,
   sessionId: 1,
@@ -523,6 +534,29 @@ describe('PostReview', () => {
       line.compareDocumentPosition(postButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(line.className).toContain('muted');
+  });
+
+  it('will not post an empty review, and says so in the pinned footer after the left-out line', async () => {
+    loadStyles();
+    const fetchMock = stubApi({ consolidate: async () => Response.json(EMPTY) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const line = await screen.findByText(NOTHING_TO_POST);
+    const leftOut = screen.getByText("4 suggestions are still undecided and won't be posted.");
+    expect(postButton().disabled).toBe(true);
+    expect(line.getAttribute('role')).toBe('status');
+    expect(line.className).not.toContain('muted');
+    expect(pinnedFooter()?.contains(line)).toBe(true);
+    expect(pinnedFooter()?.contains(leftOut)).toBe(true);
+    expect(leftOut.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      line.compareDocumentPosition(postButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    await user.click(postButton());
+    expect(postCalls(fetchMock)).toHaveLength(0);
   });
 
   it('keeps the left-out line, as a status, while posting and after a failed post', async () => {

@@ -1,7 +1,12 @@
 import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { DRAFTS_CHANGED_SINCE_PREVIEW, OWN_PR_REFUSED } from '../../shared/review';
+import {
+  DRAFTS_CHANGED_SINCE_PREVIEW,
+  isEmptyReview,
+  NOTHING_TO_POST,
+  OWN_PR_REFUSED,
+} from '../../shared/review';
 import {
   ApiError,
   type PostedReview,
@@ -60,6 +65,7 @@ export function ReviewPreviewForm({
   const twoReplies = new Set(threads).size !== threads.length;
   const labelled = withLabels(comments);
   const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
+  const empty = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
 
   return (
     <form
@@ -113,12 +119,14 @@ export function ReviewPreviewForm({
       />
       <PostActions
         leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
+        empty={empty && !staleness}
         posting={posting}
         error={error}
         canPost={
           !agentsRunning &&
           !twoReplies &&
           !emptyComment &&
+          !empty &&
           (!last || another) &&
           staleness !== 'moved'
         }
@@ -186,6 +194,7 @@ function usePosting(
 
 function PostActions({
   leftOutNotice,
+  empty,
   posting,
   error,
   canPost,
@@ -195,6 +204,7 @@ function PostActions({
   onCancel,
 }: {
   leftOutNotice: string | null;
+  empty: boolean;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -211,6 +221,7 @@ function PostActions({
           {leftOutNotice}
         </p>
       )}
+      {empty && <p role="status">{NOTHING_TO_POST}</p>}
       {posting && (
         <ol className="steps">
           <li className="step-active">
