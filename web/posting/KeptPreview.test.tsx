@@ -296,6 +296,26 @@ describe('the kept review preview (#15)', () => {
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
+  it('consolidates again after Cancel on the failure view of a first build', async () => {
+    const fetchMock = stubApi({
+      consolidate: (n) =>
+        n === 1
+          ? Promise.resolve(Response.json({ error: 'Claude failed' }, { status: 502 }))
+          : undefined,
+    });
+    const user = userEvent.setup();
+    renderSession();
+
+    await openDialog(user);
+    const failure = await within(dialog()).findByRole('alert');
+    await user.click(within(failure).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await openPreview(user);
+
+    expect((await summary()).value).toBe('S2');
+    expect(consolidations(fetchMock)).toHaveLength(2);
+  });
+
   describe('says when the drafts changed since the preview was built, and still lets you post', () => {
     const suggestion = acceptedUserDraft({
       id: 8,
@@ -526,7 +546,7 @@ describe('the kept review preview (#15)', () => {
       });
     });
 
-    it("shows consolidation's failure view when a rebuild fails, and the kept preview after reopening", async () => {
+    it("shows consolidation's failure view when a rebuild fails, and the kept preview after its Cancel", async () => {
       stubApi({
         consolidate: answersSecond(Response.json({ error: 'Claude failed' }, { status: 502 })),
       });
@@ -540,12 +560,13 @@ describe('the kept review preview (#15)', () => {
       expect(
         within(failure).getByRole('button', { name: 'Use unconsolidated preview' }),
       ).toBeTruthy();
-      await user.keyboard('{Escape}');
+      await user.click(within(failure).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
       await openPreview(user);
       expect((await summary()).value).toBe('S mine');
     });
 
-    it("shows the plain preview's failure view when its rebuild fails", async () => {
+    it("shows the plain preview's failure view when its rebuild fails, and the kept preview after its Cancel", async () => {
       stubApi({
         consolidate: () => new Promise(() => {}),
         plain: answersSecond(Response.json({ error: 'Nope' }, { status: 502 })),
@@ -559,7 +580,8 @@ describe('the kept review preview (#15)', () => {
       const failure = await within(dialog()).findByRole('alert');
       expect(failure.textContent).toContain("Couldn't build the review preview");
       expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
-      await user.keyboard('{Escape}');
+      await user.click(within(failure).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).toBeNull();
       await openPreview(user);
       expect((await summary()).value).toBe('P mine');
     });

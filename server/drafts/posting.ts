@@ -192,10 +192,6 @@ export async function isOwnPr(deps: PostingDeps, session: Session): Promise<bool
   }
 }
 
-// Every draft a post names must be one the preview could include, named once: a comment or summary
-// draft is postable (isPostable); a follow-up is accepted (#24), and no other accepted follow-up
-// answers its thread (two replies to one thread: the user discards one). Returns the named
-// follow-ups, in order.
 function checkDraftsUnchanged(
   db: Db,
   session: Session,

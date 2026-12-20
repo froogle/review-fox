@@ -32,10 +32,6 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
   );
 }
 
-// The review preview (spec §10): the editable summary, the inline comments (read-only, grouped by
-// file: a comment is edited through its draft, #15), the follow-ups under their threads (#24) and
-// the review type, posted only when Post review is pressed. `previous`: reviews already posted for this
-// session; posting another one has to be asked for.
 export function ReviewPreviewForm({
   sessionId,
   kept: { preview, previous, body, event, another },
@@ -118,22 +114,20 @@ export function ReviewPreviewForm({
   );
 }
 
+const DRAFTS_CHANGED = 'The drafts changed since this preview was built.';
+
 const STALE_NOTICES = {
   moved:
     'The session moved to new commits since this preview was built. Rebuild preview before posting.',
-  changed:
-    'The drafts changed since this preview was built. Rebuild preview to include the changes.',
+  changed: `${DRAFTS_CHANGED} Rebuild preview to include the changes.`,
 };
 
-const REFUSED =
-  'The drafts changed since this preview was built. Rebuild preview, then post again.';
+const POST_REFUSED_DRAFTS_CHANGED = `${DRAFTS_CHANGED} Rebuild preview, then post again.`;
 
 function StaleNotice({ staleness }: { staleness: Staleness }) {
   return staleness && <p role="status">{STALE_NOTICES[staleness]}</p>;
 }
 
-// Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
-// though a review was posted for this session before.
 function usePosting(
   sessionId: number,
   onPosted: (review: PostedReview) => void,
@@ -164,7 +158,7 @@ function usePosting(
     } catch (e) {
       const refused = e instanceof ApiError && e.data.error === DRAFTS_CHANGED_SINCE_PREVIEW;
       setPosting(false);
-      setError(refused ? REFUSED : errorMessage(e));
+      setError(refused ? POST_REFUSED_DRAFTS_CHANGED : errorMessage(e));
       onFailed(refused);
     }
   }
@@ -182,7 +176,7 @@ function PostActions({
 }: {
   posting: boolean;
   error: string | null;
-  canPost: boolean; // apart from a post already under way
+  canPost: boolean;
   canRebuild: boolean;
   edited: boolean;
   onRebuild: () => void;

@@ -720,7 +720,6 @@ describe('PostReview', () => {
     expect(within(status).getByRole('link').getAttribute('href')).toBe(posted.url);
   });
 
-  // A browser closes the modal anyway on a second Escape (#15): the post's outcome still shows.
   describe('closed by the browser while the review is posting', () => {
     function postingThenClosed(result: () => Response) {
       let settle!: () => void;

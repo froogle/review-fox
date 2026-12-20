@@ -14,9 +14,6 @@ function Elapsed() {
   return <span className="muted">{useElapsed(start)}s</span>;
 }
 
-// Spec §10: Claude consolidation (falling back to the plain drafts if it fails or is
-// skipped), then the preview, posted only on explicit confirm. The drafts panel footer holds the
-// Post review… button and what was posted last; the posting itself happens in a modal (#15).
 export function PostReview({
   sessionId,
   headSha,
@@ -77,12 +74,6 @@ export function PostReview({
   );
 }
 
-// The posting flow in a native modal <dialog> (backdrop, focus trap, Escape to close), opened on
-// mount: consolidation (or the plain drafts), the preview, then the posted review's link.
-// Closing it (Cancel, Close or Escape) unmounts it, which stops a running consolidation. While a
-// review is posting it stays open (Escape too, like the disabled Cancel), so the outcome shows. A
-// browser may close it anyway (a second Escape can't be refused): then it stays mounted until the
-// post settles, and opens again to show a failure with the edits, or goes once the review is out.
 function PostReviewDialog({
   sessionId,
   basisOf,
@@ -148,7 +139,6 @@ function PostReviewDialog({
   );
 }
 
-// What the modal shows in each phase of posting.
 function PhaseView({
   phase,
   sessionId,
@@ -177,7 +167,8 @@ function PhaseView({
     return (
       <div role="alert">
         {phase.error} <button onClick={() => void consolidate()}>Retry</button>{' '}
-        <button onClick={() => void openPlain()}>Use unconsolidated preview</button>
+        <button onClick={() => void openPlain()}>Use unconsolidated preview</button>{' '}
+        <button onClick={onClose}>Cancel</button>
       </div>
     );
   }
@@ -192,7 +183,8 @@ function PhaseView({
     return (
       <div role="alert">
         Couldn't build the review preview: {phase.error}{' '}
-        <button onClick={() => void openPlain()}>Retry</button>
+        <button onClick={() => void openPlain()}>Retry</button>{' '}
+        <button onClick={onClose}>Cancel</button>
       </div>
     );
   }
@@ -227,8 +219,6 @@ function PhaseView({
   );
 }
 
-// `opening`: the dialog is still empty when showModal() runs, so the browser focuses the dialog and
-// not Skip, which a second Enter on Post review… would press.
 type Phase =
   | { kind: 'opening' }
   | { kind: 'consolidating' }
