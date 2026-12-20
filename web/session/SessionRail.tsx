@@ -70,13 +70,16 @@ function ChangedFiles({
               <button
                 onClick={() => onSelect(f)}
                 aria-current={f.path === selected || undefined}
-                title={f.path}
+                title={f.oldPath === null ? f.path : `${f.oldPath} → ${f.path}`}
               >
                 <small title={f.status} aria-hidden>
                   {f.status.charAt(0).toUpperCase()}
                 </small>
-                <span className="visually-hidden">{f.status}</span>{' '}
-                <FilePath path={f.path} oldPath={f.oldPath} />{' '}
+                <span className="visually-hidden">
+                  {f.status}
+                  {f.oldPath !== null && ` ${f.oldPath} →`}
+                </span>{' '}
+                <FilePath path={f.path} />{' '}
                 {f.binary ? (
                   <small>binary</small>
                 ) : (
@@ -93,7 +96,7 @@ function ChangedFiles({
   );
 }
 
-function FilePath({ path, oldPath }: { path: string; oldPath: string | null }) {
+function FilePath({ path }: { path: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState<number | null>(null);
@@ -108,7 +111,7 @@ function FilePath({ path, oldPath }: { path: string; oldPath: string | null }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const { folder, name } = shortPath(path, oldPath, fit);
+  const { folder, name } = shortPath(path, fit);
   return (
     <span ref={box} className="file-path">
       <span ref={probe} className="file-path-probe" aria-hidden>

@@ -154,7 +154,6 @@ describe('session view', () => {
     expect(items[0]).toContain('src/app.ts');
     expect(items[0]).toContain('+5');
     expect(items[0]).toContain('−2');
-    expect(items[3]).toContain('old/name.txt → new/name.txt');
     expect(items[4]).toContain('binary');
   });
 
@@ -231,11 +230,15 @@ describe('session view', () => {
     expect(within(editor).getByLabelText('Head').textContent).toBe('');
   });
 
-  it('says a pure rename has no content changes', async () => {
+  it('shows a rename by its new path, with the old one in its hover text and name', async () => {
     stubApi();
     renderSession();
 
-    await userEvent.click(await fileButton(/new\/name\.txt/));
+    const row = await fileButton('renamed old/name.txt → new/name.txt +0 −0');
+    expect(row.title).toBe('old/name.txt → new/name.txt');
+    expect(row.querySelector('.file-path')?.textContent).not.toContain('old/');
+
+    await userEvent.click(row);
 
     expect(await screen.findByText('Renamed from old/name.txt without changes.')).toBeTruthy();
   });
