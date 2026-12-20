@@ -456,6 +456,21 @@ describe('how a draft reads in the queue', () => {
     );
   });
 
+  it('disables Save while the body is blank, even with a title', async () => {
+    stubApi([draft({})]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await userEvent.click(within(item).getByRole('button', { name: 'Edit' }));
+    const box = within(item).getByRole('textbox', { name: 'Edit draft' });
+    const save = within(item).getByRole('button', { name: 'Save' });
+    await userEvent.clear(box);
+    expect(save).toHaveProperty('disabled', true);
+    await userEvent.type(box, ' '.repeat(3));
+    expect(save).toHaveProperty('disabled', true);
+    await userEvent.type(box, 'x');
+    expect(save).toHaveProperty('disabled', false);
+  });
+
   it('closes an unchanged editor on Escape or Cancel at once', async () => {
     stubApi([draft({})]);
     renderSession();

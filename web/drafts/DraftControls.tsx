@@ -173,7 +173,7 @@ function DraftEditor({
         </div>
       ) : (
         <span className="row draft-editor-actions">
-          <ActionButton disabled={!text.trim()} onClick={() => onSave(text)}>
+          <ActionButton disabled={!rest.trim()} onClick={() => onSave(text)}>
             Save
           </ActionButton>
           <button onClick={cancel}>Cancel</button>
