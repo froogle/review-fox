@@ -18,34 +18,35 @@ export interface KeptPreview {
   basis: PreviewBasis;
 }
 
-interface Kept {
+interface PreviewState {
   kept: KeptPreview | null;
   polishMine: boolean;
 }
 
-const NOTHING: Kept = { kept: null, polishMine: false };
+const NO_PREVIEW: PreviewState = { kept: null, polishMine: false };
 
-type KeptForSession = Kept & { sessionId: number | null };
+type PreviewStateOfSession = PreviewState & { sessionId: number | null };
 
-interface SharedKept {
-  state: KeptForSession;
-  setState: (change: (old: KeptForSession) => KeptForSession) => void;
+interface SharedPreviewState {
+  state: PreviewStateOfSession;
+  setState: (change: (old: PreviewStateOfSession) => PreviewStateOfSession) => void;
 }
 
-const Shared = createContext<SharedKept | null>(null);
+const Shared = createContext<SharedPreviewState | null>(null);
 
 export function KeptPreviewProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [state, setState] = useState<KeptForSession>({ ...NOTHING, sessionId: null });
+  const [state, setState] = useState<PreviewStateOfSession>({ ...NO_PREVIEW, sessionId: null });
   return <Shared.Provider value={{ state, setState }}>{children}</Shared.Provider>;
 }
 
-export function useKeptPreview(sessionId: number): Kept & {
-  update: (change: (old: Kept) => Partial<Kept>) => void;
+export function useKeptPreview(sessionId: number): PreviewState & {
+  update: (change: (old: PreviewState) => Partial<PreviewState>) => void;
 } {
   const shared = useContext(Shared);
   if (!shared) throw new Error('useKeptPreview needs a KeptPreviewProvider');
   const { state, setState } = shared;
-  const ifThisSession = (s: KeptForSession): Kept => (s.sessionId === sessionId ? s : NOTHING);
+  const ifThisSession = (s: PreviewStateOfSession): PreviewState =>
+    s.sessionId === sessionId ? s : NO_PREVIEW;
   return {
     ...ifThisSession(state),
     update: (change) =>

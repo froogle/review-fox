@@ -1,7 +1,9 @@
 import type { Draft } from '../api';
 import type { KeptPreview, PreviewBasis } from '../sessionState/keptPreview';
 
-const isPosted = (d: Draft) => d.state === 'accepted' && (d.followUp !== null || !d.stale);
+const locationOf = (d: Draft) => [d.file, d.line, d.endLine, d.onDiff];
+
+const wouldBePosted = (d: Draft) => d.state === 'accepted' && (d.followUp !== null || !d.stale);
 
 export const previewBasis = (
   drafts: Draft[],
@@ -12,14 +14,12 @@ export const previewBasis = (
   headSha,
   fingerprint: JSON.stringify({
     drafts: drafts
-      .filter(isPosted)
+      .filter(wouldBePosted)
       .toSorted((a, b) => a.id - b.id)
-      .map((d) => [d.id, d.body, d.suggestedFix, d.file, d.line, d.endLine, d.onDiff]),
+      .map((d) => [d.id, d.body, d.suggestedFix, ...locationOf(d)]),
     polishMine: !plain && polishMine,
   }),
-  locations: new Map(
-    drafts.map((d) => [d.id, JSON.stringify([d.file, d.line, d.endLine, d.onDiff])]),
-  ),
+  locations: new Map(drafts.map((d) => [d.id, JSON.stringify(locationOf(d))])),
 });
 
 export type Staleness = 'moved' | 'changed' | null;
