@@ -51,6 +51,11 @@ const previewOf = (drafts: Draft[], body: string) => ({
 let serverDrafts: Draft[] = [];
 
 type Answer = (build: number) => Promise<Response> | undefined;
+const hangsFirst: Answer = (n) => (n === 1 ? new Promise(() => {}) : undefined);
+const answersSecond =
+  (response: Response): Answer =>
+  (n) =>
+    n === 2 ? Promise.resolve(response) : undefined;
 
 function stubApi({
   drafts = DRAFTS,
@@ -144,24 +149,31 @@ const changedNotice = () => within(dialog()).queryByText(CHANGED);
 const postButton = () =>
   within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Post review' });
 
-async function buildThenClose(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+type User = ReturnType<typeof userEvent.setup>;
+
+const openDialog = async (user: User) =>
+  user.click(await screen.findByRole('button', { name: 'Post review…' }));
+
+async function openPreview(user: User) {
+  await openDialog(user);
   await summary();
-  await user.keyboard('{Escape}');
 }
 
-async function reopen(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'Post review…' }));
-  await summary();
+async function buildThenClose(user: User) {
+  await openPreview(user);
+  await user.keyboard('{Escape}');
 }
 
 const rebuildButton = () =>
   within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Rebuild preview' });
-async function rebuild(user: ReturnType<typeof userEvent.setup>) {
+async function rebuild(user: User) {
   await user.click(rebuildButton());
-  await waitFor(() =>
-    expect(within(dialog()).queryByRole('button', { name: 'Rebuild preview' })).toBeTruthy(),
-  );
+  await within(dialog()).findByRole('button', { name: 'Rebuild preview' });
+}
+async function editThenRebuild(user: User) {
+  await user.type(await summary(), ' mine');
+  await user.click(rebuildButton());
+  await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
 }
 const confirmRebuild = () =>
   within(dialog()).queryByRole('group', { name: 'Replace your summary?' });
@@ -181,12 +193,12 @@ describe('the kept review preview (#15)', () => {
     const user = userEvent.setup();
     renderSession();
 
-    await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     await user.type(await summary(), ' extra');
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
 
     expect((await summary()).value).toBe('S extra');
     expect(within(dialog()).getByText('Why uppercase?')).toBeTruthy();
@@ -199,7 +211,7 @@ describe('the kept review preview (#15)', () => {
     renderSession();
 
     await user.click(await screen.findByLabelText('Polish mine too'));
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     await user.type(await summary(), ' extra');
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: /^Drafts/ }));
@@ -207,23 +219,21 @@ describe('the kept review preview (#15)', () => {
     await user.click(screen.getByRole('button', { name: /^Drafts/ }));
 
     expect(screen.getByLabelText<HTMLInputElement>('Polish mine too').checked).toBe(true);
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     expect((await summary()).value).toBe('S extra');
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
   it('keeps an unconsolidated preview from Skip just the same', async () => {
-    const fetchMock = stubApi({
-      consolidate: (n) => (n === 1 ? new Promise(() => {}) : undefined),
-    });
+    const fetchMock = stubApi({ consolidate: hangsFirst });
     const user = userEvent.setup();
     renderSession();
 
-    await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     await user.click(await screen.findByRole('button', { name: /Skip/ }));
     await user.type(await summary(), ' extra');
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
     expect(plainLoads(fetchMock)).toHaveLength(1);
@@ -237,11 +247,11 @@ describe('the kept review preview (#15)', () => {
     const user = userEvent.setup();
     renderSession();
 
-    await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     await user.click(await screen.findByRole('button', { name: 'Use unconsolidated preview' }));
     await user.type(await summary(), ' extra');
     await user.keyboard('{Escape}');
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
     expect(plainLoads(fetchMock)).toHaveLength(1);
@@ -291,7 +301,7 @@ describe('the kept review preview (#15)', () => {
       await buildThenClose(user);
 
       await reloadDrafts(change(drafts));
-      await reopen(user);
+      await openPreview(user);
 
       expect(changedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(false);
@@ -304,7 +314,7 @@ describe('the kept review preview (#15)', () => {
       await buildThenClose(user);
 
       await user.click(await screen.findByRole('button', { name: 'Accept' }));
-      await reopen(user);
+      await openPreview(user);
 
       expect(changedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(false);
@@ -317,7 +327,7 @@ describe('the kept review preview (#15)', () => {
       await buildThenClose(user);
 
       await user.click(screen.getByLabelText('Polish mine too'));
-      await reopen(user);
+      await openPreview(user);
 
       expect(changedNotice()).toBeTruthy();
     });
@@ -327,7 +337,7 @@ describe('the kept review preview (#15)', () => {
       stubApi({ consolidate: () => new Promise((r) => (resolve = r)) });
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await openDialog(user);
       await screen.findByText(/Consolidating drafts with Claude/);
 
       await reloadDrafts([...DRAFTS, acceptedUserDraft({ id: 11, body: 'Late' })]);
@@ -346,22 +356,22 @@ describe('the kept review preview (#15)', () => {
     await buildThenClose(user);
 
     await reloadDrafts(drafts.toReversed());
-    await reopen(user);
+    await openPreview(user);
 
     expect(changedNotice()).toBeNull();
   });
 
   it('shows no notice on a plain preview when Polish mine too is ticked after it was built', async () => {
-    stubApi({ consolidate: (n) => (n === 1 ? new Promise(() => {}) : undefined) });
+    stubApi({ consolidate: hangsFirst });
     const user = userEvent.setup();
     renderSession();
-    await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+    await openDialog(user);
     await user.click(await screen.findByRole('button', { name: /Skip/ }));
     await summary();
     await user.keyboard('{Escape}');
 
     await user.click(screen.getByLabelText('Polish mine too'));
-    await reopen(user);
+    await openPreview(user);
 
     expect(changedNotice()).toBeNull();
   });
@@ -378,7 +388,7 @@ describe('the kept review preview (#15)', () => {
       });
       await user.click(await screen.findByRole('button', { name: 'Rebase session' }));
       await waitFor(() => expect(callsTo(fetchMock, '/api/sessions/1/rebase')).toHaveLength(1));
-      await reopen(user);
+      await openPreview(user);
 
       expect(movedNotice()).toBeTruthy();
       expect(changedNotice()).toBeNull();
@@ -399,7 +409,7 @@ describe('the kept review preview (#15)', () => {
       await buildThenClose(user);
 
       await reloadDrafts(DRAFTS.map((d) => ({ ...d, line: 3, endLine: 3 })));
-      await reopen(user);
+      await openPreview(user);
 
       expect(movedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(true);
@@ -414,7 +424,7 @@ describe('the kept review preview (#15)', () => {
       renderSession();
       await buildThenClose(user);
       await user.click(screen.getByLabelText('Polish mine too'));
-      await reopen(user);
+      await openPreview(user);
       expect(changedNotice()).toBeTruthy();
 
       await rebuild(user);
@@ -436,7 +446,7 @@ describe('the kept review preview (#15)', () => {
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await openDialog(user);
       await user.type(await summary(), ' mine');
       await user.click(screen.getByLabelText('Request changes'));
 
@@ -456,15 +466,11 @@ describe('the kept review preview (#15)', () => {
 
     it('goes back to Comment when the rebuilt preview says the PR is your own', async () => {
       const fetchMock = stubApi({
-        consolidate: (n) =>
-          n === 2
-            ? Promise.resolve(Response.json({ ...previewOf(DRAFTS, 'S2'), ownPr: true }))
-            : undefined,
+        consolidate: answersSecond(Response.json({ ...previewOf(DRAFTS, 'S2'), ownPr: true })),
       });
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
-      await summary();
+      await openPreview(user);
       await user.click(screen.getByLabelText('Request changes'));
 
       await rebuild(user);
@@ -480,17 +486,12 @@ describe('the kept review preview (#15)', () => {
 
     it("shows consolidation's failure view when a rebuild fails, and the kept preview after reopening", async () => {
       stubApi({
-        consolidate: (n) =>
-          n === 2
-            ? Promise.resolve(Response.json({ error: 'Claude failed' }, { status: 502 }))
-            : undefined,
+        consolidate: answersSecond(Response.json({ error: 'Claude failed' }, { status: 502 })),
       });
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
-      await user.type(await summary(), ' mine');
-      await user.click(rebuildButton());
-      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+      await openDialog(user);
+      await editThenRebuild(user);
 
       const failure = await within(dialog()).findByRole('alert');
       expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
@@ -498,29 +499,26 @@ describe('the kept review preview (#15)', () => {
         within(failure).getByRole('button', { name: 'Use unconsolidated preview' }),
       ).toBeTruthy();
       await user.keyboard('{Escape}');
-      await reopen(user);
+      await openPreview(user);
       expect((await summary()).value).toBe('S mine');
     });
 
     it("shows the plain preview's failure view when its rebuild fails", async () => {
       stubApi({
         consolidate: () => new Promise(() => {}),
-        plain: (n) =>
-          n === 2 ? Promise.resolve(Response.json({ error: 'Nope' }, { status: 502 })) : undefined,
+        plain: answersSecond(Response.json({ error: 'Nope' }, { status: 502 })),
       });
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await openDialog(user);
       await user.click(await screen.findByRole('button', { name: /Skip/ }));
-      await user.type(await summary(), ' mine');
-      await user.click(rebuildButton());
-      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+      await editThenRebuild(user);
 
       const failure = await within(dialog()).findByRole('alert');
       expect(failure.textContent).toContain("Couldn't build the review preview");
       expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
       await user.keyboard('{Escape}');
-      await reopen(user);
+      await openPreview(user);
       expect((await summary()).value).toBe('P mine');
     });
 
@@ -543,18 +541,16 @@ describe('the kept review preview (#15)', () => {
         });
         const user = userEvent.setup();
         renderSession();
-        await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+        await openDialog(user);
         if (isPlain) await user.click(await screen.findByRole('button', { name: /Skip/ }));
-        await user.type(await summary(), ' mine');
-        await user.click(rebuildButton());
-        await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+        await editThenRebuild(user);
         const rebuildCall = fetchMock.mock.calls.at(-2);
         const signal = rebuildCall?.[1]?.signal;
         await user.keyboard('{Escape}');
 
         answer();
         await act(async () => {});
-        await reopen(user);
+        await openPreview(user);
 
         expect(signal?.aborted).toBe(true);
         expect((await summary()).value).toBe(isPlain ? 'P mine' : 'S mine');
@@ -565,8 +561,7 @@ describe('the kept review preview (#15)', () => {
       stubApi();
       const user = userEvent.setup();
       renderSession();
-      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
-      await summary();
+      await openPreview(user);
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));
       expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
