@@ -6,6 +6,7 @@ import { Home } from './home/Home';
 import { RecreateWorkspace } from './home/RecreateWorkspace';
 import { RepoStart } from './home/RepoStart';
 import { useHome } from './home/useHome';
+import { recordOpened, useRouteRepo } from './home/useRouteRepo';
 import { SessionView } from './session/SessionView';
 import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
@@ -25,6 +26,7 @@ export function App(): JSX.Element {
   const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
   const { session, setSession, problem, retry } = useRouteSession(shownId);
+  const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
   useEffect(() => {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
@@ -33,10 +35,10 @@ export function App(): JSX.Element {
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
-    await postJson('/api/repos/open', { path: repo.path }).catch(() => {
-      // Only records it as recently opened: open the repo even if that fails.
-    });
-    if (latest()) go({ screen: 'repo', path: repo.path });
+    await recordOpened(repo);
+    if (!latest()) return;
+    routeRepo.arrived(repo);
+    go({ screen: 'repo', path: repo.path });
   }
 
   function openSession(s: Session) {
@@ -90,11 +92,8 @@ export function App(): JSX.Element {
     if (route.screen === 'session') return sessionScreen(route);
 
     if (route.screen === 'repo') {
-      const repo = home.repos?.find((r) => r.path === route.path) ?? {
-        path: route.path,
-        name: baseName(route.path),
-        lastOpened: null,
-      };
+      const repo = routeRepo.repo;
+      if (!repo) return <Skeleton label="Loading repo" rows={3} />;
       return (
         <RepoStart
           repo={repo}

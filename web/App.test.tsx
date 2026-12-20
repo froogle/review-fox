@@ -750,6 +750,22 @@ describe('URLs', () => {
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
   });
 
+  it("a repo's address opened before the repo list loads waits for it, then records the repo as opened once", async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    const repos = heldResponse();
+    const fetchMock = stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+
+    expect(await screen.findByLabelText('Loading repo')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Pick a repo' })).toBeNull();
+
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
+    expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(1);
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);
