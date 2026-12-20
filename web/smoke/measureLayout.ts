@@ -556,7 +556,7 @@ const padding = (el: HTMLElement) => {
 };
 
 function nameCut(row: HTMLElement, name: string): boolean {
-  const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  const walker = document.createTreeWalker(need('.file-path', row), NodeFilter.SHOW_TEXT);
   for (let text = walker.nextNode(); text; text = walker.nextNode()) {
     const at = (text.textContent ?? '').lastIndexOf(name);
     if (at === -1) continue;
@@ -584,8 +584,9 @@ function fileNameProblems(rail: HTMLElement): string[] {
     const shownText = findAll('.file-folder, .file-name', path)
       .map((el) => el.textContent)
       .join('');
-    const stray = shownText.split('…').filter((piece) => !row.title.includes(piece));
-    const name = row.title.split('/').at(-1) ?? '';
+    const newPath = row.title.split(' → ').at(-1) ?? '';
+    const stray = shownText.split('…').filter((piece) => !newPath.includes(piece));
+    const name = newPath.split('/').at(-1) ?? '';
     return [
       path.scrollWidth > path.clientWidth + SLACK
         ? `the path of ${row.title} overflows its row`
