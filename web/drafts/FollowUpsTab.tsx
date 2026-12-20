@@ -8,10 +8,10 @@ import {
   type ReviewThreadList,
   type ThreadReplyResult,
 } from '../api';
-import { type DraftsApi, where } from '../sessionState/draftQueue';
+import { type DraftDecisionApi, type DraftsApi, where } from '../sessionState/draftQueue';
 import { useReplyBox } from '../sessionState/replyBoxes';
 import {
-  decisions,
+  buildDecisionActions,
   type ReviewFocus,
   ReviewFocusProvider,
   stepIn,
@@ -37,7 +37,7 @@ export const listedFollowUps = (list: ReviewThreadList, drafts: DraftsApi): Draf
 export function useFollowUpsFocus(
   focus: ReviewFocus,
   order: Draft[],
-  drafts: Pick<DraftsApi, 'setState' | 'acceptEdit'>,
+  drafts: DraftDecisionApi,
 ): ReviewFocus {
   const [current, setCurrent] = useState<number | null>(null);
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
@@ -54,7 +54,7 @@ export function useFollowUpsFocus(
     current,
     next: () => moveTo(stepIn(order, current, 1)),
     prev: () => moveTo(stepIn(order, current, -1)),
-    ...decisions(
+    ...buildDecisionActions(
       order.filter((d) => d.state === 'suggested'),
       drafts,
       moveTo,

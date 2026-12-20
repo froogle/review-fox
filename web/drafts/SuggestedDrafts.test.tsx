@@ -168,6 +168,11 @@ const queueItem = async (text: string) =>
 const press = (item: HTMLElement, name: string) =>
   userEvent.click(within(item).getByRole('button', { name }));
 const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
+async function saveEdit(item: HTMLElement, text: string) {
+  await press(item, 'Edit');
+  await userEvent.type(editBox(item), text);
+  await press(item, 'Save');
+}
 
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
@@ -248,8 +253,8 @@ describe('suggested drafts in the queue', () => {
     stubApi([draft({ id: 1, stale: true })]);
     renderSession();
     const blocker = await queueItem('auth.js:2');
-    await press(blocker, 'Edit');
-    await press(blocker, 'Save');
+    expect(screen.getByText('0 of 1 drafts will be posted')).toBeTruthy();
+    await saveEdit(blocker, '!');
 
     const row = await draftItem('auth.js:2');
     await vi.waitFor(() => expect(row.textContent).toContain('accepted'));
@@ -278,9 +283,7 @@ describe('suggested drafts in the queue', () => {
     await press(blocker, 'Throw away edits');
     expect(unloadBlocked()).toBe(false);
 
-    await press(blocker, 'Edit');
-    await userEvent.type(editBox(blocker), 'x');
-    await press(blocker, 'Save');
+    await saveEdit(blocker, 'x');
     await screen.findByRole('group', { name: 'Decided (1)' });
     expect(unloadBlocked()).toBe(false);
   });
@@ -435,16 +438,10 @@ describe('how a draft reads in the queue', () => {
     await userEvent.type(title, 'SQL built from input');
     await userEvent.type(within(item).getByRole('textbox', { name: 'Edit draft' }), ' Now.');
     await userEvent.click(within(item).getByRole('button', { name: 'Save' }));
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sessions/1/drafts/1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({
-          body: '**SQL built from input**\n\nBind it. Now.',
-          state: 'accepted',
-        }),
-      }),
-    );
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')[0])).toEqual({
+      body: '**SQL built from input**\n\nBind it. Now.',
+      state: 'accepted',
+    });
   });
 
   it('edits a draft with no title in one box', async () => {
@@ -938,9 +935,7 @@ describe('rolling up decided drafts', () => {
     renderSession();
     const blocker = await queueItem('auth.js:2');
     await userEvent.click(within(blocker).getByRole('heading'));
-    await press(blocker, 'Edit');
-    await userEvent.type(editBox(blocker), 'x');
-    await press(blocker, 'Save');
+    await saveEdit(blocker, 'x');
 
     await vi.waitFor(async () =>
       expect((await queueItem('README.md')).getAttribute('aria-current')).toBe('true'),
@@ -957,22 +952,20 @@ describe('rolling up decided drafts', () => {
     const blocker = await queueItem('auth.js:2');
     await userEvent.click(within(blocker).getByRole('heading'));
     const nit = await queueItem('README.md');
-    await press(nit, 'Edit');
-    await press(nit, 'Save');
+    await saveEdit(nit, '!');
 
     await vi.waitFor(() => expect(decided().textContent).toContain('Decided (1)'));
     expect(blocker.getAttribute('aria-current')).toBe('true');
     expect(document.activeElement).toBe(blocker);
     expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/2', 'PATCH')[0])).toEqual({
-      body: '**Typo**\n\nteh',
+      body: '**Typo**\n\nteh!',
       state: 'accepted',
     });
 
     const row = rowOf(decided(), 'README.md');
     await userEvent.click(within(row).getByRole('heading'));
     expect(row.getAttribute('aria-current')).toBe('true');
-    await press(row, 'Edit');
-    await press(row, 'Save');
+    await saveEdit(row, '!');
     await vi.waitFor(() => expect(within(row).queryByRole('button', { name: 'Save' })).toBeNull());
     expect(row.getAttribute('aria-current')).toBe('true');
   });
@@ -986,20 +979,18 @@ describe('rolling up decided drafts', () => {
     await screen.findByRole('group', { name: 'Decided (2)' });
     expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
 
-    for (const [id, title] of [
-      [1, 'SQL injection'],
-      [2, 'Typo'],
+    for (const [id, title, body] of [
+      [1, 'SQL injection', '**SQL injection**\n\nBind it.!'],
+      [2, 'Typo', '**Typo**\n\nteh!'],
     ] as const) {
       const row = rowOf(decided(), title);
       await userEvent.click(within(row).getByRole('heading'));
-      await press(row, 'Edit');
-      await userEvent.type(editBox(row), '!');
-      await press(row, 'Save');
+      await saveEdit(row, '!');
       await vi.waitFor(() => expect(row.textContent).toContain('accepted'));
       expect(row.getAttribute('aria-current')).toBe('true');
       expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
       expect(sentJson(callsTo(fetchMock, `/api/sessions/1/drafts/${id}`, 'PATCH')[0])).toEqual({
-        body: `**${title}**\n\n${id === 1 ? 'Bind it.' : 'teh'}!`,
+        body,
         state: 'accepted',
       });
     }

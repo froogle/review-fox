@@ -299,15 +299,15 @@ describe('review focus', () => {
     expect(focus().current).toBe(1);
   });
 
-  it('save stores the text and moves on as decide does; a decided draft stays current', async () => {
+  it('saveAndAccept stores the text and moves on as decide does; a decided draft stays current', async () => {
     const { focus, acceptEdit } = setup();
     act(() => focus().select({ draftId: 1 }));
-    await act(() => focus().save(1, 'x'));
+    await act(() => focus().saveAndAccept(1, 'x'));
     expect(acceptEdit).toHaveBeenCalledWith(1, 'x');
     expect(focus().current).toBe(2);
 
     act(() => focus().select({ draftId: 4 }));
-    await act(() => focus().save(4, 'y'));
+    await act(() => focus().saveAndAccept(4, 'y'));
     expect(acceptEdit).toHaveBeenCalledWith(4, 'y');
     expect(focus().current).toBe(4);
   });

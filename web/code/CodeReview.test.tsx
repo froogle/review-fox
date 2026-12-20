@@ -428,6 +428,25 @@ describe('full-screen code view', () => {
     expect(within(done).queryByRole('button', { name: 'Edit' })).toBeNull();
   });
 
+  it('Save in the margin accepts the draft and moves on, as Accept does', async () => {
+    await show();
+    await enterCodeView();
+    await editorEl();
+    await userEvent.click(within(marginCard('Open redirect')).getByRole('heading'));
+
+    await userEvent.click(
+      within(marginCard('Open redirect')).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.click(
+      within(marginCard('Open redirect')).getByRole('button', { name: 'Save' }),
+    );
+
+    await waitFor(() =>
+      expect(marginCard('Missing rate limit').getAttribute('aria-current')).toBe('true'),
+    );
+    expect(marginCard('Open redirect').textContent).toContain('accepted');
+  });
+
   it('the current draft’s file:line chip, clicked again, leaves the code view for the list (#41)', async () => {
     await show();
     await userEvent.click(

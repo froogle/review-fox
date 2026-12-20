@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 import type { ChangedFile, Draft, LineRange } from '../api';
 import type { MarkdownJump } from '../ui/Markdown';
-import { type DraftRef, type DraftsApi, queueOrder } from './draftQueue';
+import { type DraftDecisionApi, type DraftRef, type DraftsApi, queueOrder } from './draftQueue';
 
 // One file in the split: a changed file shows as a diff, any other file read-only (spec §8).
 export interface CodeTab {
@@ -94,7 +94,7 @@ export interface ReviewFocus {
   prev: () => void;
   // Accepting or discarding moves on to the next undecided suggestion in queue order (#41).
   decide: (id: number, state: Draft['state']) => Promise<void>;
-  save: (id: number, body: string) => Promise<void>;
+  saveAndAccept: (id: number, body: string) => Promise<void>;
   open: (code: CodeTarget | null) => void;
   toggleFull: () => void;
 }
@@ -113,11 +113,11 @@ export function stepIn(order: Draft[], current: number | null, by: number): Draf
   return (at === -1 ? order[0] : order[Math.max(0, Math.min(order.length - 1, at + by))]) ?? null;
 }
 
-export function decisions(
+export function buildDecisionActions(
   undecided: Draft[],
-  { setState, acceptEdit }: Pick<DraftsApi, 'setState' | 'acceptEdit'>,
+  { setState, acceptEdit }: DraftDecisionApi,
   moveTo: (d: Draft | null) => void,
-): Pick<ReviewFocus, 'decide' | 'save'> {
+): Pick<ReviewFocus, 'decide' | 'saveAndAccept'> {
   const moveOn = async (id: number, state: Draft['state'], stored: Promise<void>) => {
     await stored;
     const at = undecided.findIndex((d) => d.id === id);
@@ -127,12 +127,12 @@ export function decisions(
   };
   return {
     decide: (id, state) => moveOn(id, state, setState(id, state)),
-    save: (id, body) => moveOn(id, 'accepted', acceptEdit(id, body)),
+    saveAndAccept: (id, body) => moveOn(id, 'accepted', acceptEdit(id, body)),
   };
 }
 
 export function useReviewFocusState(
-  { drafts, setState, acceptEdit }: Pick<DraftsApi, 'drafts' | 'setState' | 'acceptEdit'>,
+  { drafts, setState, acceptEdit }: DraftDecisionApi & Pick<DraftsApi, 'drafts'>,
   files: ChangedFile[] | null,
   split = true,
 ): ReviewFocus {
@@ -254,7 +254,7 @@ export function useReviewFocusState(
       close,
       next: () => step(1),
       prev: () => step(-1),
-      ...decisions(queueOrder(drafts).undecided, { setState, acceptEdit }, moveTo),
+      ...buildDecisionActions(queueOrder(drafts).undecided, { setState, acceptEdit }, moveTo),
       open,
       toggleFull() {
         if (full) {

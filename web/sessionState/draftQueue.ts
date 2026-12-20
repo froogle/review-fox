@@ -24,6 +24,8 @@ export interface DraftsApi {
   remove: (id: number) => Promise<void>;
 }
 
+export type DraftDecisionApi = Pick<DraftsApi, 'setState' | 'acceptEdit'>;
+
 export function useDrafts(sessionId: number): DraftsApi {
   const [all, setDrafts] = useState<Draft[]>([]);
   const drafts = useMemo(
