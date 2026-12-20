@@ -2,6 +2,7 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { NOTHING_TO_POST } from '../../shared/review';
 import { appStyles } from '../testing/appStyles';
 import { callsTo, sentJson } from '../testing/fetchCalls';
 import { SessionProviders } from '../testing/sessionProviders';
@@ -67,17 +68,6 @@ const followUp = (draftId: number, over: object = {}) => ({
   },
   ...over,
 });
-
-const EMPTY = {
-  comments: [],
-  body: '',
-  summaryDraftIds: [],
-  followUps: [],
-  ownPr: false,
-  leftOut: { undecided: 4, stale: 0 },
-};
-
-const NOTHING_TO_POST = 'Nothing to post yet: accept drafts, or write a summary.';
 
 const posted = {
   id: 1,
@@ -538,13 +528,16 @@ describe('PostReview', () => {
 
   it('will not post an empty review, and says so in the pinned footer after the left-out line', async () => {
     loadStyles();
-    const fetchMock = stubApi({ consolidate: async () => Response.json(EMPTY) });
+    const fetchMock = stubApi({
+      consolidate: async () =>
+        Response.json({ ...plain, comments: [], leftOut: { undecided: 4, stale: 0 } }),
+    });
     const user = userEvent.setup();
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const line = await screen.findByText(NOTHING_TO_POST);
-    const leftOut = screen.getByText("4 suggestions are still undecided and won't be posted.");
+    const leftOut = screen.getByText(fourUndecidedLine);
     expect(postButton().disabled).toBe(true);
     expect(line.getAttribute('role')).toBe('status');
     expect(line.className).not.toContain('muted');

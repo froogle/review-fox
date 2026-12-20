@@ -65,7 +65,7 @@ export function ReviewPreviewForm({
   const twoReplies = new Set(threads).size !== threads.length;
   const labelled = withLabels(comments);
   const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
-  const empty = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
+  const emptyReview = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
 
   return (
     <form
@@ -119,14 +119,14 @@ export function ReviewPreviewForm({
       />
       <PostActions
         leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
-        empty={empty && !staleness}
+        nothingToPost={emptyReview && !staleness}
         posting={posting}
         error={error}
         canPost={
           !agentsRunning &&
           !twoReplies &&
           !emptyComment &&
-          !empty &&
+          !emptyReview &&
           (!last || another) &&
           staleness !== 'moved'
         }
@@ -194,7 +194,7 @@ function usePosting(
 
 function PostActions({
   leftOutNotice,
-  empty,
+  nothingToPost,
   posting,
   error,
   canPost,
@@ -204,7 +204,7 @@ function PostActions({
   onCancel,
 }: {
   leftOutNotice: string | null;
-  empty: boolean;
+  nothingToPost: boolean;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -221,7 +221,7 @@ function PostActions({
           {leftOutNotice}
         </p>
       )}
-      {empty && <p role="status">{NOTHING_TO_POST}</p>}
+      {nothingToPost && <p role="status">{NOTHING_TO_POST}</p>}
       {posting && (
         <ol className="steps">
           <li className="step-active">
