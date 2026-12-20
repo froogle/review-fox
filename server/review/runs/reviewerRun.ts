@@ -1,4 +1,4 @@
-import { addDraft, isOnDiff } from '../../drafts/drafts';
+import { addDraft, deleteDraft, getDraft, isOnDiff } from '../../drafts/drafts';
 import { type ChangedFile, listChangedFiles } from '../../git/diff';
 import type { Db } from '../../infra/db';
 import { sessionRange } from '../../sessions/session';
@@ -88,20 +88,16 @@ function addFinding(
 const suggestionBody = (f: { title: string; body: string }): string =>
   `**${f.title}**\n\n${f.body}`;
 
-// Spec §6.9: a new result replaces the agent's earlier suggestions in this session, except
-// ones the user acted on: accepted, discarded, edited (body no longer the generated one), or
-// restored from suppressed (still linked, #22). Its earlier suppressed drafts are replaced too.
 function dropUntouchedSuggestions(db: Db, runId: number) {
   const rows = db
-    .prepare<[number], { id: number; body: string; title: string; findingBody: string }>(
-      `SELECT d.id, d.body, f.title, f.body AS findingBody
-       FROM drafts d JOIN findings f ON f.id = d.finding_id JOIN agent_runs r ON r.id = d.agent_run_id
+    .prepare<[number], { id: number; sessionId: number }>(
+      `SELECT d.id, d.session_id AS sessionId
+       FROM drafts d JOIN agent_runs r ON r.id = d.agent_run_id
        JOIN agent_runs cur ON cur.id = ? AND cur.session_id = r.session_id AND cur.agent_key = r.agent_key
-       WHERE r.id <> cur.id AND (d.state = 'suppressed' OR (d.state = 'suggested'
+       WHERE r.id <> cur.id AND d.finding_id IS NOT NULL AND (d.state = 'suppressed' OR (d.state = 'suggested'
          AND d.duplicate_of_draft_id IS NULL AND d.duplicate_of_thread_id IS NULL))`,
     )
     .all(runId);
-  const del = db.prepare(`DELETE FROM drafts WHERE id = ?`);
   for (const r of rows)
-    if (r.body === suggestionBody({ title: r.title, body: r.findingBody })) del.run(r.id);
+    if (getDraft(db, r.sessionId, r.id)?.yours === false) deleteDraft(db, r.sessionId, r.id);
 }
