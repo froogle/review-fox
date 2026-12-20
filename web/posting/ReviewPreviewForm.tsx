@@ -234,11 +234,11 @@ function PostActions({
   );
 }
 
-const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | null {
-  const undecidedPart = `${count(undecided, 'suggestion is', 'suggestions are')} still undecided`;
-  const stalePart = `${count(stale, 'accepted draft is', 'accepted drafts are')} stale`;
+  const undecidedPart = `${plural(undecided, 'suggestion is', 'suggestions are')} still undecided`;
+  const stalePart = `${plural(stale, 'accepted draft is', 'accepted drafts are')} stale`;
   if (undecided > 0 && stale > 0) return `${undecidedPart} and ${stalePart}; they won't be posted.`;
   if (undecided > 0) return `${undecidedPart} and won't be posted.`;
   if (stale > 0) return `${stalePart} and won't be posted.`;

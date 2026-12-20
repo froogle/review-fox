@@ -172,7 +172,7 @@ function PhaseView({
   onPostFailed: (refused: boolean) => void;
   onClose: () => void;
 }): JSX.Element | null {
-  const { kept, update } = useKeptPreview(sessionId);
+  const { kept, changeKept } = useKeptPreview(sessionId);
   if (phase.kind === 'opening') return null;
   if (phase.kind === 'consolidating') return <Consolidating onSkip={() => void openPlain()} />;
   if (phase.kind === 'consolidateFailed') {
@@ -222,7 +222,7 @@ function PhaseView({
       kept={kept}
       staleness={staleness(kept, basisOf(kept.plain))}
       onRebuild={() => void (kept.plain ? openPlain() : consolidate())}
-      onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
+      onChange={(change) => changeKept(() => change)}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
       onPostFailed={onPostFailed}
@@ -243,7 +243,7 @@ type Phase =
 function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => PreviewBasis) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
-  const { polishMine, update } = useKeptPreview(sessionId);
+  const { polishMine, update, changeKept } = useKeptPreview(sessionId);
 
   const startRead = useLatest();
 
@@ -303,7 +303,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     );
     if (!fresh || !latest()) return;
     const { leftOut } = fresh;
-    update(({ kept: k }) => ({ kept: k && { ...k, preview: { ...k.preview, leftOut } } }));
+    changeKept(({ preview }) => ({ preview: { ...preview, leftOut } }));
   };
   return { phase, setPhase, consolidate, openPlain, refreshLeftOut };
 }

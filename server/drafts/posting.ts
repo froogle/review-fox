@@ -9,6 +9,7 @@ import {
   type Draft,
   type FollowUpThread,
   isPostable,
+  leftOut,
   listDrafts,
   markPosted,
   span,
@@ -176,10 +177,7 @@ export async function previewContext(
     headSha: session.headSha,
     ownPr: await isOwnPr(deps, session),
     followUps: previewFollowUps(deps.db, drafts),
-    leftOut: {
-      undecided: drafts.filter((d) => d.state === 'suggested').length,
-      stale: drafts.filter((d) => d.state === 'accepted' && d.stale).length,
-    },
+    leftOut: leftOut(drafts),
     readFile: (path) => fileAt(deps.exec, session.repo, session.headSha, path),
   };
 }
