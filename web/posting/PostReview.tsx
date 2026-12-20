@@ -1,9 +1,11 @@
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_CARRY, FOX_HOP } from '../../shared/foxSprites';
 import { type Draft, getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
 import { type KeptPreview, type PreviewBasis, useKeptPreview } from '../sessionState/keptPreview';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
+import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
 import { useLatest } from '../ui/useLatest';
@@ -204,6 +206,7 @@ function PhaseView({
   if (phase.kind === 'posted') {
     return (
       <div className="stack">
+        <Fox sprite={FOX_HOP} />
         <p role="status">
           Review posted.{' '}
           <a href={phase.review.url} target="_blank" rel="noreferrer">
@@ -351,6 +354,7 @@ function PostStart({
 function Consolidating({ onSkip }: { onSkip: () => void }) {
   return (
     <div className="stack">
+      <Fox sprite={FOX_CARRY} across />
       <ol className="steps">
         <li className="step-active">
           <Spinner /> Consolidating drafts with Claude (Sonnet) <Elapsed />

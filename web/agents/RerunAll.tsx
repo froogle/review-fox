@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_SHAKE } from '../../shared/foxSprites';
 import {
   type AgentRun,
   getJson,
@@ -13,15 +14,10 @@ import {
 import type { Rebase } from '../sessionState/rebase';
 import { isActive } from '../sessionState/sessionEvents';
 import { shortSha } from '../sessionState/sessionWords';
+import { Fox } from '../ui/Fox';
 import { Step } from '../ui/Step';
 import { type Head, RerunDialog } from './RerunDialog';
 
-// Re-run everything (#33), in the Agents sidebar header: after a confirm listing what will run,
-// rebase onto the PR's new commits (if its head moved and the user keeps that ticked) or refresh
-// a local session's snapshot, then re-run every reviewer and the Cartographer (POST /rerun-all).
-// Agents queue behind the server's shared limit; their cards update as usual.
-
-// A re-run in progress, as what has happened so far; its steps are worked out from this (stepsOf).
 interface Running {
   refreshStartedAt: string | null; // null: no refresh or rebase was asked for
   refreshed: string | null; // what the refresh or rebase did, once it is done
@@ -29,6 +25,7 @@ interface Running {
   started: AgentRun[] | null;
   error: string | null;
   regenerateBaseMap: boolean;
+  wholePr: boolean;
 }
 
 type Phase = { kind: 'idle' } | { kind: 'confirm' } | ({ kind: 'running' } & Running);
@@ -78,8 +75,8 @@ export function RerunAll({
           session={session}
           head={head}
           reviewers={runs.filter((r) => r.agentKey !== 'cartographer')}
-          onConfirm={(doRebase, rebuildMap) =>
-            void run(local || (head.state === 'moved' && doRebase), rebuildMap)
+          onConfirm={({ doRebase, wholePr, rebuildMap }) =>
+            void run(local || (head.state === 'moved' && doRebase), { rebuildMap, wholePr })
           }
           onCancel={() => setPhase({ kind: 'idle' })}
         />
@@ -110,19 +107,21 @@ function useHeadCheck(sessionId: number) {
   return { head, checkHead };
 }
 
-// The re-run itself: the refresh or rebase first (when asked for), then starting the agents.
-// `run` starts it; the effect carries on once the rebase, which useRebase polls, has settled.
 function useRerunPhase(session: Session, rebase: Rebase) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
 
-  async function run(refreshFirst: boolean, regenerateBaseMap: boolean) {
+  async function run(
+    refreshFirst: boolean,
+    { rebuildMap, wholePr }: { rebuildMap: boolean; wholePr: boolean },
+  ) {
     const running: Running = {
       refreshStartedAt: refreshFirst ? new Date().toISOString() : null,
       refreshed: null,
       agentsStartedAt: null,
       started: null,
       error: null,
-      regenerateBaseMap,
+      regenerateBaseMap: rebuildMap,
+      wholePr,
     };
     if (refreshFirst) {
       setPhase({ kind: 'running', ...running });
@@ -148,7 +147,6 @@ function useRerunPhase(session: Session, rebase: Rebase) {
   return { phase, setPhase, run };
 }
 
-// Nothing else changes the phase meanwhile: the re-run can be dismissed only once it is over.
 async function startAgents(
   sessionId: number,
   before: Running,
@@ -163,6 +161,7 @@ async function startAgents(
   try {
     const started = await postJson<AgentRun[]>(`/api/sessions/${sessionId}/rerun-all`, {
       regenerateBaseMap: running.regenerateBaseMap,
+      wholePr: running.wholePr,
     });
     setPhase({ ...running, started });
   } catch (e) {
@@ -239,6 +238,7 @@ function Progress({
 }): JSX.Element {
   return (
     <div role="status" aria-label="Re-run progress" className="rerun-progress">
+      {!over && <Fox sprite={FOX_SHAKE} />}
       <ol className="steps">
         {steps.map((s, i) => (
           <Step key={i} step={s} />

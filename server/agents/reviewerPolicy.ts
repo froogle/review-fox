@@ -43,8 +43,6 @@ export function isolationArgs(
   ];
 }
 
-// The --settings JSON from ADR 0001. `configDir` = CLAUDE_CONFIG_DIR,
-// which holds the user's own CLAUDE.md instead of ~/.claude when set.
 export function reviewerSettings(worktree: string, userHome: string, configDir?: string): object {
   return {
     disableAllHooks: true,
@@ -52,6 +50,7 @@ export function reviewerSettings(worktree: string, userHome: string, configDir?:
       `${userHome}/.claude/**`,
       ...(configDir === undefined || configDir === '' ? [] : [`${configDir}/**`]),
     ],
+    enabledPlugins: { 'cc-plugin-easel@builtin': false },
     sandbox: {
       enabled: true,
       failIfUnavailable: true,

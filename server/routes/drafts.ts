@@ -8,6 +8,7 @@ import {
   type Draft,
   type DraftView,
   getDraft,
+  isDismissedBefore,
   isOnDiff,
   listDrafts,
   updateDraft,
@@ -19,19 +20,22 @@ import { idParam, requireSession, type RouteContext } from './context';
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)
 // A suppressed draft (#22) only becomes a suggestion again (Restore) before anything else.
 const SUPPRESSED = 'Restore this draft first';
+const DISMISSED_BEFORE = 'Dismissed before: this stays held back';
+const KEEP_DISCARDED = 'A discarded suggestion is kept, so it stays dismissed';
 
-// The draft queue (spec §9): suggested drafts from agents and the user's own comments.
 export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, agentRuns } = ctx;
 
-  // The queue shows which agent a suggestion came from (spec §9), and what a suppressed draft
-  // repeats (#22).
-  const named = (d: Draft): DraftView => ({
-    ...d,
-    agentName: d.agentRunId === null ? null : (agentRuns.get(d.agentRunId)?.name ?? null),
-    duplicateOf: describeDuplicate(db, d),
-    thread: describeThread(db, d),
-  });
+  const named = (d: Draft): DraftView => {
+    const duplicateOf = describeDuplicate(db, d);
+    return {
+      ...d,
+      agentName: d.agentRunId === null ? null : (agentRuns.get(d.agentRunId)?.name ?? null),
+      duplicateOf,
+      dismissedBefore: isDismissedBefore(duplicateOf),
+      thread: describeThread(db, d),
+    };
+  };
 
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/drafts',
@@ -94,9 +98,6 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   };
 
-  // Edit the body and/or accept or discard (spec §9: only accepted drafts get posted); `suggested`
-  // undoes an agent draft's decision (#41) and restores a suppressed one (#22), which allows
-  // nothing else first.
   app.patch<{
     Params: { id: number; draftId: number };
     Body: { body?: string; state?: Draft['state'] };
@@ -125,6 +126,8 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
         (req.body.body !== undefined || req.body.state !== 'suggested')
       )
         return reply.code(409).send({ error: SUPPRESSED });
+      if (draft?.state === 'suppressed' && isDismissedBefore(describeDuplicate(db, draft)))
+        return reply.code(409).send({ error: DISMISSED_BEFORE });
       if (draft?.origin === 'user' && req.body.state === 'suggested')
         return reply.code(400).send({ error: 'Your own drafts are not suggestions' });
       const updated = updateDraft(db, id, draftId, req.body);
@@ -136,8 +139,10 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
     '/api/sessions/:id/drafts/:draftId',
     { schema: draftParams },
     async (req, reply) => {
-      if (getDraft(db, req.params.id, req.params.draftId)?.state === 'posted')
-        return reply.code(409).send({ error: POSTED });
+      const draft = getDraft(db, req.params.id, req.params.draftId);
+      if (draft?.state === 'posted') return reply.code(409).send({ error: POSTED });
+      if (draft?.state === 'discarded' && draft.origin === 'agent')
+        return reply.code(409).send({ error: KEEP_DISCARDED });
       if (!deleteDraft(db, req.params.id, req.params.draftId))
         return reply.code(404).send({ error: 'No such draft' });
       return reply.code(204).send();

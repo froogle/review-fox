@@ -1,6 +1,7 @@
 import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
+import { FOX_CARRY } from '../../shared/foxSprites';
 import {
   DRAFTS_CHANGED_SINCE_PREVIEW,
   isEmptyReview,
@@ -19,6 +20,7 @@ import {
 import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
 import type { KeptPreview } from '../sessionState/keptPreview';
+import { Fox } from '../ui/Fox';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
@@ -222,6 +224,7 @@ function PostActions({
         </p>
       )}
       {nothingToPostNotice !== null && <p role="status">{nothingToPostNotice}</p>}
+      {posting && <Fox sprite={FOX_CARRY} across />}
       {posting && (
         <ol className="steps">
           <li className="step-active">

@@ -5,8 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { aChangedFile, aSession } from '../testing/builders';
 import { SessionView } from './SessionView';
 
-// #38: both side panels (the rail and the drafts panel) open/close from the header, from `[` / `]`
-// and from an edge tab, and resize by dragging (or arrow keys on) their inner edge.
 vi.mock('../code/DiffEditor', () => ({
   DiffEditor: (p: { path: string }) => <div data-testid="editor" data-path={p.path} />,
   CodeEditor: (p: { path: string }) => <div data-testid="editor" data-path={p.path} />,
@@ -31,9 +29,7 @@ const session = aSession();
 const files = [aChangedFile()];
 
 const rail = () => screen.queryByRole('navigation', { name: 'Session' });
-const drafts = () => screen.queryByRole('complementary', { name: 'Drafts' });
 const railToggle = () => screen.getByRole('button', { name: 'Agents and files' });
-const draftsToggle = () => screen.getByRole('button', { name: /^Drafts/ });
 const shell = () => {
   const el = document.querySelector<HTMLElement>('.session');
   if (!el) throw new Error('no .session shell');
@@ -66,67 +62,44 @@ describe('side panels (#38)', () => {
     expect(rail()).toBeNull();
   });
 
-  it('the Drafts toggle hides the drafts panel; the state is remembered', async () => {
-    show();
-    expect(draftsToggle().title).toContain(']');
-    await userEvent.click(draftsToggle());
-    expect(drafts()).toBeNull();
-
-    cleanup();
-    show();
-    expect(drafts()).toBeNull();
-    expect(draftsToggle().getAttribute('aria-pressed')).toBe('false');
-  });
-
-  it('[ and ] toggle the rail and the drafts panel, but not while typing', async () => {
+  it('[ toggles the rail, but not while typing', async () => {
     show();
     await userEvent.keyboard('[[');
     expect(rail()).toBeNull();
-    await userEvent.keyboard(']');
-    expect(drafts()).toBeNull();
-    await userEvent.keyboard('[[]');
+    await userEvent.keyboard('[[');
     expect(rail()).toBeTruthy();
-    expect(drafts()).toBeTruthy();
 
     const box = document.createElement('textarea');
     document.body.append(box);
     box.focus();
-    await userEvent.keyboard('[[]');
+    await userEvent.keyboard('[[');
     expect(rail()).toBeTruthy();
-    expect(drafts()).toBeTruthy();
     box.remove();
   });
 
-  it('a collapsed panel leaves a slim edge tab that opens it again', async () => {
+  it('a collapsed rail leaves a slim edge tab that opens it again', async () => {
     show();
     expect(screen.queryByRole('button', { name: 'Show agents and files' })).toBeNull();
     await userEvent.click(railToggle());
-    await userEvent.click(draftsToggle());
 
     await userEvent.click(screen.getByRole('button', { name: 'Show agents and files' }));
     expect(rail()).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Show drafts' }));
-    expect(drafts()).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Show drafts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show agents and files' })).toBeNull();
   });
 
-  it('the code view hides both panels on entry; the toggles work there and the panels come back as they were', async () => {
+  it('the code view hides the rail on entry; the toggle works there and the rail comes back as it was', async () => {
     show();
-    await userEvent.click(railToggle()); // rail closed before the code view, drafts open
     await userEvent.click(await screen.findByRole('button', { name: 'Code view' }));
     expect(rail()).toBeNull();
-    expect(drafts()).toBeNull();
     expect(railToggle().getAttribute('aria-pressed')).toBe('false');
 
     await userEvent.click(railToggle());
     expect(rail()).toBeTruthy();
-    await userEvent.keyboard(']');
-    expect(drafts()).toBeTruthy();
+    await userEvent.click(railToggle());
 
     await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
-    expect(rail()).toBeNull();
-    expect(drafts()).toBeTruthy();
-    expect(localStorage.getItem('review-fox.railOpen')).toBe('false');
+    expect(rail()).toBeTruthy();
+    expect(localStorage.getItem('review-fox.railOpen')).toBeNull();
   });
 
   it('the rail resizes from its right edge with the keyboard, within its limits, and remembers the width', async () => {
@@ -152,20 +125,6 @@ describe('side panels (#38)', () => {
     );
   });
 
-  it('the drafts panel resizes from its left edge and remembers the width; no handle while it is closed', async () => {
-    show();
-    const handle = screen.getByRole('separator', { name: 'Resize drafts' });
-    handle.focus();
-    await userEvent.keyboard('{ArrowLeft}{ArrowLeft}');
-    const wide = Number(handle.getAttribute('aria-valuenow'));
-    await userEvent.keyboard('{ArrowRight}');
-    expect(shell().style.getPropertyValue('--drafts-w')).toBe(`${wide - 32}px`);
-    expect(localStorage.getItem('review-fox.draftsWidth')).toBe(String(wide - 32));
-
-    await userEvent.click(draftsToggle());
-    expect(screen.queryByRole('separator', { name: 'Resize drafts' })).toBeNull();
-  });
-
   it('dragging the rail edge sets the width from the pointer and remembers where the drag ended', async () => {
     show();
     const handle = screen.getByRole('separator', { name: 'Resize agents and files' });
@@ -181,54 +140,40 @@ describe('side panels (#38)', () => {
     expect(localStorage.getItem('review-fox.railWidth')).toBe('340');
   });
 
-  // jsdom lays nothing out: these give the panels the sizes a 1100px window draws them at, where
-  // 480 + 720 saved don't fit (#5).
-  describe('in a window too narrow for the saved widths', () => {
-    const showDrawn = (railDrawn: number, draftsDrawn: number) => {
+  describe('in a window too narrow for the saved width', () => {
+    const showDrawn = (railDrawn: number) => {
       localStorage.setItem('review-fox.railWidth', '480');
-      localStorage.setItem('review-fox.draftsWidth', '720');
       show();
-      const panels = { rail: rail(), drafts: drafts() };
-      if (!panels.rail?.parentElement || !panels.drafts) throw new Error('a panel is not shown');
-      Object.defineProperty(panels.rail.parentElement, 'clientWidth', { value: 1100 });
-      Object.defineProperty(panels.rail, 'offsetWidth', { value: railDrawn });
-      Object.defineProperty(panels.drafts, 'offsetWidth', { value: draftsDrawn });
-      panels.rail.getBoundingClientRect = () => new DOMRect(0, 0, railDrawn, 0);
-      panels.drafts.getBoundingClientRect = () =>
-        new DOMRect(1100 - draftsDrawn, 0, draftsDrawn, 0);
+      const panel = rail();
+      if (!panel?.parentElement) throw new Error('the rail is not shown');
+      Object.defineProperty(panel.parentElement, 'clientWidth', { value: 800 });
+      Object.defineProperty(panel, 'offsetWidth', { value: railDrawn });
+      panel.getBoundingClientRect = () => new DOMRect(0, 0, railDrawn, 0);
     };
-    const saved = (panel: string) => localStorage.getItem(`review-fox.${panel}Width`);
+    const saved = () => localStorage.getItem('review-fox.railWidth');
 
-    it('the rail can take back room the drafts panel grew into, down to its minimum', () => {
-      showDrawn(300, 320); // the rail was dragged in from 360, so the drafts panel grew from 260
+    it('a drag stops where the main area keeps its minimum', () => {
+      showDrawn(320);
       const handle = screen.getByRole('separator', { name: 'Resize agents and files' });
       handle.setPointerCapture = () => {};
       fireEvent.pointerDown(handle, { pointerId: 1 });
-      fireEvent.pointerMove(handle, { clientX: 360 });
-      fireEvent.pointerUp(handle);
-      expect(saved('rail')).toBe('360');
-
-      fireEvent.pointerDown(handle, { pointerId: 1 });
       fireEvent.pointerMove(handle, { clientX: 450 });
       fireEvent.pointerUp(handle);
-      expect(saved('rail')).toBe('360');
+      expect(saved()).toBe('320');
     });
 
     it('an arrow key steps from the width on screen, not the saved one', async () => {
-      showDrawn(360, 260);
+      showDrawn(320);
       screen.getByRole('separator', { name: 'Resize agents and files' }).focus();
       await userEvent.keyboard('{ArrowLeft}');
-      expect(saved('rail')).toBe('328');
+      expect(saved()).toBe('288');
     });
 
     it('an arrow key with no room to grow keeps the saved width', async () => {
-      showDrawn(360, 260);
+      showDrawn(320);
       screen.getByRole('separator', { name: 'Resize agents and files' }).focus();
       await userEvent.keyboard('{ArrowRight}');
-      expect(saved('rail')).toBe('480');
-      screen.getByRole('separator', { name: 'Resize drafts' }).focus();
-      await userEvent.keyboard('{ArrowLeft}');
-      expect(saved('drafts')).toBe('720');
+      expect(saved()).toBe('480');
     });
   });
 });

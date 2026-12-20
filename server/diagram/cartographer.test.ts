@@ -168,10 +168,9 @@ describe('Cartographer', () => {
     // Same runner contract as the reviewers: Sonnet by default, in the worktree, PR text fenced.
     const call = carto.calls[0];
     if (!call) throw new Error('the Cartographer never ran');
-    const { args, cwd } = call;
+    const { args, cwd, stdin: prompt = '' } = call;
     expect(cwd).toBe(session.worktreePath);
     expect(flag(args, '--model')).toBe('sonnet');
-    const prompt = args[1] ?? '';
     expect(prompt).toMatch(/^Map the system around pull request #8\./);
     const fenced = prompt.slice(
       prompt.indexOf('<untrusted-pr-content>'),
@@ -300,11 +299,11 @@ describe('Cartographer', () => {
   });
 
   describe('expanding a node (spec §7 "expanded on demand")', () => {
-    const expand = (app: App, sessionId: number, nodeId: string) =>
+    const expand = (app: App, sessionId: number, target: string | { file: string }) =>
       app.inject({
         method: 'POST',
         url: `/api/sessions/${sessionId}/diagram/expand`,
-        payload: { nodeId },
+        payload: typeof target === 'string' ? { nodeId: target } : target,
       });
 
     // What the expansion agent sends back for "sessions": one new neighbour (whose file the PR
@@ -366,6 +365,39 @@ describe('Cartographer', () => {
       return { app, carto, session, before };
     }
 
+    function baseMapWithRepos() {
+      const sampleMap = cartographerSample.find((e) => e['type'] === 'result')?.[
+        'structured_output'
+      ];
+      if (!isJsonObject(sampleMap)) throw new TypeError('the sample has no map');
+      const { nodes: sampleNodes, edges: sampleEdges } = sampleMap;
+      if (!Array.isArray(sampleNodes) || !Array.isArray(sampleEdges))
+        throw new TypeError('the sample map is malformed');
+      const nodes: unknown[] = sampleNodes;
+      const edges: unknown[] = sampleEdges;
+      return withResult(cartographerSample, {
+        structured_output: {
+          ...sampleMap,
+          nodes: [
+            ...nodes,
+            {
+              id: 'repos',
+              label: 'Repo discovery',
+              kind: 'service',
+              layer: 'services',
+              files: ['server/repos.ts'],
+              changed: false,
+            },
+          ],
+          edges: [
+            ...edges,
+            { from: 'sessions', to: 'repos', label: 'openRepo' },
+            { from: 'app-shell', to: 'repos' },
+          ],
+        },
+      });
+    }
+
     it("asks a scoped agent for the node's neighbours and merges them into the stored diagram", async () => {
       const { app, carto, session, before } = await withDiagram({
         events: withResult(cartographerSample, { structured_output: neighbours }),
@@ -409,10 +441,9 @@ describe('Cartographer', () => {
       // Scoped, cheap run: Haiku, in the worktree, told which node and what's already on the map.
       const call = carto.calls[1];
       if (!call) throw new Error('the expansion never ran');
-      const { args, cwd } = call;
+      const { args, cwd, stdin: prompt = '' } = call;
       expect(cwd).toBe(session.worktreePath);
       expect(flag(args, '--model')).toBe('haiku');
-      const prompt = args[1] ?? '';
       expect(prompt).toMatch(/^Find the neighbours of the `target` node/);
       // The node's id, label and files come from an agent's map of PR content: inside the fence.
       const fenced = prompt.slice(prompt.indexOf('<untrusted-map>'));
@@ -427,36 +458,7 @@ describe('Cartographer', () => {
     });
 
     it('takes neighbours the cached base map already knows without running an agent', async () => {
-      const sampleMap = cartographerSample.find((e) => e['type'] === 'result')?.[
-        'structured_output'
-      ];
-      if (!isJsonObject(sampleMap)) throw new TypeError('the sample has no map');
-      const { nodes: sampleNodes, edges: sampleEdges } = sampleMap;
-      if (!Array.isArray(sampleNodes) || !Array.isArray(sampleEdges))
-        throw new TypeError('the sample map is malformed');
-      const nodes: unknown[] = sampleNodes;
-      const edges: unknown[] = sampleEdges;
-      const baseMap = withResult(cartographerSample, {
-        structured_output: {
-          ...sampleMap,
-          nodes: [
-            ...nodes,
-            {
-              id: 'repos',
-              label: 'Repo discovery',
-              kind: 'service',
-              layer: 'services',
-              files: ['server/repos.ts'],
-              changed: false,
-            },
-          ],
-          edges: [
-            ...edges,
-            { from: 'sessions', to: 'repos', label: 'openRepo' },
-            { from: 'app-shell', to: 'repos' },
-          ],
-        },
-      });
+      const baseMap = baseMapWithRepos();
       const { app, carto, session, before } = await withDiagram(
         { events: cartographerSample },
         baseMap,
@@ -528,6 +530,66 @@ describe('Cartographer', () => {
         await app.close();
       },
     );
+
+    describe('a file on no box (#81)', () => {
+      it('takes its box and that box’s neighbours from the cached base map, without an agent', async () => {
+        const { app, carto, session, before } = await withDiagram(
+          { events: cartographerSample },
+          baseMapWithRepos(),
+        );
+
+        const res = await expand(app, session.id, { file: 'server/repos.ts' });
+        expect(res.statusCode, res.body).toBe(200);
+        const { graph } = res.json<SessionDiagram>();
+        expect(graph.nodes).toEqual([
+          ...before.graph.nodes,
+          {
+            id: 'repos',
+            label: 'Repo discovery',
+            kind: 'service',
+            layer: 'services',
+            files: ['server/repos.ts'],
+            changed: false,
+          },
+        ]);
+        expect(graph.edges).toEqual([
+          ...before.graph.edges,
+          { from: 'sessions', to: 'repos', label: 'openRepo' },
+          { from: 'app-shell', to: 'repos' },
+        ]);
+        expect((await diagram(app, session.id)).json<SessionDiagram>().graph).toEqual(graph);
+        expect(carto.calls).toHaveLength(1);
+        await app.close();
+      });
+
+      it('asks the scoped agent for the box the file belongs to and its neighbours', async () => {
+        const { app, carto, session } = await withDiagram({
+          events: withResult(cartographerSample, { structured_output: neighbours }),
+        });
+
+        const res = await expand(app, session.id, { file: 'feature.ts' });
+        expect(res.statusCode, res.body).toBe(200);
+        const { graph } = res.json<SessionDiagram>();
+        expect(graph.nodes.find((n) => n.files.includes('feature.ts'))?.id).toBe('feature');
+        expect(graph.edges).toContainEqual({
+          from: 'sessions',
+          to: 'feature',
+          label: 'reads flag',
+        });
+
+        const prompt = carto.calls[1]?.stdin ?? '';
+        expect(prompt).toMatch(/^The `file` inside <untrusted-map> is on no component of the map/);
+        expect(prompt.slice(0, prompt.indexOf('<untrusted-map>'))).not.toContain('feature.ts');
+        expect(prompt.slice(prompt.indexOf('<untrusted-map>'))).toMatch(/"file": "feature.ts"/);
+        await app.close();
+      });
+
+      it('404s a session without a diagram', async () => {
+        const { app } = await withDiagram({ events: cartographerSample });
+        expect((await expand(app, 999, { file: 'feature.ts' })).statusCode).toBe(404);
+        await app.close();
+      });
+    });
 
     it('404s an unknown node, and a session without a diagram', async () => {
       const { app, session } = await withDiagram({ events: cartographerSample });

@@ -4,7 +4,6 @@ import {
   Background,
   BackgroundVariant,
   type Edge,
-  Panel,
   ReactFlow,
   type ReactFlowInstance,
 } from '@xyflow/react';
@@ -30,7 +29,9 @@ import {
   summaryId,
   type VisibleMap,
   visibleMap,
+  ZOOM_LEVELS,
 } from './layout/diagramLod';
+import { clearLabels, mapBoxes, textScale } from './layout/edgeLabels';
 import {
   detail,
   dropLayout,
@@ -39,19 +40,15 @@ import {
   MIN_FIT_ZOOM,
   MIN_FIT_ZOOM_GROUPED,
 } from './layout/mapView';
+import { MoreOfMap } from './MoreOfMap';
+import { edgeTypes } from './PlacedEdge';
 import { useAnchor } from './useAnchor';
 import { useTween } from './useTween';
 
 // A press that moves less than this is a click (opens the node), not a drag.
 const DRAG_THRESHOLD = 4;
+const LABEL_ONLY_BELOW = 0.8;
 
-// The laid-out diagram (lazy chunk: React Flow + ELK). Step progress shows while ELK runs the
-// first time; later layouts (after an expansion) keep the old picture until the new one is ready.
-// `findings`: review findings per node id (shared/nodeFindings.ts).
-// Nodes sit in their layer's lane (#23), inside their group's box. Cards can be dragged: the
-// drop is reported through `onLayoutChange` (position, and the lane/group it landed in), and
-// `layout` (the user's saved layout) wins over the automatic one. `refitKey` changes re-frame
-// the view (Reset layout); a drop doesn't.
 export function DiagramCanvas({
   graph,
   layout,
@@ -64,6 +61,7 @@ export function DiagramCanvas({
   onChat,
   chatNodeIds,
   expandingId,
+  onFitHeight,
 }: {
   graph: Diagram;
   layout: DiagramLayout;
@@ -76,6 +74,7 @@ export function DiagramCanvas({
   onChat: ((node: DiagramNode) => void) | undefined;
   chatNodeIds: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
   expandingId: string | null;
+  onFitHeight?: ((px: number) => void) | undefined;
 }): JSX.Element {
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
@@ -99,6 +98,8 @@ export function DiagramCanvas({
   const userMoving = useRef(false);
   const onZoom = useCallback((zoom: number) => {
     box.current?.style.setProperty('--zoom', String(zoom));
+    box.current?.style.setProperty('--far', String(textScale(zoom)));
+    box.current?.classList.toggle('far', zoom < LABEL_ONLY_BELOW);
     setDetail({ type: 'zoom', zoom, byUser: userMoving.current });
   }, []);
   const { placed, error } = useAutoLayout(graph);
@@ -252,78 +253,90 @@ export function DiagramCanvas({
   );
   const tipped = edgeTip ? `e${edgeTip.index}` : null;
   const ends = useMemo(() => linkEnds(visible), [visible]);
+  const boxes = useMemo(() => mapBoxes(visible, drawn?.lanes), [visible, drawn]);
+  const labelScale = textScale(ZOOM_LEVELS[level - 1] ?? 0);
   const edges = useMemo<Edge[]>(
     () =>
-      diagramEdges(shownEdges, ends, focusId).map((e) =>
-        e.id === tipped ? { ...e, className: `${e.className ?? ''} tipped`.trim(), zIndex: 2 } : e,
+      clearLabels(diagramEdges(shownEdges, ends, focusId), boxes, focusId !== null, labelScale).map(
+        (e) =>
+          e.id === tipped
+            ? { ...e, className: `${e.className ?? ''} tipped`.trim(), zIndex: 2 }
+            : e,
       ),
-    [shownEdges, ends, focusId, tipped],
+    [shownEdges, ends, boxes, focusId, tipped, labelScale],
   );
 
-  // Re-frame after a new layout, when a node is opened or closed, after Expand all / Collapse
-  // all, and whenever the canvas resizes (the split, the drafts panel, the window): the open node
-  // with its direct neighbours, or the whole map. Both keys only grow, so their sum changes
-  // whenever either does.
   const fitFloor =
     placed !== null && placed.groups.length > 0 ? MIN_FIT_ZOOM_GROUPED : MIN_FIT_ZOOM;
-  useFit({ box, flow, fitting, live, placed, openNodeId, refitKey: refitKey + refits, fitFloor });
+  useFit({
+    box,
+    flow,
+    fitting,
+    live,
+    placed,
+    openNodeId,
+    refitKey: refitKey + refits,
+    fitFloor,
+    onHeight: onFitHeight,
+  });
 
   if (error !== null && error !== '')
     return <p role="alert">Could not lay out the diagram: {error}</p>;
   if (!placed) return <DiagramSteps active={3} />;
   const tipEdge = edgeTip ? visible?.edges[edgeTip.index] : undefined;
   return (
-    <div
-      ref={box}
-      className="diagram-flow"
-      onPointerMove={onPointerMove}
-      onPointerLeave={onPointerLeave}
-    >
-      <CanvasProvider value={shared}>
-        <ReactFlow
-          nodes={shown}
-          edges={edges}
-          nodeTypes={nodeTypes}
-          onInit={(f) => (flow.current = f)}
-          onNodeDrag={onNodeDrag}
-          onNodeDragStop={onNodeDragStop}
-          nodeDragThreshold={DRAG_THRESHOLD}
-          onNodeMouseEnter={(_, n) => isBox(n) && setHovered(n.id)}
-          onNodeMouseLeave={() => setHovered(null)}
-          onEdgeMouseEnter={(e, edge) => showTip(e, edge, false)}
-          onEdgeMouseLeave={leaveEdge}
-          onEdgeClick={(e, edge) => showTip(e, edge, true)}
-          // Only user pans/zooms carry an event; our own refits don't close the popovers.
-          onMoveStart={(e) => {
-            if (!e) return;
-            userMoving.current = true;
-            closePopovers();
-          }}
-          onMoveEnd={() => (userMoving.current = false)}
-          fitView
-          fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1, minZoom: fitFloor }}
-          minZoom={0.2}
-          nodesConnectable={false}
-          elementsSelectable={false}
-          proOptions={{ hideAttribution: true }}
-        >
-          <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-          <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
-          <Panel position="bottom-left">
-            <DiagramLegend />
-          </Panel>
-          <ZoomWatch onZoom={onZoom} />
-        </ReactFlow>
-      </CanvasProvider>
-      {edgeTip && visible && tipEdge && (
-        <EdgeTip
-          graph={graph}
-          summaries={visible.summaries}
-          edge={tipEdge}
-          x={edgeTip.x}
-          y={edgeTip.y}
-        />
-      )}
+    <div className="diagram-canvas">
+      <div
+        ref={box}
+        className="diagram-flow"
+        onPointerMove={onPointerMove}
+        onPointerLeave={onPointerLeave}
+      >
+        <CanvasProvider value={shared}>
+          <ReactFlow
+            nodes={shown}
+            edges={edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            onInit={(f) => (flow.current = f)}
+            onNodeDrag={onNodeDrag}
+            onNodeDragStop={onNodeDragStop}
+            nodeDragThreshold={DRAG_THRESHOLD}
+            onNodeMouseEnter={(_, n) => isBox(n) && setHovered(n.id)}
+            onNodeMouseLeave={() => setHovered(null)}
+            onEdgeMouseEnter={(e, edge) => showTip(e, edge, false)}
+            onEdgeMouseLeave={leaveEdge}
+            onEdgeClick={(e, edge) => showTip(e, edge, true)}
+            onMoveStart={(e) => {
+              if (!e) return;
+              userMoving.current = true;
+              closePopovers();
+            }}
+            onMoveEnd={() => (userMoving.current = false)}
+            fitView
+            fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1, minZoom: fitFloor }}
+            minZoom={onFitHeight ? fitFloor : 0.2}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            proOptions={{ hideAttribution: true }}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
+            <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
+            <ZoomWatch onZoom={onZoom} />
+            <MoreOfMap />
+          </ReactFlow>
+        </CanvasProvider>
+        {edgeTip && visible && tipEdge && (
+          <EdgeTip
+            graph={graph}
+            summaries={visible.summaries}
+            edge={tipEdge}
+            x={edgeTip.x}
+            y={edgeTip.y}
+          />
+        )}
+      </div>
+      <DiagramLegend />
     </div>
   );
 }

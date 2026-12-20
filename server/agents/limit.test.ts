@@ -4,7 +4,7 @@ import { fakeClaude, loadFixtureSchema, loadTranscript } from '../testing/fakeCl
 import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
 import { limitConcurrency } from './limit';
-import type { AgentSpec } from './runner';
+import type { AgentRunner, AgentSpec } from './runner';
 
 const sample = loadTranscript('security-sample');
 const spec: AgentSpec = {
@@ -66,5 +66,24 @@ describe('limitConcurrency', () => {
     const events = await collect(runner.start(spec, input).events);
     expect(events.at(-1)).toEqual({ type: 'status', status: 'done' });
     expect(events.some((e) => e.type === 'result')).toBe(true);
+  });
+
+  it('fails an agent whose backend throws while starting, and frees its slot', async () => {
+    const cli = createCliRunner({ spawn: fakeClaude({ events: sample }), userHome: '/home/user' });
+    let starts = 0;
+    const inner: AgentRunner = {
+      start(s, i) {
+        if (starts++ === 0) throw new Error('no terminal');
+        return cli.start(s, i);
+      },
+      cancel: (handle) => cli.cancel(handle),
+    };
+    const runner = limitConcurrency(inner, 1);
+    const failed = runner.start(spec, input);
+    const next = runner.start(spec, input);
+    expect(await collect(failed.events)).toEqual([
+      { type: 'status', status: 'error', error: 'no terminal' },
+    ]);
+    expect((await collect(next.events)).at(-1)).toEqual({ type: 'status', status: 'done' });
   });
 });

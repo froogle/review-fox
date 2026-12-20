@@ -169,13 +169,16 @@ describe('draft comments', () => {
         body: JSON.stringify({ file: 'src/app.ts', line: 3, endLine: 5, body: 'Extract this' }),
       }),
     );
-    const item = await within(queue()).findByRole('listitem');
+    expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
+    const item = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
+      'listitem',
+    );
     expect(item.textContent).toContain('src/app.ts:3–5');
     expect(item.textContent).toContain('accepted');
-    expect(item.textContent).toContain('on-diff');
+    expect(within(item).getByText('on-diff').title).toBe('Posts as a comment on the changed lines');
     expect(item.textContent).toContain('Extract this');
     expect(screen.getByText('1 of 1 drafts will be posted')).toBeTruthy();
-    expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull();
   });
 
   it('keeps the typed text and follows a new selection in the comment box label', async () => {
@@ -257,7 +260,9 @@ describe('draft comments', () => {
       'listitem',
     );
     expect(item.textContent).toContain('other.ts:40');
-    expect(item.textContent).toContain('off-diff');
+    expect(within(item).getByText('off-diff').title).toBe(
+      "On lines the PR didn't change, so it goes in the review summary",
+    );
   });
 
   it('lists posted drafts apart, as posted, with nothing left to do on them (#20)', async () => {
@@ -364,23 +369,6 @@ describe('draft comments', () => {
 
       expect(modal.open).toBe(true);
       expect(screen.getByRole('dialog', { name: 'Post review' })).toBe(modal);
-    });
-
-    it('Escape closes only the modal, not the code view behind it', async () => {
-      stubApi([suggestion(1)]);
-      renderSession();
-      const card = (await within(queue()).findAllByRole('listitem'))[0];
-      if (!card) throw new Error('no draft');
-      await userEvent.click(within(card).getByRole('heading')); // opens the code view there
-      const code = () => screen.queryByRole('region', { name: /^Code of / });
-      expect(code()).toBeTruthy();
-      await openModal();
-
-      await userEvent.keyboard('{Escape}');
-
-      expect(screen.queryByRole('dialog')).toBeNull();
-      await new Promise((r) => setTimeout(r, 250)); // longer than the code view's closing animation
-      expect(code()).toBeTruthy();
     });
   });
 
@@ -605,6 +593,21 @@ describe('suppressed drafts (#22)', () => {
     expect(screen.getByRole('group', { name: '3 suppressed' })).toBeTruthy();
   });
 
+  it('marks a repeat of a discarded draft "dismissed before", with no Restore (#72)', async () => {
+    stubApi(repeats().map((d) => (d.id === 1 ? { ...d, dismissedBefore: true } : d)));
+    renderSession();
+
+    const group = await suppressedGroup();
+    await userEvent.click(within(group).getByText('3 suppressed'));
+    const [dismissed, other] = within(group).getAllByRole('listitem');
+    if (!dismissed || !other) throw new Error('expected two items');
+    expect(dismissed.textContent).toContain('Dismissed before');
+    expect(dismissed.textContent).toContain('SQL injection');
+    expect(within(dismissed).queryByRole('button', { name: 'Restore' })).toBeNull();
+    expect(other.textContent).not.toContain('Dismissed before');
+    expect(within(other).getByRole('button', { name: 'Restore' })).toBeTruthy();
+  });
+
   it('shows no suppressed group when nothing was suppressed', async () => {
     stubApi([draft({ id: 4, body: 'mine' })]);
     renderSession();
@@ -700,7 +703,7 @@ describe('follow-ups (#23)', () => {
     ).toEqual(['1-1 on']);
   });
 
-  it('counts an accepted follow-up among the drafts that will be posted, in the panel and the header', async () => {
+  it('counts an accepted follow-up among the drafts that will be posted, in the list and on the Drafts switch', async () => {
     stubApi([draft({ id: 4, body: 'mine' }), followUp({ state: 'accepted' })]);
     renderSession();
     await screen.findByRole('region', { name: 'Follow-ups (1)' });

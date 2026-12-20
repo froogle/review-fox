@@ -118,11 +118,35 @@ const fileButton = async (name: RegExp) =>
   within(await screen.findByRole('list', { name: 'Changed files' })).getByRole('button', { name });
 
 describe('session view', () => {
+  it("links the header's # tile to the PR on GitHub, and leaves it out with no PR to link", async () => {
+    stubApi();
+    const url = 'https://github.com/acme/widgets/pull/7';
+    const view = render(
+      <SessionView
+        session={aSession({ prUrl: url })}
+        settings={null}
+        onClosed={() => {}}
+        onLeave={() => {}}
+        onSession={() => {}}
+      />,
+    );
+    const tile = screen.getByRole('link', { name: 'PR #7 on GitHub' });
+    expect(tile.getAttribute('href')).toBe(url);
+    expect(tile.title).toBe('Open PR #7 on GitHub (new tab)');
+    view.unmount();
+
+    renderSession();
+    expect(screen.queryByRole('link', { name: /on GitHub$/ })).toBeNull();
+    expect(screen.queryByText('#', { selector: '.session-mark' })).toBeNull();
+    await screen.findByRole('list', { name: 'Changed files' });
+  });
+
   it('lists changed files with their add/delete counts', async () => {
     stubApi();
     renderSession();
 
     const list = await screen.findByRole('list', { name: 'Changed files' });
+    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
     const items = within(list)
       .getAllByRole('button')
       .map((b) => b.textContent);
@@ -175,7 +199,10 @@ describe('session view', () => {
     expect(within(editor).getByLabelText('Base').textContent).toBe('');
     expect(within(editor).getByLabelText('Head').textContent).toBe('export const x = 1;\n');
 
-    await userEvent.click(await fileButton(/gone\.txt/));
+    await userEvent.selectOptions(
+      screen.getByRole('combobox', { name: 'Changed file' }),
+      'gone.txt',
+    );
     editor = await screen.findByTestId('diff-editor');
     await vi.waitFor(() => expect(editor.dataset['path']).toBe('gone.txt'));
     expect(within(editor).getByLabelText('Base').textContent).toBe('bye\n');

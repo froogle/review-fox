@@ -140,8 +140,6 @@ export function useExplainWidget(
     true,
     true,
   );
-  // The popover stays inside the editor (Monaco flips it above/below and shifts it left to fit),
-  // never over the drafts panel, and no wider than the editor's text area.
   useContentWidget(editor, 'rb.explain.popover', popoverNode, open?.position ?? null, false, false);
   useEffect(() => {
     if (open && editor)

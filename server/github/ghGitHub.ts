@@ -20,12 +20,15 @@ import {
   GhPostError,
   type GitHub,
   hasSlug,
-  type PrFilters,
+  type MyPr,
+  PR_LIMIT,
+  PrNotFound,
   type PrSummary,
   type PullRequest,
   ReplyUnconfirmed,
   type RepoName,
   type RepoRow,
+  type ThreadTip,
 } from './github';
 import { postPendingReview } from './postPendingReview';
 import { readReviewThreads } from './threadQueries';
@@ -33,6 +36,7 @@ import { readReviewThreads } from './threadQueries';
 const LATEST_RELEASE = 'repos/froogle/review-fox/releases/latest';
 
 const PR_FIELDS = 'number,title,author,additions,deletions,changedFiles,isDraft';
+const NO_SUCH_PR = 'Could not resolve to a PullRequest';
 
 const toSummary = (value: unknown): PrSummary => {
   const p = ghObject(value);
@@ -52,6 +56,7 @@ const toPullRequest = (value: unknown): PullRequest => {
   const closing = p['closingIssuesReferences'] ?? [];
   return {
     ...toSummary(p),
+    open: ghString(p, 'state') === 'OPEN',
     baseRefName: ghString(p, 'baseRefName'),
     headSha: ghString(p, 'headRefOid'),
     body: stringOrEmpty(p['body']),
@@ -62,9 +67,6 @@ const toPullRequest = (value: unknown): PullRequest => {
   };
 };
 
-// User text only ever becomes a quoted term inside the single `--search=<query>` argument:
-// quotes, backslashes and control characters are dropped so it can't close the quote and add
-// qualifiers. A lone word (a login, a branch) also matches the author and head branch.
 function textQuery(q: string): string | null {
   const text = q
     .replaceAll(/["\\\p{Cc}]/gu, ' ')
@@ -76,28 +78,41 @@ function textQuery(q: string): string | null {
   return `"${text}"`;
 }
 
-function filterArgs(f: PrFilters): string[] {
-  const args: string[] = [];
-  if (f.mine) args.push('--author', '@me');
-  if (f.assigned) args.push('--assignee', '@me');
-  if (f.draft === 'draft') args.push('--draft');
-  const search = searchTerms(f);
-  // One `--flag=value` argument, so gh can never read the value as a flag of its own.
-  if (search.length > 0) args.push(`--search=${search.join(' ')}`);
-  return args;
+function searchQuery(slug: string, terms: (string | null)[]): string {
+  return [`repo:${slug} is:pr is:open sort:updated-desc`, ...terms]
+    .filter((t) => t !== null)
+    .join(' ');
 }
 
-// The filters gh has no flag for, as search qualifiers, then the user's text.
-function searchTerms(f: PrFilters): string[] {
-  const search: string[] = [];
-  if (f.draft === 'ready') search.push('draft:false');
-  if (f.requested) search.push('review-requested:@me'); // directly or via a team
-  if (f.reviewed === 'yes') search.push('reviewed-by:@me');
-  else if (f.reviewed === 'no') search.push('-reviewed-by:@me');
-  const text = f.q === undefined ? null : textQuery(f.q);
-  if (text !== null) search.push(text);
-  return search;
+const SEARCH_PR_FIELDS = `number title author { login } additions deletions changedFiles isDraft`;
+const SEARCH_PRS = `query SearchPrs($q: String!) {
+  search(query: $q, type: ISSUE_ADVANCED, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS} } } }
+}`;
+const MY_PRS = `query MyPrs($q: String!) {
+  search(query: $q, type: ISSUE, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS}
+    reviewThreads(first: 100) { nodes { isResolved comments(last: 5) { nodes { state author { login } } } } } } } }
+}`;
+
+function toThreadTip(value: unknown): ThreadTip | null {
+  const t = ghObject(value);
+  const published = ghArray(ghObject(t['comments'])['nodes'])
+    .map(ghObject)
+    .filter((c) => ghString(c, 'state') !== 'PENDING');
+  const newest = published.at(-1);
+  if (!newest) return null;
+  const author = newest['author'];
+  return {
+    resolved: ghBoolean(t, 'isResolved'),
+    newestAuthor: author === null ? null : ghString(ghObject(author), 'login'),
+  };
 }
+
+const toMyPr = (value: unknown): MyPr => ({
+  ...toSummary(value),
+  threads: ghArray(ghObject(ghObject(value)['reviewThreads'])['nodes'])
+    .map(toThreadTip)
+    .filter((t) => t !== null),
+});
 
 // A reply with no pullRequestReviewId: GitHub publishes it at once (ADR 0005), unless the viewer
 // has a pending review on the PR, which it then joins.
@@ -108,8 +123,6 @@ const RESOLVE_THREAD = `mutation ResolveThread($input: ResolveReviewThreadInput!
   resolveReviewThread(input: $input) { thread { isResolved } }
 }`;
 
-// The `gh` CLI adapter (spec §2: all GitHub access goes through gh). Runs in the repo's checkout.
-// Uses the row's owner/name when known (withSlugCache fills them in), else asks gh.
 export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
   const gh = async (repo: RepoRow, args: string[]): Promise<unknown> =>
     parseJson((await exec('gh', args, { cwd: repo.path })).stdout);
@@ -136,32 +149,41 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     const { owner, name } = await repoName(repo);
     return `${owner}/${name}`;
   };
+  const searchPrs = async (repo: RepoRow, query: string, terms: (string | null)[]) => {
+    const q = searchQuery(await slug(repo), terms);
+    return ghPath(await graphql(repo)(query, { q }), 'search');
+  };
   return {
     slug,
-    async openPrs(repo, filters = {}) {
-      const prs = await gh(repo, [
-        'pr',
-        'list',
-        '--repo',
-        await slug(repo),
-        '--state',
-        'open',
-        ...filterArgs(filters),
-        '--json',
-        PR_FIELDS,
+    async openPrs(repo, search) {
+      const found = await searchPrs(repo, SEARCH_PRS, [
+        search.requested === true ? 'review-requested:@me' : null,
+        search.q === undefined ? null : textQuery(search.q),
       ]);
-      return ghArray(prs).map(toSummary);
+      return {
+        prs: ghArray(found['nodes']).map(toSummary),
+        total: ghNumber(found, 'issueCount'),
+      };
+    },
+    async myPrs(repo) {
+      const found = await searchPrs(repo, MY_PRS, ['author:@me']);
+      return { prs: ghArray(found['nodes']).map(toMyPr), total: ghNumber(found, 'issueCount') };
     },
     async pr(repo, number) {
-      const output = await gh(repo, [
+      const args = [
         'pr',
         'view',
         String(number),
         '--repo',
         await slug(repo),
         '--json',
-        `${PR_FIELDS},baseRefName,headRefOid,body,closingIssuesReferences`,
-      ]);
+        `${PR_FIELDS},state,baseRefName,headRefOid,body,closingIssuesReferences`,
+      ];
+      const output = await gh(repo, args).catch((e: unknown) => {
+        if (ghErrorText(e).includes(NO_SUCH_PR))
+          throw new PrNotFound(`No PR #${number}`, { cause: e });
+        throw e;
+      });
       return toPullRequest(output);
     },
     async issue(repo, url) {

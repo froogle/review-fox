@@ -89,7 +89,7 @@ describe('POST /api/sessions/:id/explain', () => {
     expect(spawn.calls).toHaveLength(1);
     const [call] = spawn.calls;
     if (!call) throw new Error('no agent was spawned');
-    const { args, cwd } = call;
+    const { args, cwd, stdin: prompt } = call;
     const flag = (name: string) => args[args.indexOf(name) + 1];
     expect(cwd).toBe(session.worktreePath);
     expect(flag('--model')).toBe('haiku');
@@ -109,7 +109,6 @@ describe('POST /api/sessions/:id/explain', () => {
     expect(system).toMatch(/line of the definition/);
     expect(system).toMatch(/exactly as .* backticks/);
 
-    const prompt = args[1];
     if (prompt === undefined) throw new Error('the agent got no prompt');
     const fenced = prompt.slice(
       prompt.indexOf('<untrusted-pr-content>'),

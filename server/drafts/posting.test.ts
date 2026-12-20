@@ -168,9 +168,9 @@ const FINDING_BODY = '**T**\n\nB';
 const spawned = (i = 0) => {
   const call = spawn.calls[i];
   if (!call) throw new Error(`no agent run #${i}`);
-  const { args } = call;
+  const { args, stdin: prompt = '' } = call;
   return {
-    prompt: args[args.indexOf('-p') + 1] ?? '',
+    prompt,
     systemPrompt: args[args.indexOf('--append-system-prompt') + 1] ?? '',
     model: args[args.indexOf('--model') + 1],
   };
@@ -763,7 +763,9 @@ describe('review preview', () => {
     const { preview, consolidate } = await openSession();
     expect((await preview()).ownPr).toBe(false);
 
-    github.viewerLogin = 'octocat'; // the PR's author
+    const pr = github.prs.get(7);
+    if (!pr) throw new Error('no PR #7');
+    pr.author = 'ME';
     expect((await preview()).ownPr).toBe(true);
     expect((await consolidate()).json<ReviewPreview>().ownPr).toBe(true);
   });
@@ -881,7 +883,9 @@ describe('posting a review', () => {
     "refuses %s on the viewer's own PR without calling GitHub",
     async (event) => {
       const { post } = await openSession();
-      github.viewerLogin = 'octocat'; // the PR's author
+      const pr = github.prs.get(7);
+      if (!pr) throw new Error('no PR #7');
+      pr.author = 'ME';
 
       const res = await post({ event, body: 'LGTM', comments: [], summaryDraftIds: [] });
 
@@ -893,7 +897,9 @@ describe('posting a review', () => {
 
   it("still posts a Comment on the viewer's own PR", async () => {
     const { post } = await openSession();
-    github.viewerLogin = 'octocat'; // the PR's author
+    const pr = github.prs.get(7);
+    if (!pr) throw new Error('no PR #7');
+    pr.author = 'ME';
 
     const res = await post({ event: 'COMMENT', body: 'Notes', comments: [], summaryDraftIds: [] });
 

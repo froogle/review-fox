@@ -1,21 +1,32 @@
 import { useState } from 'react';
 
-// What this browser remembers, in localStorage. The browser may block storage, which then
-// throws: reads find nothing and writes are dropped, so the screen works but forgets.
+type StorageArea = 'local' | 'session';
 
-export function readStored(key: string): string | null {
+const areaOf = (area: StorageArea): Storage => (area === 'local' ? localStorage : sessionStorage);
+
+export function readStored(key: string, area: StorageArea = 'local'): string | null {
   try {
-    return localStorage.getItem(key);
+    return areaOf(area).getItem(key);
   } catch {
     return null; // storage blocked
   }
 }
 
-export function writeStored(key: string, value: string): void {
+export function writeStored(key: string, value: string, area: StorageArea = 'local'): void {
   try {
-    localStorage.setItem(key, value);
+    areaOf(area).setItem(key, value);
   } catch {
     // storage blocked or full: the value just isn't remembered
+  }
+}
+
+const ignoreBlockedStorage = (): void => undefined;
+
+export function forgetStored(key: string, area: StorageArea = 'local'): void {
+  try {
+    areaOf(area).removeItem(key);
+  } catch {
+    ignoreBlockedStorage();
   }
 }
 

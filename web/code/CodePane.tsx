@@ -1,5 +1,6 @@
 import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
+import { FOX_PEEK } from '../../shared/foxSprites';
 import type { ChangedFile, ReviewThread } from '../api';
 import type { ChatTurns } from '../ask/chatTurns';
 import { where } from '../ask/ExplainPanel';
@@ -13,6 +14,7 @@ import {
 } from '../sessionState/reviewFocus';
 import { modalIsOpen } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
+import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { CodeFileView } from './CodeFileView';
@@ -23,8 +25,6 @@ import {
   useThreadDisplay,
 } from './threadDisplay';
 
-// The full-screen code view (spec §8) adds a margin with the drafts beside their lines, and
-// steps through the PR's changed files (`files`; the rail is hidden there).
 export function CodePane({
   sessionId,
   files,
@@ -68,20 +68,27 @@ export function CodePane({
       )}
       <div className="code-pane-bar">
         {full && <FileNav files={files} active={view.active} />}
-        <span className="code-pane-title truncate" title={view.title}>
-          {view.title}
-        </span>
-        <CodeTabs
-          view={view}
-          selected={chatNode === null ? tab?.path : undefined}
-          onOpen={(path) =>
-            focus.open({ ...view, active: path, ...(view.chat && { chat: 'open' }) })
-          }
-          onChat={() => focus.open({ ...view, chat: 'selected' })}
-        />
+        {view.tabs.every((t) => t.path !== view.title) && (
+          <span className="code-pane-title truncate" title={view.title}>
+            {view.title}
+          </span>
+        )}
+        {full && view.tabs.length === 1 && !view.chat ? (
+          <span className="code-pane-fill" />
+        ) : (
+          <CodeTabs
+            view={view}
+            selected={chatNode === null ? tab?.path : undefined}
+            onOpen={(path) =>
+              focus.open({ ...view, active: path, ...(view.chat && { chat: 'open' }) })
+            }
+            onChat={() => focus.open({ ...view, chat: 'selected' })}
+          />
+        )}
         {threads.length > 0 && <ThreadModeSelect display={display} />}
         <PaneControls
           full={full}
+          split={focus.split}
           onToggleFull={focus.toggleFull}
           onClose={() => setClosing(true)}
         />
@@ -105,6 +112,7 @@ export function CodePane({
             />
           ) : (
             <div className="empty-state">
+              <Fox sprite={FOX_PEEK} />
               <strong>No files</strong>
               The Cartographer listed no files in this repo for {view.title}.
             </div>
@@ -257,39 +265,34 @@ function CodeTabs({
   );
 }
 
-// The end of the code bar: expand to (or leave) the code view, and close the code.
 function PaneControls({
   full,
+  split,
   onToggleFull,
   onClose,
 }: {
   full: boolean;
+  split: boolean;
   onToggleFull: () => void;
   onClose: () => void;
 }) {
   return (
     <>
-      <button
-        className="btn-subtle code-pane-close"
-        aria-label={full ? 'Code beside the diagram' : 'Expand to code view'}
-        title={
-          full
-            ? 'Back to the split: the code beside the diagram'
-            : 'Full-screen code with drafts beside their lines'
-        }
-        onClick={onToggleFull}
-      >
-        <ExpandIcon shrink={full} />
-      </button>
-      {full ? (
+      {split && (
         <button
-          className="code-pane-back"
-          title="Close the code and go back to the diagram (Esc)"
-          onClick={onClose}
+          className="btn-subtle code-pane-close"
+          aria-label={full ? 'Code beside the diagram' : 'Expand to code view'}
+          title={
+            full
+              ? 'Back to the split: the code beside the diagram'
+              : 'Full-screen code with drafts beside their lines'
+          }
+          onClick={onToggleFull}
         >
-          ✕ Back to diagram
+          <ExpandIcon shrink={full} />
         </button>
-      ) : (
+      )}
+      {!full && (
         <button
           className="btn-subtle code-pane-close"
           aria-label="Close code view"

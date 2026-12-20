@@ -197,6 +197,7 @@ describe('PostReview', () => {
     await user.click(postButton());
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
+    expect(document.querySelector('[data-fox="hop"]')).not.toBeNull();
     expect(
       within(dialog())
         .getByRole('link', { name: /View on GitHub/ })
@@ -862,6 +863,7 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect(await screen.findByText(/Consolidating drafts with Claude/)).toBeTruthy();
+    expect(document.querySelector('[data-fox="carry"]')).not.toBeNull();
     expect(screen.getByText(/\ds/)).toBeTruthy(); // elapsed time
 
     await user.click(screen.getByRole('button', { name: 'Skip: use unconsolidated preview' }));
@@ -1049,6 +1051,7 @@ describe('PostReview', () => {
 
     await user.click(postButton());
     expect(await screen.findByText('Posting review to GitHub')).toBeTruthy();
+    expect(document.querySelector('[data-fox="carry"]')).not.toBeNull();
     expect(postButton().disabled).toBe(true);
     expect(
       screen

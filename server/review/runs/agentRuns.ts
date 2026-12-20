@@ -1,6 +1,7 @@
 import { errorMessage } from '../../../shared/errors';
+import type { Session } from '../../sessions/session';
 import { FOLLOW_UP } from '../followUp';
-import type { Agent, Brief, ReviewPlan } from '../plan';
+import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from '../plan';
 import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
@@ -18,9 +19,6 @@ import {
 
 export class ActiveRunError extends Error {}
 
-// Starts agent runs, persists their progress in agent_runs/findings, and fans their events out
-// to SSE subscribers. A RunDriver (runDriver.ts) drives each run; this class keeps what they
-// share: the subscribers, and the signals that stop a session's runs or all of them.
 export class AgentRuns {
   private readonly listeners = new Map<number, Set<(e: SessionEvent) => void>>();
   private readonly stop = new AbortController(); // aborted by stopAll
@@ -100,6 +98,48 @@ export class AgentRuns {
     for (const fn of listeners) fn(e);
   }
 
+  private isOpen(sessionId: number): boolean {
+    return (
+      this.deps.db
+        .prepare<[number], { id: number }>(
+          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
+        )
+        .get(sessionId) !== undefined
+    );
+  }
+
+  private failStart(session: Session, error: string) {
+    for (const agent of BUILT_IN_AGENTS)
+      if (agent.kind !== 'follow-up') this.insertRun(session, agent, { error });
+  }
+
+  private insertRun(
+    session: Session,
+    agent: Agent,
+    { extraInstructions = null, error }: { extraInstructions?: string | null; error?: string },
+  ): number {
+    const at = this.deps.now().toISOString();
+    const { lastInsertRowid } = this.deps.db
+      .prepare(
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        session.id,
+        agent.key,
+        agent.name,
+        agent.model,
+        error === undefined ? 'queued' : 'error',
+        at,
+        error === undefined ? null : at,
+        error ?? null,
+        extraInstructions,
+        session.headSha,
+      );
+    const id = Number(lastInsertRowid);
+    this.emitRun(id);
+    return id;
+  }
+
   subscribe(sessionId: number, fn: (e: SessionEvent) => void): () => void {
     const set = this.listeners.get(sessionId) ?? new Set();
     this.listeners.set(sessionId, set);
@@ -132,10 +172,6 @@ export class AgentRuns {
     return readTranscript(this.deps.db, sessionId, runId);
   }
 
-  // Starts one of the plan's agents on its session; runs started from one plan share its context.
-  // Throws ActiveRunError if this agent is already queued or working in the session.
-  // `extraInstructions`: the user's text for a re-run. `regenerateBaseMap` (Cartographer only):
-  // build a fresh base map even if a cached one is reusable.
   start(
     plan: ReviewPlan,
     reviewer: Agent,
@@ -144,7 +180,7 @@ export class AgentRuns {
       regenerateBaseMap = false,
     }: { extraInstructions?: string | null; regenerateBaseMap?: boolean } = {},
   ): AgentRun {
-    const { db, now } = this.deps;
+    const { db } = this.deps;
     const { session } = plan;
     const active = db
       .prepare<[number, string]>(
@@ -153,24 +189,35 @@ export class AgentRuns {
       .get(session.id, reviewer.key);
     if (active !== undefined) throw new ActiveRunError(`${reviewer.name} is already running`);
 
-    // The default model until the driver has read the repo config.
-    const { lastInsertRowid } = db
-      .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, extra_instructions) VALUES (?, ?, ?, ?, 'queued', ?, ?)`,
-      )
-      .run(
-        session.id,
-        reviewer.key,
-        reviewer.name,
-        reviewer.model,
-        now().toISOString(),
-        extraInstructions,
-      );
-    const id = Number(lastInsertRowid);
-    this.emitRun(id);
+    const id = this.insertRun(session, reviewer, { extraInstructions });
     const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
     void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap });
     return this.existing(id);
+  }
+
+  startReview(plan: ReviewPlan): AgentRun[] {
+    const started = [];
+    for (const agent of plan.agents) {
+      try {
+        started.push(this.start(plan, agent));
+      } catch (e) {
+        if (!(e instanceof ActiveRunError)) throw e;
+      }
+    }
+    void this.startFollowUp(plan);
+    return started;
+  }
+
+  async reviewOnOpen(session: Session): Promise<void> {
+    let plan: ReviewPlan;
+    try {
+      plan = await reviewPlan(this.deps, session);
+    } catch (e) {
+      if (this.isOpen(session.id))
+        this.failStart(session, `Could not start the review: ${errorMessage(e)}`);
+      return;
+    }
+    if (this.isOpen(session.id)) this.startReview(plan);
   }
 
   // After a Run review has started its agents: starts the follow-up agent (#23) once the plan's

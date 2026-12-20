@@ -1,5 +1,6 @@
 import { type JSX, useState } from 'react';
 
+import { FOX_SLEEP } from '../../shared/foxSprites';
 import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
 import { DraftControls } from '../drafts/DraftControls';
@@ -15,6 +16,7 @@ import {
 import { type DraftsApi, isDecided } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
+import { Fox } from '../ui/Fox';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
@@ -23,8 +25,6 @@ import { AgentTranscript } from './AgentTranscript';
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Agent detail (spec §4): verdict, findings by severity with their suggested drafts, rules used,
-// the run's transcript and "Re-run with extra instructions" (§6.9).
 export function AgentDetail({
   sessionId,
   run,
@@ -75,6 +75,7 @@ export function AgentDetail({
       })}
       {run.status === 'done' && run.findings.length === 0 && run.agentKey !== 'follow-up' && (
         <p className="empty-state">
+          <Fox sprite={FOX_SLEEP} />
           <strong>No findings</strong>
           {run.name} found nothing to comment on.
         </p>

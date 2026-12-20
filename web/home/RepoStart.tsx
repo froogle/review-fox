@@ -1,67 +1,60 @@
 import { type JSX, type SubmitEvent, useId, useState } from 'react';
 
 import type { LocalBases, Repo, Session } from '../api';
+import { Brand } from '../ui/Brand';
 import { ErrorState } from '../ui/ErrorState';
 import { Skeleton } from '../ui/Skeleton';
 import { useJson } from '../ui/useJson';
 import { PrPicker } from './PrPicker';
 import { CreationProgress, useSessionCreation } from './SessionCreation';
 
-const MODES = [
-  ['pr', 'Open a PR'],
-  ['local', 'Review my changes'],
-] as const;
-
-// The repo screen (#32): open one of its PRs, or review your own local changes, each in its own
-// tab (#28). Tabs are click-only, like the code pane's.
 export function RepoStart({
   repo,
+  sessions,
+  search,
+  onSearch,
   onSession,
   onHome,
 }: {
   repo: Repo;
+  sessions: Session[];
+  search: string | null;
+  onSearch: (q: string | null) => void;
   onSession: (s: Session) => void;
   onHome: () => void;
 }): JSX.Element {
-  const [mode, setMode] = useState<'pr' | 'local'>('pr');
+  const [local, setLocal] = useState(false);
   const id = useId();
   return (
     <main>
-      <button className="btn-subtle" onClick={onHome}>
-        All repos
-      </button>
-      <h1>{repo.name}</h1>
-      <p className="mono muted">{repo.path}</p>
-      <div role="tablist" aria-label="What to review" className="mode-tabs">
-        {MODES.map(([m, label]) => (
-          <button
-            key={m}
-            id={`${id}-${m}`}
-            role="tab"
-            aria-selected={mode === m}
-            aria-controls={mode === m ? `${id}-panel` : undefined}
-            className="mode-tab"
-            onClick={() => setMode(m)}
-          >
-            {label}
-          </button>
-        ))}
+      <div className="home-brand repo-nav">
+        <Brand />
+        <button className="btn-subtle" onClick={onHome}>
+          ← All repos
+        </button>
       </div>
-      <section
-        id={`${id}-panel`}
-        role="tabpanel"
-        aria-labelledby={`${id}-${mode}`}
-        className="mode-panel"
-      >
-        {mode === 'pr' ? (
-          <PrPicker repo={repo} onSession={onSession} />
-        ) : (
-          <>
-            <h2>Review your local changes</h2>
-            <LocalPicker repo={repo} onSession={onSession} />
-          </>
-        )}
-      </section>
+      <div className="repo-head">
+        <div>
+          <h1>{repo.name}</h1>
+          <p className="mono muted">{repo.path}</p>
+        </div>
+        <button aria-expanded={local} aria-controls={id} onClick={() => setLocal(!local)}>
+          Review my changes
+        </button>
+      </div>
+      {local && (
+        <section id={id} className="repo-panel">
+          <h2>Review your local changes</h2>
+          <LocalPicker repo={repo} onSession={onSession} />
+        </section>
+      )}
+      <PrPicker
+        repo={repo}
+        sessions={sessions}
+        query={search}
+        onQuery={onSearch}
+        onSession={onSession}
+      />
     </main>
   );
 }

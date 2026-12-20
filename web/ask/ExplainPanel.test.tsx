@@ -63,6 +63,7 @@ describe('ExplainPanel', () => {
     ).toBeTruthy();
     s.push({ step: 'working' });
     expect(await screen.findByText(/Claude is reading the code/)).toBeTruthy();
+    expect(document.querySelector('[data-fox="ponder"]')).not.toBeNull();
     expect(screen.getByRole('status').textContent).toMatch(/0:0\d/);
 
     s.push({ explanation: 'It **retries** `fetch`.', cached: false });

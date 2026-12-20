@@ -1,25 +1,22 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
-import type { Draft, Session } from '../api';
-import { postableCount } from '../sessionState/draftQueue';
+import type { Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
+import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
 
-// The session header: Back, the panel toggles, the PR, the code view toggle, the drafts count and
-// Close session. `settings` is the Settings gear, shown at its end.
 export function SessionHeader({
   session,
   rebase,
   panels,
   focus,
   hasFiles,
-  drafts,
   onLeave,
   onClose,
   settings,
@@ -29,7 +26,6 @@ export function SessionHeader({
   panels: SessionPanels;
   focus: ReviewFocus;
   hasFiles: boolean;
-  drafts: Draft[];
   onLeave: () => void;
   onClose: () => Promise<void>;
   settings: ReactNode;
@@ -37,7 +33,8 @@ export function SessionHeader({
   const { showRail } = panels;
   return (
     <header className="session-header">
-      <BackButton onLeave={onLeave} />
+      <Brand scale={1} />
+      <BackButton focus={focus} onLeave={onLeave} />
       <button
         className="panel-toggle"
         aria-label="Agents and files"
@@ -45,33 +42,41 @@ export function SessionHeader({
         onClick={panels.toggleRail}
         title={`${showRail ? 'Hide' : 'Show'} the agents and changed files ([)`}
       >
-        <PanelIcon side="left" />
+        <PanelIcon />
       </button>
       <SessionTitle session={session} />
-      <span className="grow" />
       {session.kind === 'local' && <RefreshSnapshotButton rebase={rebase} />}
       <CodeViewToggle focus={focus} hasFiles={hasFiles} />
-      <DraftsToggle panels={panels} drafts={drafts} />
       <CloseButton onClose={onClose} />
       {settings}
     </header>
   );
 }
 
-// Leaves the session open. Kept far from Close session, which acts on the first click.
-function BackButton({ onLeave }: { onLeave: () => void }) {
+function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => void }) {
+  if (focus.full && focus.code) {
+    const to = focus.split ? 'diagram' : 'drafts';
+    return (
+      <button
+        className="btn-subtle"
+        onClick={focus.close}
+        title={`Close the code and go back to the ${to} (Esc)`}
+      >
+        ← <span className="back-words">Back to {to}</span>
+      </button>
+    );
+  }
   return (
     <button
       className="btn-subtle"
       onClick={onLeave}
       title="Leave this session open; its agents keep running"
     >
-      ← Back
+      ← <span className="back-words">Back</span>
     </button>
   );
 }
 
-// Enters or leaves the code view; with nothing open and no changed files there is no code to show.
 function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boolean }) {
   const { full } = focus;
   return (
@@ -79,38 +84,28 @@ function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boo
       aria-pressed={full}
       disabled={!full && !focus.code && !hasFiles}
       onClick={focus.toggleFull}
-      title={full ? 'Back to the diagram (Esc)' : 'Full-screen code with drafts beside their lines'}
+      title={full ? 'Leave the code view (Esc)' : 'Full-screen code with drafts beside their lines'}
     >
       Code view
     </button>
   );
 }
 
-// Shows or hides the drafts panel; its badge counts the drafts that would be posted, of all.
-function DraftsToggle({ panels, drafts }: { panels: SessionPanels; drafts: Draft[] }) {
-  const { showDrafts } = panels;
-  return (
-    <button
-      aria-pressed={showDrafts}
-      onClick={panels.toggleDrafts}
-      title={`${showDrafts ? 'Hide' : 'Show'} the draft queue (])`}
-    >
-      <PanelIcon side="right" />
-      Drafts{' '}
-      <span className="badge">
-        {postableCount(drafts)}/{drafts.length}
-      </span>
-    </button>
-  );
-}
-
-// The PR (linked to GitHub when it has one), its size badge, and the repo, SHAs and worktree.
 function SessionTitle({ session }: { session: Session }) {
   return (
     <>
-      <span className="session-mark" aria-hidden>
-        #
-      </span>
+      {session.prUrl !== null && (
+        <a
+          className="session-mark"
+          href={session.prUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={`PR #${session.prNumber} on GitHub`}
+          title={`Open PR #${session.prNumber} on GitHub (new tab)`}
+        >
+          #
+        </a>
+      )}
       <h1 className="truncate">
         {session.prUrl === null ? (
           sessionTitle(session)
@@ -129,7 +124,7 @@ function SessionTitle({ session }: { session: Session }) {
       <LargePrBadge key={session.headSha} sessionId={session.id} />
       <span className="session-meta mono faint truncate" title={session.worktreePath}>
         {baseName(session.repo)} · {shortSha(session.baseSha)}..
-        {shortSha(session.headSha)} · <span>{session.worktreePath}</span>
+        {shortSha(session.headSha)}
       </span>
     </>
   );

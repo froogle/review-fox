@@ -1,6 +1,6 @@
 # Styling
 
-Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). Styles are global: element defaults in `web/styles/base.css`, classes any screen uses in `web/styles/components.css`, and one sheet per feature in its folder (`web/diagram/diagram.css`, `web/drafts/drafts.css`, …). `web/styles/index.css` imports them all in cascade order; add a new sheet there, and don't reorder the lines without checking what overlaps. `web/main.tsx` imports it once, then the colour themes (`web/styles/themes.css`). Only the Monaco sheets (`web/code/diffTheme.css`, `draftLines.css`) load with the editor instead. No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components.
+Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). Styles are global: element defaults in `web/styles/base.css`, classes any screen uses in `web/styles/components.css`, and one sheet per feature in its folder (`web/diagram/diagram.css`, `web/drafts/drafts.css`, …). `web/styles/index.css` imports them all in cascade order; add a new sheet there, and don't reorder the lines without checking what overlaps. `web/main.tsx` imports it once, then the colour themes (`web/styles/themes.css`). Only the Monaco sheets (`web/code/diffTheme.css`, `draftLines.css`) load with the editor instead. No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components. The one exception is the pixel fox ("Illustrations", below).
 
 ## Elements and rows
 
@@ -31,9 +31,9 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `--grid-dot --grid-size --connector` (diagram edges)
 - Spacing `--sp-1`..`--sp-6` (4/8/12/16/24/32px)
 - `--radius-sm --radius --radius-lg`
-- `--font-sans --font-mono`
+- `--font-sans --font-mono` (code, `pre` and text boxes turn ligatures off, so `===` stays three signs)
 - `--fs-xs --fs-sm --fs --fs-md --fs-lg --fs-read`, `--lh-read`, `--font-scale`
-- `--gear-reserve` (the space kept free at the right of the update banner and plain pages for the settings gear)
+- `--gear-reserve` (the space kept free at the right of the update banner, and of a plain page's brand row, for the settings gear; the page itself keeps even margins)
 
 ## Colour classes
 
@@ -49,21 +49,25 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `.canvas` (dot-grid area, e.g. the diagram)
 - `.panel` (bordered box)
-- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review and Updating dialogs)
+- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review, Start review and Updating dialogs)
 - `.drawer` (a full-height side drawer over the main area, next to the rail; width, padding and z-index come from its own class, `.agent-drawer` or `.prompt-dialog`)
 - `.row`, `.stack` (on a `form` too: one full-width column)
-- `.grow`, `.truncate`
+- `.grow`, `.truncate`, `.truncate-start` (cuts at the start, keeping a path's tail: repo paths)
+- A changed file in the rail is a `.file-path`: the folder dimmed (`.file-folder`), its first part kept and the rest cut from the front as room runs out, then the file name (`.file-name`) whole; the full path is the row's tooltip
 - `.mono` (code, SHAs, paths)
+- `textarea.autogrow` (grows to fit its text up to 60vh, then scrolls; still resizable: post review, a draft's Edit box)
 - `.muted`, `.faint`
-- `.btn-primary`, `.btn-subtle`
+- `.btn-primary`, `.btn-subtle`, `button.danger` (red outline: the button that throws something away in an inline confirm)
+- `.segmented` (a switch: a group of `aria-pressed` buttons, `web/posting/posting.css`): Write / Preview, Drafts | Diagram, a draft's Code | Diagram
 - Outline icons: `<Icon size strokeWidth>` (`web/ui/Icon.tsx`) with the shapes, on a 16x16 grid, as its children. It takes the text's colour and is hidden from screen readers, so the button around it needs the label. The settings gear is a filled icon and doesn't use it.
 
 ## Repo screen (`web/home/RepoStart.tsx`)
 
-- A `.btn-subtle` "All repos" button back to home at the top, then `.mode-tabs` (a `tablist`) of `.mode-tab`s over one `.mode-panel` (the `tabpanel`; the selected tab joins it, with an accent top edge)
-- `.mode-panel-head` is the PR panel's header row (heading left, pasted-PR form right)
-- The PR filters are a `.pr-filters` strip (raised, bordered, a visible `.pr-filters-label` "Filter") of `button.chip` toggles (`aria-pressed`), `.chip-pair`s (two joined chips, at most one pressed), the search box and a `.btn-subtle` Clear all at the end.
-- `.segmented` stays the Write / Preview switch
+- Plain pages (home, a repo) are a `main` up to 1600px wide, centred in the window.
+- A `.btn-subtle` "All repos" button back to home at the top, then `.repo-head` (name and path left, the "Review my changes" button right; it shows the local review's form in a `.repo-panel`)
+- The search is a `.pr-search` strip (raised, bordered): the search box, Search and a `.btn-subtle` Clear search at the end while results show.
+- Each PR list (and the search results) is a `.repo-panel` with its heading, a `.pr-count` "Showing 100 of N" when capped, and the PR cards; a PR with an open session has a `.badge.status-pass.pr-session`.
+- Picking a PR with no open session shows `.start-review`, a small modal `<dialog>` (`web/home/StartReview.tsx`) naming the PR and its size, with Start review and Cancel; a PR with an open session opens it straight away. A PR URL pasted in the search is looked up first (`/api/prs`) and then handled the same way; a failed lookup shows its error and starts nothing.
 
 ## Loading, empty and error states
 
@@ -74,6 +78,14 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.empty-state` (a `<strong>` headline, then what to do next)
 - `<ErrorState title error onRetry? />` (`web/ui/ErrorState.tsx`): the announced `.error-state` box with what failed, the error and Retry. A box with other content writes the class itself, with `role="alert"`.
 - With `prefers-reduced-motion`, all animation stops (spinner shows as a static arc), so always pair a spinner with text. Animation driven from code asks `prefersReducedMotion()` (`web/ui/prefersReducedMotion.ts`).
+
+## Illustrations: the pixel fox
+
+- `<Fox sprite scale? across? />` (`web/ui/Fox.tsx`) draws a pixel fox as an `aria-hidden` SVG of squares (`shape-rendering: crispEdges`), so always keep the text label beside it. Its frames are letter grids in `shared/foxSprites.ts` (`FOX_BLINKER`, `FOX_SNIFF`, …); the server's startup banner (`server/foxBanner.ts`) and the favicon (`web/favicon.svg`, checked against the face in `web/ui/Fox.test.tsx`) draw the same face.
+- **Colour exception**: the fox carries its own fixed palette (`FOX_PALETTE`: orange, dark orange outline, cream, near-black, plus snow, shade and dirt for props). It is an illustration, not UI chrome: the dark outline keeps it readable on dark and light themes, so it has no per-theme tokens and is outside the contrast check. Nothing else may use these colours.
+- Sizes: `scale` is a whole number (2 by default; 1 in the session header, 4 for the short, wide Sniff) so pixels stay even. `across` puts it in a `.fox-lane` and trots it across (posting).
+- One `requestAnimationFrame` loop drives every fox on the page; it stops while the tab is hidden, and under `prefers-reduced-motion` a fox shows its first frame only.
+- Where each one appears: the brand mark (`<Brand />`, home, repo page and session header), Dig (creating a session), Sniff (`ReviewProgress` in the drafts list while agents run and there are no drafts yet), Blinker / Happy / Sorry / the still face (agent card tile, `.agent-tile`: working, no blockers, error, no rules to check; the tile is 44px, 36px on a narrow card, so the fox has room all round, its `data-state` sets the look (no rules: dashed and faded), and `.agent-initial` puts the agent's initials on its corner; a blocker shows the agent's letter, no fox), Happy again (the "Review finished" line over the drafts footer once the agents seen running have all finished), Sleeper (no findings), Map (drawing the map), Ponder (Explain and node chat), Shake (re-run everything), Perk (new commits), Carry then Hop (posting, review posted), Peek (empty states), Tilt (a filter or search with no match). No fox reacts to a blocker.
 
 ## Markdown
 
@@ -86,13 +98,17 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 ## Review cards
 
 - Drafts in the queue, findings in agent detail; a draft is `web/drafts/DraftCard.tsx`, a follow-up `FollowUpCard.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
-- `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix`
+- `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix` (Markdown; a fix that is bare code rather than prose or fenced Markdown shows as a code block)
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
+- A draft's Edit (`.draft-editor`) has the title in its own box over the body, and saves them as the `**title**` line and the body, as stored and posted. Escape cancels; with typed changes, Cancel or Escape first asks in a `.draft-discard` group (Throw away edits / Keep editing). An edit in progress is kept in sessionStorage per session and draft (`web/drafts/keptEdit.ts`), so a reload reopens it; saving or throwing it away forgets it.
 - The queue (`web/drafts/DraftQueue.tsx`, its folded groups `Fold.tsx`) lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)
 - Follow-ups (#23) are listed apart under "Follow-ups (N)": a `.badge.origin-follow-up` badge, the GitHub thread inline as a `.follow-up-thread` list of `.review-thread-comment`s (the answered reply marked), a link to the thread, and the usual actions.
-- A decision makes the next undecided suggestion current (focused; the open code follows); with focus in the drafts panel `a` / `d` accept / discard and `j` / `k` move.
-- A file:line chip or `path:line` link clicked again while the code shows that line closes the code (`aria-expanded`).
+- A decision makes the next undecided suggestion current (focused; in the code view, the code follows); with focus in the drafts list `a` / `d` accept / discard and `j` / `k` move.
+- A draft's actions sit together on the left: Accept, Edit, Discard.
+- Clicking a card selects it. In the list, a file:line chip or `path:line` link opens the full-screen code view there (#78).
+- A file:line chip or `path:line` link clicked again while the code shows that line closes the code (`aria-expanded`): in the code view's margin, or beside the map.
+- A `path:line` link in a draft's text marks its target line (`.rb-link-target`, `web/code/draftLines.css`) and shows that draft, open, in the code view's margin beside the line (`Reveal.from`).
 
 ## Monaco
 
@@ -105,26 +121,30 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Session shell
 
-- `.session` grid (`.session-header`, `.session-rail`, `.session-main`, `.session-drafts` with `.session-drafts-footer`)
+- `.session` grid (`.session-header`, then `.session-body`: `.session-rail` and `.session-center`). In the header a `.session-mark` "#" tile links to the PR on GitHub (labelled, with a tooltip; left out of a local session), then the PR title: the Large PR pill is short (the warning is its tooltip), `.session-meta` (repo and SHAs; the worktree path is its tooltip) only takes the room left over.
+- An agent card (`.agent-card`) keeps one row at every rail width: Retry and Prompt are small icon buttons (`.agent-card-actions`, labelled, with a tooltip) stacked at its right, beside the name and status, which wrap rather than cut.
+- `.session-center` holds `.session-views` (the Drafts | Diagram switch, a `.segmented` group, hidden in the code view) over `.session-main`
+- `.session-main.view-comments` shows `.session-drafts` (the drafts list, `.session-drafts-body` in a centred column of reading width, `--drafts-measure`; a draft opened to show its code or diagram widens out of it, up to 1600px and centred, so they use the room, while its text keeps the place and width it has closed; its prose up to 100ch; with `.session-drafts-footer` for posting); `.session-main.view-diagram` shows the map, split with `.code-pane` when a box is open (`.split`). The list stays mounted (`hidden`) under the map and the code view; the map, once shown, stays mounted under the list.
 - `.agent-drawer`
 - `.post-dialog` (the post-review modal `<dialog>`; `.post-actions` pins the posting status, error and buttons to its bottom edge)
 - `.prompt-dialog` (an agent's prompt: `.prompt-fixed` read-only text around the `.prompt-editable` textarea)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
-- `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
+- `.rail-open` on `.session` picks the columns; a closed rail shows a `.panel-tab`
 - `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`), and the "Update finished" bar (the result, or that it has finished, and Reload) that replaces the Updating dialog after Stay on the post-update reload
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
-- Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
-- `--rail-w` / `--drafts-w` are the chosen widths (set inline once resized); anything placed by a panel's width uses `--rail-fit` / `--drafts-fit`, the same widths capped to the window. `--margin-w` is the code view's draft margin.
-- Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines).
+- Resize handles are `.resize-handle` (+ `.rail-resize`, `.code-pane-resize` for placement).
+- `--rail-w` is the chosen width (set inline once resized; by default it grows with the window and the text size, and its agent names and statuses wrap rather than cut); anything placed by the rail's width uses `--rail-fit`, the same width capped to the window. `--margin-w` is the code view's draft margin.
+- Code view: `.session-main.full`, `.code-editor-row` (editor + `.draft-margin`, with `.draft-margin-elsewhere` above for drafts off the shown lines). Every editor wraps long lines; going to a line puts it near the top, so its draft card starts at the top of the margin.
 - `.review-card.current` marks the current draft; on narrow cards the badges sit above the title
+- `.draft-expansion` is a draft's Code | Diagram switch (a `.segmented` group). `.draft-expanded` is what an expanded draft shows inside its card (clicks in it don't select the card); `.draft-code` is its code (#80), the draft's lines and 3 around them, 8 to 24 rows, always ending on a whole line (`web/code/fitRows.ts`); its "Open full file" (`.draft-open-full`) is at the end of the switch's row, over the code's corner; `.draft-diagram` is its diagram (#81): the frame is as tall as the map fitted to its width (`--map-h`, 200px up to 560px or 60vh) so the list scrolls past, framed like the map: centred along each side it fits, and never zoomed out past the readable floor (the edge arrows pan instead)
 
 ## Supported width
 
-The session view works from **1024px** wide with both side panels and the code open, at up to 150% text (#5). All of it is CSS, with no resize code.
+The session view works from **1024px** wide with the rail open, at up to 150% text (#5): the drafts list (with a draft expanded to show its code, #80), the map with a box's code beside it, and the full-screen code view (#78). All of it is CSS, with no resize code.
 
-- The main area keeps 480px, the rail at least 200 and the drafts panel at least 260 (the minimums in `web/session/sessionPanels.tsx`); the rail gets first call on the rest. The saved widths are left alone, so they come back in a wide window. Under 940px the area below the session header scrolls sideways.
-- A main area under 600px can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
+- The main area keeps 480px and the rail at least 200 (the minimums in `web/session/sessionPanels.tsx`). The saved rail width is left alone, so it comes back in a wide window. Under 680px the area below the session header scrolls sideways.
+- A main area under 600px (a rail saved wide) can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
 - The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
 - After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots.
 
@@ -133,6 +153,12 @@ The session view works from **1024px** wide with both side panels and the code o
 - `<section class="canvas diagram">`
 - Nodes are `button.card.diagram-node` (`.changed` = accent ring + glow, `aria-current` = open in the split) with a `.diagram-expand` (+) button and a `.diagram-chat` (💬) button (`.has-chat` keeps it shown with a `.dot.diagram-chat-dot` in `--accent` when the node has a chat thread)
 - `.diagram-toast` floats expansion progress
+- Zoomed out, map text grows so it stays readable (about 10px on screen down to the fit floor): `DiagramCanvas` sets `--far` (`textScale`, `web/diagram/layout/edgeLabels.ts`, 1–2) from the zoom, which card, group, lane and link labels multiply by, and link labels are cleared at that size. One type scale for every box: `--map-name` (card, collapsed group and group names) and `--map-detail` (kinds, a collapsed group's counts, finding count badges). Below 0.8 the `.far` canvas shows a card's name only (no icon or kind). A collapsed group's counts wrap onto a second line rather than cut.
+- A group's label row is its own node (`groupHead`, `web/diagram/flowNodes.ts`) drawn over the links, in the band above the group's cards, with the label on a `--surface` chip.
+- A link label is drawn along its link (`PlacedEdge`, `web/diagram/PlacedEdge.tsx`) at the first spot clear of boxes, group titles and borders, lane separators and the other labels, and if it can, off other links; with no such spot it shows only when its box is focused.
+- An open group's label has a `.diagram-group-collapse` icon button (bordered, accent on hover) that shows the group as one box.
+- A draft's file on no box shows a `.diagram-note` with an Add it to the map button.
+- A map too wide to frame at a legible zoom shows `.diagram-more` on each side it runs past: an opaque gutter (`--more-gutter`) the map is cut off at, with a button that pans that way; the zoom controls move out of its way
 - Edges with class `secondary` are dashed
 - React Flow's `base.css` is imported by `web/diagram/DiagramCanvas.tsx` and themed through its `--xy-*` variables in `web/diagram/diagram.css`.
 

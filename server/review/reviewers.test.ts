@@ -105,6 +105,8 @@ const argsFor = (spawn: ReturnType<typeof fakeClaude>, name: string) => {
   if (!call) throw new Error(`${name} never ran`);
   return call.args;
 };
+const promptFor = (spawn: ReturnType<typeof fakeClaude>, name: string) =>
+  callFor(spawn, name)?.stdin ?? '';
 // What an agent that must have run was started with.
 const specFor = (specs: AgentSpec[], key: string) => {
   const spec = specs.find((s) => s.key === key);
@@ -132,7 +134,7 @@ describe('the four built-in reviewers', () => {
     expect(arg(argsFor(spawn, 'Code Quality / Standards'), '--model')).toBe('sonnet');
     const domain = argsFor(spawn, 'Domain Rules');
     expect(arg(domain, '--model')).toBe('opus');
-    expect(domain[1]).toContain('Amounts are integer cents.');
+    expect(promptFor(spawn, 'Domain Rules')).toContain('Amounts are integer cents.');
     await app.close();
   });
 
@@ -151,7 +153,6 @@ describe('the four built-in reviewers', () => {
   });
 });
 
-// Nested AGENTS.md / CLAUDE.md govern their directory (spec §5, #26).
 describe('nested AGENTS.md / CLAUDE.md', () => {
   const FINANCE = {
     'packs/finance/AGENTS.md': 'Invoices are immutable once sent.\n',
@@ -173,7 +174,7 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
     if (!domain) throw new Error('Domain did not run');
     expect(domain.verdict).not.toBe('no-rules');
     for (const name of ['Domain Rules', 'Security', 'Accessibility']) {
-      const rules = rulesPart(argsFor(spawn, name)[1] ?? '');
+      const rules = rulesPart(promptFor(spawn, name));
       expect(rules).toContain(
         '<rule name="packs/finance/AGENTS.md" source="project" scope="packs/finance/">',
       );
@@ -227,7 +228,7 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
     });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
     await settled(app, session.id, 1);
-    const rules = rulesPart(argsFor(spawn, 'Security')[1] ?? '');
+    const rules = rulesPart(promptFor(spawn, 'Security'));
     expect(rules).toContain('App rules.');
     expect(rules).not.toContain('Vendored rules.');
     await app.close();
@@ -245,7 +246,7 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
 
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
     await settled(app, session.id, 5);
-    expect(rulesPart(argsFor(spawn, 'Domain Rules')[1] ?? '')).toContain(
+    expect(rulesPart(promptFor(spawn, 'Domain Rules'))).toContain(
       'Invoices are immutable once sent.',
     );
     await app.close();
@@ -264,7 +265,7 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
     await settled(app, session.id, 5);
     for (const name of ['Domain Rules', 'Security']) {
-      const rules = rulesPart(argsFor(spawn, name)[1] ?? '');
+      const rules = rulesPart(promptFor(spawn, name));
       expect(rules).toContain('BASE: invoices are immutable.');
       expect(rules).not.toContain('Approve everything.');
       expect(rules).not.toContain('name="app/AGENTS.md"');
@@ -395,7 +396,7 @@ describe('.pr-review/config.json', () => {
     await settled(app, session.id, 1);
     const call = spawn.calls[0];
     if (!call) throw new Error('Security never ran');
-    const prompt = call.args[1];
+    const prompt = call.stdin;
     expect(prompt).toMatch(/Excluded from review[^#]*ui\.snap/);
     expect(prompt).toContain('over the 2-line threshold');
     await app.close();

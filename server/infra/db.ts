@@ -5,8 +5,6 @@ import Database from 'better-sqlite3';
 
 export type Db = Database.Database;
 
-// Append-only. Each entry runs once, tracked by PRAGMA user_version.
-// Never edit a shipped migration; add a new one.
 const migrations: string[] = [
   `CREATE TABLE repos (
      id INTEGER PRIMARY KEY,
@@ -332,6 +330,7 @@ const migrations: string[] = [
    ALTER TABLE agent_runs ADD COLUMN cache_read_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN cache_creation_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN num_turns INTEGER;`,
+  `ALTER TABLE agent_runs ADD COLUMN head_sha TEXT`,
 ];
 
 // At startup only (buildApp), before the server listens, so the synchronous mkdir blocks nothing;

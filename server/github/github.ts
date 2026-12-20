@@ -23,9 +23,8 @@ export interface PrSummary {
   isDraft: boolean;
 }
 
-// One PR as the review needs it: the summary plus its base branch, head commit, description
-// and the issues it closes.
 export interface PullRequest extends PrSummary {
+  open: boolean;
   baseRefName: string;
   headSha: string;
   body: string;
@@ -92,6 +91,7 @@ export interface PostedReviewIds {
 }
 
 export class GhPostError extends Error {}
+export class PrNotFound extends Error {}
 // gh ran (or was cut off) but its answer can't be read: GitHub may have posted the reply.
 export class ReplyUnconfirmed extends Error {}
 
@@ -109,27 +109,40 @@ export interface Release {
   url: string; // its release page
 }
 
-// Filters for the open-PR list (#37). The route validates them; `q` is the only free text.
-export interface PrFilters {
-  mine?: boolean | undefined;
+export interface PrSearch {
   requested?: boolean | undefined;
-  assigned?: boolean | undefined;
-  draft?: 'draft' | 'ready' | undefined;
-  reviewed?: 'yes' | 'no' | undefined;
   q?: string | undefined;
 }
 
-// Everything review-fox asks of GitHub, for one repo row at a time. The repo's owner/name
-// ("slug") is resolved once and cached on the row. `ghGitHub` (ghGitHub.ts) is the adapter
-// over the `gh` CLI; tests use the in-memory FakeGitHub (testing/fakeGitHub.ts).
+export interface PrPage<T extends PrSummary = PrSummary> {
+  prs: T[];
+  total: number;
+}
+export const PR_LIMIT = 100;
+
+export interface ThreadTip {
+  resolved: boolean;
+  newestAuthor: string | null;
+}
+
+export interface MyPr extends PrSummary {
+  threads: ThreadTip[];
+}
+
+export interface RepoPrs {
+  feedbackWaiting: PrSummary[];
+  mine: PrPage;
+  requested: PrPage;
+}
+
 export interface GitHub {
   slug(repo: RepoRow): Promise<string>;
-  openPrs(repo: RepoRow, filters?: PrFilters): Promise<PrSummary[]>;
+  openPrs(repo: RepoRow, search: PrSearch): Promise<PrPage>;
+  myPrs(repo: RepoRow): Promise<PrPage<MyPr>>;
   pr(repo: RepoRow, number: number): Promise<PullRequest>;
   issue(repo: RepoRow, url: string): Promise<Issue>;
   // Every review thread on the PR, with all of its comments.
   reviewThreads(repo: RepoRow, number: number): Promise<GhReviewThread[]>;
-  // The login of the user gh acts as (whose reviews these are). A PR's author is PullRequest.author.
   viewer(repo: RepoRow): Promise<string>;
   // Posts one pending review, adds its threads and replies, then submits it (ADR 0003). Throws GhPostError
   // with GitHub's error message (else gh's) when any step fails; a review it created is deleted.
@@ -158,8 +171,6 @@ export function knownRepo(db: Db, path: string): RepoRow {
 export const hasSlug = (repo: RepoRow): repo is RepoRow & RepoName =>
   repo.owner !== null && repo.owner !== '' && repo.name !== null && repo.name !== '';
 
-// Resolves each repo's owner/name once and caches it on the row and in the db (sessions show
-// their PR's URL from it), whichever adapter is behind.
 export function withSlugCache(db: Db, inner: GitHub): GitHub {
   const slug = async (repo: RepoRow) => {
     if (!hasSlug(repo)) {
@@ -176,13 +187,21 @@ export function withSlugCache(db: Db, inner: GitHub): GitHub {
       await slug(repo);
       return op(repo, ...args);
     };
+  let viewer: Promise<string> | null = null;
   return {
     slug,
     openPrs: resolved(inner.openPrs.bind(inner)),
+    myPrs: resolved(inner.myPrs.bind(inner)),
     pr: resolved(inner.pr.bind(inner)),
     issue: resolved(inner.issue.bind(inner)),
     reviewThreads: resolved(inner.reviewThreads.bind(inner)),
-    viewer: inner.viewer.bind(inner),
+    viewer(repo) {
+      viewer ??= inner.viewer(repo).catch((e: unknown) => {
+        viewer = null;
+        throw e;
+      });
+      return viewer;
+    },
     postReview: resolved(inner.postReview.bind(inner)),
     latestRelease: inner.latestRelease.bind(inner),
     replyToThread: inner.replyToThread.bind(inner),

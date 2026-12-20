@@ -10,6 +10,7 @@ import { createHcRunner, recoverHcRuns } from './agents/hcRunner';
 import { xdgTerminals } from './agents/openTerminal';
 import { spawnAgent } from './agents/spawn';
 import { type CliOptions, parseOptions, reachableUrls, USAGE } from './cliOptions';
+import { foxBanner } from './foxBanner';
 import { exec, spawnDetached } from './infra/exec';
 import { startServer } from './start';
 import { readVersion } from './update/version';
@@ -84,11 +85,13 @@ const { app, port } = await startServer({
   ...(useHc && { terminals: xdgTerminals(spawnDetached) }),
   runnerFallback: choice.fallback,
   checkUpdatesOnStart: true,
+  reviewOnOpen: true,
   ...(launcher && { launcher }),
 });
 const urls = reachableUrls(host, port, networkInterfaces());
 const [url] = urls;
 const urlList = urls.map((u) => `  ${u}`).join('\n');
+if (process.stdout.isTTY) console.log(foxBanner().join('\n'));
 console.log(`review-fox running${useHc ? ' (agents in hc terminals)' : ''} at:\n${urlList}`);
 if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
   console.log(

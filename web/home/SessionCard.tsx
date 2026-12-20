@@ -3,11 +3,10 @@ import { type JSX, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { type CloseCheck, getJson, postJson, type Session } from '../api';
 import { sessionTitle } from '../sessionState/sessionWords';
+import { baseName } from '../ui/baseName';
 import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 
-// One card in the home screen's Open sessions list (#39): opens the session, and its ✕ closes it
-// after an inline confirm that warns about unsent drafts and running agents.
 export function SessionCard({
   session,
   onOpen,
@@ -53,10 +52,15 @@ export function SessionCard({
   return (
     <li className="session-card">
       <button onClick={onOpen}>
-        <span className="badge">
-          {session.kind === 'local' ? 'Local' : `PR #${session.prNumber}`}
+        <span className="session-card-title">
+          <span className="badge">
+            {session.kind === 'local' ? 'Local' : `PR #${session.prNumber}`}
+          </span>{' '}
+          <strong>{session.title}</strong>
         </span>{' '}
-        <strong>{session.title}</strong> <small className="mono">{session.repo}</small>
+        <small className="mono" title={session.repo}>
+          {baseName(session.repo)}
+        </small>
       </button>
       <button
         className="session-card-close"
