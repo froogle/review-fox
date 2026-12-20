@@ -592,7 +592,7 @@ describe('the kept review preview (#15)', () => {
       });
 
       it("until Rebuild preview, then shows the rebuilt preview's counts", async () => {
-        stubApi({
+        const fetchMock = stubApi({
           consolidate: (n) => leftOutOf(`S${n}`, n + 1),
           plain: () => leftOutOf('P', 1),
         });
@@ -601,6 +601,9 @@ describe('the kept review preview (#15)', () => {
         await buildThenClose(user);
         await user.click(screen.getByLabelText('Polish mine too'));
         await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+        expect(statuses()).toEqual([CHANGED]);
 
         await rebuild(user);
 
