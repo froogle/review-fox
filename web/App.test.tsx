@@ -757,6 +757,15 @@ describe('URLs', () => {
     expect(document.title).toBe('other');
   });
 
+  it("the tab title in a PR session is the PR's number and title, then the repo's folder name", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    expect(document.title).toBe('#7 Add feature · other');
+  });
+
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
     const fetchMock = stubApi({ sessions: [session] });
     render(<App />);
