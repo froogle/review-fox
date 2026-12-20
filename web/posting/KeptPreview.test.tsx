@@ -50,6 +50,7 @@ const previewOf = (drafts: Draft[], body: string) => ({
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
 });
 
 const POSTED: PostedReview = {
@@ -274,7 +275,7 @@ describe('the kept review preview (#15)', () => {
     await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
-    expect(plainLoads(fetchMock)).toHaveLength(1);
+    expect(plainLoads(fetchMock)).toHaveLength(2);
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
@@ -292,7 +293,7 @@ describe('the kept review preview (#15)', () => {
     await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
-    expect(plainLoads(fetchMock)).toHaveLength(1);
+    expect(plainLoads(fetchMock)).toHaveLength(2);
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
@@ -501,6 +502,142 @@ describe('the kept review preview (#15)', () => {
       expect(confirmRebuild()).toBeNull();
       expect(consolidations(fetchMock)).toHaveLength(3);
       expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it("keeps the rebuilt preview's left-out line when a refresh started before the rebuild answers after it", async () => {
+      let answerRefresh = (_: Response) => {};
+      const refresh = new Promise<Response>((resolve) => (answerRefresh = resolve));
+      stubApi({
+        plain: (n) => (n === 1 ? refresh : undefined),
+        consolidate: answersSecond(
+          Response.json({ ...previewOf(DRAFTS, 'S2'), leftOut: { undecided: 2, stale: 0 } }),
+        ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await openPreview(user);
+
+      await rebuild(user);
+      const line = "2 suggestions are still undecided and won't be posted.";
+      expect((await within(dialog()).findByText(/won't be posted/)).textContent).toBe(line);
+      await act(async () =>
+        answerRefresh(
+          Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 4, stale: 0 } }),
+        ),
+      );
+
+      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
+    });
+
+    describe('shows no left-out line while the preview is flagged', () => {
+      const undecidedAgain = DRAFTS.map((d) => ({ ...d, state: 'suggested' as const }));
+      const leftOutOf = (body: string, undecided: number) =>
+        Promise.resolve(
+          Response.json({ ...previewOf(DRAFTS, body), leftOut: { undecided, stale: 0 } }),
+        );
+      const builtWithTwoUndecided = () =>
+        stubApi({
+          consolidate: (n) => (n === 1 ? leftOutOf('S', 2) : undefined),
+          plain: () => leftOutOf('P', 1),
+        });
+      const statuses = () =>
+        within(dialog())
+          .queryAllByRole('status')
+          .map((s) => s.textContent);
+
+      it('when it is reopened flagged as changed', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(undecidedAgain);
+
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+
+        expect(statuses()).toEqual([CHANGED]);
+      });
+
+      it('when a run finishes after it is reopened flagged as changed', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(undecidedAgain);
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+
+        FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+        await reloadDrafts(undecidedAgain);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(2));
+        await act(async () => {});
+
+        expect(statuses()).toEqual([CHANGED]);
+      });
+
+      it('when it is reopened flagged as moved', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(DRAFTS.map((d) => ({ ...d, line: 3, endLine: 3 })));
+
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+
+        expect(statuses()).toEqual([MOVED]);
+      });
+
+      it("until Rebuild preview, then shows the rebuilt preview's counts", async () => {
+        const fetchMock = stubApi({
+          consolidate: (n) => leftOutOf(`S${n}`, n + 1),
+          plain: () => leftOutOf('P', 1),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await user.click(screen.getByLabelText('Polish mine too'));
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+        expect(statuses()).toEqual([CHANGED]);
+
+        await rebuild(user);
+
+        expect(statuses()).toEqual(["3 suggestions are still undecided and won't be posted."]);
+      });
+    });
+
+    it("keeps the later refresh's left-out line when a run finishes while the reopen refresh is in flight", async () => {
+      let answerReopenRefresh = (_: Response) => {};
+      const reopenRefresh = new Promise<Response>((resolve) => (answerReopenRefresh = resolve));
+      stubApi({
+        plain: (n) =>
+          n === 1
+            ? reopenRefresh
+            : Promise.resolve(
+                Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 4, stale: 0 } }),
+              ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await openPreview(user);
+
+      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+      await reloadDrafts(DRAFTS);
+      const line = "4 suggestions are still undecided and won't be posted.";
+      expect((await within(dialog()).findByText(/won't be posted/)).textContent).toBe(line);
+      await act(async () =>
+        answerReopenRefresh(
+          Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 6, stale: 0 } }),
+        ),
+      );
+
+      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
     });
 
     it('asks in the page before replacing an edited summary, and keeps the review type', async () => {

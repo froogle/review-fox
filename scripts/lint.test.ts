@@ -29,7 +29,12 @@ beforeEach(() => {
   for (const dir of ['scripts/lintChecks', 'node_modules/.bin', 'web']) {
     mkdirSync(join(repo, dir), { recursive: true });
   }
-  for (const script of ['lint.mjs', 'lintChecks/noComments.mjs', 'lintChecks/staleComments.mjs']) {
+  for (const script of [
+    'lint.mjs',
+    'lintChecks/noComments.mjs',
+    'lintChecks/staleComments.mjs',
+    'lintChecks/silentCatches.mjs',
+  ]) {
     copyFileSync(realFile(`./${script}`), join(repo, 'scripts', script));
   }
   symlinkSync(
@@ -175,6 +180,49 @@ describe('the lint harness', () => {
       write('web/a.ts', commented(directive, 'x'));
       commitAll('old directive');
       write('web/a.ts', commented(directive, 'x + 1'));
+
+      expect(lint().status).toBe(0);
+    });
+  });
+
+  describe('a catch that swallows the error silently', () => {
+    const lines = (...code: string[]) => [...code, ''].join('\n');
+
+    it.each([
+      ['an empty catch block', 'try { f(); } catch {}'],
+      ['a catch that only returns', 'try { f(); } catch { return; }'],
+      ['a catch that only returns undefined', 'try { f(); } catch (e) { return undefined; }'],
+      ['a catch that only returns null', 'try { f(); } catch { return null; }'],
+      ['an empty .catch callback', 'p.catch(() => {});'],
+      ['a .catch callback that gives null', 'p.catch(() => null);'],
+      ['a .catch function that only returns', 'p.catch(function () { return; });'],
+    ])('is flagged: %s', (_, code) => {
+      write('web/a.ts', lines('export function g(f: () => void, p: Promise<void>) {', code, '}'));
+
+      const { status, output } = lint();
+
+      expect(status).toBe(FINDINGS);
+      expect(output).toContain('web/a.ts:2: catch swallows the error silently');
+      expect(output).toContain('.catch(ignoreFailure)');
+    });
+
+    it.each([
+      ['a catch that uses the error', 'try { f(); } catch (e) { show(e); }'],
+      ['a catch that rethrows', 'try { f(); } catch (e) { throw new Error("x", { cause: e }); }'],
+      ['a catch that calls a named function', 'try { f(); } catch { ignoreFailure(); }'],
+      ['a catch that returns a fallback', 'try { f(); } catch { return false; }'],
+      ['a named .catch handler', 'p.catch(ignoreFailure);'],
+      ['a .catch callback that uses the error', 'p.catch((e: unknown) => show(e));'],
+    ])('is left alone: %s', (_, code) => {
+      write('web/a.ts', lines('export function g(f: () => void, p: Promise<void>) {', code, '}'));
+
+      expect(lint().status).toBe(0);
+    });
+
+    it('is left alone on lines that did not change', () => {
+      write('web/a.ts', lines('try { f(); } catch {}', 'export const a = 1;'));
+      commitAll('old catch');
+      write('web/a.ts', lines('try { f(); } catch {}', 'export const a = 2;'));
 
       expect(lint().status).toBe(0);
     });

@@ -9,6 +9,7 @@ import {
   type PreviewComment,
   type PreviewFollowUp,
   type ReviewEvent,
+  type ReviewPreview,
 } from '../api';
 import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
@@ -102,6 +103,7 @@ export function ReviewPreviewForm({
         onChange={(ev) => onChange({ event: ev })}
       />
       <PostActions
+        leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
         posting={posting}
         error={error}
         canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
@@ -166,6 +168,7 @@ function usePosting(
 }
 
 function PostActions({
+  leftOutNotice,
   posting,
   error,
   canPost,
@@ -174,6 +177,7 @@ function PostActions({
   onRebuild,
   onCancel,
 }: {
+  leftOutNotice: string | null;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -185,6 +189,11 @@ function PostActions({
   const [asking, setAsking] = useState(false);
   return (
     <div className="stack post-actions">
+      {leftOutNotice !== null && (
+        <p role="status" className="muted">
+          {leftOutNotice}
+        </p>
+      )}
       {posting && (
         <ol className="steps">
           <li className="step-active">
@@ -222,6 +231,17 @@ function PostActions({
       )}
     </div>
   );
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | null {
+  const undecidedPart = `${plural(undecided, 'suggestion is', 'suggestions are')} still undecided`;
+  const stalePart = `${plural(stale, 'accepted draft is', 'accepted drafts are')} stale`;
+  if (undecided > 0 && stale > 0) return `${undecidedPart} and ${stalePart}; they won't be posted.`;
+  if (undecided > 0) return `${undecidedPart} and won't be posted.`;
+  if (stale > 0) return `${stalePart} and won't be posted.`;
+  return null;
 }
 
 // The review's inline comments, read-only and grouped by file (each file where its first comment
