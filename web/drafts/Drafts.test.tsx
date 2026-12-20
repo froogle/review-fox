@@ -437,23 +437,25 @@ describe('draft comments', () => {
 });
 
 describe('editing a suggested fix (#25)', () => {
+  const firstCard = async () =>
+    within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
+  const commentBox = (card: HTMLElement) =>
+    within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' });
+  const fixBox = (card: HTMLElement) =>
+    within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit suggested fix' });
+  const patches = (fetchMock: ReturnType<typeof stubApi>) =>
+    callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => sentBody(init));
+
   it('shows the fix in its own box while editing, and saves it with the comment', async () => {
     const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
     renderSession();
-    const card = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
-      'listitem',
-    );
+    const card = await firstCard();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-    expect(
-      within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
-    ).toBe('first');
-    const fix = within(card).getByRole<HTMLTextAreaElement>('textbox', {
-      name: 'Edit suggested fix',
-    });
-    expect(fix.value).toBe('old()');
-    await userEvent.clear(fix);
-    await userEvent.type(fix, 'new()');
+    expect(commentBox(card).value).toBe('first');
+    expect(fixBox(card).value).toBe('old()');
+    await userEvent.clear(fixBox(card));
+    await userEvent.type(fixBox(card), 'new()');
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -468,6 +470,97 @@ describe('editing a suggested fix (#25)', () => {
         'new()',
       ),
     );
+  });
+
+  it('grows the fix box with its text, like the comment box', async () => {
+    stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(fixBox(card).classList.contains('autogrow')).toBe(true);
+  });
+
+  it('asks before Cancel throws away a changed fix, then reopens the saved fix', async () => {
+    const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'new()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(fixBox(card), ' oops');
+    await userEvent.click(within(card).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(card).getByRole('button', { name: 'Throw away edits' }));
+    expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(fixBox(card).value).toBe('new()');
+    expect(patches(fetchMock)).toEqual([]);
+  });
+
+  it('removes the fix for good when its box is emptied and saved', async () => {
+    const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(fixBox(card));
+    expect(within(card).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(
+      false,
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
+
+    await vi.waitFor(() =>
+      expect(patches(fetchMock)).toEqual(['{"body":"first","suggestedFix":""}']),
+    );
+    await vi.waitFor(() =>
+      expect(within(card).queryByRole('figure', { name: 'Suggested fix' })).toBeNull(),
+    );
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(commentBox(card)).toBeTruthy();
+    expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+  });
+
+  it('keeps Save disabled while the comment is blank, whatever the fix holds', async () => {
+    stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    await userEvent.clear(commentBox(card));
+    await userEvent.type(fixBox(card), ' more');
+    expect(within(card).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(
+      true,
+    );
+  });
+
+  it('sends only the comment when the fix was left as it was', async () => {
+    const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(commentBox(card), ' more');
+    await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
+
+    await vi.waitFor(() => expect(patches(fetchMock)).toEqual(['{"body":"first more"}']));
+  });
+
+  it('treats a missing or blank fix as no fix: no figure and only the comment box', async () => {
+    stubApi([
+      draft({ id: 1, body: 'none', suggestedFix: null }),
+      draft({ id: 2, line: 2, endLine: 2, body: 'blank', suggestedFix: ' '.repeat(3) }),
+    ]);
+    renderSession();
+    const cards = await within(
+      await screen.findByRole('list', { name: 'Draft queue' }),
+    ).findAllByRole('listitem');
+
+    for (const card of cards) {
+      expect(within(card).queryByRole('figure', { name: 'Suggested fix' })).toBeNull();
+      await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+      expect(commentBox(card)).toBeTruthy();
+      expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+    }
   });
 });
 
@@ -769,6 +862,16 @@ describe('follow-ups (#23)', () => {
       '{"state":"discarded"}',
     ]);
     expect(screen.getByRole('region', { name: 'Follow-ups (1)' })).toBeTruthy();
+  });
+
+  it('edits a follow-up in the comment box alone, with no fix box (#25)', async () => {
+    stubApi([followUp()]);
+    renderSession();
+    const fu = await group();
+
+    await userEvent.click(within(fu).getByRole('button', { name: 'Edit' }));
+    expect(within(fu).getByRole('textbox', { name: 'Edit draft' })).toBeTruthy();
+    expect(within(fu).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
   });
 
   it('shows a comment on a whole file by its path alone, and a thread since resolved', async () => {
