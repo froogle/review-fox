@@ -25,7 +25,8 @@ vi.mock('monaco-editor', () => ({
   KeyCode: { Escape: 9 },
 }));
 
-const LINE = 20;
+const LINE_HEIGHT_PX = 20;
+const SCROLL_TOP_5PX_INTO_LINE_51 = 50 * LINE_HEIGHT_PX + 5;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
@@ -60,10 +61,10 @@ class StubEditor {
     this.scrollTop = top;
   }
   getTopForLineNumber(line: number) {
-    return (line - 1) * LINE;
+    return (line - 1) * LINE_HEIGHT_PX;
   }
   getVisibleRanges() {
-    return [{ startLineNumber: Math.floor(this.scrollTop / LINE) + 1 }];
+    return [{ startLineNumber: Math.floor(this.scrollTop / LINE_HEIGHT_PX) + 1 }];
   }
   setSelection(s: TextSelection) {
     this.select(s, 'api');
@@ -133,7 +134,6 @@ beforeEach(() => {
     ),
   );
 });
-// Code open on src/a.ts, lines 10-12 explained, then the view scrolled to line 51 (+5 px).
 async function explained() {
   const editor = new StubEditor();
   render(<Harness editor={editor} />);
@@ -142,7 +142,7 @@ async function explained() {
   await userEvent.click(screen.getByRole('button', { name: 'Explain selection' }));
   const dialog = await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' });
   await within(dialog).findByRole('button', { name: 'src/b.ts:3' });
-  editor.setScrollTop(50 * LINE + 5);
+  editor.setScrollTop(SCROLL_TOP_5PX_INTO_LINE_51);
   return { editor, dialog };
 }
 
@@ -183,7 +183,7 @@ describe('explain widget: Back to Explain (#68)', () => {
     act(() => focus.back());
 
     expect(editor.selection).toEqual(sel(10, 12));
-    expect(editor.scrollTop).toBe(50 * LINE + 5);
+    expect(editor.scrollTop).toBe(SCROLL_TOP_5PX_INTO_LINE_51);
     expect(
       await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' }),
     ).toBeTruthy();

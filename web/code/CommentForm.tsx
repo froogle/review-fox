@@ -30,7 +30,7 @@ export function CommentForm({
       <button type="submit" disabled={!body.trim()}>
         Add draft
       </button>
-      <p className="muted">{words.draftNote}</p>
+      <p className="faint">{words.draftNote}</p>
     </form>
   );
 }

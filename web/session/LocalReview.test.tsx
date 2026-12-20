@@ -175,9 +175,10 @@ describe('reviewing local changes', () => {
 
     const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
     const form = box.closest('form');
-    expect(form?.textContent).toContain('Nothing leaves review-fox until you export the review.');
-    expect(form?.textContent).not.toMatch(/GitHub|post/i);
-    expect(screen.getByRole('button', { name: 'Add draft' })).toBeTruthy();
+    if (!form) throw new Error('the comment box is not in a form');
+    expect(form.textContent).toContain('Nothing leaves review-fox until you export the review.');
+    expect(form.textContent).not.toMatch(/GitHub|post/i);
+    expect(within(form).getByRole('button', { name: 'Add draft' })).toBeTruthy();
   });
 
   it('does not ask for GitHub review threads', async () => {

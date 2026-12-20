@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
+import { callsTo } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -219,11 +220,7 @@ describe('draft comments', () => {
     await userEvent.type(box, ' '.repeat(3));
     await userEvent.click(add);
     expect(add.disabled).toBe(true);
-    expect(
-      fetchMock.mock.calls.filter(
-        ([url, init]) => url === '/api/sessions/1/drafts' && init?.method === 'POST',
-      ),
-    ).toEqual([]);
+    expect(callsTo(fetchMock, '/api/sessions/1/drafts')).toEqual([]);
 
     await userEvent.type(box, 'x');
     expect(add.disabled).toBe(false);
