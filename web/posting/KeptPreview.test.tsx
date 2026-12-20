@@ -6,6 +6,8 @@ import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { SessionProviders } from '../testing/sessionProviders';
+import { PostReview } from './PostReview';
 
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
@@ -61,11 +63,18 @@ function stubApi({
   drafts = DRAFTS,
   consolidate,
   plain,
-}: { drafts?: Draft[]; consolidate?: Answer; plain?: Answer } = {}) {
+  post,
+}: {
+  drafts?: Draft[];
+  consolidate?: Answer;
+  plain?: Answer;
+  post?: () => Promise<Response>;
+} = {}) {
   serverDrafts = drafts;
   const builds = { S: 0, P: 0 };
   const numbered = (body: 'S' | 'P') => (builds[body] === 1 ? body : `${body}${builds[body]}`);
-  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+  const fetchMock = vi.fn(async (sentTo: string, init?: RequestInit) => {
+    const url = sentTo.replace(/^\/api\/sessions\/2\//, '/api/sessions/1/');
     if (url === '/api/sessions/1/files') return Response.json([aChangedFile()]);
     const method = init?.method ?? 'GET';
     if (url === '/api/sessions/1/drafts' && method === 'GET') return Response.json(serverDrafts);
@@ -85,14 +94,16 @@ function stubApi({
       return plain?.(builds.P) ?? Response.json(previewOf(serverDrafts, numbered('P')));
     }
     if (url === '/api/sessions/1/posted-reviews' && method === 'POST')
-      return Response.json({
-        id: 1,
-        sessionId: 1,
-        githubReviewId: '9',
-        event: 'COMMENT',
-        url: 'https://github.com/x',
-        postedAt: '',
-      });
+      return post
+        ? post()
+        : Response.json({
+            id: 1,
+            sessionId: 1,
+            githubReviewId: '9',
+            event: 'COMMENT',
+            url: 'https://github.com/x',
+            postedAt: '',
+          });
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET') return Response.json([]);
     if (url === '/api/sessions/1/remote-head')
       return Response.json({ headSha: NEW_HEAD, changed: true });
@@ -115,16 +126,16 @@ const plainLoads = (f: ReturnType<typeof stubApi>) =>
 
 const session = aSession();
 const NEW_HEAD = 'c'.repeat(40);
-const renderSession = () =>
-  render(
-    <SessionView
-      session={session}
-      settings={null}
-      onClosed={() => {}}
-      onLeave={() => {}}
-      onSession={() => {}}
-    />,
-  );
+const sessionView = (s = session) => (
+  <SessionView
+    session={s}
+    settings={null}
+    onClosed={() => {}}
+    onLeave={() => {}}
+    onSession={() => {}}
+  />
+);
+const renderSession = () => render(sessionView());
 
 async function reloadDrafts(drafts: Draft[]) {
   serverDrafts = drafts;
@@ -572,5 +583,156 @@ describe('the kept review preview (#15)', () => {
       expect(rebuildButton().disabled).toBe(false);
       expect(postButton().disabled).toBe(false);
     });
+  });
+
+  describe('after posting', () => {
+    it('clears the kept preview once the review is posted, so the next one starts fresh', async () => {
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+
+      await user.click(postButton());
+      expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
+      expect(consolidations(fetchMock)).toHaveLength(1);
+      await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
+      await openPreview(user);
+
+      expect((await summary()).value).toBe('S2');
+      expect(consolidations(fetchMock)).toHaveLength(2);
+    });
+
+    it('clears it even when the browser closed the dialog during the post and the panel was hidden', async () => {
+      let settle!: () => void;
+      const fetchMock = stubApi({
+        post: () =>
+          new Promise((resolve) => {
+            settle = () =>
+              resolve(
+                Response.json({
+                  id: 1,
+                  sessionId: 1,
+                  githubReviewId: '9',
+                  event: 'COMMENT',
+                  url: 'https://github.com/x',
+                  postedAt: '',
+                }),
+              );
+          }),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.click(postButton());
+      await screen.findByText('Posting review to GitHub');
+      act(() => dialog().close());
+      await user.click(screen.getByRole('button', { name: /^Drafts/ }));
+
+      await act(async () => settle());
+      await user.click(screen.getByRole('button', { name: /^Drafts/ }));
+      await openPreview(user);
+
+      expect((await summary()).value).toBe('S2');
+      expect(consolidations(fetchMock)).toHaveLength(2);
+    });
+
+    it('keeps the edits after a failed post', async () => {
+      const fetchMock = stubApi({
+        post: async () => Response.json({ error: 'GitHub said no' }, { status: 502 }),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.click(screen.getByLabelText('Request changes'));
+      await user.click(postButton());
+      await within(dialog()).findByRole('alert');
+
+      await user.keyboard('{Escape}');
+      await openPreview(user);
+
+      expect((await summary()).value).toBe('S mine');
+      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(consolidations(fetchMock)).toHaveLength(1);
+    });
+
+    it('points to Rebuild preview when the post is refused because the drafts changed, and reloads them', async () => {
+      const fetchMock = stubApi({
+        post: async () =>
+          Response.json(
+            { error: 'The drafts changed since the preview; open it again' },
+            { status: 409 },
+          ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      const loadsBefore = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+
+      await user.click(postButton());
+
+      const alert = await within(dialog()).findByRole('alert');
+      expect(alert.textContent).toContain('Rebuild preview');
+      expect(alert.textContent).not.toContain('open it again');
+      await waitFor(() =>
+        expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length).toBeGreaterThan(
+          loadsBefore,
+        ),
+      );
+      expect((await summary()).value).toBe('S mine');
+    });
+  });
+
+  it("never shows another session's kept preview", async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    const postReview = (sessionId: number) => (
+      <PostReview sessionId={sessionId} headSha="h" drafts={DRAFTS} reloadDrafts={() => {}} />
+    );
+    const { rerender } = render(postReview(1), { wrapper: SessionProviders });
+    await openPreview(user);
+    await user.type(await summary(), ' mine');
+    await user.keyboard('{Escape}');
+
+    rerender(postReview(2));
+    await openPreview(user);
+
+    expect(callsTo(fetchMock, '/api/sessions/2/consolidated-preview')).toHaveLength(1);
+    expect(screen.queryByDisplayValue('S mine')).toBeNull();
+  });
+
+  it('forgets the kept preview when the session is left', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    const { unmount } = renderSession();
+    await openPreview(user);
+    await user.type(await summary(), ' mine');
+    await user.keyboard('{Escape}');
+
+    unmount();
+    renderSession();
+    await openPreview(user);
+
+    expect((await summary()).value).toBe('S2');
+    expect(consolidations(fetchMock)).toHaveLength(2);
+  });
+
+  it('opens a kept preview with focus on the dialog, so a second Enter presses nothing', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderSession();
+    await buildThenClose(user);
+
+    screen.getByRole('button', { name: 'Post review…' }).focus();
+    await user.keyboard('{Enter}');
+    await summary();
+    expect(within(dialog()).getAllByRole('button')).not.toContain(document.activeElement);
+
+    await user.keyboard('{Enter}');
+    expect(consolidations(fetchMock)).toHaveLength(1);
+    expect(confirmRebuild()).toBeNull();
   });
 });

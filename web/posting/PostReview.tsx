@@ -17,18 +17,16 @@ function Elapsed() {
 // Spec §10: Claude consolidation (falling back to the plain drafts if it fails or is
 // skipped), then the preview, posted only on explicit confirm. The drafts panel footer holds the
 // Post review… button and what was posted last; the posting itself happens in a modal (#15).
-// `onPosted`: the review went out, so its drafts are posted now (#20) and the queue should load
-// them again.
 export function PostReview({
   sessionId,
   headSha,
   drafts,
-  onPosted,
+  reloadDrafts,
 }: {
   sessionId: number;
   headSha: string;
   drafts: Draft[];
-  onPosted: () => void;
+  reloadDrafts: () => void;
 }): JSX.Element {
   const { polishMine, update } = useKeptPreview(sessionId);
   const [open, setOpen] = useState(false);
@@ -68,8 +66,10 @@ export function PostReview({
           agentsRunning={agentsRunning}
           onPosted={(review) => {
             setLast(review);
-            onPosted();
+            update(() => ({ kept: null }));
+            reloadDrafts();
           }}
+          onRefused={reloadDrafts}
           onClose={() => setOpen(false)}
         />
       )}
@@ -88,12 +88,14 @@ function PostReviewDialog({
   basisOf,
   agentsRunning,
   onPosted,
+  onRefused,
   onClose,
 }: {
   sessionId: number;
   basisOf: (plain: boolean) => PreviewBasis;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
+  onRefused: () => void;
   onClose: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
@@ -135,7 +137,8 @@ function PostReviewDialog({
           onPosted(review);
           if (closedWhilePosting.current) onClose();
         }}
-        onPostFailed={() => {
+        onPostFailed={(refused) => {
+          if (refused) onRefused();
           if (!closedWhilePosting.current) return;
           closedWhilePosting.current = false;
           ref.current?.showModal();
@@ -165,7 +168,7 @@ function PhaseView({
   consolidate: () => Promise<void>;
   openPlain: () => Promise<void>;
   onPosted: (review: PostedReview) => void;
-  onPostFailed: () => void;
+  onPostFailed: (refused: boolean) => void;
   onClose: () => void;
 }): JSX.Element | null {
   const { kept, update } = useKeptPreview(sessionId);

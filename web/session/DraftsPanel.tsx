@@ -106,7 +106,7 @@ export function DraftsPanel({
             sessionId={session.id}
             headSha={session.headSha}
             drafts={[...drafts.drafts, ...drafts.followUps]}
-            onPosted={drafts.reload}
+            reloadDrafts={drafts.reload}
           />
         )}
       </footer>

@@ -3,6 +3,7 @@ import { type JSX, type ReactNode, useId, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { OWN_PR_REFUSED } from '../../shared/review';
 import {
+  ApiError,
   type PostedReview,
   postJson,
   type PreviewComment,
@@ -53,7 +54,7 @@ export function ReviewPreviewForm({
   onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
-  onPostFailed: () => void; // after the error is shown
+  onPostFailed: (refused: boolean) => void;
   onCancel: () => void;
 }): JSX.Element {
   const { posting, error, post } = usePosting(sessionId, onPosted, onPostFailed);
@@ -130,10 +131,13 @@ function StaleNotice({ staleness }: { staleness: Staleness }) {
 
 // Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
 // though a review was posted for this session before.
+const REFUSED =
+  'The drafts changed since this preview was built. Rebuild preview, then post again.';
+
 function usePosting(
   sessionId: number,
   onPosted: (review: PostedReview) => void,
-  onFailed: () => void,
+  onFailed: (refused: boolean) => void,
 ) {
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -158,9 +162,10 @@ function usePosting(
         }),
       );
     } catch (e) {
+      const refused = e instanceof ApiError && e.status === 409;
       setPosting(false);
-      setError(errorMessage(e));
-      onFailed();
+      setError(refused ? REFUSED : errorMessage(e));
+      onFailed(refused);
     }
   }
   return { posting, error, post };

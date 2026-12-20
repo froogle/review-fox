@@ -142,7 +142,7 @@ describe('PostReview', () => {
   it('consolidates, then posts nothing until the preview is confirmed, then posts the edited review once', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -192,7 +192,7 @@ describe('PostReview', () => {
       consolidate: async () => Response.json({ ...preview, followUps: [followUp(7)] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -234,7 +234,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -256,7 +256,7 @@ describe('PostReview', () => {
         Response.json({ ...preview, followUps: [followUp(7), followUp(8, { body: 'Newer' })] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -277,7 +277,7 @@ describe('PostReview', () => {
         Response.json({ ...preview, followUps: [followUp(7, { thread: { missing: true } })] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -296,7 +296,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -319,7 +319,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -332,7 +332,7 @@ describe('PostReview', () => {
   it('asks for your own comments to be polished too when "Polish mine too" is ticked', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -348,7 +348,7 @@ describe('PostReview', () => {
   it("disables Approve and Request changes on the viewer's own PR and says why", async () => {
     stubApi({ consolidate: async () => Response.json({ ...preview, ownPr: true }) });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -375,7 +375,7 @@ describe('PostReview', () => {
   it('puts the own-PR reason under the review types, inside the Review type box', async () => {
     stubApi({ consolidate: async () => Response.json({ ...preview, ownPr: true }) });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -392,7 +392,7 @@ describe('PostReview', () => {
   it("offers every review type on someone else's PR without the explanation", async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -408,7 +408,7 @@ describe('PostReview', () => {
   it('defaults to Comment and labels multi-line comments with their range', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -420,7 +420,7 @@ describe('PostReview', () => {
   it('previews the summary and each comment as rendered Markdown', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -454,7 +454,7 @@ describe('PostReview', () => {
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -472,7 +472,7 @@ describe('PostReview', () => {
   it('opens without focus on Skip, so a second Enter does not skip the consolidation', async () => {
     const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) }); // never finishes
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     screen.getByRole('button', { name: 'Post review…' }).focus();
@@ -498,7 +498,7 @@ describe('PostReview', () => {
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -517,7 +517,7 @@ describe('PostReview', () => {
   it('requires an explicit "post another review" once a review was posted for this session', async () => {
     const fetchMock = stubApi({ previous: [posted] });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -537,7 +537,7 @@ describe('PostReview', () => {
     stubApi();
     const emit = stubEvents();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -582,7 +582,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -621,7 +621,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -642,7 +642,7 @@ describe('PostReview', () => {
   it('opens the posting flow in a modal, with the comments read-only and grouped by file', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -668,7 +668,7 @@ describe('PostReview', () => {
     loadStyles();
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -688,7 +688,7 @@ describe('PostReview', () => {
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -706,9 +706,9 @@ describe('PostReview', () => {
 
   it('shows the posted review, then the footer says posted with its link', async () => {
     stubApi();
-    const onPosted = vi.fn();
+    const reloadDrafts = vi.fn();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={onPosted} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={reloadDrafts} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -717,7 +717,7 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review' }));
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
-    expect(onPosted).toHaveBeenCalledTimes(1);
+    expect(reloadDrafts).toHaveBeenCalledTimes(1);
     await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     const status = screen.getByRole('status');
@@ -729,7 +729,7 @@ describe('PostReview', () => {
 
   it('says a review was posted before anything is clicked', async () => {
     stubApi({ previous: [posted] });
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -748,7 +748,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -768,7 +768,7 @@ describe('PostReview', () => {
   it('links the latest of the reviews posted before', async () => {
     const older = { ...posted, id: 0, url: 'https://github.com/acme/widgets/pull/7#r-9000' };
     stubApi({ previous: [older, posted] });
-    render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={() => {}} />, {
+    render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={() => {}} />, {
       wrapper: SessionProviders,
     });
 
@@ -782,12 +782,12 @@ describe('PostReview', () => {
       let settle!: () => void;
       stubApi({ post: () => new Promise((resolve) => (settle = () => resolve(result()))) });
       const user = userEvent.setup();
-      const onPosted = vi.fn();
-      render(<PostReview sessionId={1} headSha="h" drafts={[]} onPosted={onPosted} />, {
+      const reloadDrafts = vi.fn();
+      render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={reloadDrafts} />, {
         wrapper: SessionProviders,
       });
       return {
-        onPosted,
+        reloadDrafts,
         async start() {
           await user.click(screen.getByRole('button', { name: 'Post review…' }));
           await user.type(await screen.findByLabelText('Review summary'), ' edited');
@@ -821,7 +821,7 @@ describe('PostReview', () => {
       const flow = postingThenClosed(() => Response.json(posted));
       await flow.start();
 
-      await vi.waitFor(() => expect(flow.onPosted).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(flow.reloadDrafts).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.getByRole('status').textContent).toMatch(/^Posted ✓/);
     });

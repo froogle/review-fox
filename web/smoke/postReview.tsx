@@ -19,7 +19,7 @@ createRoot(root).render(
       sessionId={1}
       headSha="h"
       drafts={[]}
-      onPosted={() => {
+      reloadDrafts={() => {
         // the harness never posts a review successfully
       }}
     />
