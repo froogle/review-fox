@@ -148,11 +148,14 @@ describe('draft comments', () => {
     await openFile(/src\/app\.ts/);
 
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' }),
-      'Extract this',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
+    expect(screen.getByText('New draft on src/app.ts:3–5')).toBeTruthy();
+    expect(box.hasAttribute('aria-label')).toBe(false);
+    expect(screen.queryByRole('button', { name: 'Add comment' })).toBeNull();
+    const note = screen.getByText('Nothing goes to GitHub until you post the review.');
+    expect(note.closest('label')).toBeNull();
+    await userEvent.type(box, 'Extract this');
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts',
@@ -166,7 +169,8 @@ describe('draft comments', () => {
     expect(item.textContent).toContain('accepted');
     expect(item.textContent).toContain('on-diff');
     expect(item.textContent).toContain('Extract this');
-    expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull();
+    expect(screen.getByText('1 of 1 drafts will be posted')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull();
   });
 
   it('says so when the drafts cannot be loaded', async () => {

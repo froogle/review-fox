@@ -112,6 +112,9 @@
 .code-below:empty {
   display: none;
 }
+.comment-form-label {
+  overflow-wrap: anywhere;
+}
 .code-pane-message {
   margin: var(--sp-4);
 }

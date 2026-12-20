@@ -2,6 +2,7 @@ import { type JSX, useState } from 'react';
 
 import type { LineRange } from '../api';
 import { where } from '../sessionState/draftQueue';
+import { useSessionWords } from '../sessionState/sessionWords';
 
 export function CommentForm({
   file,
@@ -13,21 +14,23 @@ export function CommentForm({
   onSubmit: (body: string) => Promise<void>;
 }): JSX.Element {
   const [body, setBody] = useState('');
+  const words = useSessionWords();
   return (
     <form
+      className="stack"
       onSubmit={(e) => {
         e.preventDefault();
         void onSubmit(body);
       }}
     >
-      <textarea
-        aria-label={`Comment on ${where(file, range)}`}
-        value={body}
-        onChange={(e) => setBody(e.target.value)}
-      />
+      <label className="stack comment-form-label">
+        {`New draft on ${where(file, range)}`}
+        <textarea value={body} onChange={(e) => setBody(e.target.value)} />
+      </label>
       <button type="submit" disabled={!body.trim()}>
-        Add comment
+        Add draft
       </button>
+      <p className="muted">{words.draftNote}</p>
     </form>
   );
 }
