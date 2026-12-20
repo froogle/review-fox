@@ -246,6 +246,24 @@ describe('PostReview', () => {
     });
   });
 
+  it('asks before a rebuild replaces an edited comment, and keeps the edit when you say no', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await findCommentBox('src/app.ts:2'), '!');
+
+    await user.click(screen.getByRole('button', { name: 'Rebuild preview' }));
+
+    const ask = screen.getByRole('group', { name: 'Rebuild and replace your edits?' });
+    expect(ask.textContent).toContain(
+      'Rebuilding updates the comments and replaces your edits to the summary and comments.',
+    );
+    await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(commentBox('src/app.ts:2').value).toBe('Why uppercase?!');
+  });
+
   it('will not post while an inline comment is empty or only spaces, and names it', async () => {
     stubApi();
     const user = userEvent.setup();
