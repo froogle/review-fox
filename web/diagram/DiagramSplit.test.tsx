@@ -221,11 +221,14 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
     );
 
     await userEvent.click(within(pane).getByRole('button', { name: 'select lines 2-3' }));
+    expect(
+      within(pane).getByText('Nothing goes to GitHub until you post the review.'),
+    ).toBeTruthy();
     await userEvent.type(
-      within(pane).getByRole('textbox', { name: 'Comment on src/util.ts:2–3' }),
+      within(pane).getByRole('textbox', { name: 'New draft on src/util.ts:2–3' }),
       'Why is this here?',
     );
-    await userEvent.click(within(pane).getByRole('button', { name: 'Add comment' }));
+    await userEvent.click(within(pane).getByRole('button', { name: 'Add draft' }));
 
     const post = fetchMock.mock.calls.find(
       ([u, i]) => u === '/api/sessions/1/drafts' && i?.method === 'POST',
