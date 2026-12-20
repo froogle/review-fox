@@ -103,7 +103,7 @@ export function ReviewPreviewForm({
         onChange={(ev) => onChange({ event: ev })}
       />
       <PostActions
-        leftOut={preview.leftOut}
+        leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
         posting={posting}
         error={error}
         canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
@@ -168,7 +168,7 @@ function usePosting(
 }
 
 function PostActions({
-  leftOut,
+  leftOutNotice,
   posting,
   error,
   canPost,
@@ -177,7 +177,7 @@ function PostActions({
   onRebuild,
   onCancel,
 }: {
-  leftOut: ReviewPreview['leftOut'];
+  leftOutNotice: string | null;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -186,13 +186,12 @@ function PostActions({
   onRebuild: () => void;
   onCancel: () => void;
 }) {
-  const line = leftOutLine(leftOut);
   const [asking, setAsking] = useState(false);
   return (
     <div className="stack post-actions">
-      {line !== null && (
+      {leftOutNotice !== null && (
         <p role="status" className="muted">
-          {line}
+          {leftOutNotice}
         </p>
       )}
       {posting && (

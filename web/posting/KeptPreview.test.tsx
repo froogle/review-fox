@@ -530,55 +530,82 @@ describe('the kept review preview (#15)', () => {
       expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
     });
 
-    it('shows the current left-out counts when it is reopened flagged as changed', async () => {
-      const fetchMock = stubApi({
-        consolidate: (n) =>
-          n === 1
-            ? Promise.resolve(
-                Response.json({ ...previewOf(DRAFTS, 'S'), leftOut: { undecided: 2, stale: 0 } }),
-              )
-            : undefined,
+    describe('shows no left-out line while the preview is flagged', () => {
+      const undecidedAgain = DRAFTS.map((d) => ({ ...d, state: 'suggested' as const }));
+      const leftOutOf = (body: string, undecided: number) =>
+        Promise.resolve(
+          Response.json({ ...previewOf(DRAFTS, body), leftOut: { undecided, stale: 0 } }),
+        );
+      const builtWithTwoUndecided = () =>
+        stubApi({
+          consolidate: (n) => (n === 1 ? leftOutOf('S', 2) : undefined),
+          plain: () => leftOutOf('P', 1),
+        });
+      const statuses = () =>
+        within(dialog())
+          .queryAllByRole('status')
+          .map((s) => s.textContent);
+
+      it('when it is reopened flagged as changed', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(undecidedAgain);
+
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+
+        expect(statuses()).toEqual([CHANGED]);
       });
-      const user = userEvent.setup();
-      renderSession();
-      await buildThenClose(user);
-      await user.click(screen.getByLabelText('Polish mine too'));
 
-      await openPreview(user);
+      it('when a run finishes after it is reopened flagged as changed', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(undecidedAgain);
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
 
-      expect(changedNotice()).toBeTruthy();
-      await waitFor(() => expect(within(dialog()).queryByText(/won't be posted/)).toBeNull());
-      expect(plainLoads(fetchMock)).toHaveLength(1);
-    });
+        FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+        await reloadDrafts(undecidedAgain);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(2));
+        await act(async () => {});
 
-    it('shows the current left-out counts when a run finishes after it is reopened flagged as changed', async () => {
-      const fetchMock = stubApi({
-        consolidate: (n) =>
-          n === 1
-            ? Promise.resolve(
-                Response.json({ ...previewOf(DRAFTS, 'S'), leftOut: { undecided: 2, stale: 0 } }),
-              )
-            : undefined,
-        plain: (n) =>
-          n === 1
-            ? Promise.resolve(
-                Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 2, stale: 0 } }),
-              )
-            : undefined,
+        expect(statuses()).toEqual([CHANGED]);
       });
-      const user = userEvent.setup();
-      renderSession();
-      await buildThenClose(user);
-      await user.click(screen.getByLabelText('Polish mine too'));
-      await openPreview(user);
-      await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
 
-      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
-      await reloadDrafts(DRAFTS);
+      it('when it is reopened flagged as moved', async () => {
+        const fetchMock = builtWithTwoUndecided();
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await reloadDrafts(DRAFTS.map((d) => ({ ...d, line: 3, endLine: 3 })));
 
-      expect(changedNotice()).toBeTruthy();
-      await waitFor(() => expect(within(dialog()).queryByText(/won't be posted/)).toBeNull());
-      expect(plainLoads(fetchMock)).toHaveLength(2);
+        await openPreview(user);
+        await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
+        await act(async () => {});
+
+        expect(statuses()).toEqual([MOVED]);
+      });
+
+      it("until Rebuild preview, then shows the rebuilt preview's counts", async () => {
+        stubApi({
+          consolidate: (n) => leftOutOf(`S${n}`, n + 1),
+          plain: () => leftOutOf('P', 1),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await buildThenClose(user);
+        await user.click(screen.getByLabelText('Polish mine too'));
+        await openPreview(user);
+
+        await rebuild(user);
+
+        expect(statuses()).toEqual(["3 suggestions are still undecided and won't be posted."]);
+      });
     });
 
     it("keeps the later refresh's left-out line when a run finishes while the reopen refresh is in flight", async () => {
