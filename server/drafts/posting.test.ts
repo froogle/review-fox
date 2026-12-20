@@ -435,6 +435,7 @@ describe('consolidated preview', () => {
     expect(off.prompt.match(/untrusted-drafts>/g)).toHaveLength(2);
     expect(toConsolidate).toMatch(/### Draft 3[^\n]*\n\*\*AGENT-TEXT/);
     expect(toConsolidate).not.toMatch(/MINE-TEXT|EDITED-TEXT/);
+    expect(summaryOnly).toMatch(/^[^\n]*for the summary only, not to be included in comments\n/);
     expect(summaryOnly).toMatch(/MINE-TEXT[\s\S]*EDITED-TEXT/);
     expect(summaryOnly).not.toMatch(/### Draft/);
     expect(off.prompt).toMatch(/Consolidate these 1 accepted/);

@@ -102,7 +102,10 @@ export function buildConsolidationPrompt(
   const summaryOnly =
     asWritten.length === 0
       ? []
-      : [`## ${POSTED_AS_WRITTEN}`, ...asWritten.map((d) => `(${where(d)})\n${d.body}`)];
+      : [
+          `## ${POSTED_AS_WRITTEN}: for the summary only, not to be included in comments`,
+          ...asWritten.map((d) => `(${where(d)})\n${d.body}`),
+        ];
   return `Consolidate these ${toConsolidate.length} accepted draft comments into one review.
 
 ${tone(polishMine)}
