@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { DraftView } from '../../drafts/drafts';
+import { openDb } from '../../infra/db';
 import { type Exec, exec as realExec } from '../../infra/exec';
 import { isJsonObject, parseJson } from '../../infra/json';
 import {
@@ -593,6 +594,7 @@ describe('findings become suggested drafts (#8)', () => {
         duplicateOfDraftId: null,
         duplicateOfThreadId: null,
         followUp: null,
+        yours: false,
         duplicateOf: null,
         thread: null,
       },
@@ -613,6 +615,7 @@ describe('findings become suggested drafts (#8)', () => {
         duplicateOfDraftId: null,
         duplicateOfThreadId: null,
         followUp: null,
+        yours: false,
         duplicateOf: null,
         thread: null,
       }) as unknown,
@@ -814,6 +817,48 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
         ['**Fresh**\n\nFresh', 'suggested'],
       ]),
     );
+    await app.close();
+  });
+
+  it('keeps an untouched agent draft with no finding on a re-run, and marks only the edited draft as yours', async () => {
+    const f = (title: string) => ({
+      severity: 'minor',
+      file: 'auth.js',
+      line: 1,
+      title,
+      body: title,
+    });
+    const first = {
+      summary: 'Three.',
+      findings: [f('Edit'), f('Unlinked'), f('Drop')],
+      rulesUsed: [],
+    };
+    const second = { summary: 'None.', findings: [], rulesUsed: [] };
+    const { app, session } = await openSession(
+      { events: withResult(sample, { structured_output: first }) },
+      { events: withResult(sample, { structured_output: second }) },
+    );
+    const run = `/api/sessions/${session.id}/agents/security/run`;
+    await app.inject({ method: 'POST', url: run });
+    await waitFor(app, session.id, 'done');
+    const url = `/api/sessions/${session.id}/drafts`;
+    const list = async () => (await app.inject({ method: 'GET', url })).json<DraftView[]>();
+    const edit = (await list()).find((d) => d.body.startsWith('**Edit**'));
+    if (!edit) throw new Error('no draft titled Edit');
+    await app.inject({ method: 'PATCH', url: `${url}/${edit.id}`, payload: { body: 'Mine now.' } });
+    const db = openDb(home);
+    db.prepare(
+      `UPDATE drafts SET finding_id = NULL WHERE body = '**Unlinked**' || char(10) || char(10) || 'Unlinked'`,
+    ).run();
+    db.close();
+
+    await app.inject({ method: 'POST', url: run, payload: {} });
+    await waitFor(app, session.id, 'done');
+
+    expect((await list()).map((d) => [d.body, d.yours])).toEqual([
+      ['Mine now.', true],
+      ['**Unlinked**\n\nUnlinked', false],
+    ]);
     await app.close();
   });
 });

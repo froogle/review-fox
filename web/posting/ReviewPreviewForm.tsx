@@ -35,7 +35,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 export function ReviewPreviewForm({
   sessionId,
-  kept: { preview, previous, body, event, another },
+  kept: { preview, previous, body, comments, event, another },
   staleness,
   onRebuild,
   onChange,
@@ -58,6 +58,8 @@ export function ReviewPreviewForm({
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
   const twoReplies = new Set(threads).size !== threads.length;
+  const labelled = withLabels(comments);
+  const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
 
   return (
     <form
@@ -69,7 +71,7 @@ export function ReviewPreviewForm({
         void post({
           event,
           body,
-          comments: preview.comments,
+          comments,
           summaryDraftIds: preview.summaryDraftIds,
           followUpDraftIds: preview.followUps.map((f) => f.draftId),
           another,
@@ -94,7 +96,14 @@ export function ReviewPreviewForm({
         disabled={posting}
         onChange={(b) => onChange({ body: b })}
       />
-      <InlineComments comments={preview.comments} />
+      <InlineComments
+        comments={labelled}
+        disabled={posting}
+        onChange={(i, b) =>
+          onChange({ comments: comments.map((c, j) => (j === i ? { ...c, body: b } : c)) })
+        }
+      />
+      {emptyComment && <p role="alert">{emptyComment.label} is empty: write it before posting.</p>}
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
       <ReviewType
         event={event}
@@ -106,9 +115,17 @@ export function ReviewPreviewForm({
         leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
         posting={posting}
         error={error}
-        canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
+        canPost={
+          !agentsRunning &&
+          !twoReplies &&
+          !emptyComment &&
+          (!last || another) &&
+          staleness !== 'moved'
+        }
         canRebuild={!agentsRunning}
-        edited={body !== preview.body}
+        edited={
+          body !== preview.body || comments.some((c, i) => c.body !== preview.comments[i]?.body)
+        }
         onRebuild={onRebuild}
         onCancel={onCancel}
       />
@@ -219,10 +236,12 @@ function PostActions({
         </button>
       </div>
       {asking && (
-        <div role="group" aria-label="Rebuild and replace your summary?" className="row">
-          <span>Rebuilding updates the comments and replaces the summary you edited.</span>
+        <div role="group" aria-label="Rebuild and replace your edits?" className="row">
+          <span>
+            Rebuilding updates the comments and replaces your edits to the summary and comments.
+          </span>
           <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
-            Replace summary
+            Replace edits
           </button>
           <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>
             Don’t rebuild
@@ -244,23 +263,45 @@ function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | n
   return null;
 }
 
-// The review's inline comments, read-only and grouped by file (each file where its first comment
-// is; posting keeps the preview's order).
-function InlineComments({ comments }: { comments: PreviewComment[] }) {
+interface LabelledComment {
+  comment: PreviewComment;
+  label: string;
+}
+
+const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+
+function withLabels(comments: PreviewComment[]): LabelledComment[] {
+  const plain = comments.map((comment) => ({ comment, label: commentLabel(comment) }));
+  return plain.map(({ comment, label }, i) => {
+    const total = plain.filter((p) => p.label === label).length;
+    const nth = plain.slice(0, i + 1).filter((p) => p.label === label).length;
+    return { comment, label: total === 1 ? label : `${label} (${nth} of ${total})` };
+  });
+}
+
+function InlineComments({
+  comments,
+  disabled,
+  onChange,
+}: {
+  comments: LabelledComment[];
+  disabled: boolean;
+  onChange: (index: number, body: string) => void;
+}) {
   if (comments.length === 0) return <p className="muted">No inline comments.</p>;
-  const byFile = new Map<string, PreviewComment[]>();
-  for (const c of comments) byFile.set(c.path, [...(byFile.get(c.path) ?? []), c]);
+  const byFile = Map.groupBy(comments.entries(), ([, { comment }]) => comment.path);
   return [...byFile].map(([path, cs]) => (
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
-      {cs.map((c) => (
-        <article
-          key={c.draftIds.join(',')}
-          aria-label={`Comment on ${where(c.path, c)}`}
-          className="stack"
-        >
-          <span className="location muted">{where(c.path, c)}</span>
-          <Markdown>{c.body}</Markdown>
+      {cs.map(([i, { comment: c, label }]) => (
+        <article key={c.draftIds.join(',')} aria-label={label} className="stack">
+          <MarkdownField
+            heading={<span className="location muted">{where(c.path, c)}</span>}
+            label={label}
+            value={c.body}
+            disabled={disabled}
+            onChange={(b) => onChange(i, b)}
+          />
         </article>
       ))}
     </section>

@@ -27,7 +27,6 @@ export const aSession = (over: Partial<Session> = {}): Session => ({
   ...over,
 });
 
-// A reviewer's suggestion, still to be decided.
 export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   id: 1,
   sessionId: 1,
@@ -50,6 +49,7 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   duplicateOfDraftId: null,
   duplicateOfThreadId: null,
   followUp: null,
+  yours: false,
   duplicateOf: null,
   thread: null,
   ...over,

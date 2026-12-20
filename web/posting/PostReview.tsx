@@ -261,6 +261,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
         preview,
         previous,
         body: preview.body,
+        comments: preview.comments,
         event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
         another: old?.another ?? false,
         ...built,
@@ -296,8 +297,6 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     }
   }
 
-  const consolidate = () => build(false);
-  const openPlain = () => build(true);
   const refreshLeftOut = async () => {
     const latest = startRead();
     const fresh = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`).catch(
@@ -307,7 +306,13 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     const { leftOut } = fresh;
     changeKept(({ preview }) => ({ preview: { ...preview, leftOut } }));
   };
-  return { phase, setPhase, consolidate, openPlain, refreshLeftOut };
+  return {
+    phase,
+    setPhase,
+    consolidate: () => build(false),
+    openPlain: () => build(true),
+    refreshLeftOut,
+  };
 }
 
 // Before posting: start (consolidating the drafts with Claude), optionally polishing your own

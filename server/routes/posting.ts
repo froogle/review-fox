@@ -72,7 +72,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
-      const prompt = buildConsolidationPrompt(postable, req.body?.polishMine ?? false, author);
+      const polishMine = req.body?.polishMine ?? false;
+      const prompt = buildConsolidationPrompt(postable, polishMine, author);
       const input = agentInput(session, prompt);
       let result;
       try {
@@ -84,7 +85,11 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
           return reply.code(502).send({ error: `Consolidation failed: ${e.message}` });
         throw e;
       }
-      return renderPreview(applyConsolidation(postable, result), result.summary, previewCtx);
+      return renderPreview(
+        applyConsolidation(postable, result, polishMine),
+        result.summary,
+        previewCtx,
+      );
     },
   );
 

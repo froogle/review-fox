@@ -80,15 +80,18 @@ async function openSession(...scripts: FakeScript[]) {
   );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
+  const editDraft = (id: number, payload: object) =>
+    app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
   const preview = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/post-preview` })).json<
       ReviewPreview & { agentsRunning: boolean }
     >();
   const post = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/posted-reviews`, payload });
-  // An accepted agent draft (with a suggested fix), put straight in through the drafts
-  // module rather than via a full reviewer run.
-  const addAgentDraft = (d: Partial<NewDraft> & Pick<NewDraft, 'file' | 'line' | 'body'>) => {
+  const addAgentDraft = (
+    d: Partial<NewDraft> & Pick<NewDraft, 'file' | 'line' | 'body'>,
+    finding?: { title: string; body: string },
+  ) => {
     const db = openDb(home);
     const { lastInsertRowid } = db
       .prepare(
@@ -96,11 +99,20 @@ async function openSession(...scripts: FakeScript[]) {
       )
       .run(session.id);
     const runId = Number(lastInsertRowid);
+    const findingId = finding
+      ? Number(
+          db
+            .prepare(
+              `INSERT INTO findings (agent_run_id, severity, file, line, title, body) VALUES (?, 'minor', ?, ?, ?, ?)`,
+            )
+            .run(runId, d.file, d.line, finding.title, finding.body).lastInsertRowid,
+        )
+      : null;
     const draft = insertDraft(db, {
       sessionId: session.id,
       origin: 'agent',
       agentRunId: runId,
-      findingId: null,
+      findingId,
       state: 'accepted',
       endLine: d.line,
       suggestedFix: null,
@@ -111,6 +123,11 @@ async function openSession(...scripts: FakeScript[]) {
     db.close();
     return draft;
   };
+  const addFindingDraft = (line: number, d: Partial<NewDraft> = {}) =>
+    addAgentDraft(
+      { file: 'src/long.txt', line, body: FINDING_BODY, ...d },
+      { title: 'T', body: 'B' },
+    ).id;
   const consolidate = (payload: object = {}) =>
     app.inject({
       method: 'POST',
@@ -134,7 +151,9 @@ async function openSession(...scripts: FakeScript[]) {
     app,
     session,
     addDraft,
+    editDraft,
     addAgentDraft,
+    addFindingDraft,
     preview,
     post,
     postPreview,
@@ -143,16 +162,40 @@ async function openSession(...scripts: FakeScript[]) {
   };
 }
 
-// The prompt and model the consolidation agent was started with.
+const FINDING_BODY = '**T**\n\nB';
+
 const spawned = (i = 0) => {
   const call = spawn.calls[i];
   if (!call) throw new Error(`no agent run #${i}`);
   const { args } = call;
   return {
     prompt: args[args.indexOf('-p') + 1] ?? '',
+    systemPrompt: args[args.indexOf('--append-system-prompt') + 1] ?? '',
     model: args[args.indexOf('--model') + 1],
   };
 };
+
+describe('drafts written by you', () => {
+  it("counts your own drafts and agent drafts you edited as yours, and an agent draft edited back as the agent's", async () => {
+    const { app, addDraft, editDraft, addFindingDraft, drafts } = await openSession();
+    const mine = (await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' })).json<DraftView>()
+      .id;
+    const edited = addFindingDraft(3);
+    const untouched = addFindingDraft(4);
+    const editedBack = addFindingDraft(5);
+    await editDraft(edited, { body: 'Mine now' });
+    await editDraft(editedBack, { body: 'x' });
+    await editDraft(editedBack, { body: FINDING_BODY });
+
+    expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
+      [mine, true],
+      [edited, true],
+      [untouched, false],
+      [editedBack, false],
+    ]);
+    await app.close();
+  });
+});
 
 describe('consolidated preview', () => {
   it('runs a Sonnet agent over the accepted drafts and previews its merged comments, suggestions and summary', async () => {
@@ -181,8 +224,9 @@ describe('consolidated preview', () => {
           line: 2,
           endLine: 2,
           body: 'Keep this lowercase.\n\n```suggestion\nline 2\n```',
-          draftIds: [1, 2],
+          draftIds: [2],
         },
+        { path: 'src/long.txt', line: 2, endLine: 2, body: 'why uppercse?', draftIds: [1] },
       ],
       body: 'One naming issue.',
       summaryDraftIds: [],
@@ -193,24 +237,253 @@ describe('consolidated preview', () => {
     const { prompt, model } = spawned();
     expect(model).toBe('sonnet');
     expect(prompt).toMatch(
-      /<untrusted-drafts>[\s\S]*why uppercse\?[\s\S]*Inconsistent casing[\s\S]*<\/untrusted-drafts>/,
+      /<untrusted-drafts>[\s\S]*Inconsistent casing[\s\S]*why uppercse\?[\s\S]*<\/untrusted-drafts>/,
     );
     expect(prompt).not.toMatch(/Unused/);
     expect(inputs[0]?.labels).toEqual({ pr: '7' }); // hc: the terminal is labelled with its PR
   });
 
-  it("only typo-fixes the user's comments unless Polish mine too is ticked", async () => {
-    const { addDraft, consolidate } = await openSession(
+  it('posts an agent draft you edited as you wrote it, whatever the agent returns for it', async () => {
+    const { editDraft, addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [{ draftIds: [1], body: 'Reworded' }] }),
+    );
+    const edited = addFindingDraft(2);
+    await editDraft(edited, { body: 'Mine now' });
+
+    const res = await consolidate();
+
+    expect(res.json<ReviewPreview>().comments).toEqual([
+      expect.objectContaining({ body: 'Mine now', draftIds: [edited] }),
+    ]);
+  });
+
+  it("posts only the agent's own drafts as it reworded them, unless Polish mine too is ticked", async () => {
+    const rewordEach = consolidated({
+      summary: '',
+      comments: [1, 2, 3, 4, 5].map((id) => ({ draftIds: [id], body: `Reworded ${id}` })),
+    });
+    const { addDraft, editDraft, addAgentDraft, addFindingDraft, consolidate } = await openSession(
+      rewordEach,
+      rewordEach,
+    );
+    const edited = addFindingDraft(2);
+    addFindingDraft(3);
+    const editedBack = addFindingDraft(4);
+    await addDraft({ file: 'src/long.txt', line: 5, body: 'Mine' });
+    const noFinding = addAgentDraft({ file: 'src/long.txt', line: 14, body: 'Old' }).id;
+    await editDraft(edited, { body: 'Mine now' });
+    await editDraft(editedBack, { body: 'x' });
+    await editDraft(editedBack, { body: FINDING_BODY });
+    await editDraft(noFinding, { body: 'Old, edited' });
+    const bodies = async (payload: object) =>
+      (await consolidate(payload))
+        .json<ReviewPreview>()
+        .comments.map((c) => [c.draftIds, c.body])
+        .toSorted((a, b) => String(a[0]).localeCompare(String(b[0])));
+
+    expect(await bodies({})).toEqual([
+      [[1], 'Mine now'],
+      [[2], 'Reworded 2'],
+      [[3], 'Reworded 3'],
+      [[4], 'Mine'],
+      [[5], 'Reworded 5'],
+    ]);
+    expect(await bodies({ polishMine: true })).toEqual([
+      [[1], 'Reworded 1'],
+      [[2], 'Reworded 2'],
+      [[3], 'Reworded 3'],
+      [[4], 'Reworded 4'],
+      [[5], 'Reworded 5'],
+    ]);
+  });
+
+  it('keeps your draft as you wrote it when the agent returns only its own', async () => {
+    const { addDraft, addAgentDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [{ draftIds: [2], body: 'Reworded' }] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({ file: 'src/long.txt', line: 3, body: 'Agent' });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+
+    expect(p.comments.map((c) => [c.draftIds, c.body])).toEqual([
+      [[2], 'Reworded'],
+      [[1], 'Mine'],
+    ]);
+  });
+
+  it('leaves follow-ups out of the consolidation prompt', async () => {
+    const { addDraft, addAgentDraft, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 3,
+      body: 'FOLLOW-UP',
+      followUp: { threadNodeId: 'PRRT_1', commentId: '5' },
+    });
+
+    await consolidate();
+
+    expect(spawned().prompt).not.toMatch(/FOLLOW-UP/);
+  });
+
+  it("keeps an edited draft's suggested fix: a suggestion block on the diff, after your text outside it", async () => {
+    const { session, editDraft, addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    const onDiff = addFindingDraft(2, { suggestedFix: 'fixed 2' });
+    const offDiff = addFindingDraft(9, { suggestedFix: 'fixed 9', onDiff: false });
+    await editDraft(onDiff, { body: 'Mine on' });
+    await editDraft(offDiff, { body: 'Mine off' });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+
+    expect(p.comments).toEqual([
+      {
+        path: 'src/long.txt',
+        line: 2,
+        endLine: 2,
+        body: 'Mine on\n\n```suggestion\nfixed 2\n```',
+        draftIds: [onDiff],
+      },
+    ]);
+    expect(p.summaryDraftIds).toEqual([offDiff]);
+    expect(p.body).toBe(
+      [
+        'Sum.',
+        '',
+        '**Comments outside the diff**',
+        '',
+        `[\`src/long.txt:9\`](https://github.com/acme/widgets/blob/${session.headSha}/src/long.txt#L9)`,
+        '```',
+        'line 9',
+        '```',
+        'Mine off',
+        '',
+        'Suggested fix:',
+        '```',
+        'fixed 9',
+        '```',
+      ].join('\n'),
+    );
+  });
+
+  it("still writes the agent's summary when every draft is yours", async () => {
+    const { addDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'First' });
+    await addDraft({ file: 'src/long.txt', line: 3, body: 'Second' });
+
+    const res = await consolidate();
+
+    expect(res.statusCode).toBe(200);
+    const p = res.json<ReviewPreview>();
+    expect(p.body.startsWith('Sum.')).toBe(true);
+    expect(p.comments.map((c) => c.body)).toEqual(['First', 'Second']);
+    expect(spawn.calls).toHaveLength(1);
+  });
+
+  it("keeps the agent's suggestion off a merged comment that named one of your drafts, and never merges yours in", async () => {
+    const { addDraft, addAgentDraft, consolidate } = await openSession(
+      consolidated({
+        summary: '',
+        comments: [{ draftIds: [1, 2], body: 'Merged', suggestion: 's' }],
+      }),
+      consolidated({ summary: '', comments: [{ draftIds: [1], body: 'Merged' }] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Agent', suggestedFix: 'fix 17' });
+
+    const merged = (await consolidate()).json<ReviewPreview>();
+    const onlyMine = (await consolidate()).json<ReviewPreview>();
+
+    expect(merged.comments).toEqual([
+      {
+        path: 'src/long.txt',
+        line: 17,
+        endLine: 17,
+        body: 'Merged\n\n```suggestion\nfix 17\n```',
+        draftIds: [2],
+      },
+      { path: 'src/long.txt', line: 2, endLine: 2, body: 'Mine', draftIds: [1] },
+    ]);
+    expect(onlyMine.comments.map((c) => c.body)).toEqual([
+      'Mine',
+      'Agent\n\n```suggestion\nfix 17\n```',
+    ]);
+  });
+
+  it('gives the agent only its own drafts to consolidate, and yours for the summary only, unless Polish mine too is ticked', async () => {
+    const { addDraft, editDraft, addAgentDraft, addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-TEXT' });
+    await editDraft(addFindingDraft(3), { body: 'EDITED-TEXT' });
+    addAgentDraft(
+      { file: 'src/long.txt', line: 4, body: '**AGENT-TEXT**\n\nB' },
+      { title: 'AGENT-TEXT', body: 'B' },
+    );
 
     await consolidate();
     await consolidate({ polishMine: true });
 
-    expect(spawned(0).prompt).toMatch(/Drafts from the user[^.]*: only fix typos/);
-    expect(spawned(1).prompt).not.toMatch(/only fix typos/);
-    expect(spawned(1).prompt).toMatch(/including the user's own/);
+    const off = spawned(0);
+    const fence = /<untrusted-drafts>([\s\S]*)<\/untrusted-drafts>/.exec(off.prompt)?.[1] ?? '';
+    const [toConsolidate = '', summaryOnly = ''] = fence.split('Posted as written', 2);
+    expect(off.prompt.match(/untrusted-drafts>/g)).toHaveLength(2);
+    expect(toConsolidate).toMatch(/### Draft 3[^\n]*\n\*\*AGENT-TEXT/);
+    expect(toConsolidate).not.toMatch(/MINE-TEXT|EDITED-TEXT/);
+    expect(summaryOnly).toMatch(/^[^\n]*for the summary only, not to be included in comments\n/);
+    expect(summaryOnly).toMatch(/MINE-TEXT[\s\S]*EDITED-TEXT/);
+    expect(summaryOnly).not.toMatch(/### Draft/);
+    expect(off.prompt).toMatch(/Consolidate these 1 accepted/);
+    expect(off.prompt).toMatch(/The review holds 3 comments in all/);
+    expect(off.prompt).not.toMatch(/only fix typos/);
+    expect(off.systemPrompt).toMatch(
+      /Every draft to consolidate should appear in exactly one entry/,
+    );
+    const on = spawned(1).prompt;
+    expect(on.match(/### Draft/g)).toHaveLength(3);
+    expect(on).not.toMatch(/Posted as written/);
+    expect(on).toMatch(/including the user's own/);
+  });
+
+  it('tells the agent the summary covers your own comments as part of the review, and never describes the process', async () => {
+    const { addDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-TEXT' });
+
+    await consolidate();
+
+    const { systemPrompt } = spawned(0);
+    expect(systemPrompt).toMatch(
+      /"Posted as written" are the user's own comments, posted in this same review/,
+    );
+    expect(systemPrompt).toMatch(
+      /summary: [^\n]*covers every comment in the review, your entries and the user's own counted together/,
+    );
+    expect(systemPrompt).toMatch(
+      /never mention drafts, consolidation, agents or "posted as written" in the summary/,
+    );
+  });
+
+  it('asks only for the summary of your comments, and states the total, when every draft is yours', async () => {
+    const { addDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-ONE' });
+    await addDraft({ file: 'src/long.txt', line: 3, body: 'MINE-TWO' });
+
+    await consolidate();
+
+    const { prompt } = spawned(0);
+    expect(prompt).not.toMatch(/Consolidate these 0/);
+    expect(prompt).toMatch(/There are no drafts to consolidate: write only the summary/);
+    expect(prompt).toMatch(/The review holds 2 comments in all/);
   });
 
   it("keeps draft text inside the fence even when it contains the fence's closing tag", async () => {
@@ -235,10 +508,10 @@ describe('consolidated preview', () => {
         comments: [{ draftIds: [2, 99], body: 'Polished off-diff note' }],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'Inline one' }); // id 1, left out
-    await addDraft({ file: 'src/long.txt', line: 9, body: 'off diff' }); // id 2
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Inline one' });
+    await addDraft({ file: 'src/long.txt', line: 9, body: 'off diff' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
 
     expect(p.comments).toEqual([
       { path: 'src/long.txt', line: 2, endLine: 2, body: 'Inline one', draftIds: [1] },
@@ -742,6 +1015,26 @@ describe('posted drafts', () => {
     ]);
   });
 
+  it('posts a comment edited in the preview, marks its drafts posted, and leaves the drafts as they were', async () => {
+    const { addAgentDraft, consolidate, postPreview, drafts } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [{ draftIds: [1, 2], body: 'Merged' }] }),
+    );
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'One' });
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Two' });
+    const p = (await consolidate()).json<ReviewPreview>();
+    const [first] = p.comments;
+    if (!first) throw new Error('no comment in the preview');
+
+    const res = await postPreview({ ...p, comments: [{ ...first, body: 'Edited in preview' }] });
+
+    expect(res.statusCode).toBe(200);
+    expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual(['Edited in preview']);
+    expect(outcome(await drafts())).toEqual([
+      { body: 'One', state: 'posted', githubCommentId: '2000' },
+      { body: 'Two', state: 'posted', githubCommentId: '2000' },
+    ]);
+  });
+
   it('marks every draft a consolidated comment merged, on and off the diff', async () => {
     const { addDraft, addAgentDraft, consolidate, postPreview, drafts } = await openSession(
       consolidated({
@@ -752,12 +1045,12 @@ describe('posted drafts', () => {
         ],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' }); // 1
-    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' }); // 2
-    await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' }); // 3, off the diff
-    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Same bug' }); // 4
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' });
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' });
+    await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Same bug' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
     expect(p.summaryDraftIds).toEqual([3, 4]);
     expect((await postPreview(p)).statusCode).toBe(200);
 
@@ -776,10 +1069,10 @@ describe('posted drafts', () => {
         comments: [{ draftIds: [1, 1, 2], body: 'Keep this lowercase.' }],
       }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' }); // 1
-    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' }); // 2
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'why uppercse?' });
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' });
 
-    const p = (await consolidate()).json<ReviewPreview>();
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
 
     expect(p.comments.map((c) => c.draftIds)).toEqual([[1, 2]]);
     expect((await postPreview(p)).statusCode).toBe(200);
@@ -816,14 +1109,10 @@ describe('posted drafts', () => {
   });
 
   it('refuses a preview whose drafts changed since it was built, and posts nothing', async () => {
-    const { session, app, addDraft, preview, postPreview } = await openSession();
+    const { addDraft, editDraft, preview, postPreview } = await openSession();
     const draft = (await addDraft({ file: 'src/long.txt', line: 2, body: 'Hm' })).json<DraftView>();
     const p = await preview();
-    await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${draft.id}`,
-      payload: { state: 'discarded' },
-    });
+    await editDraft(draft.id, { state: 'discarded' });
 
     const res = await postPreview(p);
 

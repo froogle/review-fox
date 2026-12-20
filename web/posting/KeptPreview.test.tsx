@@ -188,33 +188,36 @@ async function rebuild(user: User) {
   await within(dialog()).findByRole('button', { name: 'Rebuild preview' });
 }
 const replaceButton = () =>
-  within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Replace summary' });
+  within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Replace edits' });
 async function editThenRebuild(user: User) {
   await user.type(await summary(), ' mine');
   await user.click(rebuildButton());
   await user.click(replaceButton());
 }
 const confirmRebuild = () =>
-  within(dialog()).queryByRole('group', { name: 'Rebuild and replace your summary?' });
+  within(dialog()).queryByRole('group', { name: 'Rebuild and replace your edits?' });
 
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
+const commentBox = () =>
+  within(dialog()).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' });
 
 describe('the kept review preview (#15)', () => {
-  it('opens again after Cancel with the edited summary and the same comments, without consolidating again', async () => {
+  it('opens again after Cancel with the edited summary and edited comment, without consolidating again', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
     renderSession();
 
     await openDialog(user);
     await user.type(await summary(), ' extra');
+    await user.type(commentBox(), '!');
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await openDialog(user);
 
     expect((await summary()).value).toBe('S extra');
-    expect(within(dialog()).getByText('Why uppercase?')).toBeTruthy();
+    expect(commentBox().value).toBe('Why uppercase?!');
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
@@ -653,7 +656,7 @@ describe('the kept review preview (#15)', () => {
       const ask = confirmRebuild();
       if (!ask) throw new Error('expected the rebuild to ask first');
       expect(ask.textContent).toContain(
-        'Rebuilding updates the comments and replaces the summary you edited.',
+        'Rebuilding updates the comments and replaces your edits to the summary and comments.',
       );
       await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
       expect(consolidations(fetchMock)).toHaveLength(1);
@@ -777,7 +780,7 @@ describe('the kept review preview (#15)', () => {
       expect(postButton().disabled).toBe(false);
     });
 
-    it('keeps Replace summary disabled while reviewers run', async () => {
+    it('keeps Replace edits disabled while reviewers run', async () => {
       stubApi();
       const user = userEvent.setup();
       renderSession();

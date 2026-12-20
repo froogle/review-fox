@@ -41,7 +41,7 @@ afterEach(() => {
 
 const sample = loadTranscript('security-sample');
 const FOLLOW_UP_OPENING = 'You answer replies to your own review comments';
-const CONSOLIDATION = 'Consolidate these';
+const CONSOLIDATION_FENCE = '<untrusted-drafts>';
 
 // What the follow-up agent answers, given its prompt (null: it fails). Default: every thread
 // the prompt shows (T1, T2, …), explaining.
@@ -749,7 +749,7 @@ describe('posting follow-ups', () => {
       url: `/api/sessions/${session.id}/consolidated-preview`,
       payload: {},
     });
-    const consolidation = otherPrompts.find((x) => x.startsWith(CONSOLIDATION)) ?? '';
+    const consolidation = otherPrompts.find((x) => x.includes(CONSOLIDATION_FENCE)) ?? '';
     expect(consolidation).toContain('Mine');
     expect(consolidation).not.toContain('Still stands');
 
