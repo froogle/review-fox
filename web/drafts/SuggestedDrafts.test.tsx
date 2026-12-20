@@ -8,6 +8,7 @@ import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom: the fake shows which file is open and the line it was asked to reveal.
 vi.mock('../code/DiffEditor', () => ({
@@ -213,6 +214,30 @@ describe('suggested drafts in the queue', () => {
     expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
     // Agent drafts are discarded (kept in the queue), not deleted.
     expect(within(queue()).queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('Save stores the edit and accepts the draft in one request', async () => {
+    const { fetchMock } = stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    await userEvent.clear(editBox(blocker));
+    await userEvent.type(editBox(blocker), 'Use bind parameters.');
+    await press(blocker, 'Save');
+
+    const decided = await screen.findByRole('group', { name: 'Decided (1)' });
+    const row = within(within(decided).getByRole('list', { name: 'Decided drafts' })).getByRole(
+      'listitem',
+    );
+    expect(row.textContent).toContain('accepted');
+    await userEvent.click(within(row).getByRole('button', { name: 'Expand SQL injection' }));
+    expect(row.textContent).toContain('Use bind parameters.');
+    const patches = callsTo(fetchMock, /^\/api\/sessions\/1\/drafts\//, 'PATCH');
+    expect(patches.map(([url]) => url)).toEqual(['/api/sessions/1/drafts/1']);
+    expect(sentJson(patches[0])).toEqual({
+      body: '**SQL injection**\n\nUse bind parameters.',
+      state: 'accepted',
+    });
   });
 
   it('warns before the page unloads while a draft edit has changed text', async () => {
