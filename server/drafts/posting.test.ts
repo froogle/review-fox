@@ -156,13 +156,13 @@ async function openSession(...scripts: FakeScript[]) {
   };
 }
 
-// The prompt and model the consolidation agent was started with.
 const spawned = (i = 0) => {
   const call = spawn.calls[i];
   if (!call) throw new Error(`no agent run #${i}`);
   const { args } = call;
   return {
     prompt: args[args.indexOf('-p') + 1] ?? '',
+    systemPrompt: args[args.indexOf('--append-system-prompt') + 1] ?? '',
     model: args[args.indexOf('--model') + 1],
   };
 };
@@ -231,7 +231,7 @@ describe('consolidated preview', () => {
     const { prompt, model } = spawned();
     expect(model).toBe('sonnet');
     expect(prompt).toMatch(
-      /<untrusted-drafts>[\s\S]*why uppercse\?[\s\S]*Inconsistent casing[\s\S]*<\/untrusted-drafts>/,
+      /<untrusted-drafts>[\s\S]*Inconsistent casing[\s\S]*why uppercse\?[\s\S]*<\/untrusted-drafts>/,
     );
     expect(prompt).not.toMatch(/Unused/);
     expect(inputs[0]?.labels).toEqual({ pr: '7' }); // hc: the terminal is labelled with its PR
@@ -284,18 +284,39 @@ describe('consolidated preview', () => {
     ]);
   });
 
-  it("only typo-fixes the user's comments unless Polish mine too is ticked", async () => {
-    const { addDraft, consolidate } = await openSession(
+  it('gives the agent only its own drafts to consolidate, and yours for the summary only, unless Polish mine too is ticked', async () => {
+    const { addDraft, editDraft, addAgentDraft, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
     );
-    await addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
+    const generated = { title: 'T', body: 'B' };
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-TEXT' });
+    const edited = addAgentDraft({ file: 'src/long.txt', line: 3, body: '**T**\n\nB' }, generated);
+    await editDraft(edited.id, { body: 'EDITED-TEXT' });
+    addAgentDraft(
+      { file: 'src/long.txt', line: 4, body: '**AGENT-TEXT**\n\nB' },
+      { title: 'AGENT-TEXT', body: 'B' },
+    );
 
     await consolidate();
     await consolidate({ polishMine: true });
 
-    expect(spawned(0).prompt).toMatch(/Drafts from the user[^.]*: only fix typos/);
-    expect(spawned(1).prompt).not.toMatch(/only fix typos/);
-    expect(spawned(1).prompt).toMatch(/including the user's own/);
+    const off = spawned(0);
+    const fence = /<untrusted-drafts>([\s\S]*)<\/untrusted-drafts>/.exec(off.prompt)?.[1] ?? '';
+    const [toConsolidate = '', summaryOnly = ''] = fence.split('Posted as written', 2);
+    expect(off.prompt.match(/untrusted-drafts>/g)).toHaveLength(2);
+    expect(toConsolidate).toMatch(/### Draft 3[^\n]*\n\*\*AGENT-TEXT/);
+    expect(toConsolidate).not.toMatch(/MINE-TEXT|EDITED-TEXT/);
+    expect(summaryOnly).toMatch(/MINE-TEXT[\s\S]*EDITED-TEXT/);
+    expect(summaryOnly).not.toMatch(/### Draft/);
+    expect(off.prompt).toMatch(/Consolidate these 1 accepted/);
+    expect(off.prompt).not.toMatch(/only fix typos/);
+    expect(off.systemPrompt).toMatch(
+      /Every draft to consolidate should appear in exactly one entry/,
+    );
+    const on = spawned(1).prompt;
+    expect(on.match(/### Draft/g)).toHaveLength(3);
+    expect(on).not.toMatch(/Posted as written/);
+    expect(on).toMatch(/including the user's own/);
   });
 
   it("keeps draft text inside the fence even when it contains the fence's closing tag", async () => {
