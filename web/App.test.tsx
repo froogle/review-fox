@@ -829,6 +829,20 @@ describe('URLs', () => {
     },
   );
 
+  it('the reason a session URL is dead goes into a live region that was already on the page', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    const live = await screen.findByRole('alert');
+    expect(live.textContent).toBe('');
+
+    await poll.answer({ error: 'not found' }, 404);
+    expect(screen.getByRole('alert')).toBe(live);
+    expect(live.textContent).toBe('There is no session 1.');
+  });
+
   it('All repos from a dead session URL replaces it, so browser Back skips it', async () => {
     window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
     window.history.pushState(null, '', '#/session/99');

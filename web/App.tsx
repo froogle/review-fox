@@ -115,9 +115,8 @@ export function App(): JSX.Element {
   function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
     if (id === NO_SUCH_SESSION)
       return <SessionProblem says="There is no such session." onHome={leaveDeadSession} />;
-    if (problem !== null)
+    if (!session)
       return <SessionProblem says={problem} onHome={leaveDeadSession} onRetry={retry} />;
-    if (!session) return <Skeleton label="Loading session" rows={3} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
 
     if (!session.worktreeOk)
@@ -206,16 +205,20 @@ function SessionProblem({
   onHome,
   onRetry,
 }: {
-  says: string;
+  says: string | null;
   onHome: () => void;
   onRetry?: (() => void) | null;
 }) {
   return (
     <main>
-      <h1>Session not available</h1>
+      {says === null ? (
+        <Skeleton label="Loading session" rows={3} />
+      ) : (
+        <h1>Session not available</h1>
+      )}
       <p role="alert">{says}</p>
       {onRetry && <button onClick={onRetry}>Retry</button>}
-      <button onClick={onHome}>All repos</button>
+      {says !== null && <button onClick={onHome}>All repos</button>}
     </main>
   );
 }
