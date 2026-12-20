@@ -142,7 +142,9 @@ function loadStyles() {
   document.head.append(style);
 }
 
-// The posting actions pinned to the bottom of the form; needs loadStyles.
+const twoUndecided = { undecided: 2, stale: 0 };
+const twoUndecidedLine = "2 suggestions are still undecided and won't be posted.";
+
 const pinnedFooter = () =>
   [...screen.getByRole('form', { name: 'Review preview' }).children].find(
     (el) => getComputedStyle(el).position === 'sticky',
@@ -400,7 +402,7 @@ describe('PostReview', () => {
     loadStyles();
     let fail!: () => void;
     stubApi({
-      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 2, stale: 0 } }),
+      consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
       post: () =>
         new Promise((resolve) => {
           fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
@@ -409,22 +411,21 @@ describe('PostReview', () => {
     const user = userEvent.setup();
     render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    const text = "2 suggestions are still undecided and won't be posted.";
-    expect((await screen.findByText(text)).getAttribute('role')).toBe('status');
+    expect((await screen.findByText(twoUndecidedLine)).getAttribute('role')).toBe('status');
 
     await user.click(screen.getByRole('button', { name: 'Post review' }));
     await screen.findByText('Posting review to GitHub');
-    expect(pinnedFooter()?.contains(screen.getByText(text))).toBe(true);
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
 
     fail();
     await screen.findByRole('alert');
-    expect(pinnedFooter()?.contains(screen.getByText(text))).toBe(true);
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
   });
 
   it('says what is left out in the unconsolidated preview too', async () => {
     stubApi({
       consolidate: () => new Promise(() => {}),
-      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 2, stale: 0 } }),
+      postPreview: async () => Response.json({ ...plain, leftOut: twoUndecided }),
     });
     const user = userEvent.setup();
     render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
@@ -433,7 +434,7 @@ describe('PostReview', () => {
       await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
     );
 
-    const line = await screen.findByText("2 suggestions are still undecided and won't be posted.");
+    const line = await screen.findByText(twoUndecidedLine);
     expect(line.getAttribute('role')).toBe('status');
   });
 
@@ -908,17 +909,14 @@ describe('PostReview', () => {
       const flow = postingThenClosed(
         () => Response.json({ error: 'GitHub rejected the review: Nope' }, { status: 502 }),
         {
-          consolidate: async () =>
-            Response.json({ ...preview, leftOut: { undecided: 2, stale: 0 } }),
+          consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
         },
       );
       await flow.start();
 
       const modal = await screen.findByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
       await within(modal).findByRole('alert');
-      const line = within(modal).getByText(
-        "2 suggestions are still undecided and won't be posted.",
-      );
+      const line = within(modal).getByText(twoUndecidedLine);
       expect(line.getAttribute('role')).toBe('status');
     });
 
