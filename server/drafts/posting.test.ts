@@ -420,10 +420,7 @@ describe('consolidated preview', () => {
 
   it('lets Polish mine too drop a changed fix when the agent returns no suggestion', async () => {
     const { editDraft, addFindingDraft, consolidate } = await openSession(
-      consolidated({
-        summary: '',
-        comments: [{ draftIds: [1], body: 'Polished' }],
-      }),
+      consolidated({ summary: '', comments: [{ draftIds: [1], body: 'Polished' }] }),
     );
     await editDraft(addFindingDraft(2, { suggestedFix: 'theirs' }), { suggestedFix: 'mine' });
 
