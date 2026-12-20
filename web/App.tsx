@@ -23,7 +23,7 @@ export function App(): JSX.Element {
   const startOpen = useLatest();
   const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
-  const { session, setSession, problem } = useRouteSession(shownId);
+  const { session, setSession, problem, retry } = useRouteSession(shownId);
   const settingsState = useSettings();
 
   async function openRepo(repo: Repo) {
@@ -109,8 +109,8 @@ export function App(): JSX.Element {
 
   function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
     if (id === NO_SUCH_SESSION)
-      return <SessionProblem says="There is no such session." onHome={goHome} />;
-    if (problem !== null) return <SessionProblem says={problem} onHome={goHome} />;
+      return <SessionProblem says="There is no such session." onHome={goHome} onRetry={null} />;
+    if (problem !== null) return <SessionProblem says={problem} onHome={goHome} onRetry={retry} />;
     if (!session) return <Skeleton label="Loading session" rows={3} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
 
@@ -151,7 +151,8 @@ export function App(): JSX.Element {
 
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
-  const [problem, setProblem] = useState<{ id: number; says: string } | null>(null);
+  const [problem, setProblem] = useState<{ id: number; says: string; retry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [shownId, setShownId] = useState(id);
   if (shownId !== id) {
     setShownId(id);
@@ -169,6 +170,7 @@ function useRouteSession(id: number | null) {
           setProblem({
             id,
             says: `Session ${id} ${s.status === 'closed' ? 'was closed' : "isn't open"}.`,
+            retry: false,
           });
       },
       (e: unknown) => {
@@ -177,25 +179,36 @@ function useRouteSession(id: number | null) {
         const says = missing
           ? `There is no session ${id}.`
           : `Could not load session ${id}: ${errorMessage(e)}`;
-        setProblem({ id, says });
+        setProblem({ id, says, retry: !missing });
       },
     );
     return () => {
       current = false;
     };
-  }, [id, loadedId]);
+  }, [id, loadedId, attempt]);
+  const shown = loadedId !== id && problem?.id === id;
   return {
     session: session?.id === id ? session : null,
     setSession,
-    problem: loadedId !== id && problem?.id === id ? problem.says : null,
+    problem: shown ? problem.says : null,
+    retry: shown && problem.retry ? () => setAttempt((n) => n + 1) : null,
   };
 }
 
-function SessionProblem({ says, onHome }: { says: string; onHome: () => void }) {
+function SessionProblem({
+  says,
+  onHome,
+  onRetry,
+}: {
+  says: string;
+  onHome: () => void;
+  onRetry: (() => void) | null;
+}) {
   return (
     <main>
       <h1>Session not available</h1>
       <p role="alert">{says}</p>
+      {onRetry && <button onClick={onRetry}>Retry</button>}
       <button onClick={onHome}>All repos</button>
     </main>
   );

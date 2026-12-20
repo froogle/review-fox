@@ -829,6 +829,30 @@ describe('URLs', () => {
     },
   );
 
+  it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    let down = true;
+    stubApi({
+      more: {
+        'GET /api/sessions/1': () =>
+          down
+            ? Response.json({ error: 'database locked' }, { status: 500 })
+            : Response.json(session),
+      },
+    });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Could not load session 1: database locked',
+    );
+    expect(window.location.hash).toBe('#/session/1');
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
   it.each(['abc', '12abc', '0', '1.5', '-1', '007', '', '9007199254740993'])(
     'a session URL with the id "%s" says there is no such session and asks the server nothing',
     async (id) => {
