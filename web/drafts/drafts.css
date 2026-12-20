@@ -321,6 +321,9 @@ button.location[aria-expanded="true"] {
 .draft-editor > input {
   width: 100%;
 }
+.draft-editor textarea.autogrow {
+  max-height: 30vh;
+}
 .draft-editor-actions {
   justify-content: flex-end;
 }

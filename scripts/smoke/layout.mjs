@@ -202,6 +202,26 @@ const CASES = [
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
 ];
 
+const EDITED = [
+  { id: 1, fill: 'any' },
+  { id: 4, fill: 'any' },
+  { id: 5, fill: 'scrolls' },
+  { id: 6, fill: 'fits' },
+];
+
+const EDIT_SIZES = [{ width: 1024 }, { width: 1280 }, { width: 1600 }, { width: 2560 }];
+const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ width, large }) =>
+  EDITED.flatMap(({ id, fill }) =>
+    ['list', 'margin'].map((place) => ({
+      name: `${width}-edit-draft-${id}-${place}${large ? '-large-text' : ''}`,
+      width,
+      query: `editing=${id}${large ? '&scale=1.5' : ''}`,
+      edit: { id, place, fill },
+      expect: place === 'list' ? LIST : FULL,
+    })),
+  ),
+);
+
 const page = await openSmokePage('layout');
 
 // Drags the middle of the rail's handle sideways by `dx` px, with the mouse.
@@ -224,16 +244,10 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
-for (const {
-  name,
-  width,
-  query = '',
-  clicks,
-  expect,
-  resize = false,
-  drag,
-  page: plain,
-} of CASES) {
+for (const { name, width, query = '', clicks, expect, resize = false, drag, page: plain, edit } of [
+  ...CASES,
+  ...EDIT_CASES,
+]) {
   page.takeErrors();
   await page.resize(width, 800);
   if (!resize) await page.open(query);
@@ -250,7 +264,9 @@ for (const {
     await sleep(500); // the map frames itself again
   }
   const measured = await page.evaluate(
-    `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
+    edit
+      ? `window.smokeEditor(${JSON.stringify(edit)}, ${JSON.stringify(expect)})`
+      : `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
   const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
   await page.report(name, [...measured, ...errors]);
