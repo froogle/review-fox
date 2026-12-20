@@ -1552,6 +1552,15 @@ describe('the session screen (#78)', () => {
     expect(confirm).toHaveBeenCalledOnce();
   });
 
+  it('Close session with a draft being edited leaves without asking', async () => {
+    const confirm = await editFirst('keep me', false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('browser Back with a draft being edited leaves once you answer OK', async () => {
     const confirm = await editFirst('keep me', true);
 

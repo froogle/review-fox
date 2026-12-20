@@ -91,21 +91,25 @@ export interface Router {
   route: Route;
   go: (to: Route, replace?: boolean) => void;
   open: (to: Route, from: Route) => void;
+  back: () => void;
 }
 
 export function useRoute(): Router {
   const [hash, setHash] = useState(() => window.location.hash);
   const shown = useRef(here());
+  const leaving = useRef(false);
   useEffect(() => {
     const read = () => {
       if (window.location.hash === shown.current.hash) return;
       if (
+        !leaving.current &&
         unsavedText() &&
         !window.confirm('Leave this screen? Text you have not saved will be lost.')
       ) {
         window.history.pushState(shown.current.state, '', shown.current.url);
         return;
       }
+      leaving.current = false;
       shown.current = here();
       setHash(shown.current.hash);
     };
@@ -132,6 +136,10 @@ export function useRoute(): Router {
     (to: Route, from: Route) => write(to, false, { from: routeHash(from), back: true }),
     [write],
   );
+  const back = useCallback(() => {
+    leaving.current = true;
+    window.history.back();
+  }, []);
   const route = useMemo(() => parseRoute(hash), [hash]);
-  return { route, go, open };
+  return { route, go, open, back };
 }

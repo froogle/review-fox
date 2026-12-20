@@ -22,7 +22,7 @@ const HOME: Route = { screen: 'home' };
 
 export function App(): JSX.Element {
   const home = useHome();
-  const { route, go, open } = useRoute();
+  const { route, go, open, back: stepBack } = useRoute();
   const startOpen = useLatest();
   const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
   const { session, setSession, problem, retry } = useRouteSession(shownId);
@@ -77,7 +77,7 @@ export function App(): JSX.Element {
       return;
     }
     const { from, back } = openedFrom();
-    if (back) window.history.back();
+    if (back) stepBack();
     else go(from, true);
     if (from.screen !== 'home') home.reload();
   }
