@@ -198,6 +198,8 @@ const confirmRebuild = () =>
 
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
+const commentBox = () =>
+  within(dialog()).getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' });
 
 describe('the kept review preview (#15)', () => {
   it('opens again after Cancel with the edited summary and edited comment, without consolidating again', async () => {
@@ -207,21 +209,14 @@ describe('the kept review preview (#15)', () => {
 
     await openDialog(user);
     await user.type(await summary(), ' extra');
-    await user.type(
-      within(dialog()).getByRole('textbox', { name: 'Comment on src/app.ts:2' }),
-      '!',
-    );
+    await user.type(commentBox(), '!');
     await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await openDialog(user);
 
     expect((await summary()).value).toBe('S extra');
-    expect(
-      within(dialog()).getByRole<HTMLTextAreaElement>('textbox', {
-        name: 'Comment on src/app.ts:2',
-      }).value,
-    ).toBe('Why uppercase?!');
+    expect(commentBox().value).toBe('Why uppercase?!');
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
