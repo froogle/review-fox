@@ -204,6 +204,43 @@ describe('PostReview', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toEqual([]);
   });
 
+  it('keeps the summary edit and the review type when a comment is edited after them', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+    await user.click(screen.getByLabelText('Approve'));
+
+    await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:4–6' }), '!');
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      event: 'APPROVE',
+      body: '**Comments outside the diff** edited',
+      comments: [{ body: 'Why uppercase?' }, { body: 'Extract this!' }],
+    });
+  });
+
+  it('lets you edit and post the comments of the unconsolidated preview', async () => {
+    const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+
+    await user.type(await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' }), '?');
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [{ body: 'why uppercse?', draftIds: [1] }],
+    });
+  });
+
   it('will not post while an inline comment is empty or only spaces, and names it', async () => {
     stubApi();
     const user = userEvent.setup();
@@ -276,6 +313,8 @@ describe('PostReview', () => {
     ).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Post review' }));
+
+    expect(within(section).queryByRole('textbox')).toBeNull();
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({ followUpDraftIds: [7] });
@@ -480,6 +519,10 @@ describe('PostReview', () => {
     expect(screen.queryByLabelText('Review summary')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Preview Review summary' }));
     expect(screen.getByLabelText('Review summary')).toBeTruthy();
+
+    await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }), ' **x**');
+    await user.click(screen.getByRole('button', { name: 'Preview Comment on src/app.ts:2' }));
+    expect(screen.getByText('x').tagName).toBe('STRONG');
   });
 
   it('shows consolidation progress and lets you skip to the unconsolidated preview', async () => {
@@ -543,6 +586,7 @@ describe('PostReview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
+    expect(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' })).toBeTruthy();
   });
 
   it('requires an explicit "post another review" once a review was posted for this session', async () => {
@@ -593,7 +637,7 @@ describe('PostReview', () => {
 
   it('shows progress while posting and a clear error when GitHub rejects it, keeping the edits', async () => {
     let fail!: () => void;
-    stubApi({
+    const fetchMock = stubApi({
       post: () =>
         new Promise((resolve) => {
           fail = () =>
@@ -613,12 +657,20 @@ describe('PostReview', () => {
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await user.type(await screen.findByLabelText('Review summary'), ' edited');
     await user.click(screen.getByLabelText('Request changes'));
+    const commentField = () =>
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' });
+    await user.type(commentField(), ' Really?');
 
     await user.click(screen.getByRole('button', { name: 'Post review' }));
     expect(await screen.findByText('Posting review to GitHub')).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
       true,
     );
+    expect(
+      screen
+        .getAllByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on/ })
+        .map((t) => t.disabled),
+    ).toEqual([true, true]);
 
     fail();
     const alert = await screen.findByRole('alert');
@@ -634,6 +686,12 @@ describe('PostReview', () => {
     // still in the modal, with the event that was chosen
     expect(dialog().open).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+    expect(commentField().value).toBe('Why uppercase? Really?');
+
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    expect(sentJson(postCalls(fetchMock)[1])).toMatchObject({
+      comments: [{ body: 'Why uppercase? Really?' }, { body: 'Extract this' }],
+    });
   });
 
   it('keeps the posting status, then the error, pinned with the buttons', async () => {
@@ -799,6 +857,7 @@ describe('PostReview', () => {
           await user.click(screen.getByRole('button', { name: 'Post review…' }));
           await user.type(await screen.findByLabelText('Review summary'), ' edited');
           await user.click(screen.getByLabelText('Request changes'));
+          await user.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }), '!');
           await user.click(screen.getByRole('button', { name: 'Post review' }));
           await screen.findByText('Posting review to GitHub');
           act(() => dialog().close());
@@ -822,6 +881,9 @@ describe('PostReview', () => {
         '**Comments outside the diff** edited',
       );
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(
+        screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Comment on src/app.ts:2' }).value,
+      ).toBe('Why uppercase?!');
     });
 
     it('stays closed when the post goes through, and the footer links it', async () => {
