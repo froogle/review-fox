@@ -15,6 +15,7 @@ import type { KeptPreview } from '../sessionState/keptPreview';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
+import type { Staleness } from './previewBasis';
 
 const EVENTS: { value: ReviewEvent; label: string }[] = [
   { value: 'COMMENT', label: 'Comment' },
@@ -37,7 +38,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 export function ReviewPreviewForm({
   sessionId,
   kept: { preview, previous, body, event, another },
-  draftsChanged,
+  staleness,
   onChange,
   agentsRunning,
   onPosted,
@@ -46,7 +47,7 @@ export function ReviewPreviewForm({
 }: {
   sessionId: number;
   kept: KeptPreview;
-  draftsChanged: boolean;
+  staleness: Staleness;
   onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
@@ -77,11 +78,7 @@ export function ReviewPreviewForm({
     >
       <h2>Review preview</h2>
       <RunningNotice running={agentsRunning} />
-      {draftsChanged && (
-        <p role="status">
-          The drafts changed since this preview was built. Rebuild preview to include the changes.
-        </p>
-      )}
+      <StaleNotice staleness={staleness} />
       {last && (
         <AlreadyPosted
           last={last}
@@ -108,10 +105,27 @@ export function ReviewPreviewForm({
       <PostActions
         posting={posting}
         error={error}
-        canPost={!agentsRunning && !twoReplies && (!last || another)}
+        canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
         onCancel={onCancel}
       />
     </form>
+  );
+}
+
+function StaleNotice({ staleness }: { staleness: Staleness }) {
+  if (staleness === 'moved')
+    return (
+      <p role="status">
+        The session moved to new commits since this preview was built. Rebuild preview before
+        posting.
+      </p>
+    );
+  return (
+    staleness === 'changed' && (
+      <p role="status">
+        The drafts changed since this preview was built. Rebuild preview to include the changes.
+      </p>
+    )
   );
 }
 

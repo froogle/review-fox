@@ -2,6 +2,12 @@ import { createContext, type JSX, type ReactNode, useContext, useState } from 'r
 
 import type { PostedReview, ReviewEvent, ReviewPreview } from '../api';
 
+export interface PreviewBasis {
+  headSha: string;
+  fingerprint: string;
+  locations: ReadonlyMap<number, string>;
+}
+
 export interface KeptPreview {
   preview: ReviewPreview;
   previous: PostedReview[];
@@ -9,7 +15,7 @@ export interface KeptPreview {
   event: ReviewEvent;
   another: boolean;
   plain: boolean;
-  fingerprint: string;
+  basis: PreviewBasis;
 }
 
 interface Kept {

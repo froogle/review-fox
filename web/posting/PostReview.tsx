@@ -2,11 +2,11 @@ import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { type Draft, getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
-import { useKeptPreview } from '../sessionState/keptPreview';
+import { type KeptPreview, useKeptPreview } from '../sessionState/keptPreview';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
-import { draftsFingerprint } from './draftsFingerprint';
+import { previewBasis, staleness } from './previewBasis';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
 
 function Elapsed() {
@@ -21,10 +21,12 @@ function Elapsed() {
 // them again.
 export function PostReview({
   sessionId,
+  headSha,
   drafts,
   onPosted,
 }: {
   sessionId: number;
+  headSha: string;
   drafts: Draft[];
   onPosted: () => void;
 }): JSX.Element {
@@ -62,6 +64,7 @@ export function PostReview({
       {open && (
         <PostReviewDialog
           sessionId={sessionId}
+          headSha={headSha}
           drafts={drafts}
           agentsRunning={agentsRunning}
           onPosted={(review) => {
@@ -83,19 +86,21 @@ export function PostReview({
 // post settles, and opens again to show a failure with the edits, or goes once the review is out.
 function PostReviewDialog({
   sessionId,
+  headSha,
   drafts,
   agentsRunning,
   onPosted,
   onClose,
 }: {
   sessionId: number;
+  headSha: string;
   drafts: Draft[];
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
   onClose: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
-  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, drafts);
+  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, headSha, drafts);
   const { kept } = useKeptPreview(sessionId);
   // Once, on opening: consolidate starts a new run each time it is called.
   const onOpened = useEffectEvent(() => {
@@ -124,6 +129,7 @@ function PostReviewDialog({
       <PhaseView
         phase={phase}
         sessionId={sessionId}
+        headSha={headSha}
         drafts={drafts}
         agentsRunning={agentsRunning}
         consolidate={consolidate}
@@ -148,6 +154,7 @@ function PostReviewDialog({
 function PhaseView({
   phase,
   sessionId,
+  headSha,
   drafts,
   agentsRunning,
   consolidate,
@@ -158,6 +165,7 @@ function PhaseView({
 }: {
   phase: Phase;
   sessionId: number;
+  headSha: string;
   drafts: Draft[];
   agentsRunning: boolean;
   consolidate: () => Promise<void>;
@@ -212,7 +220,7 @@ function PhaseView({
     <ReviewPreviewForm
       sessionId={sessionId}
       kept={kept}
-      draftsChanged={kept.fingerprint !== draftsFingerprint(drafts, kept.plain, polishMine)}
+      staleness={staleness(kept, previewBasis(drafts, headSha, kept.plain, polishMine))}
       onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
@@ -235,7 +243,7 @@ type Phase =
 
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
 // and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
-function usePostingPhase(sessionId: number, drafts: Draft[]) {
+function usePostingPhase(sessionId: number, headSha: string, drafts: Draft[]) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
   const { polishMine, update } = useKeptPreview(sessionId);
@@ -244,7 +252,7 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
 
   const show = (
     [preview, previous]: [ReviewPreview, PostedReview[]],
-    built: { plain: boolean; fingerprint: string },
+    built: Pick<KeptPreview, 'plain' | 'basis'>,
   ) => {
     update(() => ({
       kept: { preview, previous, body: preview.body, event: 'COMMENT', another: false, ...built },
@@ -258,7 +266,7 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
     const ctrl = new AbortController();
     abort.current = ctrl;
     setPhase({ kind: 'consolidating' });
-    const fingerprint = draftsFingerprint(drafts, false, polishMine);
+    const basis = previewBasis(drafts, headSha, false, polishMine);
     try {
       const built = await Promise.all([
         postJson<ReviewPreview>(
@@ -268,7 +276,7 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
         ),
         loadPosted(),
       ]);
-      show(built, { plain: false, fingerprint });
+      show(built, { plain: false, basis });
     } catch (e) {
       if (!ctrl.signal.aborted) setPhase({ kind: 'consolidateFailed', error: errorMessage(e) });
     }
@@ -277,13 +285,13 @@ function usePostingPhase(sessionId: number, drafts: Draft[]) {
   async function openPlain() {
     abort.current?.abort();
     setPhase({ kind: 'loading' });
-    const fingerprint = draftsFingerprint(drafts, true, polishMine);
+    const basis = previewBasis(drafts, headSha, true, polishMine);
     try {
       const built = await Promise.all([
         getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`),
         loadPosted(),
       ]);
-      show(built, { plain: true, fingerprint });
+      show(built, { plain: true, basis });
     } catch (e) {
       setPhase({ kind: 'loadFailed', error: errorMessage(e) });
     }
