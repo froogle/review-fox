@@ -194,7 +194,7 @@ async function editThenRebuild(user: User) {
   await user.click(replaceButton());
 }
 const confirmRebuild = () =>
-  within(dialog()).queryByRole('group', { name: 'Replace your summary?' });
+  within(dialog()).queryByRole('group', { name: 'Rebuild and replace your summary?' });
 
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
@@ -515,7 +515,10 @@ describe('the kept review preview (#15)', () => {
       await user.click(rebuildButton());
       const ask = confirmRebuild();
       if (!ask) throw new Error('expected the rebuild to ask first');
-      await user.click(within(ask).getByRole('button', { name: 'Keep my summary' }));
+      expect(ask.textContent).toContain(
+        'Rebuilding updates the comments and replaces the summary you edited.',
+      );
+      await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
       expect(consolidations(fetchMock)).toHaveLength(1);
       expect((await summary()).value).toBe('S mine');
 
