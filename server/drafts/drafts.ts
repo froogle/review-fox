@@ -116,6 +116,9 @@ export function isOnDiff(hunks: Hunk[], line: number, endLine: number): boolean 
   return hunks.some((h) => h.newStart <= line && endLine < h.newStart + h.newLines);
 }
 
+export const findingDraftBody = (f: { title: string; body: string }): string =>
+  `**${f.title}**\n\n${f.body}`;
+
 const SELECT = `SELECT drafts.id, drafts.session_id AS sessionId, drafts.origin, drafts.agent_run_id AS agentRunId,
   drafts.finding_id AS findingId, findings.severity, agent_runs.agent_key AS agentKey, drafts.state, drafts.file,
   drafts.line, drafts.end_line AS endLine, drafts.body, drafts.suggested_fix AS suggestedFix,

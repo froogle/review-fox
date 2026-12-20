@@ -1,4 +1,4 @@
-import { addDraft, deleteDraft, getDraft, isOnDiff } from '../../drafts/drafts';
+import { addDraft, deleteDraft, findingDraftBody, getDraft, isOnDiff } from '../../drafts/drafts';
 import { type ChangedFile, listChangedFiles } from '../../git/diff';
 import type { Db } from '../../infra/db';
 import { sessionRange } from '../../sessions/session';
@@ -38,8 +38,6 @@ export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise
   );
 }
 
-// One finding and the draft it becomes, on the head, on the diff if its lines are: suggested, or
-// suppressed when it repeats `duplicate`.
 function addFinding(
   run: RunDriver,
   f: Finding,
@@ -78,15 +76,12 @@ function addFinding(
     file: f.file,
     line,
     endLine,
-    body: suggestionBody(f),
+    body: findingDraftBody(f),
     suggestedFix: f.suggestedFix ?? null,
     anchoredSha: session.headSha,
     onDiff: isOnDiff(hunks, line, endLine),
   });
 }
-
-const suggestionBody = (f: { title: string; body: string }): string =>
-  `**${f.title}**\n\n${f.body}`;
 
 function dropUntouchedSuggestions(db: Db, runId: number) {
   const rows = db
