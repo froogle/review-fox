@@ -439,6 +439,7 @@ describe('consolidated preview', () => {
     expect(summaryOnly).toMatch(/MINE-TEXT[\s\S]*EDITED-TEXT/);
     expect(summaryOnly).not.toMatch(/### Draft/);
     expect(off.prompt).toMatch(/Consolidate these 1 accepted/);
+    expect(off.prompt).toMatch(/The review holds 3 comments in all/);
     expect(off.prompt).not.toMatch(/only fix typos/);
     expect(off.systemPrompt).toMatch(
       /Every draft to consolidate should appear in exactly one entry/,
@@ -467,6 +468,21 @@ describe('consolidated preview', () => {
     expect(systemPrompt).toMatch(
       /never mention drafts, consolidation, agents or "posted as written" in the summary/,
     );
+  });
+
+  it('asks only for the summary of your comments, and states the total, when every draft is yours', async () => {
+    const { addDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'MINE-ONE' });
+    await addDraft({ file: 'src/long.txt', line: 3, body: 'MINE-TWO' });
+
+    await consolidate();
+
+    const { prompt } = spawned(0);
+    expect(prompt).not.toMatch(/Consolidate these 0/);
+    expect(prompt).toMatch(/There are no drafts to consolidate: write only the summary/);
+    expect(prompt).toMatch(/The review holds 2 comments in all/);
   });
 
   it("keeps draft text inside the fence even when it contains the fence's closing tag", async () => {
