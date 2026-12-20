@@ -3,11 +3,12 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { noComments } from './lintChecks/noComments.mjs';
+import { staleComments } from './lintChecks/staleComments.mjs';
 
 const FINDINGS = 2;
 const BROKEN = 1;
 
-const CHECKS = [noComments];
+const CHECKS = [noComments, staleComments];
 
 const LINTABLE = /\.(ts|tsx|js|mjs|cjs)$/;
 

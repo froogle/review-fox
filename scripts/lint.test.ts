@@ -29,7 +29,7 @@ beforeEach(() => {
   for (const dir of ['scripts/lintChecks', 'node_modules/.bin', 'web']) {
     mkdirSync(join(repo, dir), { recursive: true });
   }
-  for (const script of ['lint.mjs', 'lintChecks/noComments.mjs']) {
+  for (const script of ['lint.mjs', 'lintChecks/noComments.mjs', 'lintChecks/staleComments.mjs']) {
     copyFileSync(realFile(`./${script}`), join(repo, 'scripts', script));
   }
   symlinkSync(
@@ -99,9 +99,9 @@ describe('the lint harness', () => {
   });
 
   it('leaves a comment alone on a line that did not change', () => {
-    write('web/a.ts', '// old\nexport const a = 1;\n');
+    write('web/a.ts', '// old\nexport const a = 1;\nexport const b = 1;\n');
     commitAll('old comment');
-    write('web/a.ts', '// old\nexport const a = 2;\n');
+    write('web/a.ts', '// old\nexport const a = 1;\nexport const b = 2;\n');
 
     expect(lint().status).toBe(0);
   });
@@ -135,6 +135,49 @@ describe('the lint harness', () => {
     );
 
     expect(lint().status).toBe(0);
+  });
+
+  describe('an unchanged comment above code that changed', () => {
+    const commented = (comment: string, body: string) =>
+      [
+        'export const a = 1;',
+        '',
+        comment,
+        'export function f() {',
+        '  const x = 1;',
+        `  return ${body};`,
+        '}',
+        '',
+      ].join('\n');
+
+    it('is flagged when the code it sits on changed', () => {
+      write('web/a.ts', commented('// returns x', 'x'));
+      commitAll('old comment');
+      write('web/a.ts', commented('// returns x', 'x + 1'));
+
+      const { status, output } = lint();
+
+      expect(status).toBe(FINDINGS);
+      expect(output).toContain('web/a.ts:3: comment above code that changed');
+      expect(output).toContain('Delete this comment.');
+    });
+
+    it('is left alone when only code elsewhere in the file changed', () => {
+      write('web/a.ts', commented('// returns x', 'x'));
+      commitAll('old comment');
+      write('web/a.ts', commented('// returns x', 'x').replace('a = 1', 'a = 2'));
+
+      expect(lint().status).toBe(0);
+    });
+
+    it('is left alone when it is a tool directive', () => {
+      const directive = '// eslint-disable-next-line func-style -- a declaration reads better here';
+      write('web/a.ts', commented(directive, 'x'));
+      commitAll('old directive');
+      write('web/a.ts', commented(directive, 'x + 1'));
+
+      expect(lint().status).toBe(0);
+    });
   });
 
   it('counts committed changes since the merge-base with main when no base is given', () => {
