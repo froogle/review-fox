@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
@@ -212,6 +213,19 @@ describe('suggested drafts in the queue', () => {
     expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
     // Agent drafts are discarded (kept in the queue), not deleted.
     expect(within(queue()).queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('warns before the page unloads while a draft edit has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(within(blocker).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    expect(unloadBlocked()).toBe(true);
   });
 });
 
