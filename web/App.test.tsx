@@ -1132,17 +1132,25 @@ describe('the session screen (#78)', () => {
     expect(screen.queryByText(/is no longer in the file/)).toBeNull();
   });
 
-  it('a changed file in the rail opens the full-screen code view at that file', async () => {
-    withDrafts();
+  it('a changed file in the rail opens the full-screen code view at its first change', async () => {
+    const changedAt118 = aChangedFile({
+      path: 'src/b.ts',
+      hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
+    });
+    withDrafts({
+      'GET /api/sessions/1/files': () => Response.json([aChangedFile(), changedAt118]),
+    });
     await open();
     const list = screen.getByRole('list', { name: 'Changed files' });
     await userEvent.click(within(list).getByRole('button', { name: /src\/b\.ts/ }));
 
-    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+    const editor = await screen.findByTestId('editor');
+    expect(editor.dataset['path']).toBe('src/b.ts');
+    expect(editor.dataset['reveal']).toBe('118');
     expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
-    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
   });
 
   it('j / k move through the list and a accepts the current draft', async () => {

@@ -105,6 +105,8 @@ export const fileTarget = (f: ChangedFile): CodeTarget => ({
   nodeId: null,
 });
 
+export const firstChange = (f: ChangedFile): number => Math.max(1, f.hunks[0]?.newStart ?? 1);
+
 // j / k (#41): the draft `by` places from the current one in `order`, stopping at either end; the
 // first when none of them is current.
 export function stepIn(order: Draft[], current: number | null, by: number): Draft | null {
