@@ -8,10 +8,8 @@ const GAP = '…';
 export function shortPath(path: string, fit: number | null): ShortPath {
   const cut = path.lastIndexOf('/') + 1;
   const name = path.slice(cut);
-  const full = { folder: path.slice(0, cut), name };
-  if (fit === null || full.folder.length + name.length <= fit) return full;
-  const room = fit - name.length;
-  const folder = shortFolders(path.slice(0, cut).split('/').slice(0, -1), room);
+  if (fit === null || path.length <= fit) return { folder: path.slice(0, cut), name };
+  const folder = shortFolders(path.slice(0, cut).split('/').slice(0, -1), fit - name.length);
   if (folder !== null) return { folder, name };
   return { folder: '', name: fit > 1 ? name.slice(0, fit - 1) + GAP : GAP };
 }
