@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../shared/errors';
 import { ApiError, getJson, postJson, type Repo, type Session } from './api';
@@ -13,7 +13,7 @@ import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
 import { ErrorState } from './ui/ErrorState';
-import { currentRoute, NO_SUCH_SESSION, type Route, useRoute } from './ui/route';
+import { currentRoute, NO_SUCH_SESSION, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
@@ -22,9 +22,8 @@ const HOME: Route = { screen: 'home' };
 
 export function App(): JSX.Element {
   const home = useHome();
-  const { route, go } = useRoute();
+  const { route, go, open } = useRoute();
   const startOpen = useLatest();
-  const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
   const { session, setSession, problem, retry } = useRouteSession(shownId);
   const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
@@ -33,6 +32,13 @@ export function App(): JSX.Element {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
     else document.title = route.screen === 'repo' ? baseName(route.path) : 'review-fox';
   }, [route, session]);
+  const atHome = route.screen === 'home';
+  const wasHome = useRef(atHome);
+  const { reload } = home;
+  useEffect(() => {
+    if (atHome && !wasHome.current) reload();
+    wasHome.current = atHome;
+  }, [atHome, reload]);
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
@@ -44,9 +50,8 @@ export function App(): JSX.Element {
 
   function openSession(s: Session) {
     startOpen();
-    setFrom(route.screen === 'repo' ? route : HOME);
     setSession(s);
-    go({ screen: 'session', id: s.id });
+    open({ screen: 'session', id: s.id }, route.screen === 'repo' ? route : HOME);
   }
 
   async function resumeSession(s: Session) {
@@ -62,19 +67,23 @@ export function App(): JSX.Element {
   }
 
   function leave(id: number, to: Route) {
-    const now = currentRoute();
-    if (now.screen === 'session' && now.id === id) go(to);
+    if (showing(id)) go(to);
     home.reload();
   }
 
-  function goHome() {
-    go(HOME);
-    home.reload();
+  function close(id: number) {
+    if (!showing(id)) {
+      home.reload();
+      return;
+    }
+    const { from, back } = openedFrom();
+    if (back) window.history.back();
+    else go(from, true);
+    if (from.screen !== 'home') home.reload();
   }
 
   function leaveDeadSession() {
     go(HOME, true);
-    home.reload();
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
@@ -118,7 +127,7 @@ export function App(): JSX.Element {
           search={route.q ?? null}
           onSearch={(q) => go({ screen: 'repo', path: route.path, ...(q !== null && { q }) })}
           onSession={openSession}
-          onHome={goHome}
+          onHome={() => go(HOME)}
         />
       );
     }
@@ -169,11 +178,16 @@ export function App(): JSX.Element {
           go({ screen: 'session', id: session.id, ...(to === 'diagram' && { view: to }) })
         }
         onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
-        onClosed={() => leave(session.id, from)}
+        onClosed={() => close(session.id)}
         onLeave={back}
       />
     );
   }
+}
+
+function showing(id: number) {
+  const now = currentRoute();
+  return now.screen === 'session' && now.id === id;
 }
 
 function useRouteSession(id: number | null) {

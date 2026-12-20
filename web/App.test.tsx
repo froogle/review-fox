@@ -583,6 +583,7 @@ describe('sessions', () => {
     await close.answer({ ...session, status: 'closed' });
 
     expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/2');
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1); // home's lists still reload
   });
 
@@ -733,6 +734,12 @@ function reload() {
 const browserBack = () =>
   act(async () => {
     window.history.back();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+const browserForward = () =>
+  act(async () => {
+    window.history.forward();
     await new Promise((r) => setTimeout(r, 0));
   });
 
@@ -942,6 +949,79 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it('browser Back to home reloads its lists, and Forward returns to the repo and the session', async () => {
+    let open: Session[] = [];
+    const fetchMock = stubApi({ more: { 'GET /api/sessions': () => Response.json(open) } });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    open = [session];
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const loads = requests(fetchMock, '/api/sessions');
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(list).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+  });
+
+  it('Close steps back to the repo the session was opened from, so browser Back goes home', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    const length = window.history.length;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.history).toHaveLength(length);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('Close after a reload of a session opened from a repo still goes to that repo', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    reload();
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+  });
+
+  it.each([
+    ['no', null],
+    ['a text', 'junk'],
+    ['a numeric', { from: 7, back: true }],
+    ['a session', { from: '#/session/2', back: true }],
+    ['an undecodable', { from: '#/repo/%E0', back: true }],
+    ['a non-boolean back', { from: '#/repo/x', back: 'yes' }],
+  ])('Close with %s history state goes home', async (_, state) => {
+    window.history.replaceState(state, '', '#/session/1');
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
+  });
+
   it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
     window.history.replaceState(null, '', '#/session/1');
     stubApi();
@@ -1074,7 +1154,68 @@ describe('URLs', () => {
     },
   );
 
-  it('Back to a session closed since says it was closed', async () => {
+  it('browser Back to a session closed from its card since says it was closed', async () => {
+    let closed = false;
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+        'GET /api/sessions/1/close-check': () =>
+          Response.json({ unsentDrafts: 0, runningAgents: [] }),
+        'POST /api/sessions/1/close': () => {
+          closed = true;
+          return Response.json({ ...session, status: 'closed' });
+        },
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: '← All repos' }));
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    await userEvent.click(
+      within(open).getByRole('button', { name: 'Close session #7 Add feature' }),
+    );
+    await userEvent.click(await within(open).findByRole('button', { name: 'Close session' }));
+    await waitFor(() => expect(closed).toBe(true));
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'other' });
+    await browserBack();
+
+    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it("jumping straight from one session to another shows the other's own data", async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const fetchMock = stubApi({
+      sessions: [session, other],
+      prs: () =>
+        Response.json(aRepoPrs({ requested: [aPr(), aPr({ number: 8, title: 'Fix bug' })] })),
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: /#8 Fix bug/ }));
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+
+    await act(async () => {
+      window.history.go(-2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length).toBeGreaterThan(drafts),
+    );
+  });
+
+  it('Forward to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
     await pickRepo();
@@ -1082,7 +1223,7 @@ describe('URLs', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await screen.findByRole('heading', { name: 'other' });
 
-    await browserBack();
+    await browserForward();
 
     expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
   });
