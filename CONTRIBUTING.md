@@ -20,9 +20,10 @@ npm start        # builds the UI, starts the server on port 4317 (all interfaces
 npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API under `tsx watch` on 127.0.0.1:4318 (API_PORT overrides; proxied)
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
+npm run lint:changed [-- <base>]      # Prettier, ESLint and no comments, on what changed since <base> (default: the merge-base with main)
 npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots
 npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
-npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font
+npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font; the stale-preview notices and Rebuild preview
 npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text
 ```
 
@@ -40,7 +41,8 @@ on its own:
 | `test:coverage`                       | the test suite with coverage thresholds (`vitest.config.ts`)               |
 | `build`                               | the production UI build                                                    |
 
-Also: `npm run lint:advisory` (complexity and size metrics, not blocking),
+Also: `npm run lint:changed` (Prettier, ESLint and the no-comments check on the files changed
+since a base; exit 2 is findings), `npm run lint:advisory` (complexity and size metrics, not blocking),
 `npm run audit:security` (`npm audit`, also a CI job), `npm run validate:release` (quality plus
 audit), `npm run architecture:graph` (a Mermaid module graph in `reports/`).
 

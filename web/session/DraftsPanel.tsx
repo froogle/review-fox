@@ -16,9 +16,6 @@ import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
 
-// The session's right panel: the draft queue (split into Drafts and Follow-ups tabs when the PR
-// has threads to answer, #80), with posting (or, for a local session, the export) in its footer.
-// `threads`: the PR's review threads, null for a local session or until they load.
 export function DraftsPanel({
   panelRef,
   session,
@@ -102,7 +99,12 @@ export function DraftsPanel({
             fileName={`review-${baseName(session.repo)}-local-${session.id}.md`}
           />
         ) : (
-          <PostReview sessionId={session.id} onPosted={drafts.reload} />
+          <PostReview
+            sessionId={session.id}
+            headSha={session.headSha}
+            drafts={[...drafts.drafts, ...drafts.followUps]}
+            reloadDrafts={drafts.reload}
+          />
         )}
       </footer>
     </aside>

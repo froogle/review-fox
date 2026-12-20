@@ -17,6 +17,7 @@
     "lint": "eslint . --max-warnings 0",
     "lint:fix": "eslint . --fix",
     "lint:advisory": "eslint --config eslint.advisory.config.js .",
+    "lint:changed": "node scripts/lint.mjs",
     "deadcode": "knip",
     "architecture": "depcruise server web shared scripts",
     "architecture:graph": "depcruise server web shared --include-only \"^(server|web|shared)/\" --exclude \"\\.test\\.tsx?$|/testing/\" --collapse \"^(server/[^/]+|web/[^/]+|shared)\" --output-type mermaid --output-to reports/architecture.mmd",
