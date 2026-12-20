@@ -530,7 +530,7 @@ describe('the kept review preview (#15)', () => {
       expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
     });
 
-    it('keeps the left-out line the preview was built with when it is reopened flagged as changed', async () => {
+    it('shows the current left-out counts when it is reopened flagged as changed', async () => {
       const fetchMock = stubApi({
         consolidate: (n) =>
           n === 1
@@ -547,18 +547,22 @@ describe('the kept review preview (#15)', () => {
       await openPreview(user);
 
       expect(changedNotice()).toBeTruthy();
-      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(
-        "2 suggestions are still undecided and won't be posted.",
-      );
-      expect(plainLoads(fetchMock)).toHaveLength(0);
+      await waitFor(() => expect(within(dialog()).queryByText(/won't be posted/)).toBeNull());
+      expect(plainLoads(fetchMock)).toHaveLength(1);
     });
 
-    it('keeps the left-out line the preview was built with when a run finishes after it is reopened flagged as changed', async () => {
+    it('shows the current left-out counts when a run finishes after it is reopened flagged as changed', async () => {
       const fetchMock = stubApi({
         consolidate: (n) =>
           n === 1
             ? Promise.resolve(
                 Response.json({ ...previewOf(DRAFTS, 'S'), leftOut: { undecided: 2, stale: 0 } }),
+              )
+            : undefined,
+        plain: (n) =>
+          n === 1
+            ? Promise.resolve(
+                Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 2, stale: 0 } }),
               )
             : undefined,
       });
@@ -567,15 +571,14 @@ describe('the kept review preview (#15)', () => {
       await buildThenClose(user);
       await user.click(screen.getByLabelText('Polish mine too'));
       await openPreview(user);
+      await waitFor(() => expect(plainLoads(fetchMock)).toHaveLength(1));
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));
       await reloadDrafts(DRAFTS);
 
       expect(changedNotice()).toBeTruthy();
-      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(
-        "2 suggestions are still undecided and won't be posted.",
-      );
-      expect(plainLoads(fetchMock)).toHaveLength(0);
+      await waitFor(() => expect(within(dialog()).queryByText(/won't be posted/)).toBeNull());
+      expect(plainLoads(fetchMock)).toHaveLength(2);
     });
 
     it("keeps the later refresh's left-out line when a run finishes while the reopen refresh is in flight", async () => {

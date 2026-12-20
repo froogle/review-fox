@@ -97,19 +97,16 @@ function PostReviewDialog({
   );
   const { kept } = useKeptPreview(sessionId);
   const keptStaleness = kept && staleness(kept, basisOf(kept.plain));
-  const refreshIfCurrent = () => {
-    if (keptStaleness === null) void refreshLeftOut();
-  };
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     if (kept) {
       setPhase({ kind: 'editing' });
-      refreshIfCurrent();
+      void refreshLeftOut();
     } else void consolidate();
   });
   useEffect(() => onOpened(), []);
   const onRunsFinished = useEffectEvent(() => {
-    if (phase.kind === 'editing') refreshIfCurrent();
+    if (phase.kind === 'editing') void refreshLeftOut();
   });
   useEffect(() => {
     if (!agentsRunning) onRunsFinished();
