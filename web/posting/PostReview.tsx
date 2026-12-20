@@ -215,6 +215,7 @@ function PhaseView({
       sessionId={sessionId}
       kept={kept}
       staleness={staleness(kept, basisOf(kept.plain))}
+      onRebuild={() => void (kept.plain ? openPlain() : consolidate())}
       onChange={(change) => update(({ kept: k }) => ({ kept: k && { ...k, ...change } }))}
       agentsRunning={agentsRunning}
       onPosted={onPosted}
@@ -248,48 +249,47 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     [preview, previous]: [ReviewPreview, PostedReview[]],
     built: Pick<KeptPreview, 'plain' | 'basis'>,
   ) => {
-    update(() => ({
-      kept: { preview, previous, body: preview.body, event: 'COMMENT', another: false, ...built },
+    update(({ kept: old }) => ({
+      kept: {
+        preview,
+        previous,
+        body: preview.body,
+        event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
+        another: old?.another ?? false,
+        ...built,
+      },
     }));
     setPhase({ kind: 'editing' });
   };
 
-  const loadPosted = () => getJson<PostedReview[]>(`/api/sessions/${sessionId}/posted-reviews`);
-
-  async function consolidate() {
+  async function build(plain: boolean) {
+    abort.current?.abort();
     const ctrl = new AbortController();
     abort.current = ctrl;
-    setPhase({ kind: 'consolidating' });
-    const basis = basisOf(false);
+    setPhase({ kind: plain ? 'loading' : 'consolidating' });
+    const basis = basisOf(plain);
+    const init = { signal: ctrl.signal };
     try {
       const built = await Promise.all([
-        postJson<ReviewPreview>(
-          `/api/sessions/${sessionId}/consolidated-preview`,
-          { polishMine },
-          { signal: ctrl.signal },
-        ),
-        loadPosted(),
+        plain
+          ? getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`, init)
+          : postJson<ReviewPreview>(
+              `/api/sessions/${sessionId}/consolidated-preview`,
+              { polishMine },
+              init,
+            ),
+        getJson<PostedReview[]>(`/api/sessions/${sessionId}/posted-reviews`, init),
       ]);
-      show(built, { plain: false, basis });
+      if (!ctrl.signal.aborted) show(built, { plain, basis });
     } catch (e) {
-      if (!ctrl.signal.aborted) setPhase({ kind: 'consolidateFailed', error: errorMessage(e) });
+      if (ctrl.signal.aborted) return;
+      const error = errorMessage(e);
+      setPhase(plain ? { kind: 'loadFailed', error } : { kind: 'consolidateFailed', error });
     }
   }
 
-  async function openPlain() {
-    abort.current?.abort();
-    setPhase({ kind: 'loading' });
-    const basis = basisOf(true);
-    try {
-      const built = await Promise.all([
-        getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`),
-        loadPosted(),
-      ]);
-      show(built, { plain: true, basis });
-    } catch (e) {
-      setPhase({ kind: 'loadFailed', error: errorMessage(e) });
-    }
-  }
+  const consolidate = () => build(false);
+  const openPlain = () => build(true);
   return { phase, setPhase, consolidate, openPlain };
 }
 

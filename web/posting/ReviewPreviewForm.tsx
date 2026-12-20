@@ -39,6 +39,7 @@ export function ReviewPreviewForm({
   sessionId,
   kept: { preview, previous, body, event, another },
   staleness,
+  onRebuild,
   onChange,
   agentsRunning,
   onPosted,
@@ -48,6 +49,7 @@ export function ReviewPreviewForm({
   sessionId: number;
   kept: KeptPreview;
   staleness: Staleness;
+  onRebuild: () => void;
   onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
@@ -106,6 +108,9 @@ export function ReviewPreviewForm({
         posting={posting}
         error={error}
         canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
+        canRebuild={!agentsRunning}
+        edited={body !== preview.body}
+        onRebuild={onRebuild}
         onCancel={onCancel}
       />
     </form>
@@ -166,13 +171,20 @@ function PostActions({
   posting,
   error,
   canPost,
+  canRebuild,
+  edited,
+  onRebuild,
   onCancel,
 }: {
   posting: boolean;
   error: string | null;
   canPost: boolean; // apart from a post already under way
+  canRebuild: boolean;
+  edited: boolean;
+  onRebuild: () => void;
   onCancel: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
   return (
     <div className="stack post-actions">
       {posting && (
@@ -190,7 +202,26 @@ function PostActions({
         <button type="button" className="btn-subtle" disabled={posting} onClick={onCancel}>
           Cancel
         </button>
+        <button
+          type="button"
+          className="btn-subtle"
+          disabled={posting || !canRebuild}
+          onClick={() => (edited ? setAsking(true) : onRebuild())}
+        >
+          Rebuild preview
+        </button>
       </div>
+      {asking && (
+        <div role="group" aria-label="Replace your summary?" className="row">
+          <span>Rebuilding replaces the summary you edited.</span>
+          <button type="button" onClick={onRebuild}>
+            Replace summary
+          </button>
+          <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>
+            Keep my summary
+          </button>
+        </div>
+      )}
     </div>
   );
 }

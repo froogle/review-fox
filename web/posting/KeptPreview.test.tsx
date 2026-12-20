@@ -50,12 +50,16 @@ const previewOf = (drafts: Draft[], body: string) => ({
 
 let serverDrafts: Draft[] = [];
 
+type Answer = (build: number) => Promise<Response> | undefined;
+
 function stubApi({
   drafts = DRAFTS,
-  summary = 'S',
   consolidate,
-}: { drafts?: Draft[]; summary?: string; consolidate?: () => Promise<Response> } = {}) {
+  plain,
+}: { drafts?: Draft[]; consolidate?: Answer; plain?: Answer } = {}) {
   serverDrafts = drafts;
+  const builds = { S: 0, P: 0 };
+  const numbered = (body: 'S' | 'P') => (builds[body] === 1 ? body : `${body}${builds[body]}`);
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/sessions/1/files') return Response.json([aChangedFile()]);
     const method = init?.method ?? 'GET';
@@ -67,9 +71,23 @@ function stubApi({
       serverDrafts = serverDrafts.map((d) => (d.id === id ? { ...d, ...change } : d));
       return Response.json(serverDrafts.find((d) => d.id === id));
     }
-    if (url === '/api/sessions/1/consolidated-preview' && method === 'POST')
-      return consolidate ? consolidate() : Response.json(previewOf(serverDrafts, summary));
-    if (url === '/api/sessions/1/post-preview') return Response.json(previewOf(serverDrafts, 'P'));
+    if (url === '/api/sessions/1/consolidated-preview' && method === 'POST') {
+      builds.S++;
+      return consolidate?.(builds.S) ?? Response.json(previewOf(serverDrafts, numbered('S')));
+    }
+    if (url === '/api/sessions/1/post-preview') {
+      builds.P++;
+      return plain?.(builds.P) ?? Response.json(previewOf(serverDrafts, numbered('P')));
+    }
+    if (url === '/api/sessions/1/posted-reviews' && method === 'POST')
+      return Response.json({
+        id: 1,
+        sessionId: 1,
+        githubReviewId: '9',
+        event: 'COMMENT',
+        url: 'https://github.com/x',
+        postedAt: '',
+      });
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET') return Response.json([]);
     if (url === '/api/sessions/1/remote-head')
       return Response.json({ headSha: NEW_HEAD, changed: true });
@@ -137,6 +155,23 @@ async function reopen(user: ReturnType<typeof userEvent.setup>) {
   await summary();
 }
 
+const rebuildButton = () =>
+  within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Rebuild preview' });
+async function rebuild(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(rebuildButton());
+  await waitFor(() =>
+    expect(within(dialog()).queryByRole('button', { name: 'Rebuild preview' })).toBeTruthy(),
+  );
+}
+const confirmRebuild = () =>
+  within(dialog()).queryByRole('group', { name: 'Replace your summary?' });
+
+function sentJson(call: [url: string, init?: RequestInit | undefined] | undefined): unknown {
+  const body = call?.[1]?.body;
+  if (typeof body !== 'string') throw new TypeError('expected a call with a JSON body');
+  return parseApiJson<unknown>(body);
+}
+
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
 
@@ -178,7 +213,9 @@ describe('the kept review preview (#15)', () => {
   });
 
   it('keeps an unconsolidated preview from Skip just the same', async () => {
-    const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) });
+    const fetchMock = stubApi({
+      consolidate: (n) => (n === 1 ? new Promise(() => {}) : undefined),
+    });
     const user = userEvent.setup();
     renderSession();
 
@@ -315,7 +352,7 @@ describe('the kept review preview (#15)', () => {
   });
 
   it('shows no notice on a plain preview when Polish mine too is ticked after it was built', async () => {
-    stubApi({ consolidate: () => new Promise(() => {}) });
+    stubApi({ consolidate: (n) => (n === 1 ? new Promise(() => {}) : undefined) });
     const user = userEvent.setup();
     renderSession();
     await user.click(await screen.findByRole('button', { name: 'Post review…' }));
@@ -346,6 +383,13 @@ describe('the kept review preview (#15)', () => {
       expect(movedNotice()).toBeTruthy();
       expect(changedNotice()).toBeNull();
       expect(postButton().disabled).toBe(true);
+
+      await rebuild(user);
+      expect(movedNotice()).toBeNull();
+      await user.click(postButton());
+      await within(dialog()).findByText(/Review posted/);
+      const [posted] = callsTo(fetchMock, '/api/sessions/1/posted-reviews');
+      expect(sentJson(posted)).toMatchObject({ comments: [{ line: 5, endLine: 5 }] });
     });
 
     it('after a draft in the preview moved to other lines on the same head', async () => {
@@ -359,6 +403,179 @@ describe('the kept review preview (#15)', () => {
 
       expect(movedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(true);
+    });
+  });
+
+  describe('Rebuild preview', () => {
+    it('rebuilds at once when the summary was not edited, and clears the notice', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await user.click(screen.getByLabelText('Polish mine too'));
+      await reopen(user);
+      expect(changedNotice()).toBeTruthy();
+
+      await rebuild(user);
+      expect((await summary()).value).toBe('S2');
+      expect(changedNotice()).toBeNull();
+      expect(sentJson(consolidations(fetchMock)[1])).toEqual({ polishMine: true });
+
+      await user.type(await summary(), 'x');
+      await user.type(await summary(), '{Backspace}');
+      await rebuild(user);
+      expect((await summary()).value).toBe('S3');
+      expect(confirmRebuild()).toBeNull();
+      expect(consolidations(fetchMock)).toHaveLength(3);
+      expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it('asks in the page before replacing an edited summary, and keeps the review type', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await user.type(await summary(), ' mine');
+      await user.click(screen.getByLabelText('Request changes'));
+
+      await user.click(rebuildButton());
+      const ask = confirmRebuild();
+      if (!ask) throw new Error('expected the rebuild to ask first');
+      await user.click(within(ask).getByRole('button', { name: 'Keep my summary' }));
+      expect(consolidations(fetchMock)).toHaveLength(1);
+      expect((await summary()).value).toBe('S mine');
+
+      await user.click(rebuildButton());
+      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+      await waitFor(async () => expect((await summary()).value).toBe('S2'));
+      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it('goes back to Comment when the rebuilt preview says the PR is your own', async () => {
+      const fetchMock = stubApi({
+        consolidate: (n) =>
+          n === 2
+            ? Promise.resolve(Response.json({ ...previewOf(DRAFTS, 'S2'), ownPr: true }))
+            : undefined,
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await summary();
+      await user.click(screen.getByLabelText('Request changes'));
+
+      await rebuild(user);
+      await waitFor(async () => expect((await summary()).value).toBe('S2'));
+
+      expect(screen.getByLabelText<HTMLInputElement>('Comment').checked).toBe(true);
+      await user.click(postButton());
+      await within(dialog()).findByText(/Review posted/);
+      expect(sentJson(callsTo(fetchMock, '/api/sessions/1/posted-reviews')[0])).toMatchObject({
+        event: 'COMMENT',
+      });
+    });
+
+    it("shows consolidation's failure view when a rebuild fails, and the kept preview after reopening", async () => {
+      stubApi({
+        consolidate: (n) =>
+          n === 2
+            ? Promise.resolve(Response.json({ error: 'Claude failed' }, { status: 502 }))
+            : undefined,
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await user.type(await summary(), ' mine');
+      await user.click(rebuildButton());
+      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+
+      const failure = await within(dialog()).findByRole('alert');
+      expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
+      expect(
+        within(failure).getByRole('button', { name: 'Use unconsolidated preview' }),
+      ).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await reopen(user);
+      expect((await summary()).value).toBe('S mine');
+    });
+
+    it("shows the plain preview's failure view when its rebuild fails", async () => {
+      stubApi({
+        consolidate: () => new Promise(() => {}),
+        plain: (n) =>
+          n === 2 ? Promise.resolve(Response.json({ error: 'Nope' }, { status: 502 })) : undefined,
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await user.click(await screen.findByRole('button', { name: /Skip/ }));
+      await user.type(await summary(), ' mine');
+      await user.click(rebuildButton());
+      await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+
+      const failure = await within(dialog()).findByRole('alert');
+      expect(failure.textContent).toContain("Couldn't build the review preview");
+      expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
+      await user.keyboard('{Escape}');
+      await reopen(user);
+      expect((await summary()).value).toBe('P mine');
+    });
+
+    it.each([
+      ['consolidated', false],
+      ['plain', true],
+    ])(
+      'keeps the %s preview when the dialog closes during a rebuild that answers later',
+      async (_, isPlain) => {
+        let answer!: () => void;
+        const late = (n: number, body: string) =>
+          n === 2
+            ? new Promise<Response>((resolve) => {
+                answer = () => resolve(Response.json(previewOf(DRAFTS, body)));
+              })
+            : undefined;
+        const fetchMock = stubApi({
+          consolidate: (n) => (isPlain && n === 1 ? new Promise(() => {}) : late(n, 'late')),
+          plain: (n) => late(n, 'late'),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+        if (isPlain) await user.click(await screen.findByRole('button', { name: /Skip/ }));
+        await user.type(await summary(), ' mine');
+        await user.click(rebuildButton());
+        await user.click(within(dialog()).getByRole('button', { name: 'Replace summary' }));
+        const rebuildCall = fetchMock.mock.calls.at(-2);
+        const signal = rebuildCall?.[1]?.signal;
+        await user.keyboard('{Escape}');
+
+        answer();
+        await act(async () => {});
+        await reopen(user);
+
+        expect(signal?.aborted).toBe(true);
+        expect((await summary()).value).toBe(isPlain ? 'P mine' : 'S mine');
+      },
+    );
+
+    it('is disabled with Post review while reviewers run', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await user.click(await screen.findByRole('button', { name: 'Post review…' }));
+      await summary();
+
+      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+      expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
+      expect(rebuildButton().disabled).toBe(true);
+      expect(postButton().disabled).toBe(true);
+
+      FakeEventSource.all.emit('run', aRun({ status: 'done' }));
+      expect(rebuildButton().disabled).toBe(false);
+      expect(postButton().disabled).toBe(false);
     });
   });
 });
