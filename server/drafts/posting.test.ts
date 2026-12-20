@@ -924,6 +924,109 @@ describe('posting a review', () => {
     expect(list.json()).toEqual([]);
   });
 
+  type Opened = Awaited<ReturnType<typeof openSession>>;
+  const NOTHING = 'Nothing to post yet: accept drafts, or write a summary.';
+  const EMPTY = { event: 'COMMENT', body: '', comments: [], summaryDraftIds: [] };
+  const inlineComment = (body: string) => ({
+    path: 'src/long.txt',
+    line: 2,
+    endLine: 2,
+    body,
+    draftIds: [1],
+  });
+
+  it.each<[string, (s: Opened) => Promise<object>]>([
+    ['a bare Approve', async () => ({ ...EMPTY, event: 'APPROVE' })],
+    [
+      'one inline comment and a blank summary',
+      async ({ addDraft }) => {
+        await addDraft({ file: 'src/long.txt', line: 2, body: 'Hm' });
+        return { ...EMPTY, comments: [inlineComment('Hm')] };
+      },
+    ],
+    [
+      'comments outside the diff only',
+      async ({ addDraft, preview }) => {
+        await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' });
+        const { body, summaryDraftIds } = await preview();
+        return { ...EMPTY, body, summaryDraftIds };
+      },
+    ],
+  ])('still posts %s', async (_, payload) => {
+    const opened = await openSession();
+
+    const res = await opened.post(await payload(opened));
+
+    expect(res.statusCode).toBe(200);
+    expect(github.posted).toHaveLength(1);
+  });
+
+  it.each<[string, (s: Opened) => Promise<object>, number, string | RegExp]>([
+    [
+      'while a reviewer runs',
+      async ({ app, session, preview }) => {
+        await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+        await waitUntil(async () => (await preview()).agentsRunning);
+        return EMPTY;
+      },
+      409,
+      /still running/,
+    ],
+    [
+      'after a posted review, without "another"',
+      async ({ post }) => {
+        await post({ ...EMPTY, body: 'First' });
+        github.posted.length = 0;
+        return EMPTY;
+      },
+      409,
+      /already posted/,
+    ],
+    [
+      "as Request changes on the viewer's own PR",
+      async () => {
+        github.viewerLogin = 'octocat';
+        return { ...EMPTY, event: 'REQUEST_CHANGES' };
+      },
+      422,
+      "GitHub doesn't allow approving or requesting changes on your own PR",
+    ],
+    [
+      'naming a gone summary draft',
+      async () => ({ ...EMPTY, summaryDraftIds: [999] }),
+      422,
+      NOTHING,
+    ],
+    ['without a follow-up list', async () => EMPTY, 422, NOTHING],
+    [
+      'naming a gone follow-up',
+      async () => ({ ...EMPTY, followUpDraftIds: [999] }),
+      409,
+      /changed since the preview/,
+    ],
+  ])('refuses an empty review %s in the order of its refusals', async (_, setUp, code, error) => {
+    const opened = await openSession();
+    const payload = await setUp(opened);
+
+    const res = await opened.post(payload);
+
+    expect(res.statusCode).toBe(code);
+    expect(res.json<{ error: string }>().error).toMatch(error);
+    expect(github.posted).toEqual([]);
+    await opened.app.close();
+  });
+
+  it('refuses a review whose only inline comment is a space', async () => {
+    const { addDraft, post } = await openSession();
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Hm' });
+
+    const res = await post({ ...EMPTY, comments: [inlineComment(' ')] });
+
+    expect(res.statusCode).toBe(422);
+    expect(res.json<{ error: string }>().error).toBe(NOTHING);
+    expect(github.posted).toEqual([]);
+  });
+
   it('knows your own PR whatever the case of the login', async () => {
     const { preview, post } = await openSession();
     github.viewerLogin = 'OctoCat'; // the PR's author is 'octocat'

@@ -34,6 +34,8 @@ const plain = {
   agentsRunning: false,
 };
 
+const empty = { ...plain, comments: [], leftOut: { undecided: 4, stale: 0 } };
+
 // An accepted follow-up (#24): a reply in your thread on src/app.ts:2, answering octocat's reply.
 const followUp = (draftId: number, over: object = {}) => ({
   draftId,
@@ -152,6 +154,23 @@ const fourUndecidedPreview = async () =>
   Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } });
 const fourUndecidedLine = "4 suggestions are still undecided and won't be posted.";
 
+const expectPostable = (postable: boolean) => {
+  expect(postButton().disabled).toBe(!postable);
+  expect(screen.queryByText(NOTHING_TO_POST) === null).toBe(postable);
+};
+
+async function openEmpty({ over = {}, previous }: { over?: object; previous?: object[] } = {}) {
+  const fetchMock = stubApi({
+    consolidate: async () => Response.json({ ...empty, ...over }),
+    previous,
+  });
+  const user = userEvent.setup();
+  renderPostReview();
+  await user.click(screen.getByRole('button', { name: 'Post review…' }));
+  await screen.findByLabelText('Review summary');
+  return { fetchMock, user };
+}
+
 const pinnedFooter = () =>
   [...screen.getByRole('form', { name: 'Review preview' }).children].find(
     (el) => getComputedStyle(el).position === 'sticky',
@@ -246,6 +265,19 @@ describe('PostReview', () => {
     });
   });
 
+  it('lets you post an inline comment with a blank summary', async () => {
+    stubApi({ consolidate: () => new Promise(() => {}) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+    await comment('src/app.ts:2');
+
+    expectPostable(true);
+  });
+
   it('lets you edit and post the comments of the unconsolidated preview', async () => {
     const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) });
     const user = userEvent.setup();
@@ -292,6 +324,7 @@ describe('PostReview', () => {
     await user.clear(field);
     expect(postButton().disabled).toBe(true);
     expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
+    expect(screen.queryByText(NOTHING_TO_POST)).toBeNull();
 
     await user.type(field, 'Back');
     expect(postButton().disabled).toBe(false);
@@ -377,6 +410,7 @@ describe('PostReview', () => {
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByRole('region', { name: 'Follow-ups' });
+    expectPostable(true);
 
     await user.click(postButton());
 
@@ -402,6 +436,7 @@ describe('PostReview', () => {
     expect(within(dialog()).getByRole('alert').textContent).toBe(
       'Two follow-ups reply to one thread: discard one before posting.',
     );
+    expect(screen.queryByText(NOTHING_TO_POST)).toBeNull();
     expect(postButton().disabled).toBe(true);
   });
 
@@ -528,15 +563,9 @@ describe('PostReview', () => {
 
   it('will not post an empty review, and says so in the pinned footer after the left-out line', async () => {
     loadStyles();
-    const fetchMock = stubApi({
-      consolidate: async () =>
-        Response.json({ ...plain, comments: [], leftOut: { undecided: 4, stale: 0 } }),
-    });
-    const user = userEvent.setup();
-    renderPostReview();
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const { fetchMock, user } = await openEmpty();
 
-    const line = await screen.findByText(NOTHING_TO_POST);
+    const line = screen.getByText(NOTHING_TO_POST);
     const leftOut = screen.getByText(fourUndecidedLine);
     expect(postButton().disabled).toBe(true);
     expect(line.getAttribute('role')).toBe('status');
@@ -550,6 +579,121 @@ describe('PostReview', () => {
 
     await user.click(postButton());
     expect(postCalls(fetchMock)).toHaveLength(0);
+  });
+
+  it('lets you post once you write a summary, but not a blank one', async () => {
+    const { fetchMock, user } = await openEmpty();
+    const summary = screen.getByLabelText('Review summary');
+
+    await user.type(summary, 'Summary only');
+    expectPostable(true);
+    await user.clear(summary);
+    expectPostable(false);
+    await user.type(summary, '   \n\t ');
+    expectPostable(false);
+    await user.clear(summary);
+    await user.type(summary, 'Summary only');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      event: 'COMMENT',
+      body: 'Summary only',
+      comments: [],
+    });
+  });
+
+  it('lets you post a bare Approve, but not a bare Comment or Request changes', async () => {
+    const { fetchMock, user } = await openEmpty();
+
+    await user.click(screen.getByLabelText('Approve'));
+    expectPostable(true);
+    await user.click(screen.getByLabelText('Comment'));
+    expectPostable(false);
+    await user.click(screen.getByLabelText('Request changes'));
+    expectPostable(false);
+    await user.click(screen.getByLabelText('Approve'));
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({ event: 'APPROVE', body: '' });
+  });
+
+  it("will not post an empty review on the viewer's own PR", async () => {
+    await openEmpty({ over: { ownPr: true } });
+
+    expectPostable(false);
+  });
+
+  it('lets you post comments outside the diff, until you clear the summary', async () => {
+    const { user } = await openEmpty({
+      over: { body: '**Comments outside the diff**\n\nx', summaryDraftIds: [3] },
+    });
+
+    expectPostable(true);
+    await user.clear(screen.getByLabelText('Review summary'));
+    expectPostable(false);
+  });
+
+  it.each([
+    ['Skip: use unconsolidated preview', () => new Promise<Response>(() => {})],
+    [
+      'Use unconsolidated preview',
+      async () => Response.json({ error: 'Consolidation failed' }, { status: 502 }),
+    ],
+  ])('will not post an empty review from "%s"', async (button, consolidate) => {
+    loadStyles();
+    stubApi({ consolidate, postPreview: async () => Response.json(empty) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(await screen.findByRole('button', { name: button }));
+    await screen.findByLabelText('Review summary');
+
+    expectPostable(false);
+    expect(pinnedFooter()?.contains(screen.getByText(NOTHING_TO_POST))).toBe(true);
+  });
+
+  it('will not post an empty review while a reviewer runs, and says both', async () => {
+    stubApi({ consolidate: async () => Response.json(empty) });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByLabelText('Review summary');
+
+    emit('run', run('working'));
+
+    expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
+    expectPostable(false);
+  });
+
+  it('will not post another review that is empty, until a summary is written', async () => {
+    const { user } = await openEmpty({ previous: [posted] });
+    expect(screen.getByText(/A review was already posted for this session/)).toBeTruthy();
+    expectPostable(false);
+
+    await user.click(screen.getByLabelText('Post another review'));
+    expectPostable(false);
+    await user.type(screen.getByLabelText('Review summary'), 'More');
+    expectPostable(true);
+  });
+
+  it('shows the server refusing an empty review and stays open', async () => {
+    stubApi({
+      post: async () => Response.json({ error: NOTHING_TO_POST }, { status: 422 }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await comment('src/app.ts:2');
+
+    await user.click(postButton());
+
+    expect((await within(dialog()).findByRole('alert')).textContent).toBe(
+      'Posting failed: Nothing to post yet: accept drafts, or write a summary.',
+    );
+    expect(dialog().open).toBe(true);
   });
 
   it('keeps the left-out line, as a status, while posting and after a failed post', async () => {
