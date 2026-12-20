@@ -812,6 +812,18 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it.each(['abc', '12abc', '0', '1.5', '-1', '007', '', '9007199254740993'])(
+    'a session URL with the id "%s" says there is no such session and asks the server nothing',
+    async (id) => {
+      window.history.replaceState(null, '', `#/session/${id}`);
+      const fetchMock = stubApi();
+      render(<App />);
+
+      expect((await screen.findByRole('alert')).textContent).toBe('There is no such session.');
+      expect(callsTo(fetchMock, /^\/api\/sessions\//, 'GET')).toEqual([]);
+    },
+  );
+
   it('Back to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);

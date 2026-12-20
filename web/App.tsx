@@ -157,7 +157,7 @@ function useRouteSession(id: number | null) {
   }
   const loadedId = session?.id ?? null;
   useEffect(() => {
-    if (id === null || loadedId === id) return;
+    if (id === null || id === 0 || loadedId === id) return;
     let current = true;
     getJson<Session>(`/api/sessions/${id}`).then(
       (s) => {
@@ -182,10 +182,11 @@ function useRouteSession(id: number | null) {
       current = false;
     };
   }, [id, loadedId]);
+  const says = loadedId !== id && problem?.id === id ? problem.says : null;
   return {
     session: session?.id === id ? session : null,
     setSession,
-    problem: loadedId !== id && problem?.id === id ? problem.says : null,
+    problem: id === 0 ? 'There is no such session.' : says,
   };
 }
 
