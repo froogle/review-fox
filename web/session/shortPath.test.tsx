@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { shortPath } from './shortPath';
 
-const shown = (path: string, fit: number | null, oldPath: string | null = null) => {
-  const { folder, name } = shortPath(path, oldPath, fit);
+const shown = (path: string, fit: number | null) => {
+  const { folder, name } = shortPath(path, fit);
   return folder + name;
 };
 
@@ -15,7 +15,7 @@ describe('shortPath', () => {
     expect(shown('server/review/confidentiality.test.ts', null)).toBe(
       'server/review/confidentiality.test.ts',
     );
-    expect(shortPath('GLOSSARY.md', null, 11)).toEqual({ folder: '', name: 'GLOSSARY.md' });
+    expect(shortPath('GLOSSARY.md', 11)).toEqual({ folder: '', name: 'GLOSSARY.md' });
   });
 
   it('drops whole folders from the middle, keeping the top folder and the name', () => {
@@ -26,7 +26,7 @@ describe('shortPath', () => {
     expect(shown('web/diagram/layout/architectureMap.test.ts', 36)).toBe(
       'web/…/layout/architectureMap.test.ts',
     );
-    expect(shortPath('docs/adr/0002-hc-runner.md', null, 22)).toEqual({
+    expect(shortPath('docs/adr/0002-hc-runner.md', 22)).toEqual({
       folder: '…/',
       name: '0002-hc-runner.md',
     });
@@ -35,11 +35,6 @@ describe('shortPath', () => {
   it('cuts a name too long for the room at its end', () => {
     expect(shown('docs/adr/0002-hc-runner.md', 10)).toBe('0002-hc-r…');
     expect(shown('docs/adr/0002-hc-runner.md', 1)).toBe('…');
-  });
-
-  it('keeps a rename to its new path when both do not fit', () => {
-    expect(shown('web/b.ts', 12, 'web/a.ts')).toBe('→ web/b.ts');
-    expect(shown('web/b.ts', 30, 'web/a.ts')).toBe('web/a.ts → web/b.ts');
   });
 
   it('never shows more than the room, nor a character the path does not have', () => {

@@ -70,10 +70,15 @@ function ChangedFiles({
               <button
                 onClick={() => onSelect(f)}
                 aria-current={f.path === selected || undefined}
-                title={f.path}
+                title={fullPath(f)}
               >
-                <small title={f.status}>{f.status.charAt(0).toUpperCase()}</small>{' '}
-                <FilePath path={f.path} oldPath={f.oldPath} />{' '}
+                <small title={f.status} aria-hidden>
+                  {f.status.charAt(0).toUpperCase()}
+                </small>
+                <span className="visually-hidden">
+                  {f.status} {fullPath(f)}
+                </span>{' '}
+                <FilePath path={f.path} />{' '}
                 {f.binary ? (
                   <small>binary</small>
                 ) : (
@@ -90,7 +95,9 @@ function ChangedFiles({
   );
 }
 
-function FilePath({ path, oldPath }: { path: string; oldPath: string | null }) {
+const fullPath = (f: ChangedFile) => (f.oldPath === null ? f.path : `${f.oldPath} → ${f.path}`);
+
+function FilePath({ path }: { path: string }) {
   const box = useRef<HTMLSpanElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
   const [fit, setFit] = useState<number | null>(null);
@@ -105,10 +112,10 @@ function FilePath({ path, oldPath }: { path: string; oldPath: string | null }) {
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
-  const { folder, name } = shortPath(path, oldPath, fit);
+  const { folder, name } = shortPath(path, fit);
   return (
-    <span ref={box} className="file-path">
-      <span ref={probe} className="file-path-probe" aria-hidden>
+    <span ref={box} className="file-path" aria-hidden>
+      <span ref={probe} className="file-path-probe">
         0
       </span>
       {folder !== '' && <span className="file-folder">{folder}</span>}

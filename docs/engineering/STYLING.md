@@ -53,8 +53,9 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.drawer` (a full-height side drawer over the main area, next to the rail; width, padding and z-index come from its own class, `.agent-drawer` or `.prompt-dialog`)
 - `.row`, `.stack` (on a `form` too: one full-width column)
 - `.grow`, `.truncate`, `.truncate-start` (cuts at the start, keeping a path's tail: repo paths)
-- A changed file in the rail is a `.file-path`: the folder dimmed (`.file-folder`), its first part kept and the rest cut from the front as room runs out, then the file name (`.file-name`) whole; the full path is the row's tooltip
+- A changed file in the rail is a `.file-path`: the folder dimmed (`.file-folder`), its first part kept and the rest cut from the front as room runs out, then the file name (`.file-name`) whole; the full path is the row's tooltip (a rename's is `old → new`), and screen readers get the status word and full path from a `.visually-hidden` span
 - `.mono` (code, SHAs, paths)
+- `.visually-hidden` (off screen but read by screen readers: text a sighted user gets from the layout, such as a changed file's status word and full path)
 - `textarea.autogrow` (grows to fit its text up to 60vh, then scrolls; still resizable: post review, a draft's Edit box)
 - `.muted`, `.faint`
 - `.btn-primary`, `.btn-subtle`, `button.danger` (red outline: the button that throws something away in an inline confirm)

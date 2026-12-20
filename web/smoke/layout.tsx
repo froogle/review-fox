@@ -63,13 +63,22 @@ const session = aSession({
   prUrl: 'https://github.com/example/example-shop/pull/128',
 });
 
-const files = FILES.map((path) =>
+const files = [
+  ...FILES.map((path) =>
+    aChangedFile({
+      path,
+      additions: 4,
+      hunks: [{ oldStart: AFTER + 1, oldLines: 7, newStart: AFTER + 1, newLines: 11 }],
+    }),
+  ),
   aChangedFile({
-    path,
-    additions: 4,
-    hunks: [{ oldStart: AFTER + 1, oldLines: 7, newStart: AFTER + 1, newLines: 11 }],
+    path: 'packages/storefront/app/components/checkout/delivery_estimate.ts',
+    oldPath: 'packages/storefront/app/helpers/delivery_estimate.ts',
+    status: 'renamed',
+    additions: 0,
+    deletions: 0,
   }),
-);
+];
 
 const draft = (id: number, title: string, body: string, lines = 2): Draft =>
   aDraft({
