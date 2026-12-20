@@ -71,6 +71,8 @@ const callsTo = (f: ReturnType<typeof stubApi>, url: string, method = 'POST') =>
   f.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === method);
 const consolidations = (f: ReturnType<typeof stubApi>) =>
   callsTo(f, '/api/sessions/1/consolidated-preview');
+const plainLoads = (f: ReturnType<typeof stubApi>) =>
+  callsTo(f, '/api/sessions/1/post-preview', 'GET');
 
 const session = aSession();
 const renderSession = () =>
@@ -83,9 +85,6 @@ const renderSession = () =>
       onSession={() => {}}
     />,
   );
-
-const plainLoads = (f: ReturnType<typeof stubApi>) =>
-  callsTo(f, '/api/sessions/1/post-preview', 'GET');
 
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');

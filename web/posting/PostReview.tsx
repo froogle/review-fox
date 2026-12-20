@@ -59,7 +59,6 @@ export function PostReview({
       {open && (
         <PostReviewDialog
           sessionId={sessionId}
-          polishMine={polishMine}
           agentsRunning={agentsRunning}
           onPosted={(review) => {
             setLast(review);
@@ -80,19 +79,17 @@ export function PostReview({
 // post settles, and opens again to show a failure with the edits, or goes once the review is out.
 function PostReviewDialog({
   sessionId,
-  polishMine,
   agentsRunning,
   onPosted,
   onClose,
 }: {
   sessionId: number;
-  polishMine: boolean;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
   onClose: () => void;
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
-  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, polishMine);
+  const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId);
   const { kept } = useKeptPreview(sessionId);
   // Once, on opening: consolidate starts a new run each time it is called.
   const onOpened = useEffectEvent(() => {
@@ -228,10 +225,10 @@ type Phase =
 
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview
 // and the posted review. Closing the modal (or leaving the drafts panel) stops a consolidation.
-function usePostingPhase(sessionId: number, polishMine: boolean) {
+function usePostingPhase(sessionId: number) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
   const abort = useRef<AbortController | null>(null);
-  const { update } = useKeptPreview(sessionId);
+  const { polishMine, update } = useKeptPreview(sessionId);
 
   useEffect(() => () => abort.current?.abort(), []);
 
