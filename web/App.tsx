@@ -66,8 +66,8 @@ export function App(): JSX.Element {
     if (latest()) openSession(opened);
   }
 
-  function leave(id: number, to: Route) {
-    if (showing(id)) go(to);
+  function leave(s: Session) {
+    if (showing(s.id)) go({ screen: 'repo', path: s.repo });
     home.reload();
   }
 
@@ -80,10 +80,6 @@ export function App(): JSX.Element {
     if (back) window.history.back();
     else go(from, true);
     if (from.screen !== 'home') home.reload();
-  }
-
-  function leaveDeadSession() {
-    go(HOME, true);
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
@@ -105,10 +101,10 @@ export function App(): JSX.Element {
       const repo = routeRepo.repo;
       if (repo === null)
         return (
-          <SessionPlaceholder
+          <Placeholder
             noun="Repo"
             says="That repo isn't under your repo folders."
-            onHome={leaveDeadSession}
+            onHome={() => go(HOME, true)}
           />
         );
       if (!repo && home.reposError !== null)
@@ -145,10 +141,10 @@ export function App(): JSX.Element {
 
   function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
     if (id === NO_SUCH_SESSION)
-      return <SessionPlaceholder says="There is no such session." onHome={leaveDeadSession} />;
+      return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
     if (!session)
-      return <SessionPlaceholder says={problem} onHome={leaveDeadSession} onRetry={retry} />;
-    const back = () => leave(session.id, { screen: 'repo', path: session.repo });
+      return <Placeholder says={problem} onHome={() => go(HOME, true)} onRetry={retry} />;
+    const back = () => leave(session);
 
     if (!session.worktreeOk)
       return (
@@ -236,7 +232,7 @@ function useRouteSession(id: number | null) {
   };
 }
 
-function SessionPlaceholder({
+function Placeholder({
   noun = 'Session',
   says,
   onHome,
