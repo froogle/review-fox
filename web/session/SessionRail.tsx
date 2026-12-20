@@ -4,7 +4,7 @@ import { AgentSidebar } from '../agents/AgentSidebar';
 import type { ChangedFile, Session } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
-import type { ReviewFocus } from '../sessionState/reviewFocus';
+import { firstChangedLine, type ReviewFocus } from '../sessionState/reviewFocus';
 import { Credit } from '../ui/Credit';
 import { type Resize, ResizeHandle } from '../ui/resizable';
 import { Skeleton } from '../ui/Skeleton';
@@ -37,7 +37,7 @@ export function SessionRail({
           files={files}
           error={filesError}
           selected={code?.nodeId === null ? code.active : null}
-          onSelect={(f) => openInCodeView(f.path, 1)}
+          onSelect={(f) => openInCodeView(f.path, firstChangedLine(f))}
         />
         <Credit />
       </nav>

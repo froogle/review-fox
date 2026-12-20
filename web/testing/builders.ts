@@ -122,6 +122,9 @@ export const aChangedFile = (over: Partial<ChangedFile> = {}): ChangedFile => ({
   ...over,
 });
 
+export const aChangedFileAt = (path: string, line: number): ChangedFile =>
+  aChangedFile({ path, hunks: [{ oldStart: line, oldLines: 2, newStart: line, newLines: 3 }] });
+
 // An unresolved thread on a line of the PR's version of the file.
 export const aThread = (over: Partial<ReviewThread> = {}): ReviewThread => ({
   id: '1',

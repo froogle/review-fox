@@ -2,30 +2,44 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Session } from './api';
+import type { ChangedFile, Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
-import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
+import {
+  aChangedFile,
+  aChangedFileAt,
+  aDraft,
+  aPr,
+  aRepoPrs,
+  aRun,
+  aSession,
+} from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
 
-vi.mock('./code/DiffEditor', () => {
+vi.mock('./code/DiffEditor', async () => {
+  const { useState } = await import('react');
   const Fake = (p: {
     path: string;
     reveal: Reveal | null;
     fit: { line: number; endLine: number } | null;
     onSelectLines: (range: { line: number; endLine: number }) => void;
-  }) => (
-    <div
-      data-testid="editor"
-      data-path={p.path}
-      data-reveal={p.reveal?.line ?? ''}
-      data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
-    >
-      <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
-    </div>
-  );
+  }) => {
+    const [reveals] = useState(() => new Set<Reveal>());
+    if (p.reveal) reveals.add(p.reveal);
+    return (
+      <div
+        data-testid="editor"
+        data-path={p.path}
+        data-reveal={p.reveal?.line ?? ''}
+        data-reveals={reveals.size}
+        data-fit={p.fit ? `${p.fit.line}–${p.fit.endLine}` : ''}
+      >
+        <button onClick={() => p.onSelectLines({ line: 3, endLine: 4 })}>Select lines 3–4</button>
+      </div>
+    );
+  };
   return { DiffEditor: Fake, CodeEditor: Fake };
 });
 
@@ -812,7 +826,7 @@ describe('URLs', () => {
   });
 
   describe('the full-screen code view', () => {
-    const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+    const files = [aChangedFileAt('src/app.ts', 30), aChangedFileAt('src/b.ts', 118)];
     const withFiles = () =>
       stubApi({
         sessions: [session],
@@ -827,13 +841,13 @@ describe('URLs', () => {
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
     const editor = () => screen.findByTestId('editor');
 
-    it('opening its URL opens that file at that line', async () => {
-      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=20');
+    it.each(['20', '1'])('opening its URL opens that file at that line: %s', async (line) => {
+      window.history.replaceState(null, '', `#/session/1/code?file=src%2Fb.ts&line=${line}`);
       withFiles();
       render(<App />);
 
       expect((await editor()).dataset['path']).toBe('src/b.ts');
-      expect((await editor()).dataset['reveal']).toBe('20');
+      expect((await editor()).dataset['reveal']).toBe(line);
       expect(codeView().getAttribute('aria-pressed')).toBe('true');
     });
 
@@ -844,8 +858,8 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
 
       await userEvent.click(codeView());
-      await editor();
-      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=1');
+      expect((await editor()).dataset['reveal']).toBe('30');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=30');
 
       reload();
       expect((await editor()).dataset['path']).toBe('src/app.ts');
@@ -855,6 +869,67 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
       expect(window.location.hash).toBe('#/session/1');
       expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
+
+    it('Next changed file opens the next file at its first change and writes that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fapp.ts&line=5');
+      withFiles();
+      render(<App />);
+      expect((await editor()).dataset['reveal']).toBe('5');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
+
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/b.ts'));
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+
+      reload();
+
+      expect((await editor()).dataset['path']).toBe('src/b.ts');
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+    });
+
+    it('Previous changed file opens the previous file at its first change and writes that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fb.ts&line=5');
+      withFiles();
+      render(<App />);
+      expect((await editor()).dataset['reveal']).toBe('5');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Previous changed file' }));
+
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/app.ts'));
+      expect((await editor()).dataset['reveal']).toBe('30');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fapp.ts&line=30');
+    });
+
+    const pickB = async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fapp.ts&line=5');
+      withFiles();
+      render(<App />);
+      await editor();
+      await userEvent.selectOptions(
+        screen.getByRole('combobox', { name: 'Changed file' }),
+        'src/b.ts',
+      );
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/b.ts'));
+    };
+
+    it('picking a changed file opens it at its first change and writes that line', async () => {
+      await pickB();
+
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+    });
+
+    it('re-renders of the open file keep its one first-change reveal', async () => {
+      await pickB();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Select lines 3–4' }));
+      await userEvent.type(await screen.findByRole('textbox'), 'Hm');
+
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect((await editor()).dataset['reveals']).toBe('1');
     });
   });
 });
@@ -1016,6 +1091,8 @@ describe('the session screen (#78)', () => {
       const long = Array.from({ length: 50 }, (_, i) => `line ${i + 1}`).join('\n');
       withDrafts(
         {
+          'GET /api/sessions/1/files': () =>
+            Response.json([aChangedFileAt('src/app.ts', 40), aChangedFile({ path: 'src/b.ts' })]),
           [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
             Response.json({ base: 'a', head: long, binary: false }),
         },
@@ -1132,16 +1209,58 @@ describe('the session screen (#78)', () => {
     expect(screen.queryByText(/is no longer in the file/)).toBeNull();
   });
 
-  it('a changed file in the rail opens the full-screen code view at that file', async () => {
-    withDrafts();
+  const openFromRail = async (file: ChangedFile) => {
+    withDrafts({ 'GET /api/sessions/1/files': () => Response.json([aChangedFile(), file]) });
     await open();
     const list = screen.getByRole('list', { name: 'Changed files' });
     await userEvent.click(within(list).getByRole('button', { name: /src\/b\.ts/ }));
+    return screen.findByTestId('editor');
+  };
 
-    expect((await screen.findByTestId('editor')).dataset['path']).toBe('src/b.ts');
+  it('a changed file in the rail opens the full-screen code view at its first change', async () => {
+    const editor = await openFromRail(aChangedFileAt('src/b.ts', 118));
+
+    expect(editor.dataset['path']).toBe('src/b.ts');
+    expect(editor.dataset['reveal']).toBe('118');
     expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+  });
+
+  it.each<[string, Partial<ChangedFile>]>([
+    [
+      'a file changed from line 1',
+      { hunks: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4 }] },
+    ],
+    [
+      'an added file',
+      { status: 'added', hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 20 }] },
+    ],
+    [
+      'a deleted file',
+      { status: 'deleted', hunks: [{ oldStart: 1, oldLines: 20, newStart: 0, newLines: 0 }] },
+    ],
+  ])('%s opens from the rail at line 1', async (_, over) => {
+    const editor = await openFromRail(aChangedFile({ path: 'src/b.ts', ...over }));
+
+    expect(editor.dataset['reveal']).toBe('1');
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
+  });
+
+  it('a rename without changes says so and opens from the rail at line 1', async () => {
+    const editor = await openFromRail(
+      aChangedFile({
+        path: 'src/b.ts',
+        oldPath: 'src/old.ts',
+        status: 'renamed',
+        additions: 0,
+        deletions: 0,
+      }),
+    );
+
+    expect(screen.getByText('Renamed from src/old.ts without changes.')).toBeTruthy();
+    expect(editor.dataset['reveal']).toBe('1');
     expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
   });
 
