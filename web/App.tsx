@@ -13,7 +13,7 @@ import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
 import { ErrorState } from './ui/ErrorState';
-import { currentRoute, NO_SUCH_SESSION, openedFrom, type Route, useRoute } from './ui/route';
+import { currentRoute, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
@@ -24,7 +24,7 @@ export function App(): JSX.Element {
   const home = useHome();
   const { route, go, open, back: stepBack } = useRoute();
   const startOpen = useLatest();
-  const shownId = route.screen === 'session' && route.id !== NO_SUCH_SESSION ? route.id : null;
+  const shownId = route.screen === 'session' ? route.id : null;
   const { session, setSession, problem, retry } = useRouteSession(shownId);
   const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
@@ -96,6 +96,8 @@ export function App(): JSX.Element {
 
   function screen() {
     if (route.screen === 'session') return sessionScreen(route);
+    if (route.screen === 'noSession')
+      return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
 
     if (route.screen === 'repo') {
       const repo = routeRepo.repo;
@@ -139,9 +141,7 @@ export function App(): JSX.Element {
     );
   }
 
-  function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
-    if (id === NO_SUCH_SESSION)
-      return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
+  function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
     if (!session)
       return <Placeholder says={problem} onHome={() => go(HOME, true)} onRetry={retry} />;
     const back = () => leave(session);

@@ -10,9 +10,8 @@ export interface CodeAt {
 export type Route =
   | { screen: 'home' }
   | { screen: 'repo'; path: string; q?: string }
-  | { screen: 'session'; id: number; view?: 'diagram'; code?: CodeAt };
-
-export const NO_SUCH_SESSION = 0;
+  | { screen: 'session'; id: number; view?: 'diagram'; code?: CodeAt }
+  | { screen: 'noSession' };
 
 function routeHash(route: Route): string {
   if (route.screen === 'home') return '#/';
@@ -20,6 +19,7 @@ function routeHash(route: Route): string {
     const at = `#/repo/${encodeURIComponent(route.path)}`;
     return route.q === undefined ? at : `${at}?${new URLSearchParams({ q: route.q }).toString()}`;
   }
+  if (route.screen === 'noSession') return '#/session/';
   const at = `#/session/${route.id}${route.view ? '/diagram' : ''}`;
   if (!route.code) return at;
   return `${at}/code?${new URLSearchParams({ file: route.code.file, line: String(route.code.line) }).toString()}`;
@@ -39,9 +39,11 @@ function parseRoute(hash: string): Route {
   const session = /^\/session\/(?<id>[^/]*)(?<view>\/diagram)?(?<code>\/code)?$/.exec(path)?.groups;
   if (session === undefined) return { screen: 'home' };
   const id = Number(session['id']);
+  if (!/^[1-9]\d*$/.test(session['id'] ?? '') || !Number.isSafeInteger(id))
+    return { screen: 'noSession' };
   const shown = {
     screen: 'session' as const,
-    id: /^[1-9]\d*$/.test(session['id'] ?? '') && Number.isSafeInteger(id) ? id : NO_SUCH_SESSION,
+    id,
     ...(session['view'] !== undefined && { view: 'diagram' as const }),
   };
   const params = new URLSearchParams(query);
@@ -71,7 +73,8 @@ export function openedFrom(): Opened {
   )
     return home;
   const from = parseRoute(state.from);
-  const valid = from.screen !== 'session' && routeHash(from) === state.from;
+  const valid =
+    (from.screen === 'home' || from.screen === 'repo') && routeHash(from) === state.from;
   return valid ? { from, back: state.back } : home;
 }
 
