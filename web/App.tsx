@@ -243,6 +243,8 @@ function Placeholder({
   onHome: () => void;
   onRetry?: (() => void) | null;
 }) {
+  const [announced, setAnnounced] = useState<string | null>(null);
+  useEffect(() => setAnnounced(says), [says]);
   return (
     <main>
       {says === null ? (
@@ -250,7 +252,7 @@ function Placeholder({
       ) : (
         <h1>{noun} not available</h1>
       )}
-      <p role="alert">{says}</p>
+      <p role="alert">{announced}</p>
       {onRetry && <button onClick={onRetry}>Retry</button>}
       {says !== null && <button onClick={onHome}>All repos</button>}
     </main>

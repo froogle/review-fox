@@ -743,6 +743,9 @@ const browserForward = () =>
     await new Promise((r) => setTimeout(r, 0));
   });
 
+const expectAlert = (says: string) =>
+  waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
+
 describe('URLs', () => {
   it("a repo's page has a URL: a reload stays on it", async () => {
     stubApi();
@@ -781,7 +784,7 @@ describe('URLs', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe("That repo isn't under your repo folders.");
+    await expectAlert("That repo isn't under your repo folders.");
     expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
@@ -1072,7 +1075,7 @@ describe('URLs', () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
 
-    expect((await screen.findByRole('alert')).textContent).toBe(says);
+    await expectAlert(says);
     await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
@@ -1088,7 +1091,7 @@ describe('URLs', () => {
       const fetchMock = stubApi({ polls: [{ ...broken, status }] });
       render(<App />);
 
-      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      await expectAlert(says);
       expect(screen.queryByRole('button', { name: /Recreate workspace/ })).toBeNull();
       expect(closeRequests(fetchMock)).toEqual([]);
     },
@@ -1121,6 +1124,33 @@ describe('URLs', () => {
     expect(live.textContent).toBe('There is no session 1.');
   });
 
+  it.each([
+    ['a malformed session id', '#/session/abc', 'There is no such session.'],
+    [
+      'a repo not under the repo folders',
+      `#/repo/${encodeURIComponent('/gone')}`,
+      "That repo isn't under your repo folders.",
+    ],
+  ])(
+    'the reason %s is dead arrives in a live region already on the page',
+    async (_, hash, says) => {
+      window.history.replaceState(null, '', hash);
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => {
+        changes.push(...records);
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      stubApi();
+      render(<App />);
+
+      const live = await screen.findByRole('alert');
+      await waitFor(() => expect(live.textContent).toBe(says));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+      expect(changes.some((change) => change.target === live)).toBe(true);
+    },
+  );
+
   it('All repos from a dead session URL replaces it, so browser Back skips it', async () => {
     window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
     window.history.pushState(null, '', '#/session/99');
@@ -1149,9 +1179,7 @@ describe('URLs', () => {
     });
     render(<App />);
 
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      'Could not load session 1: database locked',
-    );
+    await expectAlert('Could not load session 1: database locked');
     expect(window.location.hash).toBe('#/session/1');
 
     down = false;
@@ -1167,7 +1195,7 @@ describe('URLs', () => {
       const fetchMock = stubApi();
       render(<App />);
 
-      expect((await screen.findByRole('alert')).textContent).toBe('There is no such session.');
+      await expectAlert('There is no such session.');
       expect(callsTo(fetchMock, /^\/api\/sessions\//, 'GET')).toEqual([]);
     },
   );
@@ -1202,7 +1230,7 @@ describe('URLs', () => {
     await screen.findByRole('heading', { name: 'other' });
     await browserBack();
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+    await expectAlert('Session 1 was closed.');
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
@@ -1243,7 +1271,7 @@ describe('URLs', () => {
 
     await browserForward();
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+    await expectAlert('Session 1 was closed.');
   });
 
   describe('the full-screen code view', () => {
