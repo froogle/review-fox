@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { OWN_PR_REFUSED } from '../../shared/review';
+import { isEmptyReview, NOTHING_TO_POST, OWN_PR_REFUSED } from '../../shared/review';
 import { AgentRunError, runOnce } from '../agents/runOnce';
 import {
   applyConsolidation,
@@ -157,6 +157,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       }
       if (review.event !== 'COMMENT' && (await isOwnPr(postingDeps, session)))
         return reply.code(422).send({ error: OWN_PR_REFUSED });
+      if (isEmptyReview({ ...review, followUps: review.followUpDraftIds?.length ?? 0 }))
+        return reply.code(422).send({ error: NOTHING_TO_POST });
       try {
         return await postReview(postingDeps, session, review);
       } catch (e) {

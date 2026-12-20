@@ -3,3 +3,16 @@
 export const OWN_PR_REFUSED = "GitHub doesn't allow approving or requesting changes on your own PR";
 
 export const DRAFTS_CHANGED_SINCE_PREVIEW = 'The drafts changed since the preview; open it again';
+
+export const NOTHING_TO_POST = 'Nothing to post yet: accept drafts, or write a summary.';
+
+export const isEmptyReview = (review: {
+  event: string;
+  body: string;
+  comments: readonly { body: string }[];
+  followUps: number;
+}): boolean =>
+  review.event !== 'APPROVE' &&
+  review.body.trim() === '' &&
+  review.followUps === 0 &&
+  review.comments.every((c) => c.body.trim() === '');

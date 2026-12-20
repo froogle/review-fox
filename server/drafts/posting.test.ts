@@ -902,6 +902,28 @@ describe('posting a review', () => {
     expect(github.posted.map((p) => p.review.event)).toEqual(['COMMENT']);
   });
 
+  it.each([
+    { event: 'COMMENT', body: '' },
+    { event: 'COMMENT', body: '  \n\t' },
+    { event: 'COMMENT', body: '', followUpDraftIds: [] },
+    { event: 'REQUEST_CHANGES', body: '' },
+  ])('refuses an empty review %o without calling GitHub', async (review) => {
+    const { app, session, post } = await openSession();
+
+    const res = await post({ ...review, comments: [], summaryDraftIds: [] });
+
+    expect(res.statusCode).toBe(422);
+    expect(res.json<{ error: string }>().error).toBe(
+      'Nothing to post yet: accept drafts, or write a summary.',
+    );
+    expect(github.posted).toEqual([]);
+    const list = await app.inject({
+      method: 'GET',
+      url: `/api/sessions/${session.id}/posted-reviews`,
+    });
+    expect(list.json()).toEqual([]);
+  });
+
   it('knows your own PR whatever the case of the login', async () => {
     const { preview, post } = await openSession();
     github.viewerLogin = 'OctoCat'; // the PR's author is 'octocat'
