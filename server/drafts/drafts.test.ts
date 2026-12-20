@@ -21,7 +21,6 @@ afterEach(() => {
   removeTmp();
 });
 
-// PR changes line 2 and line 17 of a 20-line file: hunks cover head lines 1-5 and 14-21.
 async function openSession() {
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, {
     baseFiles: { 'src/long.txt': lines(20), 'README.md': 'readme\n' },
@@ -37,11 +36,13 @@ async function openSession() {
   );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
+  const editDraft = (id: number, payload: object) =>
+    app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
   const listDrafts = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/drafts` })).json<
       DraftView[]
     >();
-  return { app, session, addDraft, listDrafts };
+  return { app, session, addDraft, editDraft, listDrafts };
 }
 
 describe('drafts', () => {
@@ -126,18 +127,11 @@ describe('drafts', () => {
   });
 
   it('changes the body and the state in one edit, and the state alone', async () => {
-    const { app, session, addDraft, listDrafts } = await openSession();
+    const { app, addDraft, editDraft, listDrafts } = await openSession();
     const draft = (
       await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
     ).json<DraftView>();
-    const patch = async (payload: object) =>
-      (
-        await app.inject({
-          method: 'PATCH',
-          url: `/api/sessions/${session.id}/drafts/${draft.id}`,
-          payload,
-        })
-      ).json<DraftView>();
+    const patch = async (payload: object) => (await editDraft(draft.id, payload)).json<DraftView>();
 
     const both = { ...draft, body: 'rewritten', state: 'discarded' };
     expect(await patch({ body: 'rewritten', state: 'discarded' })).toEqual(both);
@@ -147,16 +141,12 @@ describe('drafts', () => {
   });
 
   it('changes the suggested fix with the body, and reads it back', async () => {
-    const { app, session, addDraft, listDrafts } = await openSession();
+    const { app, addDraft, editDraft, listDrafts } = await openSession();
     const draft = (
       await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
     ).json<DraftView>();
 
-    const res = await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${draft.id}`,
-      payload: { body: 'b', suggestedFix: 'new' },
-    });
+    const res = await editDraft(draft.id, { body: 'b', suggestedFix: 'new' });
 
     const changed = { ...draft, body: 'b', suggestedFix: 'new' };
     expect(res.json()).toEqual(changed);
@@ -165,17 +155,12 @@ describe('drafts', () => {
   });
 
   it('removes a blank or null fix, and keeps any other fix byte for byte', async () => {
-    const { app, session, addDraft, listDrafts } = await openSession();
+    const { app, addDraft, editDraft, listDrafts } = await openSession();
     const draft = (
       await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
     ).json<DraftView>();
     const fixAfter = async (suggestedFix: string | null) => {
-      for (const fix of ['old', suggestedFix])
-        await app.inject({
-          method: 'PATCH',
-          url: `/api/sessions/${session.id}/drafts/${draft.id}`,
-          payload: { suggestedFix: fix },
-        });
+      for (const fix of ['old', suggestedFix]) await editDraft(draft.id, { suggestedFix: fix });
       return (await listDrafts())[0]?.suggestedFix;
     };
 
