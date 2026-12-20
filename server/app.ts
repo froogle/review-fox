@@ -45,8 +45,6 @@ export interface AppOptions {
   checkUpdatesOnStart?: boolean;
   // Started by bin/review-fox (main.ts, REVIEW_FOX_LAUNCHER=1): Update & restart can be offered.
   launcher?: Launcher;
-  // Start a session's review once it opens (#75; main.ts). Off by default, so a test's agents run
-  // only when it asks for them.
   reviewOnOpen?: boolean;
 }
 

@@ -8,9 +8,8 @@ import type { Reveal } from './sessionState/reviewFocus';
 import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
+import { callsTo, sentJson } from './testing/fetchCalls';
 
-// Monaco doesn't run in jsdom: the fake shows which file it was given and the line it was taken to.
-// Its button selects lines 3–4, as a click and drag in the editor would.
 vi.mock('./code/DiffEditor', () => {
   const Fake = (p: {
     path: string;
@@ -71,12 +70,10 @@ interface Api {
   repos?: () => Response;
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
-  // Responses for POST /api/sessions (default: the listed session of that PR, else `session`),
-  // then successive GET /api/sessions/1 polls (last repeats).
   created?: Session[];
   polls?: Session[];
-  held?: Record<string, { response: Promise<Response> }>; // by route: answered when the test says so
-  more?: Record<string, () => Response>; // other routes, by route
+  held?: Record<string, { response: Promise<Response> }>;
+  more?: Record<string, () => Response>;
 }
 
 function stubApi({
@@ -175,7 +172,6 @@ async function pickRepo() {
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
 }
 
-// Picks PR #7 on the repo page and confirms its Start review step.
 async function startReview() {
   await userEvent.click(await screen.findByRole('button', { name: /#7 Add feature/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Start review' }));
@@ -713,13 +709,11 @@ describe('sessions', () => {
   });
 });
 
-// Leaves the app and loads it again at the same URL, as a browser refresh does.
 function reload() {
   cleanup();
   render(<App />);
 }
 
-// The browser's Back button.
 const browserBack = () =>
   act(async () => {
     window.history.back();
@@ -867,7 +861,7 @@ describe('URLs', () => {
 
 describe('the session screen (#78)', () => {
   beforeEach(() => {
-    Element.prototype.scrollIntoView = () => {}; // jsdom has none; the list scrolls to the current draft
+    Element.prototype.scrollIntoView = () => {};
   });
   const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
   const suggestions = [
@@ -987,7 +981,6 @@ describe('the session screen (#78)', () => {
 
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
-  // The code under a draft: its card holds the editor.
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
 
   it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
@@ -1049,17 +1042,11 @@ describe('the session screen (#78)', () => {
     await clickDraft('First');
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–4' }),
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
       'Why?',
     );
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
-    await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([url, init]) => url === '/api/sessions/1/drafts' && init?.method === 'POST',
-        ),
-      ).toBe(true),
-    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+    await waitFor(() => expect(callsTo(fetchMock, '/api/sessions/1/drafts')).not.toEqual([]));
   });
 
   it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {
@@ -1138,7 +1125,6 @@ describe('the session screen (#78)', () => {
   });
 
   it('a draft that starts in its file but runs past the end still shows its code', async () => {
-    // Reviewers sometimes cite a few lines past the end of a file; the lines that exist still show.
     withDrafts({}, [aDraft({ id: 1, line: 8, endLine: 14, body: '**Runs over**\n\nOne.' })]);
     await open();
     await clickDraft('Runs over');
@@ -1172,11 +1158,7 @@ describe('the session screen (#78)', () => {
 
     await userEvent.keyboard('a');
     await waitFor(() =>
-      expect(
-        fetchMock.mock.calls.some(
-          ([url, init]) => url === '/api/sessions/1/drafts/1' && init?.method === 'PATCH',
-        ),
-      ).toBe(true),
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')).not.toEqual([]),
     );
   });
 
@@ -1220,7 +1202,6 @@ describe("a draft's diagram (#81)", () => {
         layout: { positions: {}, layers: {}, groups: {} },
         graph,
       });
-  // The box the agent adds for lib/nowhere.rb, joined to the FDN model.
   const nowhere = {
     ...fdnLayered,
     nodes: [
@@ -1264,8 +1245,6 @@ describe("a draft's diagram (#81)", () => {
   const cartographer = (status: 'done' | 'working') =>
     FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status })]);
   const maps = () => screen.queryAllByRole('region', { name: /^Map around / });
-  const posts = (fetchMock: ReturnType<typeof stubApi>) =>
-    fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([url]) => url);
 
   it("shows the boxes on the draft's file and their neighbours under the draft, with no agent run", async () => {
     const fetchMock = withDrafts();
@@ -1278,8 +1257,8 @@ describe("a draft's diagram (#81)", () => {
     for (const neighbour of ['FDN Parcels Table', 'Carrier Parcel & Submissions', 'Locales (i18n)'])
       expect(within(map).getByText(neighbour)).toBeTruthy();
     expect(within(map).queryByText('FDN Controller (logistics)')).toBeNull();
-    expect(screen.getByRole('list', { name: 'Draft queue' })).toBeTruthy(); // still the list
-    expect(posts(fetchMock).filter((u) => u.includes('/diagram'))).toEqual([]);
+    expect(screen.getByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(callsTo(fetchMock, /\/diagram/)).toEqual([]);
   });
 
   it('says when the draft’s file is not on the map, and Add it to the map pulls its box in', async () => {
@@ -1295,8 +1274,8 @@ describe("a draft's diagram (#81)", () => {
     await userEvent.click(map.getByRole('button', { name: 'Add it to the map' }));
     expect(await map.findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
     expect(map.getByText('FreightDeliveryNote')).toBeTruthy();
-    const expand = fetchMock.mock.calls.find(([u]) => u === '/api/sessions/1/diagram/expand');
-    expect(expand?.[1]?.body).toBe(JSON.stringify({ file: 'lib/nowhere.rb' }));
+    const [expand] = callsTo(fetchMock, '/api/sessions/1/diagram/expand');
+    expect(sentJson(expand)).toEqual({ file: 'lib/nowhere.rb' });
   });
 
   it('shows a box pulled in under a draft on the full map too', async () => {

@@ -299,7 +299,6 @@ describe('Cartographer', () => {
   });
 
   describe('expanding a node (spec §7 "expanded on demand")', () => {
-    // Expands a node, or (#81) pulls in the box of a file that is on none.
     const expand = (app: App, sessionId: number, target: string | { file: string }) =>
       app.inject({
         method: 'POST',
@@ -366,8 +365,6 @@ describe('Cartographer', () => {
       return { app, carto, session, before };
     }
 
-    // The sample map as the cached base map, plus a Repo discovery box the session's map lacks,
-    // joined to two boxes that are on it.
     function baseMapWithRepos() {
       const sampleMap = cartographerSample.find((e) => e['type'] === 'result')?.[
         'structured_output'
@@ -582,7 +579,6 @@ describe('Cartographer', () => {
 
         const prompt = carto.calls[1]?.stdin ?? '';
         expect(prompt).toMatch(/^The `file` inside <untrusted-map> is on no component of the map/);
-        // The file path comes from a draft on PR content: inside the fence.
         expect(prompt.slice(0, prompt.indexOf('<untrusted-map>'))).not.toContain('feature.ts');
         expect(prompt.slice(prompt.indexOf('<untrusted-map>'))).toMatch(/"file": "feature.ts"/);
         await app.close();

@@ -1,9 +1,6 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
-// After every test: unmount what it rendered, then remove its stubs, so nothing unmounts without
-// them, and go back to the bare URL, so no test starts on the screen another left. A test file's
-// own afterEach runs before this one.
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

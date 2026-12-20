@@ -6,8 +6,6 @@ import { shortSha } from '../sessionState/sessionWords';
 import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 
-// Spec §11: when the user returns to the tab, check whether the PR head moved.
-// Never changes the session itself; the user can choose to rebase (onRebase).
 export function NewCommitsBanner({
   sessionId,
   onRebase,

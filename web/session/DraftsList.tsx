@@ -18,10 +18,6 @@ import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
 
-// The session's drafts list, in the main area (#78): the draft queue (split into Drafts and
-// Follow-ups tabs when the PR has threads to answer, #80), with posting (or, for a local session,
-// the export) in its footer. `threads`: the PR's review threads, null for a local session or
-// until they load. `hidden`: the map or the code view is showing instead; it stays mounted.
 export function DraftsList({
   hidden,
   session,
@@ -35,11 +31,11 @@ export function DraftsList({
   drafts: DraftsApi;
   focus: ReviewFocus;
   threads: ReviewThreadList | null;
-  onThreads: (list: ReviewThreadList) => void; // a thread action's refetched list (#81)
+  onThreads: (list: ReviewThreadList) => void;
 }): JSX.Element {
   const [tab, setTab] = useState<DraftsTab>('drafts');
   const tabbed = hasFollowUpsTab(threads);
-  if (!tabbed && tab !== 'drafts') setTab('drafts'); // tabs that come back open on Drafts
+  if (!tabbed && tab !== 'drafts') setTab('drafts');
   const followUpsFocus = useFollowUpsFocus(
     focus,
     tabbed ? listedFollowUps(threads, drafts) : [],
@@ -47,9 +43,6 @@ export function DraftsList({
   );
   const keysFocus = tabbed && tab === 'follow-ups' ? followUpsFocus : focus;
 
-  // With focus in the drafts list (not typing): j / k next / previous draft, a / d accept /
-  // discard the current one (through its own buttons, so the spinner and errors show) (#41), on
-  // the open tab (#83).
   function onDraftsKey(e: React.KeyboardEvent<HTMLElement>) {
     if (!['a', 'd', 'j', 'k'].includes(e.key) || keyIsTaken(e)) return;
     e.preventDefault();
@@ -70,7 +63,6 @@ export function DraftsList({
       ?.click();
   }
 
-  // Warnings from threads that have left the list (#82); kept here, as the tabs may go with them.
   const [notices, setNotices] = useState<string[]>([]);
   const { runs } = useSessionEvents();
   const reviewing = runs !== null && runs.some(isActive) && drafts.drafts.length === 0;
@@ -112,7 +104,12 @@ export function DraftsList({
             fileName={`review-${baseName(session.repo)}-local-${session.id}.md`}
           />
         ) : (
-          <PostReview sessionId={session.id} onPosted={drafts.reload} />
+          <PostReview
+            sessionId={session.id}
+            headSha={session.headSha}
+            drafts={[...drafts.drafts, ...drafts.followUps]}
+            reloadDrafts={drafts.reload}
+          />
         )}
       </footer>
     </section>

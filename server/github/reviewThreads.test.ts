@@ -293,7 +293,6 @@ describe('threads to answer (#80), with the review threads', () => {
 });
 
 describe('threads to answer on your own PR (#74)', () => {
-  // The viewer is 'me' (FakeGitHub's default) and wrote the PR.
   const toAnswer = async (threads: GhReviewThread[]) => {
     const { app, id } = await openSession(threads, 'Me');
     const list = await fetchList(app, id);

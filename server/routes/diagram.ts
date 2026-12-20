@@ -28,8 +28,6 @@ import {
   streamAgentReply,
 } from './context';
 
-// The session's change map (spec §7): the Cartographer's diagram, its manual layout, expanding a
-// node, and chatting about a node (#42, #44).
 export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, github, now, runner, agentRuns } = ctx;
 
@@ -64,9 +62,6 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  // Pulls one node's neighbours into the stored diagram (spec §7), or a file's node and its
-  // neighbours when the file is on no node (#81): a long request when it needs an agent run; the
-  // client going away cancels it.
   app.post<{ Params: { id: number }; Body: ExpandTarget }>(
     '/api/sessions/:id/diagram/expand',
     {

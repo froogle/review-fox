@@ -1,7 +1,3 @@
-// Fox check: the real components that show a pixel fox (web/smoke/fox.html), each in its waiting
-// or empty state, at the default and the largest text size. Fails unless each one draws its fox at
-// a whole-number scale, with its text beside it, and nothing is logged. Saves a screenshot of each.
-//   npm run smoke:fox [-- <screenshot dir>]     CHROME=<binary> to pick the browser
 import { writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
@@ -22,7 +18,6 @@ async function typeInto(selector, text) {
 
 const TILE_ROOM = 4;
 
-// What is wrong with the fox in placement `name`, as a list.
 const foxProblems = (name, fox) => `(() => {
   const box = document.querySelector('[data-placement="${name}"]');
   const svg = box?.querySelector('[data-fox="${fox}"]');

@@ -13,8 +13,6 @@ import {
 import { type Arranged, GROUP_HEADER, NODE_HEIGHT, NODE_WIDTH } from './layout/diagramLayout';
 import { summaryId, type VisibleMap } from './layout/diagramLod';
 
-// The React Flow nodes for the map as drawn, back to front: lanes, open group boxes, collapsed
-// groups and cards, each moved by `shift`.
 export function flowNodes(
   lanes: Arranged['lanes'],
   visible: VisibleMap,

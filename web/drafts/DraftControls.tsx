@@ -5,12 +5,10 @@ import type { DraftsApi } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
+import { useBlockUnload } from '../ui/useBlockUnload';
 import { type DraftEdit, forgetEdit, keepEdit, readKeptEdit } from './keptEdit';
 import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
-// A draft's body and fix plus its actions: edit, accept/discard (agent drafts) or delete (yours);
-// none once it is posted (#20). Shared by the queue and the agent detail view; the card around it
-// shows the title and location.
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
   const [kept, setKept] = useState(() => readKeptEdit(draft));
   const [editing, setEditing] = useState(kept !== null);
@@ -43,8 +41,6 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
     </>
   );
   if (draft.state === 'posted') return content;
-  // A repeat of a prior issue (#22) only becomes a suggestion again before anything else; one
-  // dismissed before (#72) stays held back.
   if (draft.state === 'suppressed')
     return (
       <>
@@ -128,7 +124,9 @@ function DraftEditor({
     b.focus();
     b.setSelectionRange(b.value.length, b.value.length);
   }, [openedNow]);
-  const changed = title !== (original.title ?? '') || rest !== original.rest;
+  const changed =
+    title !== (original.title ?? '') || sameLineEnds(rest) !== sameLineEnds(original.rest);
+  useBlockUnload(changed);
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);
@@ -185,7 +183,8 @@ function DraftEditor({
   );
 }
 
-// Disabled with a spinner while its action runs; shows the error if it fails.
+const sameLineEnds = (text: string) => text.replaceAll('\r\n', '\n');
+
 function ActionButton({
   onClick,
   disabled = false,
@@ -196,7 +195,7 @@ function ActionButton({
   onClick: () => Promise<void>;
   disabled?: boolean;
   className?: string;
-  action?: string; // data-action: what the drafts list's a / d shortcuts click
+  action?: string;
   children: ReactNode;
 }) {
   const { pending, error, run } = useAction(onClick);

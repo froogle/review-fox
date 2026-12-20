@@ -19,9 +19,6 @@ import {
 
 export class ActiveRunError extends Error {}
 
-// Starts agent runs, persists their progress in agent_runs/findings, and fans their events out
-// to SSE subscribers. A RunDriver (runDriver.ts) drives each run; this class keeps what they
-// share: the subscribers, and the signals that stop a session's runs or all of them.
 export class AgentRuns {
   private readonly listeners = new Map<number, Set<(e: SessionEvent) => void>>();
   private readonly stop = new AbortController(); // aborted by stopAll
@@ -101,8 +98,6 @@ export class AgentRuns {
     for (const fn of listeners) fn(e);
   }
 
-  // Read from the database, not sessionSignal: a session closed before the signal was first asked
-  // for has no aborted signal to show it.
   private isOpen(sessionId: number): boolean {
     return (
       this.deps.db
@@ -113,19 +108,16 @@ export class AgentRuns {
     );
   }
 
-  // A run per built-in agent (but the follow-up), ended with `error`.
   private failStart(session: Session, error: string) {
     for (const agent of BUILT_IN_AGENTS)
       if (agent.kind !== 'follow-up') this.insertRun(session, agent, { error });
   }
 
-  // A new run of the agent at the session's head: queued, or with `error` already ended. Emitted.
   private insertRun(
     session: Session,
     agent: Agent,
     { extraInstructions = null, error }: { extraInstructions?: string | null; error?: string },
   ): number {
-    // The default model until the driver has read the repo config.
     const at = this.deps.now().toISOString();
     const { lastInsertRowid } = this.deps.db
       .prepare(
@@ -180,10 +172,6 @@ export class AgentRuns {
     return readTranscript(this.deps.db, sessionId, runId);
   }
 
-  // Starts one of the plan's agents on its session; runs started from one plan share its context.
-  // Throws ActiveRunError if this agent is already queued or working in the session.
-  // `extraInstructions`: the user's text for a re-run. `regenerateBaseMap` (Cartographer only):
-  // build a fresh base map even if a cached one is reusable.
   start(
     plan: ReviewPlan,
     reviewer: Agent,
@@ -207,8 +195,6 @@ export class AgentRuns {
     return this.existing(id);
   }
 
-  // A session's review: starts every agent of the plan that isn't already running, then the
-  // follow-up agent if there's pushback (#23).
   startReview(plan: ReviewPlan): AgentRun[] {
     const started = [];
     for (const agent of plan.agents) {
@@ -222,9 +208,6 @@ export class AgentRuns {
     return started;
   }
 
-  // Starts the review of a session that has just opened (#75). When its plan can't be made, every
-  // built-in agent's card shows why, with Retry. Nothing if the session was closed meanwhile.
-  // Never rejects.
   async reviewOnOpen(session: Session): Promise<void> {
     let plan: ReviewPlan;
     try {

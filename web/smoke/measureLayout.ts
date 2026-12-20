@@ -1,21 +1,17 @@
-// Measures the session view as drawn, for scripts/smoke/layout.mjs: each thing a reviewer would
-// see as broken (a control outside its pane or covered, a card cut off, panels overlapping) is
-// one line of the result.
-
 export interface Expected {
-  list?: boolean; // the drafts list fills the main area (#78)
-  code?: boolean; // the code is open
-  full?: boolean; // ... in the full-screen code view
-  map: 'alone' | 'beside' | 'hidden'; // alone in the main area, beside the code, or not shown
-  rail?: number; // the rail's drawn width, when the case is about it
-  scrolls?: boolean; // the window is under the minimum: the area under the header scrolls
-  drawer?: boolean; // an agent's details are open
-  expanded?: boolean; // a draft in the list is expanded, with its code under it (#80)
+  list?: boolean;
+  code?: boolean;
+  full?: boolean;
+  map: 'alone' | 'beside' | 'hidden';
+  rail?: number;
+  scrolls?: boolean;
+  drawer?: boolean;
+  expanded?: boolean;
   wide?: boolean;
   linked?: boolean;
 }
 
-const SLACK = 1; // px: borders and rounding
+const SLACK = 1;
 const MIN = { rail: 200, main: 480, map: 240, code: 360 };
 const MAX_DRAFTS = 1600;
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -46,7 +42,6 @@ const CARDS = `${DRAFTS} [data-draft-id]`;
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
 
-// Until the drafts and the agents are drawn.
 export async function waitForSession(): Promise<void> {
   for (let i = 0; i < 100; i++) {
     if ((find(CARDS) ?? find(PROGRESS)) && find('article[aria-label="Security"]')) {
@@ -58,9 +53,6 @@ export async function waitForSession(): Promise<void> {
   throw new Error('the session view did not load');
 }
 
-// Clicks the control with this name (its label, text or tooltip; a draft card by its title), then
-// waits for the map or the code to load and for the slide in or out and the map's own reframing to
-// finish.
 export async function press(name: string): Promise<void> {
   const controls = findAll('button, a[role=button], [aria-label], .review-card-title');
   const control =
@@ -73,7 +65,7 @@ export async function press(name: string): Promise<void> {
   for (let i = 0; i < 100 && find(EXPANDED) && !find(`${EXPANDED} .view-line`); i++)
     await wait(100);
   for (let i = 0; i < 100 && shown(find(MAP)) && !find(MAP_NODES); i++) await wait(100);
-  if (shown(find(MAP))) await wait(500); // the map frames itself
+  if (shown(find(MAP))) await wait(500);
 }
 
 export function layoutProblems(expected: Expected): string[] {
@@ -84,7 +76,6 @@ export function layoutProblems(expected: Expected): string[] {
     ...sidewaysProblems(expected),
     ...handleProblems(expected),
   ];
-  // The agent drawer lies over the main area, so what it shows isn't measured.
   if (expected.drawer === true) return [...panels, ...drawerProblems()];
   return [
     ...panels,
@@ -194,7 +185,6 @@ function sidewaysScroller(): HTMLElement | null {
   return null;
 }
 
-// The rail and the main area each as wide as they must be, side by side.
 function panelWidthProblems(expected: Expected): string[] {
   const problems: string[] = [];
   const panels = { rail: find(RAIL), main: need('main') };
@@ -216,7 +206,6 @@ function railWidth(panel: HTMLElement | null, want: number | undefined): string 
   return `${px(width)} wide (want its ${want})`;
 }
 
-// The panels end inside the window or, under the minimum width, can be scrolled to their end.
 function sidewaysProblems({ scrolls = false }: Expected): string[] {
   const last = need('main');
   const scroller = sidewaysScroller();
@@ -239,7 +228,6 @@ function sidewaysProblems({ scrolls = false }: Expected): string[] {
   return problems;
 }
 
-// The Comments | Diagram switch sits over the main area, unless the code view covers it.
 function switchProblems({ full = false }: Expected): string[] {
   const group = find(SWITCH);
   if (full) return shown(group) ? ['the Comments | Diagram switch shows in the code view'] : [];
@@ -334,7 +322,7 @@ function handleTrouble(
   return Math.abs(off) > SLACK ? `${px(off)} off the panel's edge` : coveredBy(el);
 }
 
-const MIN_NAME = 120; // px of the title, and of the changed-file picker, that still says something
+const MIN_NAME = 120;
 
 function codeBarProblems({
   code: open = false,
@@ -382,8 +370,6 @@ const handlesWide = (box: Element): boolean => {
   return ['auto', 'scroll'].includes(overflowX) || textOverflow === 'ellipsis';
 };
 
-// Whether `node` is in such a box inside the card, or in an editor (an expanded draft's code,
-// #80), which scrolls its own text.
 const mayBeWider = (node: Node, card: HTMLElement): boolean => {
   for (let p = node.parentElement; p && p !== card; p = p.parentElement)
     if (
@@ -421,7 +407,6 @@ function cutOff(card: HTMLElement): string | undefined {
   return [card, ...hiding].map((box) => textPast(box, card)).find((text) => text !== undefined);
 }
 
-// What is wrong with a card in the box (panel or margin) that shows it.
 function oneCardProblems(card: HTMLElement, panel: HTMLElement, name: string): string[] {
   const out = sticksOut(card, panel.getBoundingClientRect()) ?? sticksOut(card, WINDOW());
   const cut = cutOff(card);
@@ -466,10 +451,8 @@ function cardProblems({ scrolls = false }: Expected): string[] {
   return problems;
 }
 
-const MIN_ROWS_SHOWN = 8; // DraftCode's least: fewer would not show the changes around a draft
+const MIN_ROWS_SHOWN = 8;
 
-// The expanded draft's code (#80): drawn under its card, inside it, its bar not covered and at
-// least MIN_ROWS_SHOWN lines tall.
 function expandedProblems({ expanded = false }: Expected): string[] {
   const code = find(EXPANDED);
   if (!expanded) return shown(code) ? ['a draft is expanded'] : [];
@@ -618,7 +601,6 @@ function fileNameProblems(rail: HTMLElement): string[] {
   });
 }
 
-// Only one editor is mounted at a time: editor models are named by file.
 function editorProblems(): string[] {
   const diffs = findAll('.monaco-diff-editor').length;
   const plain = findAll('.monaco-editor').filter((e) => !e.closest('.monaco-diff-editor')).length;
@@ -650,7 +632,6 @@ function progressProblems(): string[] {
   return height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : [];
 }
 
-// The full-screen code view's cards beside the code.
 function marginProblems({ full = false, linked = false }: Expected): string[] {
   if (!full) return [];
   const margin = need(MARGIN);
@@ -659,7 +640,6 @@ function marginProblems({ full = false, linked = false }: Expected): string[] {
   const cards = findAll('[data-draft-id]', margin);
   if (cards.length === 0)
     return linked ? marked : [...marked, 'the margin beside the code has no cards'];
-  // Measured first: checking a card's buttons scrolls them into view.
   const box = margin.getBoundingClientRect();
   const above = cards.flatMap((card, i) => problem(`margin card ${i + 1}`, aboveTop(card, box)));
   const current = find('.review-card.current', margin);
@@ -669,7 +649,7 @@ function marginProblems({ full = false, linked = false }: Expected): string[] {
   const problems = cards.flatMap((card, i) =>
     oneCardProblems(card, margin, `margin card ${i + 1}`),
   );
-  margin.scrollTop = 0; // only the check scrolls it: the cards follow the code
+  margin.scrollTop = 0;
   return [...marked, ...above, ...problems];
 }
 
@@ -678,9 +658,6 @@ const HIGH = 1 / 3;
 const lineOf = (card: HTMLElement) =>
   card.getBoundingClientRect().top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
 
-// How far a card whose line is shown starts above the top of the code view (#80: earlier drafts
-// on the current one's lines pushed up out of sight); null when it doesn't. `--dy` is where the
-// card's line is, relative to the card.
 function aboveTop(card: HTMLElement, margin: DOMRect): string | null {
   const { top } = card.getBoundingClientRect();
   const line = lineOf(card);

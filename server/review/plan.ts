@@ -53,8 +53,6 @@ export interface Brief<T> {
   diff: PromptDiff; // the diff in `prompt`, for a backend that sends it as files (#90)
 }
 
-// `prior`: the PR history as it stood before the run (#22), what the matching agent checks
-// findings against. `later`: the run is a later review (#79), given only what is new.
 export type ReviewerBrief = Brief<ReviewResult> & { prior: PriorIssues; later: boolean };
 
 // `config`: the Cartographer's entry in the repo config, which the base map's agent runs with too.
@@ -115,8 +113,6 @@ export type PromptView =
 // Stands in for the editable part, to find where the spec builders put it.
 const EDITABLE = '\0editable\0';
 
-// `wholePr`: reviewers review the whole PR even when it was reviewed before ("Review the whole
-// PR", #79); otherwise a later review gives them only what is new.
 export async function reviewPlan(
   deps: { db: Db; exec: Exec; github: GitHub },
   session: Session,
@@ -182,7 +178,7 @@ export async function reviewPlan(
     const entry = config.config.reviewers[agent.key];
     switch (agent.kind) {
       case 'reviewer': {
-        const { later } = ctx; // only reviewers review only what's new (#79)
+        const { later } = ctx;
         return {
           ...common,
           diff: later ? promptDiff(later.diff, later.range) : common.diff,

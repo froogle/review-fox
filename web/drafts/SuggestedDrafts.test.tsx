@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
@@ -151,7 +152,6 @@ function itemWith(items: HTMLElement[], text: string) {
   if (!item) throw new Error(`no item containing "${text}"`);
   return item;
 }
-// A draft anywhere in the drafts panel, decided ones included.
 const draftItem = async (text: string) =>
   itemWith(
     await within(await screen.findByRole('region', { name: 'Drafts' })).findAllByRole('listitem'),
@@ -164,6 +164,9 @@ const queueItem = async (text: string) =>
     ),
     text,
   );
+const press = (item: HTMLElement, name: string) =>
+  userEvent.click(within(item).getByRole('button', { name }));
+const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
 
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
@@ -210,6 +213,76 @@ describe('suggested drafts in the queue', () => {
     expect(screen.getByText('1 of 2 drafts will be posted')).toBeTruthy();
     // Agent drafts are discarded (kept in the queue), not deleted.
     expect(within(queue()).queryByRole('button', { name: 'Delete' })).toBeNull();
+  });
+
+  it('warns before the page unloads while a draft edit has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    expect(unloadBlocked()).toBe(false);
+
+    await press(blocker, 'Edit');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(editBox(blocker), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.type(editBox(blocker), '{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(editBox(blocker), 'x');
+    await press(blocker, 'Save');
+    await vi.waitFor(() => expect(blocker.textContent).toContain('Bind it.x'));
+    expect(unloadBlocked()).toBe(false);
+
+    await press(blocker, 'Edit');
+    await userEvent.type(editBox(blocker), 'y');
+    await press(blocker, 'Cancel');
+    await press(blocker, 'Throw away edits');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns while any of several draft edits has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    const nit = await queueItem('README.md:1–3');
+    await press(blocker, 'Edit');
+    await press(nit, 'Edit');
+
+    await userEvent.type(editBox(blocker), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await press(blocker, 'Cancel');
+    await press(blocker, 'Throw away edits');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(editBox(nit), 'x');
+    expect(unloadBlocked()).toBe(true);
+  });
+
+  it('does not warn for a draft edit typed and deleted again when the body has CRLF line endings', async () => {
+    stubApi([draft({ id: 1, body: 'a\r\nb' })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    expect(unloadBlocked()).toBe(false);
+    await userEvent.type(editBox(blocker), 'x{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning after a draft edit fails to save', async () => {
+    const { fetchMock } = stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    const box = editBox(blocker);
+    await userEvent.type(box, 'x');
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
+    await press(blocker, 'Save');
+    expect(await within(blocker).findByRole('alert')).toBeTruthy();
+    expect(editBox(blocker)).toBe(box);
+    expect(unloadBlocked()).toBe(true);
   });
 });
 
@@ -579,11 +652,43 @@ describe('agent detail view', () => {
     expect(nits.textContent).toContain('discarded');
     expect((await draftItem('auth.js:2')).textContent).toContain('accepted');
     expect((await draftItem('README.md')).textContent).toContain('discarded');
-    // Rolled up in the queue; opened, it shows the edit.
     await userEvent.click(
       within(await draftItem('auth.js:2')).getByRole('button', { name: 'Expand SQL injection' }),
     );
     expect((await draftItem('auth.js:2')).textContent).toContain('Bind params.');
+  });
+
+  it('warns while a draft edit in the detail view has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+
+    await press(blockers, 'Edit');
+    await userEvent.type(editBox(blockers), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await press(blockers, 'Cancel');
+    await press(blockers, 'Throw away edits');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns for an untouched queue edit once the detail view saves different text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const queued = await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+    await press(queued, 'Edit');
+    await press(blockers, 'Edit');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.clear(editBox(blockers));
+    await userEvent.type(editBox(blockers), 'Bind params.');
+    await press(blockers, 'Save');
+    await within(blockers).findByRole('button', { name: 'Accept' });
+
+    expect(editBox(queued)).toBeTruthy();
+    expect(unloadBlocked()).toBe(true);
   });
 
   it('reloads the drafts when a run finishes', async () => {
@@ -626,7 +731,6 @@ describe('jump to code', () => {
     const editor = await screen.findByTestId('diff-editor');
     expect(editor.dataset['path']).toBe('auth.js');
     expect(editor.dataset['reveal']).toBe('2');
-    // In the full-screen code view (#78): back to the list.
     await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
 
     // README.md isn't in the PR: it opens read-only at the PR head, at the draft's line.
@@ -638,7 +742,6 @@ describe('jump to code', () => {
   });
 });
 
-// #41: decided drafts roll up so the next suggestion is the next thing to look at.
 describe('a suppressed finding in the detail view (#22)', () => {
   it('rolls up marked suppressed and, opened, offers only Restore', async () => {
     const { fetchMock } = stubApi([
@@ -882,8 +985,6 @@ describe('keyboard in the drafts panel (#41)', () => {
   });
 });
 
-// #78: the list has no code beside it, so its code links open the full-screen code view (where a
-// chip clicked again closes the code, #41).
 const backToDrafts = async () => {
   await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
   await screen.findByRole('list', { name: 'Draft queue' });
@@ -947,11 +1048,11 @@ describe('code links in the list open the full-screen code view (#78)', () => {
 
     within(card).getByRole('button', { name: 'auth.js:1' }).focus();
     await user.keyboard('[Space>2]');
-    expect(screen.queryByTestId('diff-editor')).toBeNull(); // like a button, on release
+    expect(screen.queryByTestId('diff-editor')).toBeNull();
     await user.keyboard('[/Space]');
     expect(await screen.findByTestId('diff-editor')).toBeTruthy();
     await backToDrafts();
-    expect(screen.queryByTestId('diff-editor')).toBeNull(); // used once: not opened again
+    expect(screen.queryByTestId('diff-editor')).toBeNull();
   });
 
   it('using a path:line link does not select its draft', async () => {

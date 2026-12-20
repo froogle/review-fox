@@ -113,13 +113,8 @@ const REVIEW_COMMENTS_BEFORE_THREADS = `
     UNIQUE (session_id, github_id)
   );`;
 
-// How many migrations came after a ticket's: rewinding user_version by it re-runs that ticket's
-// migration and every later one (each later one needs its table as it was, too).
-const AFTER_22 = 7; // #23: review_comments thread columns, the drafts follow-up columns; #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split; #75: agent_runs.head_sha
-const AFTER_23 = 5; // #42: node_chats; #69: explanations.symbols; #8: settings update columns; #88: agent_runs split; #75: agent_runs.head_sha
-// Rewinding past #42, #69, #8, #88 and #75 re-creates node_chats and re-adds explanations.symbols,
-// the settings update columns, the agent_runs split columns and agent_runs.head_sha, so all of
-// them go first.
+const AFTER_22 = 7;
+const AFTER_23 = 5;
 const BEFORE_LATER = `DROP TABLE node_chats; ALTER TABLE explanations DROP COLUMN symbols;
   ALTER TABLE settings DROP COLUMN check_for_updates; ALTER TABLE settings DROP COLUMN skipped_version;
   ALTER TABLE agent_runs DROP COLUMN fresh_input_tokens; ALTER TABLE agent_runs DROP COLUMN cache_read_tokens;
@@ -401,7 +396,7 @@ describe('agent run token split (#88)', () => {
         SEED,
     );
     db.exec('UPDATE agent_runs SET input_tokens = 500 WHERE id = 1');
-    db.pragma(`user_version = ${version - 2}`); // #88's migration and #75's after it
+    db.pragma(`user_version = ${version - 2}`);
     db.close();
     const migrated = openDb(home);
     expect(

@@ -22,9 +22,6 @@ import { OpenInTerminal } from './OpenInTerminal';
 import { PromptDialog } from './PromptDialog';
 import { RerunAll } from './RerunAll';
 
-// Left sidebar (spec §4): one card per agent, kept live over the session's SSE stream
-// (sessionEvents.tsx). Clicking a card toggles its detail view. The server starts the review when
-// the session opens (#75); the header offers Re-run everything (#33).
 export function AgentSidebar({
   session,
   drafts,

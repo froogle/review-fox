@@ -51,13 +51,13 @@ describe('GET /api/repo-prs', () => {
   it('lists my open PRs, and those with feedback waiting, from one GitHub call', async () => {
     const github = fakeGitHub({
       prs: [
-        fakePr({ number: 1, author: 'me' }), // a reviewer spoke last
-        fakePr({ number: 2, author: 'me' }), // I answered
-        fakePr({ number: 3, author: 'me' }), // resolved
-        fakePr({ number: 4, author: 'me' }), // a bot, on an outdated thread
-        fakePr({ number: 5, author: 'me' }), // a deleted user
-        fakePr({ number: 6, author: 'me' }), // no threads
-        fakePr({ number: 7, author: 'octocat' }), // not mine
+        fakePr({ number: 1, author: 'me' }),
+        fakePr({ number: 2, author: 'me' }),
+        fakePr({ number: 3, author: 'me' }),
+        fakePr({ number: 4, author: 'me' }),
+        fakePr({ number: 5, author: 'me' }),
+        fakePr({ number: 6, author: 'me' }),
+        fakePr({ number: 7, author: 'octocat' }),
       ],
     });
     const reviewer = fakeComment('1', 'octocat', 'Why?');
@@ -115,7 +115,6 @@ describe('GET /api/repo-prs', () => {
   });
 });
 
-// How the search becomes a GitHub query is the adapter's job (github.test.ts).
 describe('GET /api/prs', () => {
   const search = async (github: FakeGitHub, q: string) => {
     const app = await openApp(github);

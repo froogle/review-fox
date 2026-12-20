@@ -18,12 +18,6 @@ import { Fox } from '../ui/Fox';
 import { Step } from '../ui/Step';
 import { type Head, RerunDialog } from './RerunDialog';
 
-// Re-run everything (#33), in the Agents sidebar header: after a confirm listing what will run,
-// rebase onto the PR's new commits (if its head moved and the user keeps that ticked) or refresh
-// a local session's snapshot, then re-run every reviewer and the Cartographer (POST /rerun-all).
-// Agents queue behind the server's shared limit; their cards update as usual.
-
-// A re-run in progress, as what has happened so far; its steps are worked out from this (stepsOf).
 interface Running {
   refreshStartedAt: string | null; // null: no refresh or rebase was asked for
   refreshed: string | null; // what the refresh or rebase did, once it is done
@@ -31,7 +25,7 @@ interface Running {
   started: AgentRun[] | null;
   error: string | null;
   regenerateBaseMap: boolean;
-  wholePr: boolean; // review the whole PR, not only what is new (#79)
+  wholePr: boolean;
 }
 
 type Phase = { kind: 'idle' } | { kind: 'confirm' } | ({ kind: 'running' } & Running);
@@ -113,8 +107,6 @@ function useHeadCheck(sessionId: number) {
   return { head, checkHead };
 }
 
-// The re-run itself: the refresh or rebase first (when asked for), then starting the agents.
-// `run` starts it; the effect carries on once the rebase, which useRebase polls, has settled.
 function useRerunPhase(session: Session, rebase: Rebase) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
 
@@ -155,7 +147,6 @@ function useRerunPhase(session: Session, rebase: Rebase) {
   return { phase, setPhase, run };
 }
 
-// Nothing else changes the phase meanwhile: the re-run can be dismissed only once it is over.
 async function startAgents(
   sessionId: number,
   before: Running,

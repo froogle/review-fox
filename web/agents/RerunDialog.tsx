@@ -12,9 +12,6 @@ export type Head =
   | { state: 'same' }
   | { state: 'error'; error: string };
 
-// Re-run everything's confirm (#33): lists what will run, with the rebase (when the head moved),
-// reviewing the whole PR rather than only what is new (#79, a PR only) and rebuilding the base
-// architecture map as options.
 export function RerunDialog({
   session,
   head,

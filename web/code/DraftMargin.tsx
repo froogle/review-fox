@@ -10,11 +10,6 @@ export interface MarginCard {
   height: number;
 }
 
-// Where each margin card goes: at its line when there's room, else nudged so cards don't
-// overlap (in line order, `gap` apart). The current card (`anchor`) stays at its line; cards
-// before it are pushed up, cards after it down. But a card whose line is shown is never pushed
-// above the top (0), as earlier drafts on the current one's lines would be (#80): then, from the
-// first card on a shown line, each goes at its line or under the one before.
 export function stackCards(
   cards: MarginCard[],
   gap: number,
@@ -40,14 +35,12 @@ export function stackCards(
   const pushedOut = (c: MarginCard) => c.top >= 0 && (pos.get(c.id) ?? 0) < 0;
   if (!before.some(pushedOut)) return pos;
   const shownFrom = sorted.findIndex((c) => c.top >= 0);
-  const offAbove = sorted.slice(0, shownFrom); // their lines are scrolled above the top
+  const offAbove = sorted.slice(0, shownFrom);
   const free = Math.max(0, ...offAbove.map((c) => (pos.get(c.id) ?? 0) + c.height + gap));
   flowDown(sorted.slice(shownFrom), free, gap, pos);
   return pos;
 }
 
-// Places `cards` (in line order) each at its line, or `gap` under the one before, the first no
-// higher than `from`.
 function flowDown(cards: MarginCard[], from: number, gap: number, pos: Map<number, number>) {
   let below = from;
   for (const c of cards) {

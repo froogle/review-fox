@@ -23,10 +23,8 @@ export interface PrSummary {
   isDraft: boolean;
 }
 
-// One PR as the review needs it: the summary plus its base branch, head commit, description
-// and the issues it closes.
 export interface PullRequest extends PrSummary {
-  open: boolean; // not closed or merged
+  open: boolean;
   baseRefName: string;
   headSha: string;
   body: string;
@@ -111,56 +109,40 @@ export interface Release {
   url: string; // its release page
 }
 
-// What the open-PR search looks for (#76): PRs where the viewer's review was requested, or free
-// text (an author, title words or a PR number). The route validates it; `q` is the only free text.
 export interface PrSearch {
   requested?: boolean | undefined;
   q?: string | undefined;
 }
 
-// A capped list of PRs: at most PR_LIMIT of them, and how many there are in all.
 export interface PrPage<T extends PrSummary = PrSummary> {
   prs: T[];
   total: number;
 }
 export const PR_LIMIT = 100;
 
-// A review thread reduced to what feedback waiting needs (#76): whether it is resolved, and who
-// wrote its newest published comment (null: a deleted user).
 export interface ThreadTip {
   resolved: boolean;
   newestAuthor: string | null;
 }
 
-// One of the viewer's open PRs with its review threads (those with a published comment).
 export interface MyPr extends PrSummary {
   threads: ThreadTip[];
 }
 
-// The repo page's lists (#76): the viewer's open PRs with feedback waiting, all of them, and the
-// PRs where their review was requested.
 export interface RepoPrs {
   feedbackWaiting: PrSummary[];
   mine: PrPage;
   requested: PrPage;
 }
 
-// Everything review-fox asks of GitHub, for one repo row at a time. The repo's owner/name
-// ("slug") is resolved once and cached on the row. `ghGitHub` (ghGitHub.ts) is the adapter
-// over the `gh` CLI; tests use the in-memory FakeGitHub (testing/fakeGitHub.ts).
 export interface GitHub {
   slug(repo: RepoRow): Promise<string>;
-  // Open PRs matching the search, most recently updated first, capped at PR_LIMIT.
   openPrs(repo: RepoRow, search: PrSearch): Promise<PrPage>;
-  // The viewer's open PRs with their review threads, in one call, most recently updated first,
-  // capped at PR_LIMIT.
   myPrs(repo: RepoRow): Promise<PrPage<MyPr>>;
   pr(repo: RepoRow, number: number): Promise<PullRequest>;
   issue(repo: RepoRow, url: string): Promise<Issue>;
   // Every review thread on the PR, with all of its comments.
   reviewThreads(repo: RepoRow, number: number): Promise<GhReviewThread[]>;
-  // The login of the user gh acts as (whose reviews these are). A PR's author is PullRequest.author.
-  // withSlugCache asks for it once for the life of the server.
   viewer(repo: RepoRow): Promise<string>;
   // Posts one pending review, adds its threads and replies, then submits it (ADR 0003). Throws GhPostError
   // with GitHub's error message (else gh's) when any step fails; a review it created is deleted.
@@ -189,9 +171,6 @@ export function knownRepo(db: Db, path: string): RepoRow {
 export const hasSlug = (repo: RepoRow): repo is RepoRow & RepoName =>
   repo.owner !== null && repo.owner !== '' && repo.name !== null && repo.name !== '';
 
-// Resolves each repo's owner/name once and caches it on the row and in the db (sessions show
-// their PR's URL from it), whichever adapter is behind. The viewer's login is asked for once and
-// kept for the life of the server (asked again only after a failure).
 export function withSlugCache(db: Db, inner: GitHub): GitHub {
   const slug = async (repo: RepoRow) => {
     if (!hasSlug(repo)) {

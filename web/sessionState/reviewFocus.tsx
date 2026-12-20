@@ -19,7 +19,6 @@ export interface CodeView {
   chat?: 'open' | 'selected';
 }
 
-// A new object on every jump, so jumping to the same line again re-reveals.
 export interface Reveal {
   file: string;
   line: number;
@@ -52,35 +51,25 @@ export interface ExplainFrom {
 // The Back bar's origin: that, and the code view to return to.
 export type ExplainOrigin = ExplainFrom & { code: CodeTarget };
 
-// The one draft expanded in the drafts list (#80, #81), and whether it shows its code or the
-// part of the map around its file.
 export interface Expanded {
   draftId: number;
   show: 'code' | 'diagram';
 }
 
-// What `to` pressed leaves expanded: `to`, or nothing when it is already what shows.
 export const toggled = (expanded: Expanded | null, to: Expanded): Expanded | null =>
   expanded?.draftId === to.draftId && expanded.show === to.show ? null : to;
 
-// The review focus (spec §9): the current draft, and where the code is showing. Chosen from the
-// diagram, the drafts list or the code, and shown in all three.
 export interface ReviewFocus {
   current: number | null; // the current draft's id
   code: CodeTarget | null;
-  reveal: Reveal | null; // the line the code was last taken to
-  full: boolean; // the full-screen code view (spec §8)
-  // The map is showing, so code can open beside it (#78). With the drafts list showing instead,
-  // code only opens full-screen, and leaving the code view closes it.
+  reveal: Reveal | null;
+  full: boolean;
   split: boolean;
   expanded: Expanded | null;
-  // Expands a draft (it becomes current), or with null closes the one expanded; only one draft
-  // is expanded at a time. j / k and deciding move it along (#80).
   expand: (to: Expanded | null) => void;
   // Only files in the PR open as diffs; files outside it open read-only, binary ones not at all.
   canJump: (file: string) => boolean;
-  select: (ref: DraftRef) => void; // makes the draft current, leaving the code where it is
-  // Shows the line (the draft current); `from`: the draft whose text linked to it.
+  select: (ref: DraftRef) => void;
   jumpTo: (file: string, line: number, ref?: DraftRef, from?: number) => void;
   openInCodeView: (file: string, line: number, ref?: DraftRef) => void; // jumpTo, full-screen
   // Where Back to Explain returns to (#68): set by following a reference from an explanation.
@@ -150,8 +139,6 @@ export function useReviewFocusState(
   const [expanded, setExpanded] = useState<Expanded | null>(null);
   const [origin, setOrigin] = useState<ExplainOrigin | null>(null);
   const [reopen, setReopen] = useState<ExplainFrom | null>(null);
-  // A moved-to draft's card gets focus: in the drafts list when it shows, else the code view's
-  // margin.
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
   useEffect(() => {
     if (!focusReq) return;
@@ -165,8 +152,6 @@ export function useReviewFocusState(
   return useMemo(() => {
     // A reopen not yet done is for its own file: moving to another one first drops it (#66).
     const leave = (path: string) => setReopen((r) => (r?.path === path ? r : null));
-    // In the open node's tabs when the file is one of them, else on its own (as a diff when the
-    // PR changed it, read-only when not).
     const show = (path: string, line: number, from?: number) => {
       const f = files?.find((x) => x.path === path);
       if (code?.tabs.some((t) => t.path === path))

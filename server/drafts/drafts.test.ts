@@ -73,6 +73,7 @@ describe('drafts', () => {
       duplicateOfDraftId: null,
       duplicateOfThreadId: null,
       followUp: null,
+      yours: true,
       duplicateOf: null,
       dismissedBefore: false,
       thread: null,

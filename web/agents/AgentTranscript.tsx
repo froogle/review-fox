@@ -6,8 +6,6 @@ import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { useJson } from '../ui/useJson';
 
-// Collapsible transcript of one run (spec §4): the stored copy, plus `live` entries from SSE.
-// Both carry `seq`, so an entry in both is shown once.
 export function AgentTranscript({
   sessionId,
   runId,

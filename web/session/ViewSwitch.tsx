@@ -3,11 +3,8 @@ import type { JSX } from 'react';
 import type { Draft } from '../api';
 import { postableCount } from '../sessionState/draftQueue';
 
-// What the session's main area shows (#78): the drafts list, or the whole map.
 export type MainView = 'comments' | 'diagram';
 
-// The Comments | Diagram switch at the top of the main area. Comments' badge counts the drafts
-// that would be posted, of all.
 export function ViewSwitch({
   view,
   onView,

@@ -22,8 +22,6 @@ import {
 } from '../../testing/fixtures';
 import { testApp } from '../../testing/testApp';
 
-// #79: a later review of a PR looks only at what's new since the last reviewed head.
-
 let tmp: string;
 let home: string;
 let root: string;
@@ -54,8 +52,6 @@ const cartographerSample = loadTranscript('cartographer-sample');
 
 const nameA = { severity: 'minor', file: 'a.ts', line: 1, title: 'Name a', body: 'Name a.' };
 
-// The app, with each Security run's prompt recorded; every reviewer finds what `findings` holds
-// when it runs (one issue on a.ts unless a test changes it).
 function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
   const prompts: string[] = [];
   const findings = { current: [nameA] };
@@ -81,7 +77,6 @@ function setup(extra: { github?: FakeGitHub; reviewOnOpen?: boolean } = {}) {
   return { app, prompts, findings };
 }
 
-// Waits until every run started after `after` has ended.
 async function finished(app: FastifyInstance, id: number, after: number) {
   await waitUntil(async () => {
     const runs = await listAgents(app, id);
@@ -95,7 +90,6 @@ async function finished(app: FastifyInstance, id: number, after: number) {
 const lastRunId = async (app: FastifyInstance, id: number) =>
   Math.max(0, ...(await listAgents(app, id)).map((r) => r.id));
 
-// POST /review, or `rerunAll` (POST /rerun-all with it as the body), then waits for the runs.
 async function review(app: FastifyInstance, id: number, { rerunAll }: { rerunAll?: object } = {}) {
   const url = rerunAll ? 'rerun-all' : 'review';
   const payload = rerunAll ?? {};
@@ -118,7 +112,6 @@ async function rebase(app: FastifyInstance, id: number) {
   });
 }
 
-// Commits `files` on the PR branch (after `reset`, a rewrite of its history) and publishes it.
 async function pushToPr(files: Record<string, string>, reset?: string) {
   await runGit(seed, 'checkout', 'feature');
   if (reset !== undefined) await runGit(seed, 'reset', '--hard', reset);
@@ -132,7 +125,6 @@ async function pushToPr(files: Record<string, string>, reset?: string) {
 const draftsOf = async (app: FastifyInstance, id: number) =>
   (await app.inject({ method: 'GET', url: `/api/sessions/${id}/drafts` })).json<Draft[]>();
 
-// The prompt's "Diff" section: what the reviewer is asked to review.
 const diffOf = (prompt: string) => prompt.slice(prompt.lastIndexOf('### Diff'));
 
 describe('later reviews', () => {
@@ -152,7 +144,6 @@ describe('later reviews', () => {
     const { app, prompts } = setup();
     const session = await openSession(app);
     await review(app, session.id);
-    // Accept the finding, so it is a prior issue.
     const drafts = (
       await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/drafts` })
     ).json<{ id: number }[]>();
@@ -174,7 +165,6 @@ describe('later reviews', () => {
     expect(diff).not.toContain('export const b = 1;');
     expect(prompt).toContain(`since the last review at ${session.headSha.slice(0, 7)}`);
     expect(prompt).toContain('Review only the diff given');
-    // The PR's full file list, and the prior issue.
     const files = prompt.slice(prompt.indexOf('### PR files'), prompt.lastIndexOf('### Diff'));
     expect(files).toContain('a.ts');
     expect(files).toContain('b.ts');

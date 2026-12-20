@@ -25,8 +25,6 @@ import {
   useThreadDisplay,
 } from './threadDisplay';
 
-// The full-screen code view (spec §8) adds a margin with the drafts beside their lines, and
-// steps through the PR's changed files (`files`; the rail is hidden there).
 export function CodePane({
   sessionId,
   files,
@@ -267,8 +265,6 @@ function CodeTabs({
   );
 }
 
-// The end of the code bar: expand to (or, with the map showing, leave) the code view, and close
-// the code: back to the map, or to the drafts list (#78).
 function PaneControls({
   full,
   split,

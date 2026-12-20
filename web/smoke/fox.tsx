@@ -56,6 +56,7 @@ const preview: ReviewPreview = {
   summaryDraftIds: [],
   followUps: [],
   ownPr: true,
+  leftOut: { undecided: 0, stale: 0 },
 };
 const posted: PostedReview = {
   id: 1,
@@ -66,9 +67,7 @@ const posted: PostedReview = {
   postedAt: '2026-11-28T12:02:00.000Z',
 };
 
-const never = new Promise<Response>(() => {
-  // held: the screen stays in its waiting state
-});
+const never = new Promise<Response>(() => undefined);
 
 function answer(method: string, path: string): Promise<Response> {
   const route = `${method} ${path}`;
@@ -101,6 +100,8 @@ window.fetch = (input, init) => {
 };
 
 class SnapshotOfRuns extends EventTarget {
+  close = () => undefined;
+
   constructor() {
     super();
     setTimeout(
@@ -108,15 +109,10 @@ class SnapshotOfRuns extends EventTarget {
       0,
     );
   }
-  close() {
-    // nothing to close
-  }
 }
 Object.assign(window, { EventSource: SnapshotOfRuns });
 
-const ignore = () => {
-  // the harness goes nowhere
-};
+const ignore = () => undefined;
 
 function Placement({ name, children }: { name: string; children: ReactNode }): JSX.Element {
   return (
@@ -209,7 +205,7 @@ function Gallery(): JSX.Element {
           <AgentSidebar session={session} drafts={aDraftsApi()} rebase={aRebase()} />
         </Placement>
         <Placement name="carry">
-          <PostReview sessionId={1} onPosted={ignore} />
+          <PostReview sessionId={1} headSha={session.headSha} drafts={[]} reloadDrafts={ignore} />
         </Placement>
       </div>
     </SessionProviders>

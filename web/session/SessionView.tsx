@@ -16,6 +16,7 @@ import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
 import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
+import { KeptPreviewProvider } from '../sessionState/keptPreview';
 import { useRebase } from '../sessionState/rebase';
 import { ReplyBoxesProvider } from '../sessionState/replyBoxes';
 import {
@@ -37,33 +38,26 @@ import { PanelTab, useSessionPanels } from './sessionPanels';
 import { SessionRail } from './SessionRail';
 import { type MainView, ViewSwitch } from './ViewSwitch';
 
-// The session screen (spec §4): a full-viewport shell. Header with the PR; left rail with the
-// agents and changed files; the main area shows the drafts list with posting in its footer, or,
-// switched to Diagram, the map, which splits with a code pane when a node is opened (#78). The
-// full-screen code view takes the main area over either.
 type SessionViewProps = {
   session: Session;
-  onClosed: () => void; // may come after the user has left (a slow close)
-  onLeave: () => void; // Back: leaves the session open
-  onSession: (s: Session) => void; // told about changes made here (rebase), also after leaving
-  settings: ReactNode; // the Settings gear, shown at the end of the header
-  // The full-screen code view's file and line in the URL (#73), and where to say it moved; a
-  // session shown without a URL (a test of one part) leaves both out.
+  onClosed: () => void;
+  onLeave: () => void;
+  onSession: (s: Session) => void;
+  settings: ReactNode;
   codeAt?: CodeAt | null;
   onCodeAt?: (at: CodeAt | null, replace: boolean) => void;
   view?: MainView;
   onView?: (view: MainView) => void;
 };
 
-// The session's SSE stream is opened here, above everything that reads it (the drafts included).
-// The reply boxes are held here too, above the drafts list (#7), and the session's map, shared by
-// the full map and a draft's diagram (#81).
 export function SessionView(props: SessionViewProps): JSX.Element {
   return (
     <SessionEventsProvider sessionId={props.session.id}>
       <SessionMapProvider sessionId={props.session.id}>
         <ReplyBoxesProvider>
-          <SessionLayout {...props} />
+          <KeptPreviewProvider>
+            <SessionLayout {...props} />
+          </KeptPreviewProvider>
         </ReplyBoxesProvider>
       </SessionMapProvider>
     </SessionEventsProvider>
@@ -151,7 +145,7 @@ function SessionLayout({
                 <ViewSwitch
                   view={view}
                   onView={setView}
-                  drafts={[...drafts.drafts, ...drafts.followUps]} // follow-ups are posted too (#24)
+                  drafts={[...drafts.drafts, ...drafts.followUps]}
                 />
               )}
               <SessionMain
@@ -171,9 +165,6 @@ function SessionLayout({
   );
 }
 
-// The main area: the drafts list or the map (split with the code pane when a node is open), or
-// the full-screen code view over either. The list stays mounted, keeping its tab and scroll; the
-// map is mounted once first shown, then kept, keeping its framing.
 function SessionMain({
   session,
   view,
@@ -315,9 +306,7 @@ function useReloadOnNewHead(headSha: string, reloadDrafts: () => void, open: Rev
 
 const NO_THREADS: ReviewThread[] = [];
 const NO_FILES: ChangedFile[] = [];
-const IGNORE_CODE_AT = () => {
-  // No URL to write.
-};
+const IGNORE_CODE_AT = () => undefined;
 
 // The session's changed files and, for a PR, its GitHub review threads (null until loaded, or if
 // they can't be); reloaded when the head moves, and replaced by a thread action's list (#81).

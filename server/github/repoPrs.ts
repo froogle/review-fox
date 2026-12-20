@@ -31,9 +31,6 @@ const prSummary = ({
   isDraft,
 });
 
-// The repo page's three lists (#76): the viewer's open PRs come with their threads from one call,
-// which gives both the feedback-waiting list and the list of all of them; the review requests
-// come from a search.
 export async function repoPrs(github: GitHub, repo: RepoRow): Promise<RepoPrs> {
   const [mine, requested, viewer] = await Promise.all([
     github.myPrs(repo),

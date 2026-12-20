@@ -18,6 +18,8 @@ const isDraftEdit = (v: unknown): v is DraftEdit =>
   'rest' in v &&
   typeof v.rest === 'string';
 
+const garbledKeptEdit = (): null => null;
+
 export function readKeptEdit(d: EditedDraft): DraftEdit | null {
   const raw = readStored(keyOf(d), 'session');
   if (raw === null) return null;
@@ -25,7 +27,7 @@ export function readKeptEdit(d: EditedDraft): DraftEdit | null {
     const edit: unknown = JSON.parse(raw);
     return isDraftEdit(edit) ? edit : null;
   } catch {
-    return null;
+    return garbledKeptEdit();
   }
 }
 

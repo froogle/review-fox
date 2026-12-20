@@ -14,13 +14,11 @@ import { type LaterReview, laterReview } from './laterReview';
 import { findPushback, type Pushback } from './pushback';
 import { type DiscoveredRules, discoverRules } from './rules';
 
-// What every reviewer is given up front (spec §6.3).
 export interface ReviewContext {
   title: string;
   body: string;
   linkedIssues: { number: number; title: string; body: string }[];
-  diff: ReviewDiff; // changed files + full diff, or stats only for a large PR (§6.5)
-  // What reviewers review instead of `diff` on a later review of the PR (#79); null = a full review.
+  diff: ReviewDiff;
   later: LaterReview | null;
   // Discovered rules (§5), read from the BASE commit so a PR can't rewrite its own rules (ADR 0001).
   rules: DiscoveredRules;
@@ -38,8 +36,6 @@ export type PushbackCheck = { threads: Pushback[] } | { error: string };
 // The states of a prior issue (#21); suggested and suppressed drafts were never decided.
 const PRIOR_STATES = new Set<Draft['state']>(['accepted', 'discarded', 'posted']);
 
-// `config`: the repo config, already parsed (see ReviewPlan). `wholePr`: a full review even when
-// the PR was reviewed before ("Review the whole PR", #79).
 export async function gatherContext(
   { db, exec, github }: { db: Db; exec: Exec; github: GitHub },
   session: Session,
@@ -65,7 +61,6 @@ export async function gatherContext(
       d.state === 'suggested' &&
       (d.duplicateOfDraftId !== null || d.duplicateOfThreadId !== null),
   );
-  // A local session (#32) has no PR: no description, linked issues or GitHub threads.
   if (session.kind === 'local') {
     return {
       title: session.title,

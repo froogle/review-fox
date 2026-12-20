@@ -8,10 +8,6 @@ import { useSessionWords } from '../sessionState/sessionWords';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
 
-// One draft: severity (or "yours"), title, where it goes, body, fix and actions. Used by the
-// queue and the full-screen code view's margin. Clicking the card (not one of its controls)
-// selects it; `collapsed` leaves out the body and actions (the margin's non-current cards).
-// `inCodeView`: already in the code view, so the card doesn't offer to open it again.
 export function DraftCard({
   draft: d,
   drafts,
@@ -51,8 +47,6 @@ export function DraftCard({
       aria-current={current || undefined}
       className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
-        // Buttons (the file:line chip selects by itself), links, edit boxes and the code or the
-        // diagram under an expanded draft do their own thing.
         if (
           e.target instanceof Element &&
           e.target.closest('a, textarea, input, button, .draft-expanded, .draft-diagram')
@@ -99,8 +93,6 @@ export function DraftBadge({ draft: d }: { draft: Draft }): JSX.Element {
   );
 }
 
-// Where the draft goes (and the way into the code view there), who wrote it, and whether it is
-// on the diff.
 function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean }) {
   return (
     <div className="review-card-meta">
@@ -123,8 +115,6 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
   );
 }
 
-// Code | Diagram under a draft in the list (#80, #81): each shows that body under the draft, and
-// pressed again hides it. Only one draft is expanded at a time.
 function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
   const { expanded, expand, select, openInCodeView } = useReviewFocus();
   const body = useExpandedBody();

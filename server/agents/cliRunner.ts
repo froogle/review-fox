@@ -27,15 +27,12 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
   const { CLAUDE_CODE_EFFORT_LEVEL: _, ...env } = opts.env ?? {};
   let child: AgentProcess;
   try {
-    // The prompt goes on stdin, not as an argument: Linux caps one argument at 128 KiB, and a
-    // large PR's prompt passes that (ADR 0001).
     child = opts.spawn('claude', buildArgs(spec, input, opts), {
       cwd,
       env: { ...env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1' },
       stdin: input.prompt,
     });
   } catch (e) {
-    // spawn throws, rather than emitting 'error', for some failures (E2BIG, EMFILE).
     run.fail(`Could not start claude: ${errorMessage(e)}`);
     return;
   }
@@ -179,7 +176,7 @@ function checkTools(tools: unknown): string | null {
 function buildArgs(spec: AgentSpec, input: AgentInput, opts: CliRunnerOptions): string[] {
   const settings = reviewerSettings(input.cwd, opts.userHome, opts.env?.['CLAUDE_CONFIG_DIR']);
   return [
-    '-p', // with no prompt argument, claude reads it from stdin
+    '-p',
     '--output-format',
     'stream-json',
     '--verbose',

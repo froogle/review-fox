@@ -199,7 +199,6 @@ describe('session view', () => {
     expect(within(editor).getByLabelText('Base').textContent).toBe('');
     expect(within(editor).getByLabelText('Head').textContent).toBe('export const x = 1;\n');
 
-    // The rail opened the full-screen code view, which hides the rail: its picker goes on (#78).
     await userEvent.selectOptions(
       screen.getByRole('combobox', { name: 'Changed file' }),
       'gone.txt',

@@ -104,7 +104,6 @@ export function FindingBadges({
   );
 }
 
-// What the node colours mean.
 export function DiagramLegend(): JSX.Element {
   return (
     <ul aria-label="Legend" className="diagram-legend">

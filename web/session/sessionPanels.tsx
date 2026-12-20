@@ -18,17 +18,12 @@ export interface SessionPanels {
   toggleRail: () => void;
   railEl: RefObject<HTMLElement | null>;
   railWidth: Resize;
-  widths: CSSProperties; // the rail's resized width, as the session grid's custom property
+  widths: CSSProperties;
 }
 
-// Also in web/session/session.css (.session: --main-min, --rail-fit), which caps the width drawn,
-// and added up there in the width under which the area below the header scrolls.
-const MIN_MAIN = 480; // the main area keeps at least this much beside the rail
+const MIN_MAIN = 480;
 const MIN_RAIL = 200;
 
-// The session shell's side panel, the rail: whether it shows, its toggle, and its width. It
-// resizes from its inner edge; the main area keeps at least MIN_MAIN.
-// `inFull`: the code view is showing code.
 export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels {
   const [railOpen, setRailOpen] = useStoredFlag('review-fox.railOpen', true);
   const railEl = useRef<HTMLElement | null>(null);
@@ -41,8 +36,6 @@ export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels 
   });
   const widths: CSSProperties =
     railWidth.width === null ? {} : { ['--rail-w' as string]: `${railWidth.width}px` };
-  // The rail is hidden in the code view unless opened there; outside it, the user's
-  // (remembered) choice stands.
   const [railInFull, setRailInFull] = useState(false);
   useEffect(() => {
     if (!full) setRailInFull(false);
@@ -53,7 +46,6 @@ export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels 
   return { showRail, toggleRail, railEl, railWidth, widths };
 }
 
-// `[` toggles the rail, unless typing (or Monaco) has the key.
 function useRailKey(toggleRail: () => void) {
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key !== '[' || keyIsTaken(e)) return;
@@ -66,7 +58,6 @@ function useRailKey(toggleRail: () => void) {
   }, []);
 }
 
-// The slim edge tab a closed rail leaves, which opens it again.
 export function PanelTab({ panels }: { panels: SessionPanels }): JSX.Element | null {
   if (panels.showRail) return null;
   return (
@@ -81,7 +72,6 @@ export function PanelTab({ panels }: { panels: SessionPanels }): JSX.Element | n
   );
 }
 
-// A window outline with the left column filled: the rail the button opens.
 export function PanelIcon(): JSX.Element {
   return (
     <Icon size={16} strokeWidth={1.5}>

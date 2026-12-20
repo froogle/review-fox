@@ -36,8 +36,6 @@ function cached(): unknown {
   return JSON.parse(raw);
 }
 
-// A fake settings API with the server's validation of roots, plus a repo list that follows the roots
-// unless `repos` answers it.
 function stubApi(
   initial: Partial<Saved> = {},
   sessions: object[] = [],

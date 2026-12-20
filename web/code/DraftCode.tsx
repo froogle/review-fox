@@ -31,7 +31,7 @@ export function DraftCode({
   const body = () => {
     if (d.stale)
       return <p className="code-pane-message">{where(d.file, d)} is no longer in the file.</p>;
-    if (focus.code) return null; // the code view, or code beside the map, has the editor
+    if (focus.code) return null;
     return (
       <CodeFileView
         key={d.file}

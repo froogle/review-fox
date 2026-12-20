@@ -12,8 +12,6 @@ import {
 // the configured runner once, so every agent started through it shares this queue.
 export const MAX_CONCURRENT_AGENTS = 5;
 
-// Wraps a runner so at most `max` agents run at once; the rest wait (in start order) after one
-// status 'queued' event, so callers can say they are waiting for a slot. A queued agent's timeout only starts once it runs.
 export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
   let active = 0;
   const waiting: (() => void)[] = [];
@@ -36,7 +34,6 @@ export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
           innerHandle = inner.start(spec, input);
           for await (const e of innerHandle.events) queue.push(e);
         } catch (e) {
-          // A backend that throws while starting fails this agent, not the server (run is detached).
           queue.push({ type: 'status', status: 'error', error: errorMessage(e) });
         } finally {
           queue.end();

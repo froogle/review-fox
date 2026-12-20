@@ -5,7 +5,6 @@ import type { Repo } from '../api';
 import { Fox } from '../ui/Fox';
 import { fuzzyMatch } from './fuzzy';
 
-// The scanned repos under a filter box. The filter lives here, so leaving the picker resets it.
 export function RepoList({
   repos,
   onOpen,

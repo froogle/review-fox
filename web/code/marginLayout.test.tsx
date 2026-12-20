@@ -34,7 +34,6 @@ describe('stackCards (margin cards beside their lines)', () => {
     );
   });
 
-  // #80: the earlier card on the same lines would go above the top of the code view.
   it('moves the current card down rather than push a card on a shown line above the top', () => {
     expect(stackCards([card(1, 10), card(2, 10), card(3, 10)], 8, 2)).toEqual(
       new Map([

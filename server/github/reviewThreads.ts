@@ -140,17 +140,9 @@ export const isViewer =
   (login: string): boolean =>
     login.toLowerCase() === viewer.toLowerCase();
 
-// Feedback waiting (#74): an unresolved thread whose newest comment isn't the viewer's. Anyone
-// else's comment counts, a bot's or a deleted user's included; outdated threads count. The
-// threads to answer on the viewer's own PR and the repo page's feedback-waiting list (#76) use it.
 export const feedbackWaiting = (thread: ThreadTip, viewer: string): boolean =>
   !thread.resolved && (thread.newestAuthor === null || !isViewer(viewer)(thread.newestAuthor));
 
-// The threads to answer (#80): unresolved, with a node id to reply to, and either started by the
-// viewer (whoever spoke last) or started by someone else where the viewer commented and someone
-// else commented after the viewer's last comment. On the viewer's own PR the rule is feedback
-// waiting instead (#74). Outdated threads count. Pushback is the part of these the follow-up
-// agent answers.
 function threadsToAnswer(threads: ReviewThread[], viewer: string, ownPr: boolean): ReviewThread[] {
   const mine = isViewer(viewer);
   return threads.filter((thread) => {
@@ -165,10 +157,6 @@ function threadsToAnswer(threads: ReviewThread[], viewer: string, ownPr: boolean
   });
 }
 
-// The PR's review threads fetched again from GitHub, with the threads to answer. If the sync
-// fails, the last stored threads stand in; if the viewer can't be read, none are to answer, and if
-// the PR's author can't, the rule for other people's PRs picks them. The error comes with them
-// (the sync's, if more than one fails).
 export async function reviewThreadList(
   deps: { db: Db; github: GitHub },
   repo: RepoRow,

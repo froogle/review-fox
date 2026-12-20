@@ -49,13 +49,6 @@ import { useTween } from './useTween';
 const DRAG_THRESHOLD = 4;
 const LABEL_ONLY_BELOW = 0.8;
 
-// The laid-out diagram (lazy chunk: React Flow + ELK). Step progress shows while ELK runs the
-// first time; later layouts (after an expansion) keep the old picture until the new one is ready.
-// `findings`: review findings per node id (shared/nodeFindings.ts).
-// Nodes sit in their layer's lane (#23), inside their group's box. Cards can be dragged: the
-// drop is reported through `onLayoutChange` (position, and the lane/group it landed in), and
-// `layout` (the user's saved layout) wins over the automatic one. `refitKey` changes re-frame
-// the view (Reset layout); a drop doesn't.
 export function DiagramCanvas({
   graph,
   layout,
@@ -273,10 +266,6 @@ export function DiagramCanvas({
     [shownEdges, ends, boxes, focusId, tipped, labelScale],
   );
 
-  // Re-frame after a new layout, when a node is opened or closed, after Expand all / Collapse
-  // all, and whenever the canvas resizes (the split, the rail, the window): the open node
-  // with its direct neighbours, or the whole map. Both keys only grow, so their sum changes
-  // whenever either does.
   const fitFloor =
     placed !== null && placed.groups.length > 0 ? MIN_FIT_ZOOM_GROUPED : MIN_FIT_ZOOM;
   useFit({
@@ -318,7 +307,6 @@ export function DiagramCanvas({
             onEdgeMouseEnter={(e, edge) => showTip(e, edge, false)}
             onEdgeMouseLeave={leaveEdge}
             onEdgeClick={(e, edge) => showTip(e, edge, true)}
-            // Only user pans/zooms carry an event; our own refits don't close the popovers.
             onMoveStart={(e) => {
               if (!e) return;
               userMoving.current = true;

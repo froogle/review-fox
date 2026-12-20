@@ -12,8 +12,6 @@ const STEPS = [
   'Lay out the diagram',
 ];
 
-// Step progress for the main area; elapsed time on the long step (the agent run).
-// `baseMap`: the agent step is building the repo's base map first (none cached for this base).
 export function DiagramSteps({
   active,
   failed,

@@ -22,8 +22,6 @@ import {
 import { noRunner, testApp } from '../testing/testApp';
 import type { RebaseState, Session } from './session';
 
-// #75: the server starts a session's review itself once the session is open.
-
 let tmp: string;
 let home: string;
 let root: string;
@@ -40,12 +38,10 @@ afterEach(() => {
 });
 
 const BUILT_IN = ['cartographer', 'domain', 'performance', 'security', 'standards'];
-// The default sort order (UTF-16 code units), with the compare function spelled out.
 const byCodeUnit = (a: string, b: string) => Number(a > b) - Number(a < b);
 const keys = (runs: AgentRun[]) => runs.map((r) => r.agentKey).toSorted(byCodeUnit);
 const ended = (runs: AgentRun[]) => runs.every((r) => r.status === 'done' || r.status === 'error');
 
-// noRunner, counting the agents it is asked to start.
 function countingRunner(): AgentRunner & { starts: number } {
   const runner: AgentRunner & { starts: number } = {
     starts: 0,
@@ -60,7 +56,6 @@ function countingRunner(): AgentRunner & { starts: number } {
   return runner;
 }
 
-// GitHub reports the fixture's head as the PR's head until a test pushes to the PR.
 const github = () => fakeGitHub({ prs: [fakePr({ number: 7, headSha: fixture.headSha })] });
 
 async function openApp(opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub } = {}) {
@@ -84,7 +79,6 @@ const openPr = async (app: FastifyInstance) =>
     })
   ).json<Session>();
 
-// Waits until the session's review has started and every run has ended.
 async function reviewed(app: FastifyInstance, id: number): Promise<AgentRun[]> {
   let runs: AgentRun[] = [];
   await waitUntil(async () => {
@@ -112,8 +106,7 @@ describe('reviews start on their own', () => {
     expect(b.id).toBe(a.id);
     await settleSession(app, a.id);
     expect(keys(await reviewed(app, a.id))).toEqual(BUILT_IN);
-    await app.close(); // waits for the background work, so a second review would be in by now
-    // Every agent once, but Domain: with no rules here it ends without reaching the runner.
+    await app.close();
     expect(runner.starts).toBe(BUILT_IN.length - 1);
   });
 
@@ -184,7 +177,6 @@ describe('reviews start on their own', () => {
   });
 });
 
-// Pushes a commit onto the PR branch and tells the fake GitHub, like a contributor pushing.
 async function pushToPr(gh: FakeGitHub, files: Record<string, string>): Promise<string> {
   const seed = join(tmp, 'seed');
   await runGit(seed, 'checkout', 'feature');
@@ -242,7 +234,6 @@ describe('reopening a PR session after new commits (#77)', () => {
     expect(reopened.rebase?.status).toBe('running');
     const rebase = await rebaseEnded(app, session.id);
     expect(rebase.status).toBe('done');
-    // The review starts at once, so re-running the old head's agents isn't offered.
     expect(rebase.result).toMatchObject({ toHead: newHead, reanchored: 1, flagged: 1, rerun: [] });
 
     const byId = new Map((await drafts(app, session.id)).map((d) => [d.id, d]));

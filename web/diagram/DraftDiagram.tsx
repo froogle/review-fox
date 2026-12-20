@@ -17,14 +17,8 @@ const DiagramCanvas = lazy(() =>
   import('./DiagramCanvas').then((m) => ({ default: m.DiagramCanvas })),
 );
 
-// A draft's diagram is laid out afresh: the map's saved layout is for the whole map.
 const EMPTY_LAYOUT: DiagramLayout = { positions: {}, layers: {}, groups: {} };
 
-// Under a draft (#81): the boxes of the Cartographer's map whose files include the draft's file,
-// and their direct neighbours, cut from the stored map in the browser (ADR 0008): no agent runs
-// and nothing is stored. Drags stay in this view. A file on no box offers Expand, which pulls its
-// box into the session's map (the full map's too). `drafts`: as the full map, to leave out findings the user
-// discarded or that were suppressed.
 export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] }): JSX.Element {
   const { sessionId, file } = draft;
   const map = useSessionMap();
@@ -73,8 +67,6 @@ const Loading = () => (
   </p>
 );
 
-// Why there is no map to cut yet. A map already loaded stays shown while the Cartographer
-// re-runs.
 function waiting(state: MapState): JSX.Element {
   switch (state.kind) {
     case 'no-run': {
@@ -121,8 +113,6 @@ function waiting(state: MapState): JSX.Element {
   }
 }
 
-// The draft's file is on no box: Expand asks for its box and neighbours (the cached base map,
-// else a small agent run), and the map comes back with it.
 function NoBox({
   sessionId,
   file,

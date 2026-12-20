@@ -30,13 +30,9 @@ export interface RunnerInfo {
   fallback: string | null; // why agents run with claude -p instead of the default hc
 }
 
-// Running the reviewers and the Cartographer, their state, transcripts and terminals, and the
-// session's event stream.
 export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, agentRuns, sessions, terminals, runnerFallback, openStreams } = ctx;
 
-  // Starts every reviewer that isn't already running, plus the Cartographer, then the follow-up
-  // agent if there's pushback (#23).
   app.post<{ Params: { id: number } }>(
     '/api/sessions/:id/review',
     { schema: idParam },
@@ -46,11 +42,6 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   );
 
-  // Re-run everything (#33): a new run of every reviewer (built-in + extra) and the Cartographer,
-  // `regenerateBaseMap` also rebuilding the cached base map, `wholePr` reviewing the whole PR even
-  // when it was reviewed before (#79). The UI rebases (PR) or refreshes the
-  // snapshot (local) first. 409 while an agent or a rebase/refresh is running. No body is neither
-  // option.
   app.post<{
     Params: { id: number };
     Body: { regenerateBaseMap?: boolean; wholePr?: boolean } | undefined;
@@ -77,7 +68,6 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
       const p = await reviewPlan(ctx, session, { wholePr: req.body?.wholePr === true });
-      // Not startReview: a second quick Re-run everything must get the 409 its starts throw.
       const regenerateBaseMap = req.body?.regenerateBaseMap === true;
       const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
       void agentRuns.startFollowUp(p); // on pushback (#23)

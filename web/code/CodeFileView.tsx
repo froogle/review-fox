@@ -53,8 +53,6 @@ function fetchText(sessionId: number, path: string, diff: boolean): Promise<File
       }));
 }
 
-// The lines of an expanded draft (#80): taken to, instead of the review focus's reveal, and
-// checked to still be in the file.
 export interface DraftAt {
   lines: LineRange;
   fit: LineRange;
@@ -62,9 +60,6 @@ export interface DraftAt {
 
 type Loaded = FileText | { error: string; missing: boolean };
 
-// One open file: a changed file as a diff, any other read-only (comments on it are off-diff
-// drafts, spec §9). Owns loading it, the selected lines and their comment form, and in the
-// code view the draft margin beside its editor.
 export function CodeFileView({
   sessionId,
   tab,
@@ -164,8 +159,6 @@ export function CodeFileView({
   );
 }
 
-// What says a draft's file, or its lines, are no longer there; null when they are. Lines that only
-// run past the end (reviewers sometimes overshoot) still show what exists.
 function goneFrom(text: Loaded, path: string, lines: LineRange): string | null {
   if ('error' in text) return text.missing ? `${path} no longer exists.` : null;
   return text.head.split('\n').length < lines.line
@@ -187,7 +180,6 @@ function FileNote({ diff }: { diff: CodeTab['diff'] }) {
   );
 }
 
-// The file's editor: a diff or read-only, once its text has loaded.
 function FileEditor({
   text,
   diff,

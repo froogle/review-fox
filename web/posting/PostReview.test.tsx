@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { appStyles } from '../testing/appStyles';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 import { SessionProviders } from '../testing/sessionProviders';
 import { PostReview } from './PostReview';
 
@@ -19,6 +20,7 @@ const preview = {
   summaryDraftIds: [3],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
 };
 
 const plain = {
@@ -27,6 +29,7 @@ const plain = {
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
+  leftOut: { undecided: 0, stale: 0 },
   agentsRunning: false,
 };
 
@@ -76,6 +79,7 @@ const posted = {
 
 interface ApiOpts {
   consolidate?: (init: RequestInit) => Promise<Response>;
+  postPreview?: () => Promise<Response>;
   post?: () => Promise<Response>;
   previous?: object[];
 }
@@ -85,7 +89,8 @@ function stubApi(opts: ApiOpts = {}) {
     if (url === '/api/sessions/1/consolidated-preview' && init?.method === 'POST') {
       return opts.consolidate ? opts.consolidate(init) : Response.json(preview);
     }
-    if (url === '/api/sessions/1/post-preview') return Response.json(plain);
+    if (url === '/api/sessions/1/post-preview')
+      return opts.postPreview ? opts.postPreview() : Response.json(plain);
     const method = init?.method ?? 'GET';
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET')
       return Response.json(opts.previous ?? []);
@@ -98,15 +103,12 @@ function stubApi(opts: ApiOpts = {}) {
   return fetchMock;
 }
 
-const callsTo = (f: ReturnType<typeof stubApi>, url: string, method = 'POST') =>
-  f.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === method);
 const postCalls = (f: ReturnType<typeof stubApi>) => callsTo(f, '/api/sessions/1/posted-reviews');
-// The JSON body of a recorded fetch call.
-function sentJson(call: [url: string, init?: RequestInit | undefined] | undefined): unknown {
-  const body = call?.[1]?.body;
-  if (typeof body !== 'string') throw new TypeError('expected a call with a JSON body');
-  return JSON.parse(body);
-}
+
+const renderPostReview = (reloadDrafts = () => {}) =>
+  render(<PostReview sessionId={1} headSha="h" drafts={[]} reloadDrafts={reloadDrafts} />, {
+    wrapper: SessionProviders,
+  });
 
 // A controllable EventSource for the session's SSE stream.
 function stubEvents() {
@@ -130,6 +132,11 @@ const run = (status: string) => ({ id: 1, agentKey: 'security', status });
 // The posting modal (#15); only there while it is open.
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const comment = (where: string) => screen.findByRole('article', { name: `Comment on ${where}` });
+const commentBox = (where: string) =>
+  screen.getByRole<HTMLTextAreaElement>('textbox', { name: `Comment on ${where}` });
+const findCommentBox = (where: string) =>
+  screen.findByRole('textbox', { name: `Comment on ${where}` });
+const postButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
 
 // The app's real stylesheet, for tests of the form's computed style.
 function loadStyles() {
@@ -138,11 +145,22 @@ function loadStyles() {
   document.head.append(style);
 }
 
+const twoUndecided = { undecided: 2, stale: 0 };
+const twoUndecidedLine = "2 suggestions are still undecided and won't be posted.";
+const fourUndecidedPreview = async () =>
+  Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } });
+const fourUndecidedLine = "4 suggestions are still undecided and won't be posted.";
+
+const pinnedFooter = () =>
+  [...screen.getByRole('form', { name: 'Review preview' }).children].find(
+    (el) => getComputedStyle(el).position === 'sticky',
+  );
+
 describe('PostReview', () => {
   it('consolidates, then posts nothing until the preview is confirmed, then posts the edited review once', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await comment('src/app.ts:2');
@@ -156,7 +174,7 @@ describe('PostReview', () => {
     await user.click(screen.getByLabelText('Approve'));
     expect(postCalls(fetchMock)).toEqual([]);
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
     expect(document.querySelector('[data-fox="hop"]')).not.toBeNull();
@@ -186,12 +204,134 @@ describe('PostReview', () => {
     });
   });
 
+  it('posts an inline comment as edited in the preview, under the same drafts, without changing a draft', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const field = await findCommentBox('src/app.ts:2');
+
+    await user.clear(field);
+    await user.type(field, 'Edited here');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Edited here', draftIds: [1, 4] },
+        { path: 'src/app.ts', line: 4, endLine: 6, body: 'Extract this', draftIds: [2] },
+      ],
+    });
+    expect(
+      [1, 4].flatMap((id) => callsTo(fetchMock, `/api/sessions/1/drafts/${id}`, 'PATCH')),
+    ).toEqual([]);
+  });
+
+  it('keeps the summary edit and the review type when a comment is edited after them', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+    await user.click(screen.getByLabelText('Approve'));
+
+    await user.type(commentBox('src/app.ts:4–6'), '!');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      event: 'APPROVE',
+      body: '**Comments outside the diff** edited',
+      comments: [{ body: 'Why uppercase?' }, { body: 'Extract this!' }],
+    });
+  });
+
+  it('lets you edit and post the comments of the unconsolidated preview', async () => {
+    const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+
+    await user.type(await findCommentBox('src/app.ts:2'), '?');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [{ body: 'why uppercse?', draftIds: [1] }],
+    });
+  });
+
+  it('asks before a rebuild replaces an edited comment, and keeps the edit when you say no', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await findCommentBox('src/app.ts:2'), '!');
+
+    await user.click(screen.getByRole('button', { name: 'Rebuild preview' }));
+
+    const ask = screen.getByRole('group', { name: 'Rebuild and replace your edits?' });
+    expect(ask.textContent).toContain(
+      'Rebuilding updates the comments and replaces your edits to the summary and comments.',
+    );
+    await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(commentBox('src/app.ts:2').value).toBe('Why uppercase?!');
+  });
+
+  it('will not post while an inline comment is empty or only spaces, and names it', async () => {
+    stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const field = await findCommentBox('src/app.ts:2');
+
+    await user.clear(field);
+    expect(postButton().disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
+
+    await user.type(field, 'Back');
+    expect(postButton().disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.clear(field);
+    await user.type(field, '  \n');
+    expect(postButton().disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
+  });
+
+  it('names two comments at one place apart, and says which one is empty', async () => {
+    const twoAtOnePlace = {
+      ...preview,
+      comments: [
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Mine', draftIds: [1] },
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Agent', draftIds: [2] },
+      ],
+    };
+    stubApi({ consolidate: async () => Response.json(twoAtOnePlace) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const second = await findCommentBox('src/app.ts:2 (2 of 2)');
+
+    await user.clear(second);
+
+    expect(commentBox('src/app.ts:2 (1 of 2)')).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toMatch(
+      'Comment on src/app.ts:2 (2 of 2) is empty',
+    );
+    expect(screen.getByRole('alert').textContent).not.toMatch('(1 of 2)');
+  });
+
   it('shows each follow-up under its thread, apart from the inline comments, and posts it by its draft id', async () => {
     const fetchMock = stubApi({
       consolidate: async () => Response.json({ ...preview, followUps: [followUp(7)] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const section = await screen.findByRole('region', { name: 'Follow-ups' });
@@ -213,7 +353,9 @@ describe('PostReview', () => {
       within(screen.getByRole('region', { name: 'src/app.ts' })).queryByText(/still/),
     ).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
+
+    expect(within(section).queryByRole('textbox')).toBeNull();
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({ followUpDraftIds: [7] });
@@ -228,14 +370,15 @@ describe('PostReview', () => {
           summaryDraftIds: [],
           followUps: [followUp(7)],
           ownPr: false,
+          leftOut: { undecided: 0, stale: 0 },
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByRole('region', { name: 'Follow-ups' });
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
@@ -251,7 +394,7 @@ describe('PostReview', () => {
         Response.json({ ...preview, followUps: [followUp(7), followUp(8, { body: 'Newer' })] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const section = await screen.findByRole('region', { name: 'Follow-ups' });
@@ -259,9 +402,7 @@ describe('PostReview', () => {
     expect(within(dialog()).getByRole('alert').textContent).toBe(
       'Two follow-ups reply to one thread: discard one before posting.',
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
   });
 
   it("says when a follow-up's thread is no longer on the PR", async () => {
@@ -270,7 +411,7 @@ describe('PostReview', () => {
         Response.json({ ...preview, followUps: [followUp(7, { thread: { missing: true } })] }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const section = await screen.findByRole('region', { name: 'Follow-ups' });
@@ -287,12 +428,12 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByRole('region', { name: 'Follow-ups' });
 
     expect(within(dialog()).queryByRole('alert')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     await within(dialog()).findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({ followUpDraftIds: [7, 8] });
@@ -308,7 +449,7 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const section = await screen.findByRole('region', { name: 'Follow-ups' });
@@ -319,7 +460,7 @@ describe('PostReview', () => {
   it('asks for your own comments to be polished too when "Polish mine too" is ticked', async () => {
     const fetchMock = stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
     await user.click(screen.getByLabelText('Polish mine too'));
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -330,10 +471,128 @@ describe('PostReview', () => {
     });
   });
 
+  it.each([
+    [{ undecided: 1, stale: 0 }, "1 suggestion is still undecided and won't be posted."],
+    [{ undecided: 3, stale: 0 }, "3 suggestions are still undecided and won't be posted."],
+    [{ undecided: 0, stale: 1 }, "1 accepted draft is stale and won't be posted."],
+    [{ undecided: 0, stale: 2 }, "2 accepted drafts are stale and won't be posted."],
+    [
+      { undecided: 1, stale: 1 },
+      "1 suggestion is still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+    [
+      { undecided: 1, stale: 2 },
+      "1 suggestion is still undecided and 2 accepted drafts are stale; they won't be posted.",
+    ],
+    [
+      { undecided: 2, stale: 1 },
+      "2 suggestions are still undecided and 1 accepted draft is stale; they won't be posted.",
+    ],
+  ])('says what is left out of the review for %o', async (leftOut, line) => {
+    stubApi({ consolidate: async () => Response.json({ ...preview, leftOut }) });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(line);
+  });
+
+  it('says nothing about left-out drafts when none are left out', async () => {
+    loadStyles();
+    stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByRole('button', { name: 'Post review' });
+
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(pinnedFooter()?.querySelector('[role=status]')).toBeNull();
+  });
+
+  it('puts the left-out line in the pinned footer, muted, above Post review', async () => {
+    loadStyles();
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 1, stale: 2 } }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    const line = await screen.findByText(/won't be posted/);
+    expect(pinnedFooter()?.contains(line)).toBe(true);
+    expect(
+      line.compareDocumentPosition(postButton()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(line.className).toContain('muted');
+  });
+
+  it('keeps the left-out line, as a status, while posting and after a failed post', async () => {
+    loadStyles();
+    let fail!: () => void;
+    stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    expect((await screen.findByText(twoUndecidedLine)).getAttribute('role')).toBe('status');
+
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await screen.findByText('Posting review to GitHub');
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
+
+    fail();
+    await screen.findByRole('alert');
+    expect(pinnedFooter()?.contains(screen.getByText(twoUndecidedLine))).toBe(true);
+  });
+
+  it('says what is left out in the unconsolidated preview too', async () => {
+    stubApi({
+      consolidate: () => new Promise(() => {}),
+      postPreview: async () => Response.json({ ...plain, leftOut: twoUndecided }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(
+      await screen.findByRole('button', { name: 'Skip: use unconsolidated preview' }),
+    );
+
+    const line = await screen.findByText(twoUndecidedLine);
+    expect(line.getAttribute('role')).toBe('status');
+  });
+
+  it('posts as before whatever is left out: same fields, no confirmation', async () => {
+    const fetchMock = stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: { undecided: 3, stale: 1 } }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByText(/won't be posted/);
+
+    expect(postButton().disabled).toBe(false);
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(postCalls(fetchMock)).toHaveLength(1);
+    expect(sentJson(postCalls(fetchMock)[0])).toEqual({
+      event: 'COMMENT',
+      body: preview.body,
+      comments: preview.comments,
+      summaryDraftIds: preview.summaryDraftIds,
+      followUpDraftIds: [],
+    });
+  });
+
   it("disables Approve and Request changes on the viewer's own PR and says why", async () => {
     stubApi({ consolidate: async () => Response.json({ ...preview, ownPr: true }) });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const approve = await screen.findByLabelText<HTMLInputElement>('Approve');
@@ -358,7 +617,7 @@ describe('PostReview', () => {
   it('puts the own-PR reason under the review types, inside the Review type box', async () => {
     stubApi({ consolidate: async () => Response.json({ ...preview, ownPr: true }) });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const box = within(await screen.findByRole('group', { name: 'Review type' }));
@@ -373,7 +632,7 @@ describe('PostReview', () => {
   it("offers every review type on someone else's PR without the explanation", async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect((await screen.findByLabelText<HTMLInputElement>('Approve')).disabled).toBe(false);
@@ -387,7 +646,7 @@ describe('PostReview', () => {
   it('defaults to Comment and labels multi-line comments with their range', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect(await comment('src/app.ts:4–6')).toBeTruthy();
@@ -397,7 +656,7 @@ describe('PostReview', () => {
   it('previews the summary and each comment as rendered Markdown', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByLabelText('Review summary');
 
@@ -418,6 +677,10 @@ describe('PostReview', () => {
     expect(screen.queryByLabelText('Review summary')).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Preview Review summary' }));
     expect(screen.getByLabelText('Review summary')).toBeTruthy();
+
+    await user.type(commentBox('src/app.ts:2'), ' **x**');
+    await user.click(screen.getByRole('button', { name: 'Preview Comment on src/app.ts:2' }));
+    expect(screen.getByText('x').tagName).toBe('STRONG');
   });
 
   it('shows consolidation progress and lets you skip to the unconsolidated preview', async () => {
@@ -429,7 +692,7 @@ describe('PostReview', () => {
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect(await screen.findByText(/Consolidating drafts with Claude/)).toBeTruthy();
@@ -446,7 +709,7 @@ describe('PostReview', () => {
   it('opens without focus on Skip, so a second Enter does not skip the consolidation', async () => {
     const fetchMock = stubApi({ consolidate: () => new Promise(() => {}) }); // never finishes
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     screen.getByRole('button', { name: 'Post review…' }).focus();
 
     await user.keyboard('{Enter}');
@@ -460,7 +723,7 @@ describe('PostReview', () => {
 
   it('says which step failed when consolidation fails, and offers the unconsolidated preview', async () => {
     let attempts = 0;
-    stubApi({
+    const fetchMock = stubApi({
       consolidate: async () => {
         attempts++;
         return Response.json(
@@ -470,7 +733,7 @@ describe('PostReview', () => {
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(
@@ -482,20 +745,28 @@ describe('PostReview', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
+    await user.type(commentBox('src/app.ts:2'), ' Edited');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [
+        { path: 'src/app.ts', line: 2, body: expect.stringMatching(/ Edited$/) as unknown },
+      ],
+    });
   });
 
   it('requires an explicit "post another review" once a review was posted for this session', async () => {
     const fetchMock = stubApi({ previous: [posted] });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     expect(await screen.findByText(/A review was already posted for this session/)).toBeTruthy();
-    const postButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
-    expect(postButton.disabled).toBe(true);
+    expect(postButton().disabled).toBe(true);
 
     await user.click(screen.getByLabelText('Post another review'));
-    await user.click(postButton);
+    await user.click(postButton());
 
     await screen.findByText(/Review posted/);
     expect(sentJson(postCalls(fetchMock)[0])).toHaveProperty('another', true);
@@ -505,7 +776,7 @@ describe('PostReview', () => {
     stubApi();
     const emit = stubEvents();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
     emit('runs', [run('working')]);
     expect(screen.getByText(/Reviewers are still running/)).toBeTruthy();
@@ -519,20 +790,77 @@ describe('PostReview', () => {
 
     emit('run', run('working')); // a retry started after the preview opened
     expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
 
     emit('run', run('error'));
     expect(within(dialog()).queryByText(/Reviewers are still running/)).toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      false,
+    expect(postButton().disabled).toBe(false);
+  });
+
+  it('brings the left-out line up to date when a reviewer run finishes while the preview is open', async () => {
+    const fetchMock = stubApi({
+      postPreview: fourUndecidedPreview,
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
     );
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
+  });
+
+  it('keeps the old left-out line when bringing it up to date fails', async () => {
+    const fetchMock = stubApi({
+      postPreview: async () => Response.json({ error: 'Boom' }, { status: 500 }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByLabelText('Review summary');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    await vi.waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1),
+    );
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Review summary')).toBeTruthy();
+  });
+
+  it('brings the left-out line up to date when the kept preview is opened again', async () => {
+    const fetchMock = stubApi({
+      postPreview: fourUndecidedPreview,
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(fourUndecidedLine);
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
+    );
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
   });
 
   it('shows progress while posting and a clear error when GitHub rejects it, keeping the edits', async () => {
     let fail!: () => void;
-    stubApi({
+    const fetchMock = stubApi({
       post: () =>
         new Promise((resolve) => {
           fail = () =>
@@ -548,17 +876,21 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await user.type(await screen.findByLabelText('Review summary'), ' edited');
     await user.click(screen.getByLabelText('Request changes'));
+    await user.type(commentBox('src/app.ts:2'), ' Really?');
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
     expect(await screen.findByText('Posting review to GitHub')).toBeTruthy();
     expect(document.querySelector('[data-fox="carry"]')).not.toBeNull();
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      true,
-    );
+    expect(postButton().disabled).toBe(true);
+    expect(
+      screen
+        .getAllByRole<HTMLTextAreaElement>('textbox', { name: /^Comment on/ })
+        .map((t) => t.disabled),
+    ).toEqual([true, true]);
 
     fail();
     const alert = await screen.findByRole('alert');
@@ -568,12 +900,16 @@ describe('PostReview', () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
       '**Comments outside the diff** edited',
     );
-    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' }).disabled).toBe(
-      false,
-    );
+    expect(postButton().disabled).toBe(false);
     // still in the modal, with the event that was chosen
     expect(dialog().open).toBe(true);
     expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+    expect(commentBox('src/app.ts:2').value).toBe('Why uppercase? Really?');
+
+    await user.click(postButton());
+    expect(sentJson(postCalls(fetchMock)[1])).toMatchObject({
+      comments: [{ body: 'Why uppercase? Really?' }, { body: 'Extract this' }],
+    });
   });
 
   it('keeps the posting status, then the error, pinned with the buttons', async () => {
@@ -586,26 +922,26 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
-    const postButton = await screen.findByRole('button', { name: 'Post review' });
+    const post = await screen.findByRole('button', { name: 'Post review' });
     const form = screen.getByRole('form', { name: 'Review preview' });
     const pinned = [...form.children].find((el) => getComputedStyle(el).position === 'sticky');
-    expect(pinned?.contains(postButton)).toBe(true);
+    expect(pinned?.contains(post)).toBe(true);
     expect(pinned?.contains(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
 
-    await user.click(postButton);
+    await user.click(post);
     expect(pinned?.contains(await screen.findByText('Posting review to GitHub'))).toBe(true);
 
     fail();
     expect(pinned?.contains(await screen.findByRole('alert'))).toBe(true);
   });
 
-  it('opens the posting flow in a modal, with the comments read-only and grouped by file', async () => {
+  it('opens the posting flow in a modal, with the summary and each comment editable and the comments grouped by file', async () => {
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     expect(screen.queryByRole('dialog')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
@@ -619,9 +955,10 @@ describe('PostReview', () => {
         .getAllByRole('article')
         .map((a) => a.getAttribute('aria-label')),
     ).toEqual(['Comment on src/app.ts:2', 'Comment on src/app.ts:4–6']);
-    // the summary is the only text to edit: a comment is edited through its draft
     expect(within(dialog()).getAllByRole('textbox')).toEqual([
       screen.getByLabelText('Review summary'),
+      commentBox('src/app.ts:2'),
+      commentBox('src/app.ts:4–6'),
     ]);
   });
 
@@ -629,7 +966,7 @@ describe('PostReview', () => {
     loadStyles();
     stubApi();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
     const style = getComputedStyle(await screen.findByRole('form', { name: 'Review preview' }));
@@ -638,49 +975,41 @@ describe('PostReview', () => {
     expect(style.alignItems).toBe('stretch');
   });
 
-  it('closes on Cancel or Escape without posting, stopping a running consolidation', async () => {
+  it('closes on Escape during the first consolidation, stopping it, and consolidates again on reopening', async () => {
     let signal: AbortSignal | undefined;
-    let slow = false;
     const fetchMock = stubApi({
       consolidate: (init) => {
         signal = init.signal ?? undefined;
-        return slow ? new Promise(() => {}) : Promise.resolve(Response.json(preview));
+        return new Promise(() => {});
       },
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    await screen.findByLabelText('Review summary');
-    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    await user.click(screen.getByRole('button', { name: 'Post review…' }));
-    await screen.findByLabelText('Review summary');
-    await user.keyboard('{Escape}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    slow = true;
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByText(/Consolidating drafts with Claude/);
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(signal?.aborted).toBe(true);
+
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    expect(await screen.findByText(/Consolidating drafts with Claude/)).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(2);
     expect(postCalls(fetchMock)).toEqual([]);
   });
 
   it('shows the posted review, then the footer says posted with its link', async () => {
     stubApi();
-    const onPosted = vi.fn();
+    const reloadDrafts = vi.fn();
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={onPosted} />, { wrapper: SessionProviders });
+    renderPostReview(reloadDrafts);
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByLabelText('Review summary');
 
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
 
     expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
-    expect(onPosted).toHaveBeenCalledTimes(1);
+    expect(reloadDrafts).toHaveBeenCalledTimes(1);
     await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
     expect(screen.queryByRole('dialog')).toBeNull();
     const status = screen.getByRole('status');
@@ -692,7 +1021,7 @@ describe('PostReview', () => {
 
   it('says a review was posted before anything is clicked', async () => {
     stubApi({ previous: [posted] });
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
     const status = await screen.findByRole('status');
     expect(status.textContent).toMatch(/^Posted ✓/);
@@ -709,10 +1038,10 @@ describe('PostReview', () => {
         }),
     });
     const user = userEvent.setup();
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
     await screen.findByLabelText('Review summary');
-    await user.click(screen.getByRole('button', { name: 'Post review' }));
+    await user.click(postButton());
     await screen.findByText('Posting review to GitHub');
 
     await user.keyboard('{Escape}');
@@ -727,27 +1056,30 @@ describe('PostReview', () => {
   it('links the latest of the reviews posted before', async () => {
     const older = { ...posted, id: 0, url: 'https://github.com/acme/widgets/pull/7#r-9000' };
     stubApi({ previous: [older, posted] });
-    render(<PostReview sessionId={1} onPosted={() => {}} />, { wrapper: SessionProviders });
+    renderPostReview();
 
     const status = await screen.findByRole('status');
     expect(within(status).getByRole('link').getAttribute('href')).toBe(posted.url);
   });
 
-  // A browser closes the modal anyway on a second Escape (#15): the post's outcome still shows.
   describe('closed by the browser while the review is posting', () => {
-    function postingThenClosed(result: () => Response) {
+    function postingThenClosed(result: () => Response, more: ApiOpts = {}) {
       let settle!: () => void;
-      stubApi({ post: () => new Promise((resolve) => (settle = () => resolve(result()))) });
+      stubApi({
+        ...more,
+        post: () => new Promise((resolve) => (settle = () => resolve(result()))),
+      });
       const user = userEvent.setup();
-      const onPosted = vi.fn();
-      render(<PostReview sessionId={1} onPosted={onPosted} />, { wrapper: SessionProviders });
+      const reloadDrafts = vi.fn();
+      renderPostReview(reloadDrafts);
       return {
-        onPosted,
+        reloadDrafts,
         async start() {
           await user.click(screen.getByRole('button', { name: 'Post review…' }));
           await user.type(await screen.findByLabelText('Review summary'), ' edited');
           await user.click(screen.getByLabelText('Request changes'));
-          await user.click(screen.getByRole('button', { name: 'Post review' }));
+          await user.type(commentBox('src/app.ts:2'), '!');
+          await user.click(postButton());
           await screen.findByText('Posting review to GitHub');
           act(() => dialog().close());
           settle();
@@ -770,13 +1102,29 @@ describe('PostReview', () => {
         '**Comments outside the diff** edited',
       );
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(commentBox('src/app.ts:2').value).toBe('Why uppercase?!');
+    });
+
+    it('opens again with the left-out line when the post fails', async () => {
+      const flow = postingThenClosed(
+        () => Response.json({ error: 'GitHub rejected the review: Nope' }, { status: 502 }),
+        {
+          consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+        },
+      );
+      await flow.start();
+
+      const modal = await screen.findByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
+      await within(modal).findByRole('alert');
+      const line = within(modal).getByText(twoUndecidedLine);
+      expect(line.getAttribute('role')).toBe('status');
     });
 
     it('stays closed when the post goes through, and the footer links it', async () => {
       const flow = postingThenClosed(() => Response.json(posted));
       await flow.start();
 
-      await vi.waitFor(() => expect(flow.onPosted).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(flow.reloadDrafts).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.getByRole('status').textContent).toMatch(/^Posted ✓/);
     });

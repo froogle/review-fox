@@ -19,13 +19,6 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
   );
 }
 
-// Undecided suggestions first (blockers first), then your own drafts; decided suggestions are
-// folded away under "Decided (N)" (#41), and drafts already posted under "Posted (N)" (#20). The
-// current draft (spec §9 selection sync) is highlighted and scrolled into view whenever it
-// changes. `followUps`: the follow-ups its own
-// section shows (default all; the Drafts tab leaves out those listed on the Follow-ups tab, #80).
-// `count`: whether it shows the publish count (the tabs show it above themselves instead, #80).
-// Clicking a draft expands it to show its code, or closes it when its code shows (#80).
 export function DraftQueue({
   drafts,
   followUps = drafts.followUps,
@@ -122,8 +115,6 @@ export function PublishCount({ drafts }: { drafts: DraftsApi }): JSX.Element {
   );
 }
 
-// A finding the matching agent judged a repeat (#22), beside what it repeats, with Restore. One
-// dismissed before (#72), a repeat of a draft the user discarded, has no Restore.
 function SuppressedDraft({
   draft: d,
   restore,

@@ -5,11 +5,6 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { type RebaseResult, type Session, sessionRange } from './session';
 
-// Rebasing a session onto the PR's new head (spec §11), started by the user from the
-// "PR has new commits" banner, or when an open session is opened again after new commits (#77).
-// A local session's Refresh snapshot (#32) is the same with a fresh snapshot of the working tree
-// as the new head. SessionStore.rebase runs it; this is where the drafts go and which agents to
-// offer re-running.
 export class RebaseConflict extends Error {}
 
 // Where the drafts go (`moves`), how many could not be placed, and what changed since the old head.
@@ -51,9 +46,6 @@ interface Move {
   onDiff: boolean;
 }
 
-// Where each draft's lines are at the new head. A draft keeps its place when the exact lines it
-// was written on (at its own anchoredSha, which may predate an earlier rebase) are found there:
-// nearest to where the diff between the two commits says they moved. Drafts not found are left out.
 export async function planReanchor(
   db: Db,
   exec: Exec,
@@ -83,7 +75,6 @@ export async function planReanchor(
   return { moves, flagged: drafts.length - moves.length, changedFiles, prTouched };
 }
 
-// Finds drafts' lines at `headSha` (see relocate); the diff from each anchor is read once.
 export function relocator(
   exec: Exec,
   cwd: string,
@@ -108,7 +99,6 @@ export function relocator(
 
 type Show = (sha: string, path: string) => Promise<string[] | null>;
 
-// A draft's file and lines at a head.
 type Place = Pick<Draft, 'file' | 'line' | 'endLine'>;
 
 async function relocate(

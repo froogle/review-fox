@@ -25,13 +25,6 @@ const DiagramCanvas = lazy(() =>
   import('./DiagramCanvas').then((m) => ({ default: m.DiagramCanvas })),
 );
 
-// Main area (spec §4, §7): the Cartographer's map of this session. Follows the Cartographer's
-// run over the session's SSE stream: progress while it maps, then the stored diagram.
-// Clicking a node opens it (`onOpenNode`), its 💬 opens it on the Chat tab (`onChatNode`); each
-// node can be expanded to pull in its neighbours.
-// Nodes are marked with the reviewers' findings in their files (live from the same stream),
-// minus `drafts` the user discarded or that were suppressed (#22); each finding opens its line
-// (reviewFocus.tsx).
 export function SystemDiagram({
   sessionId,
   openNodeId = null,
@@ -52,7 +45,6 @@ export function SystemDiagram({
   const words = useSessionWords();
   const userLayout = useUserLayout(sessionId);
   const { runs, run, diagram, expansion } = useSessionMap();
-  // The saved layout comes with each map loaded.
   const { setLayout } = userLayout;
   const saved = diagram?.layout;
   useEffect(() => {
@@ -149,8 +141,6 @@ function DiagramView({
   );
 }
 
-// What the main area shows until there is a map to draw (null once there is): the Cartographer's
-// progress, its failure, loading its diagram, a failure to, no map, or an empty map.
 function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Element | null {
   switch (state.kind) {
     case 'connecting': {

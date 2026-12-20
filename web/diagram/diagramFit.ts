@@ -19,11 +19,6 @@ interface FitInputs {
   onHeight?: ((px: number) => void) | undefined;
 }
 
-// Re-frames the canvas (`box`) after a new layout (`placed`), when a node is opened or closed,
-// when `refitKey` changes, and whenever the canvas resizes (the split, the rail, the
-// window): the open node with its direct neighbours, or the whole map (mapView.ts, fitTarget),
-// as `live` holds it then. `fitting` is set while our own fit runs. Opening another node while
-// one is open only pans to it, at the zoom the canvas has (#49).
 export function useFit(inputs: FitInputs): void {
   const { box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight } = inputs;
   const shown = useRef(openNodeId);
@@ -37,8 +32,6 @@ export function useFit(inputs: FitInputs): void {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const refit = () => {
       cancelAnimationFrame(frame);
-      // Two frames: React Flow takes in the canvas's new size a frame after a resize, and a fit
-      // before that used the old width (seen when a side panel closed: the map stayed small).
       frame = requestAnimationFrame(() => (frame = requestAnimationFrame(fit)));
     };
     const fit = () => {

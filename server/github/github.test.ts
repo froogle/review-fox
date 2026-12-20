@@ -44,8 +44,6 @@ const ghPr = {
   isDraft: false,
 };
 
-// A gh that answers `gh api graphql --input <file>` by the operation named at the start of
-// the file's query, and records each operation with its variables.
 function stubGraphql(answer: (op: string, variables: unknown) => unknown) {
   const ops: { op: string; variables: unknown }[] = [];
   const queries: string[] = [];
@@ -935,7 +933,6 @@ describe('ghGitHub', () => {
     });
 
     it("uses GitHub's advanced search, where OR works across text and qualifiers", async () => {
-      // The plain ISSUE search finds nothing for `("x" OR author:x OR head:x)`.
       expect((await searchFor({ q: 'octocat' })).query).toContain('type: ISSUE_ADVANCED');
     });
 
@@ -973,9 +970,9 @@ describe('ghGitHub', () => {
                 nodes: [
                   thread(false, comment('me'), comment('octocat')),
                   thread(true, comment('octocat')),
-                  thread(false, comment('octocat'), comment('me', 'PENDING')), // my reply not sent
-                  thread(false, comment(null)), // a deleted user
-                  thread(false, comment('me', 'PENDING')), // nothing published yet
+                  thread(false, comment('octocat'), comment('me', 'PENDING')),
+                  thread(false, comment(null)),
+                  thread(false, comment('me', 'PENDING')),
                 ],
               },
             },

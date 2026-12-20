@@ -24,16 +24,12 @@ const PR_NUMBER = /^#?(\d+)$/;
 const searchUrl = (repo: Repo, q: string) =>
   `/api/prs?repo=${encodeURIComponent(repo.path)}&q=${encodeURIComponent(q)}`;
 
-// What a PR button needs: whether a session is starting, which PRs have an open session, and how
-// to open one.
 interface Opener {
   busy: boolean;
   withSession: Set<number>;
   onOpen: (pr: PrSummary) => void;
 }
 
-// The PR side of the repo page (#76): one search box, then either the search results or the
-// three lists (feedback waiting, review requested, my open PRs).
 export function PrPicker({
   repo,
   sessions,
@@ -201,7 +197,6 @@ function SearchResults({
   return <PrSection title="Search results" page={data} empty={empty} opener={opener} noMatch />;
 }
 
-// A titled list of PRs, saying when it is capped, or a plain line when it is empty.
 function PrSection({
   title,
   page,

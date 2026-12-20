@@ -157,7 +157,6 @@ describe('base architecture map cache', () => {
       execFileSync('git', ['worktree', 'list'], { cwd: fixture.path }).toString(),
     ).not.toContain(baseCall.cwd);
     expect(baseCall.stdin).toContain(fixture.baseSha);
-    // The PR's changed file names are PR-controlled: they sit inside the untrusted fence.
     const basePrompt = baseCall.stdin ?? '';
     expect(basePrompt.indexOf('feature.ts')).toBeGreaterThan(
       basePrompt.indexOf('<untrusted-pr-content>'),

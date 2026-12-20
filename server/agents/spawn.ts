@@ -16,12 +16,9 @@ export interface AgentProcess {
 export type SpawnAgent = (
   cmd: string,
   args: string[],
-  // stdin: written to the child, which then sees end of input (at once, without it).
   opts: { cwd: string; env: Record<string, string | undefined>; stdin?: string },
 ) => AgentProcess;
 
-// Real SpawnAgent: no shell, own process group (so kill reaches claude's children too),
-// stdin written then closed, stdout and stderr kept as separate pipes.
 export const spawnAgent: SpawnAgent = (cmd, args, opts) => {
   const child = spawn(cmd, args, {
     cwd: opts.cwd,
@@ -29,7 +26,6 @@ export const spawnAgent: SpawnAgent = (cmd, args, opts) => {
     detached: true,
     stdio: ['pipe', 'pipe', 'pipe'],
   });
-  // A child that exits before reading it all gives EPIPE here; its close reports the failure.
   child.stdin.on('error', () => undefined);
   child.stdin.end(opts.stdin);
   return {

@@ -10,8 +10,6 @@ import { type Resize, ResizeHandle } from '../ui/resizable';
 import { Skeleton } from '../ui/Skeleton';
 import { shortPath } from './shortPath';
 
-// The session's left rail: the agents, the changed files (each opens in the full-screen code
-// view), and the credit at its foot; its resize handle follows it.
 export function SessionRail({
   railRef,
   resize,

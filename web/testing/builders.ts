@@ -35,7 +35,6 @@ export const aSession = (over: Partial<Session> = {}): Session => ({
   ...over,
 });
 
-// An open PR, as the repo page lists it.
 export const aPr = (over: Partial<PrSummary> = {}): PrSummary => ({
   number: 7,
   title: 'Add feature',
@@ -47,7 +46,6 @@ export const aPr = (over: Partial<PrSummary> = {}): PrSummary => ({
   ...over,
 });
 
-// The repo page's lists, none capped: empty unless `over` gives them.
 export const aRepoPrs = (
   over: { feedbackWaiting?: PrSummary[]; mine?: PrSummary[]; requested?: PrSummary[] } = {},
 ): RepoPrs => ({
@@ -56,7 +54,6 @@ export const aRepoPrs = (
   requested: { prs: over.requested ?? [], total: over.requested?.length ?? 0 },
 });
 
-// A reviewer's suggestion, still to be decided.
 export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   id: 1,
   sessionId: 1,
@@ -79,13 +76,13 @@ export const aDraft = (over: Partial<Draft> = {}): Draft => ({
   duplicateOfDraftId: null,
   duplicateOfThreadId: null,
   followUp: null,
+  yours: false,
   duplicateOf: null,
   dismissedBefore: false,
   thread: null,
   ...over,
 });
 
-// A reviewer at work, with nothing to show yet.
 export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   id: 1,
   sessionId: 1,
@@ -170,7 +167,6 @@ export const aRebase = (): Rebase => ({
   dismiss: () => Promise.resolve(),
 });
 
-// A review focus with nothing current, no code open and nowhere to jump to.
 export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   current: null,
   code: null,

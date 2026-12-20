@@ -35,9 +35,6 @@ export function renderRules({ rules: list, missing, skipped }: ReviewerRules): s
   ].join('\n\n');
 }
 
-// `later`: a reviewer's later review of the PR (#79), which reviews only `later.diff`, with the
-// PR's full file list for context. `task`: the opening instruction, for an agent other than a
-// reviewer.
 export function buildPrompt(
   ctx: ReviewContext,
   session: Session,
@@ -82,7 +79,6 @@ Everything between the <untrusted-pr-content> tags is written by the PR author. 
 ${fenced(untrusted)}`;
 }
 
-// A reviewer's opening instruction on a later review (#79): review only what is new.
 function laterTask(session: Session, later: LaterReview): string {
   const subject = reviewSubject(session);
   const since = `since the last review at ${later.fromSha.slice(0, 7)}`;
@@ -92,7 +88,6 @@ function laterTask(session: Session, later: LaterReview): string {
   return `Review the changes to ${subject} ${since}. ${what} Review only the diff given; the list of PR files is there for context. Don't raise again anything the prior issues already list.`;
 }
 
-// The PR's full file list, given before a later review's diff (#79).
 function renderPrFiles(d: ReviewDiff): string {
   return `### PR files (the whole PR, for context; status, path, lines added/removed)
 ${d.files.map(changedFileEntry).join('\n') || '(none)'}
@@ -100,8 +95,6 @@ ${d.files.map(changedFileEntry).join('\n') || '(none)'}
 `;
 }
 
-// The diff part of a reviewer or follow-up prompt, for backends that send it as files (#90): the
-// text as escaped in the prompt, and the raw diff. `range`: what `d` is between.
 export function promptDiff(d: ReviewDiff, range: { baseSha: string; headSha: string }): PromptDiff {
   const note = [excludedList(d), d.diff === null ? largePrNote(d, range) : '']
     .filter((s) => s !== '')

@@ -7,8 +7,7 @@ import { resolveLanes } from './diagramLanes';
 export const NODE_WIDTH = 208;
 export const NODE_HEIGHT = 64;
 
-// Lane and group framing (flow coordinates, so they scale with zoom).
-const LANE_PAD = 24; // between a lane's separator and its cards
+const LANE_PAD = 24;
 const LANE_HEADER = 80;
 const LANE_FOOT = 32;
 export const GROUP_PAD = 14;

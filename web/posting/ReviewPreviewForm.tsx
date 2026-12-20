@@ -2,8 +2,9 @@ import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { FOX_CARRY } from '../../shared/foxSprites';
-import { OWN_PR_REFUSED } from '../../shared/review';
+import { DRAFTS_CHANGED_SINCE_PREVIEW, OWN_PR_REFUSED } from '../../shared/review';
 import {
+  ApiError,
   type PostedReview,
   postJson,
   type PreviewComment,
@@ -13,10 +14,12 @@ import {
 } from '../api';
 import { FollowUpThreadIfAny } from '../drafts/ReviewThreadView';
 import { where } from '../sessionState/draftQueue';
+import type { KeptPreview } from '../sessionState/keptPreview';
 import { Fox } from '../ui/Fox';
 import { Markdown } from '../ui/Markdown';
 import { Spinner } from '../ui/Spinner';
 import { MarkdownField } from './MarkdownField';
+import type { Staleness } from './previewBasis';
 
 const EVENTS: { value: ReviewEvent; label: string }[] = [
   { value: 'COMMENT', label: 'Comment' },
@@ -32,34 +35,33 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
   );
 }
 
-// The review preview (spec §10): the editable summary, the inline comments (read-only, grouped by
-// file: a comment is edited through its draft, #15), the follow-ups under their threads (#24) and
-// the review type, posted only when Post review is pressed. `previous`: reviews already posted for this
-// session; posting another one has to be asked for.
 export function ReviewPreviewForm({
   sessionId,
-  preview,
-  previous,
+  kept: { preview, previous, body, comments, event, another },
+  staleness,
+  onRebuild,
+  onChange,
   agentsRunning,
   onPosted,
   onPostFailed,
   onCancel,
 }: {
   sessionId: number;
-  preview: ReviewPreview;
-  previous: PostedReview[];
+  kept: KeptPreview;
+  staleness: Staleness;
+  onRebuild: () => void;
+  onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
-  onPostFailed: () => void; // after the error is shown
+  onPostFailed: (refused: boolean) => void;
   onCancel: () => void;
 }): JSX.Element {
-  const [body, setBody] = useState(preview.body);
-  const [event, setEvent] = useState<ReviewEvent>('COMMENT');
-  const [another, setAnother] = useState(false);
   const { posting, error, post } = usePosting(sessionId, onPosted, onPostFailed);
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
   const twoReplies = new Set(threads).size !== threads.length;
+  const labelled = withLabels(comments);
+  const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
 
   return (
     <form
@@ -71,7 +73,7 @@ export function ReviewPreviewForm({
         void post({
           event,
           body,
-          comments: preview.comments,
+          comments,
           summaryDraftIds: preview.summaryDraftIds,
           followUpDraftIds: preview.followUps.map((f) => f.draftId),
           another,
@@ -80,35 +82,77 @@ export function ReviewPreviewForm({
     >
       <h2>Review preview</h2>
       <RunningNotice running={agentsRunning} />
+      <StaleNotice staleness={staleness} />
       {last && (
-        <AlreadyPosted last={last} another={another} disabled={posting} onAnother={setAnother} />
+        <AlreadyPosted
+          last={last}
+          another={another}
+          disabled={posting}
+          onAnother={(a) => onChange({ another: a })}
+        />
       )}
       <MarkdownField
         heading="Review summary"
         label="Review summary"
         value={body}
         disabled={posting}
-        onChange={setBody}
+        onChange={(b) => onChange({ body: b })}
       />
-      <InlineComments comments={preview.comments} />
+      <InlineComments
+        comments={labelled}
+        disabled={posting}
+        onChange={(i, b) =>
+          onChange({ comments: comments.map((c, j) => (j === i ? { ...c, body: b } : c)) })
+        }
+      />
+      {emptyComment && <p role="alert">{emptyComment.label} is empty: write it before posting.</p>}
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
-      <ReviewType event={event} disabled={posting} ownPr={preview.ownPr} onChange={setEvent} />
+      <ReviewType
+        event={event}
+        disabled={posting}
+        ownPr={preview.ownPr}
+        onChange={(ev) => onChange({ event: ev })}
+      />
       <PostActions
+        leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
         posting={posting}
         error={error}
-        canPost={!agentsRunning && !twoReplies && (!last || another)}
+        canPost={
+          !agentsRunning &&
+          !twoReplies &&
+          !emptyComment &&
+          (!last || another) &&
+          staleness !== 'moved'
+        }
+        canRebuild={!agentsRunning}
+        edited={
+          body !== preview.body || comments.some((c, i) => c.body !== preview.comments[i]?.body)
+        }
+        onRebuild={onRebuild}
         onCancel={onCancel}
       />
     </form>
   );
 }
 
-// Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
-// though a review was posted for this session before.
+const DRAFTS_CHANGED = 'The drafts changed since this preview was built.';
+
+const STALE_NOTICES = {
+  moved:
+    'The session moved to new commits since this preview was built. Rebuild preview before posting.',
+  changed: `${DRAFTS_CHANGED} Rebuild preview to include the changes.`,
+};
+
+const POST_REFUSED_DRAFTS_CHANGED = `${DRAFTS_CHANGED} Rebuild preview, then post again.`;
+
+function StaleNotice({ staleness }: { staleness: Staleness }) {
+  return staleness && <p role="status">{STALE_NOTICES[staleness]}</p>;
+}
+
 function usePosting(
   sessionId: number,
   onPosted: (review: PostedReview) => void,
-  onFailed: () => void,
+  onFailed: (refused: boolean) => void,
 ) {
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -133,28 +177,42 @@ function usePosting(
         }),
       );
     } catch (e) {
+      const refused = e instanceof ApiError && e.data.error === DRAFTS_CHANGED_SINCE_PREVIEW;
       setPosting(false);
-      setError(errorMessage(e));
-      onFailed();
+      setError(refused ? POST_REFUSED_DRAFTS_CHANGED : errorMessage(e));
+      onFailed(refused);
     }
   }
   return { posting, error, post };
 }
 
-// Posting's progress or failure, and Post review / Cancel, pinned to the bottom of the dialog.
 function PostActions({
+  leftOutNotice,
   posting,
   error,
   canPost,
+  canRebuild,
+  edited,
+  onRebuild,
   onCancel,
 }: {
+  leftOutNotice: string | null;
   posting: boolean;
   error: string | null;
-  canPost: boolean; // apart from a post already under way
+  canPost: boolean;
+  canRebuild: boolean;
+  edited: boolean;
+  onRebuild: () => void;
   onCancel: () => void;
 }) {
+  const [asking, setAsking] = useState(false);
   return (
     <div className="stack post-actions">
+      {leftOutNotice !== null && (
+        <p role="status" className="muted">
+          {leftOutNotice}
+        </p>
+      )}
       {posting && <Fox sprite={FOX_CARRY} across />}
       {posting && (
         <ol className="steps">
@@ -171,28 +229,82 @@ function PostActions({
         <button type="button" className="btn-subtle" disabled={posting} onClick={onCancel}>
           Cancel
         </button>
+        <button
+          type="button"
+          className="btn-subtle"
+          disabled={posting || !canRebuild}
+          onClick={() => (edited ? setAsking(true) : onRebuild())}
+        >
+          Rebuild preview
+        </button>
       </div>
+      {asking && (
+        <div role="group" aria-label="Rebuild and replace your edits?" className="row">
+          <span>
+            Rebuilding updates the comments and replaces your edits to the summary and comments.
+          </span>
+          <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
+            Replace edits
+          </button>
+          <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>
+            Don’t rebuild
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-// The review's inline comments, read-only and grouped by file (each file where its first comment
-// is; posting keeps the preview's order).
-function InlineComments({ comments }: { comments: PreviewComment[] }) {
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | null {
+  const undecidedPart = `${plural(undecided, 'suggestion is', 'suggestions are')} still undecided`;
+  const stalePart = `${plural(stale, 'accepted draft is', 'accepted drafts are')} stale`;
+  if (undecided > 0 && stale > 0) return `${undecidedPart} and ${stalePart}; they won't be posted.`;
+  if (undecided > 0) return `${undecidedPart} and won't be posted.`;
+  if (stale > 0) return `${stalePart} and won't be posted.`;
+  return null;
+}
+
+interface LabelledComment {
+  comment: PreviewComment;
+  label: string;
+}
+
+const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+
+function withLabels(comments: PreviewComment[]): LabelledComment[] {
+  const plain = comments.map((comment) => ({ comment, label: commentLabel(comment) }));
+  return plain.map(({ comment, label }, i) => {
+    const total = plain.filter((p) => p.label === label).length;
+    const nth = plain.slice(0, i + 1).filter((p) => p.label === label).length;
+    return { comment, label: total === 1 ? label : `${label} (${nth} of ${total})` };
+  });
+}
+
+function InlineComments({
+  comments,
+  disabled,
+  onChange,
+}: {
+  comments: LabelledComment[];
+  disabled: boolean;
+  onChange: (index: number, body: string) => void;
+}) {
   if (comments.length === 0) return <p className="muted">No inline comments.</p>;
-  const byFile = new Map<string, PreviewComment[]>();
-  for (const c of comments) byFile.set(c.path, [...(byFile.get(c.path) ?? []), c]);
+  const byFile = Map.groupBy(comments.entries(), ([, { comment }]) => comment.path);
   return [...byFile].map(([path, cs]) => (
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
-      {cs.map((c) => (
-        <article
-          key={c.draftIds.join(',')}
-          aria-label={`Comment on ${where(c.path, c)}`}
-          className="stack"
-        >
-          <span className="location muted">{where(c.path, c)}</span>
-          <Markdown>{c.body}</Markdown>
+      {cs.map(([i, { comment: c, label }]) => (
+        <article key={c.draftIds.join(',')} aria-label={label} className="stack">
+          <MarkdownField
+            heading={<span className="location muted">{where(c.path, c)}</span>}
+            label={label}
+            value={c.body}
+            disabled={disabled}
+            onChange={(b) => onChange(i, b)}
+          />
         </article>
       ))}
     </section>

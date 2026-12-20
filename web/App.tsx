@@ -17,7 +17,6 @@ import { UpdateBanner } from './update/UpdateBanner';
 
 const HOME: Route = { screen: 'home' };
 
-// Which screen shows is the URL's (#73): clicks write it, and a reload or Back reads it.
 export function App(): JSX.Element {
   const home = useHome();
   const { route, go } = useRoute();
@@ -27,7 +26,6 @@ export function App(): JSX.Element {
   const { session, setSession, problem } = useRouteSession(shownId);
   const settingsState = useSettings();
 
-  // Only the latest click on home may land: a repo or session opened since wins over this one.
   async function openRepo(repo: Repo) {
     const latest = startOpen();
     await postJson('/api/repos/open', { path: repo.path }).catch(() => {
@@ -43,9 +41,6 @@ export function App(): JSX.Element {
     go({ screen: 'session', id: s.id });
   }
 
-  // A PR session from home's Open sessions list is opened again on the server first, which
-  // rebases and reviews it if the PR has new commits (#77), so the screen opens with the rebase
-  // already showing.
   async function resumeSession(s: Session) {
     if (s.kind !== 'pr' || !s.worktreeOk) {
       openSession(s);
@@ -53,7 +48,6 @@ export function App(): JSX.Element {
     }
     const latest = startOpen();
     const opened = await postJson<Session>('/api/sessions', { repo: s.repo, pr: s.prNumber }).catch(
-      // Open it as listed: its banner still offers the rebase.
       () => s,
     );
     if (latest()) openSession(opened);
@@ -85,7 +79,6 @@ export function App(): JSX.Element {
     if (route.screen === 'session') return sessionScreen(route);
 
     if (route.screen === 'repo') {
-      // Named from the repo list once it has loaded, else from its path (a reload).
       const repo = home.repos?.find((r) => r.path === route.path) ?? {
         path: route.path,
         name: baseName(route.path),
@@ -154,13 +147,8 @@ export function App(): JSX.Element {
   }
 }
 
-// The session the URL names: the one handed over by a click, else loaded by its id (a reload, a
-// bookmark, Back or Forward). Dropped when the URL moves off it, so coming back loads it afresh.
-// Not useJson: a session handed over needs no load, a loaded one is replaced as it changes
-// (setSession), and a 404 or a closed session is said in its own words.
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
-  // Why the session the URL names can't be shown, said plainly.
   const [problem, setProblem] = useState<{ id: number; says: string } | null>(null);
   const [shownId, setShownId] = useState(id);
   if (shownId !== id) {
@@ -201,7 +189,6 @@ function useRouteSession(id: number | null) {
   };
 }
 
-// A session URL that can't be shown (#73): said plainly, with the way back to the repo list.
 function SessionProblem({ says, onHome }: { says: string; onHome: () => void }) {
   return (
     <main>

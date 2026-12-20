@@ -5,8 +5,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { aChangedFile, aSession } from '../testing/builders';
 import { SessionView } from './SessionView';
 
-// #38: the rail opens and closes from the header, from `[` and from an edge tab, and resizes by
-// dragging (or arrow keys on) its inner edge. The drafts list is the main area (#78).
 vi.mock('../code/DiffEditor', () => ({
   DiffEditor: (p: { path: string }) => <div data-testid="editor" data-path={p.path} />,
   CodeEditor: (p: { path: string }) => <div data-testid="editor" data-path={p.path} />,
@@ -142,8 +140,6 @@ describe('side panels (#38)', () => {
     expect(localStorage.getItem('review-fox.railWidth')).toBe('340');
   });
 
-  // jsdom lays nothing out: these give the rail the size an 800px window draws it at, where the
-  // 480 saved doesn't fit beside the main area's 480 (#5).
   describe('in a window too narrow for the saved width', () => {
     const showDrawn = (railDrawn: number) => {
       localStorage.setItem('review-fox.railWidth', '480');

@@ -11,9 +11,7 @@ const props = {
   session: aSession(),
   focus: aReviewFocus(),
   threads: null,
-  onThreads: () => {
-    // no threads in these tests
-  },
+  onThreads: () => {},
 };
 
 beforeEach(() => {

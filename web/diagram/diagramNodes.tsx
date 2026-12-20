@@ -152,8 +152,6 @@ function Handles({
   );
 }
 
-// A collapsed group (#35): its label (sized to stay legible zoomed out), how many components it
-// holds and how many of them changed, and their findings. Click to open it (and frame it).
 function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
   const { onExpandGroup } = useCanvas();
   const members = `${data.count} component${data.count === 1 ? '' : 's'}`;

@@ -11,8 +11,6 @@ import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
 
-// The session header: Back, the rail toggle, the PR, the code view toggle and Close session.
-// `settings` is the Settings gear, shown at its end.
 export function SessionHeader({
   session,
   rebase,
@@ -79,7 +77,6 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
   );
 }
 
-// Enters or leaves the code view; with nothing open and no changed files there is no code to show.
 function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boolean }) {
   const { full } = focus;
   return (
@@ -94,7 +91,6 @@ function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boo
   );
 }
 
-// The PR (linked to GitHub when it has one), its size badge, and the repo, SHAs and worktree.
 function SessionTitle({ session }: { session: Session }) {
   return (
     <>

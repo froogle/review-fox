@@ -3,14 +3,6 @@ import type { Hunk } from '../git/diff';
 import { getReviewThreads, type ReviewComment } from '../github/reviewThreads';
 import type { Db } from '../infra/db';
 
-// One entry in the draft comment queue (spec §9). Lines are head-side line numbers at
-// `anchoredSha`. Only `accepted` drafts get posted; `onDiff` decides inline comment vs
-// a `path:line` entry in the review summary. Once its review is posted a draft is `posted` (#20):
-// it is never sent again or changed. A finding the matching agent judged a repeat of a prior issue
-// is `suppressed` (#22), linked to the draft or GitHub thread it repeats; Restore makes it
-// `suggested` and keeps the link, which marks it as one the user restored. A follow-up (#23)
-// answers a reply on one of the user's GitHub threads: its file and lines are the thread's, for
-// showing only; it is never stale, never re-anchored, and not posted or consolidated with the rest.
 export interface Draft {
   id: number;
   sessionId: number;
@@ -38,6 +30,7 @@ export interface Draft {
   duplicateOfThreadId: string | null;
   // A follow-up's thread (node id) and the reply it answers (comment id, as text); null otherwise.
   followUp: { threadNodeId: string; commentId: string } | null;
+  yours: boolean;
 }
 
 // What a suppressed draft repeats, as the drafts panel shows it beside it (#22). `missing`: the
@@ -82,8 +75,6 @@ export type FollowUpThread =
     }
   | { missing: true };
 
-// A draft as the API sends it, with the name of the agent that suggested it, what a suppressed
-// one repeats, whether it is dismissed before, and a follow-up's thread.
 export type DraftView = Draft & {
   agentName: string | null;
   duplicateOf: Duplicate | null;
@@ -102,6 +93,7 @@ export type NewDraft = Omit<
   | 'duplicateOfDraftId'
   | 'duplicateOfThreadId'
   | 'followUp'
+  | 'yours'
 > & {
   findingId?: number | null;
   duplicateOfDraftId?: number | null;
@@ -114,6 +106,11 @@ export type NewDraft = Omit<
 export const isPostable = (d: Draft): boolean =>
   d.state === 'accepted' && !d.stale && d.followUp === null;
 
+export const countLeftOut = (drafts: Draft[]): { undecided: number; stale: number } => ({
+  undecided: drafts.filter((d) => d.state === 'suggested').length,
+  stale: drafts.filter((d) => d.state === 'accepted' && d.stale).length,
+});
+
 // A place in a file, as `path:line` or `path:line-endLine`.
 export const span = (file: string, line: number, endLine: number): string =>
   endLine === line ? `${file}:${line}` : `${file}:${line}-${endLine}`;
@@ -122,6 +119,9 @@ export const span = (file: string, line: number, endLine: number): string =>
 export function isOnDiff(hunks: Hunk[], line: number, endLine: number): boolean {
   return hunks.some((h) => h.newStart <= line && endLine < h.newStart + h.newLines);
 }
+
+export const findingDraftBody = (f: { title: string; body: string }): string =>
+  `**${f.title}**\n\n${f.body}`;
 
 const SELECT = `SELECT drafts.id, drafts.session_id AS sessionId, drafts.origin, drafts.agent_run_id AS agentRunId,
   drafts.finding_id AS findingId, findings.severity, agent_runs.agent_key AS agentKey, drafts.state, drafts.file,
@@ -133,13 +133,16 @@ const SELECT = `SELECT drafts.id, drafts.session_id AS sessionId, drafts.origin,
   drafts.follow_up_thread_id AS followUpThreadId,
   CAST(drafts.follow_up_comment_id AS TEXT) AS followUpCommentId,
   drafts.follow_up_thread_id IS NULL
-    AND drafts.anchored_sha != (SELECT head_sha FROM sessions WHERE sessions.id = drafts.session_id) AS stale
+    AND drafts.anchored_sha != (SELECT head_sha FROM sessions WHERE sessions.id = drafts.session_id) AS stale,
+  drafts.origin = 'user' OR drafts.body != '**' || findings.title || '**' || char(10) || char(10) || findings.body
+    AS yours
   FROM drafts LEFT JOIN agent_runs ON agent_runs.id = drafts.agent_run_id
   LEFT JOIN findings ON findings.id = drafts.finding_id`;
 
-type Row = Omit<Draft, 'onDiff' | 'stale' | 'followUp'> & {
+type Row = Omit<Draft, 'onDiff' | 'stale' | 'followUp' | 'yours'> & {
   onDiff: 0 | 1;
   stale: 0 | 1;
+  yours: 0 | 1 | null;
   followUpThreadId: string | null;
   followUpCommentId: string | null;
 };
@@ -147,6 +150,7 @@ const fromRow = ({ followUpThreadId, followUpCommentId, ...r }: Row): Draft => (
   ...r,
   onDiff: r.onDiff === 1,
   stale: r.stale === 1,
+  yours: r.yours === 1,
   followUp:
     followUpThreadId === null || followUpCommentId === null
       ? null
@@ -294,9 +298,6 @@ export function describeDuplicate(db: Db, d: Draft): Duplicate | null {
   };
 }
 
-// Dismissed before (#72): a suppressed draft that repeats a draft the user discarded on this PR,
-// held back by the place rule or the matching agent. It has no Restore while that draft stays
-// discarded.
 export const isDismissedBefore = (duplicate: Duplicate | null): boolean =>
   duplicate?.kind === 'draft' && duplicate.state === 'discarded';
 

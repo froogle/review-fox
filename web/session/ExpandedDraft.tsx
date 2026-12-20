@@ -6,9 +6,6 @@ import { DraftDiagram } from '../diagram/DraftDiagram';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Expanded } from '../sessionState/reviewFocus';
 
-// The body under the expanded draft (#80, #81): its code, or the part of the map around its file.
-// `drafts`: the drafts, to add and decide them from the code; `badgeDrafts`: every draft, the
-// suppressed ones too, for the map's finding badges.
 export function ExpandedDraft({
   draft,
   show,

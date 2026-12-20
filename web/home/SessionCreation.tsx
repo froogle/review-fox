@@ -66,7 +66,6 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
   };
 }
 
-// Step list while creating, plus the failed step's error and Retry.
 export function CreationProgress({ creation }: { creation: SessionCreation }): JSX.Element {
   const { session, error, busy } = creation;
   const failedStep = session?.steps.find((s) => s.status === 'failed');

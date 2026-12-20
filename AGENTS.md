@@ -11,6 +11,9 @@ knip, dependency-cruiser, jscpd, tests with coverage thresholds, production buil
 you report a task finished, and report its real result. Run `npm run format` and
 `npm run lint` first: they catch the cheap failures before the slow steps.
 
+Before running any test, run `npm run lint:changed` (`-- <base>` to pick the base commit; default
+the merge-base with `main`); exit 2 means findings, each with the steps to fix it.
+
 UI changes are also seen: run the app (`npm run dev`), open the changed screen, and put before and
 after screenshots in the PR. For layout, or a state that is hard to reach in the app (posting, a
 refused post), use a browser check: `docs/engineering/STYLING.md`, "Browser checks".

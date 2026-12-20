@@ -105,7 +105,6 @@ const argsFor = (spawn: ReturnType<typeof fakeClaude>, name: string) => {
   if (!call) throw new Error(`${name} never ran`);
   return call.args;
 };
-// The prompt (on stdin) of a reviewer that must have run.
 const promptFor = (spawn: ReturnType<typeof fakeClaude>, name: string) =>
   callFor(spawn, name)?.stdin ?? '';
 // What an agent that must have run was started with.
@@ -154,7 +153,6 @@ describe('the four built-in reviewers', () => {
   });
 });
 
-// Nested AGENTS.md / CLAUDE.md govern their directory (spec §5, #26).
 describe('nested AGENTS.md / CLAUDE.md', () => {
   const FINANCE = {
     'packs/finance/AGENTS.md': 'Invoices are immutable once sent.\n',

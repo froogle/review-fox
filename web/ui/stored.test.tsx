@@ -11,7 +11,6 @@ afterEach(() => {
   sessionStorage.clear();
 });
 
-// A browser set to block site data throws on every use of localStorage.
 function blockStorage() {
   const blocked = () => {
     throw new DOMException('The operation is insecure.', 'SecurityError');

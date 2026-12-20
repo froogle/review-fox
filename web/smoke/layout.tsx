@@ -1,7 +1,3 @@
-// Harness page for scripts/smoke/layout.mjs: the real session view on a made-up PR, with `fetch`
-// and the event stream stubbed, so a headless browser can measure its layout. The query sets the
-// text size (`scale`) and the rail's saved width (`rail`). `window.smokeLayout()` uses
-// the page and returns what is wrong with its layout (measureLayout.ts).
 import '../styles/index.css';
 import '../styles/themes.css';
 
@@ -343,7 +339,6 @@ window.fetch = (input) => {
   );
 };
 
-// The session's event stream: the snapshot of finished runs, then nothing.
 class FinishedRuns extends EventTarget {
   constructor() {
     super();

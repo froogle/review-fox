@@ -21,7 +21,7 @@ export function AgentProgress({
   step: 'starting' | AgentStep;
   startedAt: number;
 }): JSX.Element {
-  const s = useElapsed(startedAt) ?? 0; // never null: there is a start
+  const s = useElapsed(startedAt) ?? 0;
   return (
     <p role="status" className="agent-progress">
       <Fox sprite={FOX_PONDER} /> {STEPS[step]}… <span className="faint">{minSec(s)}</span>

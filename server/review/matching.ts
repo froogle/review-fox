@@ -126,9 +126,6 @@ function resolve(
   return links;
 }
 
-// The matching phase of a reviewer's run: which of `findings` to suppress, and a note for the run
-// when the check failed (then nothing is suppressed: it fails open). No agent runs when there are
-// no findings or no prior issues. undefined = the run is over (stopped, or its session closed).
 export async function matchDuplicates(
   run: RunDriver,
   prior: PriorIssues,
@@ -145,7 +142,6 @@ export async function matchDuplicates(
   if ('error' in r)
     return {
       links: new Map(),
-      // The place rule (#72) may still have held some back, so not "every finding was kept".
       note: `Duplicate check failed, so no finding was held back as a reworded or moved repeat: ${r.error}`,
     };
   return { links: resolve(r.output, offered, findings), note: null };

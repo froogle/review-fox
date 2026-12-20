@@ -12,7 +12,6 @@ import { ScanFolders } from './ScanFolders';
 import { SessionCard } from './SessionCard';
 import type { HomeState } from './useHome';
 
-// The home screen: the open sessions, and the repos to start one from.
 export function Home({
   home,
   settings,
@@ -66,8 +65,6 @@ export function Home({
   );
 }
 
-// The skeleton shows only before the first list; after that a failed reload shows its error above
-// the list it kept (#37).
 function Repos({ home, onRepo }: { home: HomeState; onRepo: (repo: Repo) => void }) {
   const { repos, reposError } = home;
   if (repos === null && reposError === null) {

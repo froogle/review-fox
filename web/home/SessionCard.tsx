@@ -7,8 +7,6 @@ import { baseName } from '../ui/baseName';
 import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 
-// One card in the home screen's Open sessions list (#39): opens the session, and its ✕ closes it
-// after an inline confirm that warns about unsent drafts and running agents.
 export function SessionCard({
   session,
   onOpen,

@@ -145,7 +145,6 @@ export function OpenInCodeView({
   );
 }
 
-// A Markdown body that collapses behind "Show more" when long.
 export function ReviewBody({ text, from }: { text: string; from?: number | undefined }): ReactNode {
   const focus = useReviewFocus();
   const jump =
@@ -176,7 +175,6 @@ export function ReviewBody({ text, from }: { text: string; from?: number | undef
   );
 }
 
-// Wrapped, with fenced code highlighted in the commented file's language.
 export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element {
   return (
     <figure className="suggested-fix" aria-label="Suggested fix">

@@ -25,8 +25,6 @@ import { AgentTranscript } from './AgentTranscript';
 
 const capitalised = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
-// Agent detail (spec §4): verdict, findings by severity with their suggested drafts, rules used,
-// the run's transcript and "Re-run with extra instructions" (§6.9).
 export function AgentDetail({
   sessionId,
   run,

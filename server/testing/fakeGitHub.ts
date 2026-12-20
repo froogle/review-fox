@@ -17,14 +17,11 @@ import {
   type ReviewPayload,
 } from '../github/github';
 
-// An in-memory GitHub for tests: PRs, issues and review threads are plain fixture objects,
-// posted reviews are recorded with the ids they got, and `calls` lists every operation asked for
-// (name + args).
 export interface FakeGitHub extends GitHub {
   prs: Map<number, PullRequest>;
-  issues: Map<string, { title: string; body: string }>; // by URL
-  threads: Map<number, GhReviewThread[]>; // by PR number
-  requested: Set<number>; // the PRs where the viewer's review was requested
+  issues: Map<string, { title: string; body: string }>;
+  threads: Map<number, GhReviewThread[]>;
+  requested: Set<number>;
   posted: { number: number; review: ReviewPayload; ids: PostedReviewIds }[];
   viewerLogin: string; // who gh acts as (default 'me'; fakePr's author is 'octocat')
   release: Release | null; // what latestRelease answers (default: no release)
@@ -138,8 +135,6 @@ export function fakeGitHub(opts: { slug?: string; prs?: PullRequest[] } = {}): F
       record('slug', [repo.path]);
       return `${owner}/${name}`;
     },
-    // Searches open PRs as GitHub does, roughly: words in the title, or an author's login. Like
-    // GitHub's text search, it doesn't find a PR by its number.
     async openPrs(repo: RepoRow, search: PrSearch) {
       record('openPrs', [repo.path, search]);
       const q = search.q?.toLowerCase();

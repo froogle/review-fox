@@ -5,8 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PrPage, PrSummary, RepoPrs, Session } from '../api';
 import { App } from '../App';
 import { aPr, aRepoPrs, aSession } from '../testing/builders';
+import { callsTo } from '../testing/fetchCalls';
 
-// The repo page (#76) driven from the top-level App: its lists, the search and a pasted PR URL.
 const REPO = '/dev/other';
 const repoQuery = `repo=${encodeURIComponent(REPO)}`;
 
@@ -21,7 +21,6 @@ const LISTS: RepoPrs = {
   requested: page([aPr({ number: 7 })], 240),
 };
 
-// The repo page's reads; session creation is only checked by what the UI sends.
 function stubApi({
   lists = () => Response.json(LISTS),
   search = () => Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })])),
@@ -57,8 +56,7 @@ const posted = (f: ReturnType<typeof stubApi>, url: string) =>
   f.mock.calls
     .filter(([u, init]) => u === url && init?.method === 'POST')
     .map(([, init]): unknown => JSON.parse(typeof init?.body === 'string' ? init.body : 'null'));
-const searched = (f: ReturnType<typeof stubApi>) =>
-  f.mock.calls.some(([u]) => u.startsWith('/api/prs?'));
+const searched = (f: ReturnType<typeof stubApi>) => callsTo(f, /^\/api\/prs\?/, 'GET').length > 0;
 
 async function openRepo(api: Parameters<typeof stubApi>[0] = {}) {
   const fetchMock = stubApi(api);
@@ -113,7 +111,6 @@ describe('repo page lists', () => {
 
     const [waiting, quiet] = within(await list('My open PRs')).getAllByRole('button');
     expect(quiet && within(quiet).queryByText('Open session')).toBeTruthy();
-    // Session 4 is on PR #1 of another repo.
     expect(waiting && within(waiting).queryByText('Open session')).toBeNull();
   });
 
@@ -205,7 +202,6 @@ describe('repo page search', () => {
     const results = await list('Search results');
     expect(titles(results)).toEqual(['#8 Fix bug']);
     expect(queries).toEqual(['hubot']);
-    // The lists give way to the results until the search is cleared.
     expect(screen.queryByRole('list', { name: 'My open PRs' })).toBeNull();
 
     await userEvent.click(within(results).getByRole('button'));

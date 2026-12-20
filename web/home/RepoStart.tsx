@@ -8,8 +8,6 @@ import { useJson } from '../ui/useJson';
 import { PrPicker } from './PrPicker';
 import { CreationProgress, useSessionCreation } from './SessionCreation';
 
-// The repo page (#32, #76): its PR lists and search, and a "Review my changes" button that shows
-// the local review's form.
 export function RepoStart({
   repo,
   sessions,

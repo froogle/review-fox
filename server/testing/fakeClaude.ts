@@ -58,9 +58,6 @@ export interface SpawnCall {
   stdin: string | undefined;
 }
 
-// The fake `claude` runner (spec §13): a SpawnAgent that replays a recorded stream-json
-// transcript on stdout instead of starting a process. Each call takes the next script
-// (the last one repeats), so a retry can get a different transcript.
 export function fakeClaude(
   ...scripts: FakeScript[]
 ): SpawnAgent & { calls: SpawnCall[]; killed: NodeJS.Signals[] } {

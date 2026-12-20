@@ -82,14 +82,11 @@ export interface SessionStoreDeps {
   home: string;
   now: () => Date;
   agents: Pick<AgentRuns, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
-  reviewOnOpen: boolean; // start a session's review once it opens (#75); off in tests by default
+  reviewOnOpen: boolean;
 }
 
-// Owns every write to a session row: creating it, rebasing it (a PR's new commits, a local
-// session's Refresh snapshot), closing it, and recovering what a restart interrupted. Creation
-// and rebases run in the background; poll getSession for their steps. A new session's review
-// starts once it is open (#75). Opening it again starts nothing, unless its PR has new commits:
-// then it is rebased and reviewed (#77).
+const gitHubUnreachable = (): null => null;
+
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly at = () => this.deps.now().toISOString();
@@ -143,7 +140,6 @@ export class SessionStore {
     return { step, fail };
   }
 
-  // A 'creating' session's steps: the resolver's, then the worktree, detached at the head.
   private async build(
     session: Session,
     steps: SessionStep[],
@@ -166,7 +162,6 @@ export class SessionStore {
           `UPDATE sessions SET base_sha = ?, head_sha = ?, status = 'open' WHERE id = ? AND status = 'creating'`,
         )
         .run(baseSha, headSha, id);
-      // Closed while it was being built (#39): the worktree it just made goes too.
       if (changes === 0) await removeWorktree(exec, repo, worktreePath);
       else opened = true;
     } catch (e) {
@@ -179,14 +174,10 @@ export class SessionStore {
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
       ).run(errorMessage(e), id);
     }
-    // Outside the try: the session is open, and nothing here may fail or unmake it.
     if (opened && this.deps.reviewOnOpen)
       await this.deps.agents.reviewOnOpen(await savedSession(db, id));
   }
 
-  // Everything is worked out before anything changes, so a failed step leaves the session (DB
-  // and worktree) at its old head. With `review` (a reopen, #77) a done rebase starts a review
-  // of the new head, so no agent re-run is offered.
   private async runRebase(
     session: Session,
     repo: RepoRow,
@@ -223,7 +214,6 @@ export class SessionStore {
       Object.assign(state, { status: 'failed', error: errorMessage(e) });
       fail();
     }
-    // Outside the try: the rebase is done, and nothing here may fail or undo it.
     if (rebased && review)
       await this.deps.agents.reviewOnOpen(await savedSession(this.deps.db, session.id));
   }
@@ -246,12 +236,9 @@ export class SessionStore {
     );
   }
 
-  // An open PR session opened again (#77): if GitHub has moved its head, rebase it and then review
-  // the new head. Nothing when the head is the same, GitHub can't be asked, or the session is busy
-  // (its banner still offers the rebase).
   private async reopen(repo: RepoRow, session: Session): Promise<Session> {
     if (session.status !== 'open' || !this.deps.reviewOnOpen) return session;
-    const remote = await this.deps.github.pr(repo, session.prNumber).catch(() => null);
+    const remote = await this.deps.github.pr(repo, session.prNumber).catch(gitHubUnreachable);
     if (remote === null || remote.headSha === session.headSha) return session;
     try {
       return await this.rebase(session, { review: true });
@@ -261,8 +248,6 @@ export class SessionStore {
     }
   }
 
-  // Returns the session already creating/open for this PR if there is one. Otherwise inserts a
-  // 'creating' session and builds its worktree in the background.
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {
     const { db } = this.deps;
     const s = target.kind === 'pr' ? { ...target, baseRef: null } : { ...target, prNumber: 0 };
@@ -296,9 +281,6 @@ export class SessionStore {
     return session;
   }
 
-  // Moves an open session to its new head in the background, re-anchoring its drafts, and
-  // returns it with `rebase.status = 'running'`. Throws RebaseConflict while it is busy.
-  // `review`: start a review of the new head once it is done (a reopen, #77).
   async rebase(session: Session, { review = false } = {}): Promise<Session> {
     const busy = this.busy(session);
     if (busy === 'rebasing') throw new RebaseConflict('A rebase is already running');

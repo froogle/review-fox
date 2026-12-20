@@ -67,9 +67,6 @@ const toPullRequest = (value: unknown): PullRequest => {
   };
 };
 
-// User text only ever becomes a quoted term in the search query: quotes, backslashes and control
-// characters are dropped so it can't close the quote and add qualifiers. A lone word (a login, a
-// branch) also matches the author and head branch.
 function textQuery(q: string): string | null {
   const text = q
     .replaceAll(/["\\\p{Cc}]/gu, ' ')
@@ -81,8 +78,6 @@ function textQuery(q: string): string | null {
   return `"${text}"`;
 }
 
-// The search query for open PRs in the repo, most recently updated first, then the qualifiers and
-// the user's text. The slug comes from gh, never from the user.
 function searchQuery(slug: string, terms: (string | null)[]): string {
   return [`repo:${slug} is:pr is:open sort:updated-desc`, ...terms]
     .filter((t) => t !== null)
@@ -90,21 +85,14 @@ function searchQuery(slug: string, terms: (string | null)[]): string {
 }
 
 const SEARCH_PR_FIELDS = `number title author { login } additions deletions changedFiles isDraft`;
-// ISSUE_ADVANCED: the plain ISSUE search ignores OR between text and qualifiers, so a lone word
-// would find nothing.
 const SEARCH_PRS = `query SearchPrs($q: String!) {
   search(query: $q, type: ISSUE_ADVANCED, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS} } } }
 }`;
-// Each thread's last few comments: the newest published one is among them unless the viewer has
-// more than that pending. Only a PR's first 100 threads are read (GitHub's page size; one call for
-// every PR): feedback waiting on a PR with more misses any in the rest.
 const MY_PRS = `query MyPrs($q: String!) {
   search(query: $q, type: ISSUE, first: ${PR_LIMIT}) { issueCount nodes { ... on PullRequest { ${SEARCH_PR_FIELDS}
     reviewThreads(first: 100) { nodes { isResolved comments(last: 5) { nodes { state author { login } } } } } } } }
 }`;
 
-// A thread's resolved state and the author of its newest published comment; null when nothing in
-// it is published yet.
 function toThreadTip(value: unknown): ThreadTip | null {
   const t = ghObject(value);
   const published = ghArray(ghObject(t['comments'])['nodes'])
@@ -135,8 +123,6 @@ const RESOLVE_THREAD = `mutation ResolveThread($input: ResolveReviewThreadInput!
   resolveReviewThread(input: $input) { thread { isResolved } }
 }`;
 
-// The `gh` CLI adapter (spec §2: all GitHub access goes through gh). Runs in the repo's checkout.
-// Uses the row's owner/name when known (withSlugCache fills them in), else asks gh.
 export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
   const gh = async (repo: RepoRow, args: string[]): Promise<unknown> =>
     parseJson((await exec('gh', args, { cwd: repo.path })).stdout);
@@ -163,7 +149,6 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     const { owner, name } = await repoName(repo);
     return `${owner}/${name}`;
   };
-  // One GraphQL search for open PRs in the repo: the `search` field of its answer.
   const searchPrs = async (repo: RepoRow, query: string, terms: (string | null)[]) => {
     const q = searchQuery(await slug(repo), terms);
     return ghPath(await graphql(repo)(query, { q }), 'search');
@@ -172,7 +157,7 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     slug,
     async openPrs(repo, search) {
       const found = await searchPrs(repo, SEARCH_PRS, [
-        search.requested === true ? 'review-requested:@me' : null, // directly or via a team
+        search.requested === true ? 'review-requested:@me' : null,
         search.q === undefined ? null : textQuery(search.q),
       ]);
       return {

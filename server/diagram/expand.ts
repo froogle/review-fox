@@ -17,14 +17,8 @@ import {
 } from './diagram';
 import { getSessionDiagram, replaceSessionGraph, type SessionDiagram } from './sessionDiagram';
 
-// What to expand: a node on the map, or (#81) a file on no node, whose node is pulled in.
 export type ExpandTarget = { nodeId: string } | { file: string };
 
-// Pulls one node's neighbours into the stored diagram (spec §7), or a file's node and its
-// neighbours (#81). Free when the cached base architecture map (#20) knows neighbours the diagram
-// lacks; otherwise a small agent run through the shared, capped `runner`; aborting `signal`
-// cancels it.
-// undefined = no such node (or no diagram); throws AgentRunError when the agent fails.
 export async function expandNode(
   deps: { db: Db; exec: Exec; now: () => Date; runner: AgentRunner },
   session: Session,
@@ -38,7 +32,6 @@ export async function expandNode(
 
   // Read after the git commands above, so a change made meanwhile is kept.
   const diagram = getSessionDiagram(db, session.id);
-  // The node, or the file on no node.
   const about =
     'nodeId' in target ? diagram?.graph.nodes.find((n) => n.id === target.nodeId) : target.file;
   if (!diagram || about === undefined) return undefined;
@@ -95,7 +88,6 @@ export function expandSpec(): AgentSpec<Diagram> {
 
 const MAP_FENCE = 'untrusted-map';
 
-// The node and the map come from an agent's reading of PR content, so both go inside the fence.
 function expandPrompt(graph: Diagram, node: DiagramNode): string {
   const map = fencedMap(graph, { target: { id: node.id, label: node.label, files: node.files } });
   return `Find the neighbours of the \`target\` node inside <${MAP_FENCE}> (its id, label and files), on the map below.
@@ -103,14 +95,12 @@ function expandPrompt(graph: Diagram, node: DiagramNode): string {
 ${map}`;
 }
 
-// A file on no node (#81): its path is from a draft on PR content, so it goes inside the fence.
 function fileExpandPrompt(graph: Diagram, file: string): string {
   return `The \`file\` inside <${MAP_FENCE}> is on no component of the map below. Add the component it belongs to as a new node (with that file in its \`files\`), and that component's direct neighbours.
 
 ${fencedMap(graph, { file })}`;
 }
 
-// The map, after `head`, inside the fence.
 function fencedMap(graph: Diagram, head: object): string {
   const map = JSON.stringify(
     {

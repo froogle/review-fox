@@ -15,8 +15,6 @@ import { requireRepo, type RouteContext } from './context';
 
 const PR_URL = /^https?:\/\//i;
 
-// Settings, the repos under the scan roots, and a repo's PR lists and search: everything before a
-// session.
 export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, github, now } = ctx;
 
@@ -62,7 +60,6 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
     },
   );
 
-  // The repo page's lists (#76).
   app.get<{ Querystring: { repo: string } }>(
     '/api/repo-prs',
     {
@@ -77,7 +74,6 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
     async (req) => repoPrs(github, requireRepo(db, req.query.repo)),
   );
 
-  // The repo page's search (#76): any open PR by author, title or number.
   app.get<{ Querystring: { repo: string; q: string } }>(
     '/api/prs',
     {

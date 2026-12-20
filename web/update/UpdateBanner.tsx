@@ -137,13 +137,6 @@ function ResultNotice({
   );
 }
 
-// A native modal <dialog> over the whole page while the launcher applies the update (the page's
-// shortcuts stand down while one is open; Escape is refused, and if a browser closes it anyway,
-// on a second Escape, it opens again). It reloads, once, when the server is back: when it reports
-// a new version (only the new process can), or when it answers a poll sent after it was seen down
-// (a failed update, rolled back: the reload shows the result). The old server keeps answering
-// while it stops, so an answer alone, a slow answer to an earlier poll, or a last result proves
-// nothing.
 function UpdatingOverlay({
   version,
   from,
@@ -156,6 +149,7 @@ function UpdatingOverlay({
   reload: () => void;
 }): JSX.Element {
   const [late, setLate] = useState(false);
+  const [backOn, setBackOn] = useState<string | null>(null);
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => ref.current?.showModal(), []);
 
@@ -163,13 +157,15 @@ function UpdatingOverlay({
     let seenDown = false; // only polls after the 202 set it
     let reloaded = false;
     const timer = setInterval(() => {
-      const downBefore = seenDown; // as known when this poll was sent
+      const downBefore = seenDown;
       getJson<UpdateStatus>('/api/update').then(
         (s) => {
           if (reloaded || (!downBefore && s.current === from)) return;
           reloaded = true;
           clearInterval(timer);
+          clearTimeout(lateTimer);
           reload();
+          setBackOn(s.current);
         },
         () => {
           seenDown = true; // refused, 503 while closing, or a bad gateway: down
@@ -183,6 +179,15 @@ function UpdatingOverlay({
     };
   }, [from, reload]);
 
+  if (backOn !== null)
+    return (
+      <div role="status" aria-label="Update finished" className="update-banner">
+        {backOn === version ? `Updated to v${version}.` : 'The update has finished.'}{' '}
+        <button type="button" className="btn-primary" onClick={reload}>
+          Reload
+        </button>
+      </div>
+    );
   return (
     <dialog
       ref={ref}

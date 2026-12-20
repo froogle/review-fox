@@ -20,17 +20,12 @@ import { idParam, requireSession, type RouteContext } from './context';
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)
 // A suppressed draft (#22) only becomes a suggestion again (Restore) before anything else.
 const SUPPRESSED = 'Restore this draft first';
-// A finding held back as a repeat of a discarded draft has no Restore (#72).
 const DISMISSED_BEFORE = 'Dismissed before: this stays held back';
-// Deleting a discarded agent draft would forget the dismissal (#72); the user's own drafts can go.
 const KEEP_DISCARDED = 'A discarded suggestion is kept, so it stays dismissed';
 
-// The draft queue (spec §9): suggested drafts from agents and the user's own comments.
 export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, agentRuns } = ctx;
 
-  // The queue shows which agent a suggestion came from (spec §9), and what a suppressed draft
-  // repeats (#22).
   const named = (d: Draft): DraftView => {
     const duplicateOf = describeDuplicate(db, d);
     return {
@@ -103,9 +98,6 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
     },
   };
 
-  // Edit the body and/or accept or discard (spec §9: only accepted drafts get posted); `suggested`
-  // undoes an agent draft's decision (#41) and restores a suppressed one (#22), which allows
-  // nothing else first.
   app.patch<{
     Params: { id: number; draftId: number };
     Body: { body?: string; state?: Draft['state'] };

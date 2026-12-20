@@ -1,13 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
-// A file and line in a session's full-screen code view.
 export interface CodeAt {
   file: string;
   line: number;
 }
 
-// The screen a URL shows (#73): the repo list, a repo's page, a session, or a session's
-// full-screen code view at a file and line.
 export type Route =
   | { screen: 'home' }
   | { screen: 'repo'; path: string; q?: string }
@@ -24,7 +21,6 @@ function routeHash(route: Route): string {
   return `${at}/code?${new URLSearchParams({ file: route.code.file, line: String(route.code.line) }).toString()}`;
 }
 
-// Any hash that isn't a screen's (a malformed one included) is the repo list.
 function parseRoute(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#/, '').split('?', 2);
   const repo = /^\/repo\/(?<path>.+)$/.exec(path)?.groups?.['path'];
@@ -50,17 +46,13 @@ function parseRoute(hash: string): Route {
   return { ...shown, code: { file, line: line > 0 && Number.isSafeInteger(line) ? line : 1 } };
 }
 
-// The screen the URL shows now: for a reply that may come after the user has moved on.
 export const currentRoute = (): Route => parseRoute(window.location.hash);
 
 export interface Router {
   route: Route;
-  // Shows a screen and writes its URL: a new history entry, or with `replace` the current one.
   go: (to: Route, replace?: boolean) => void;
 }
 
-// The app's small hash router: the URL is read on load and on Back / Forward (or an edited hash),
-// and written by `go`.
 export function useRoute(): Router {
   const [hash, setHash] = useState(() => window.location.hash);
   useEffect(() => {
