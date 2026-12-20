@@ -7,8 +7,6 @@ import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 
-// The review preview is kept for the session when the posting dialog closes (#15), on the session
-// screen as a user meets it: a fake server holds the drafts and answers the preview and posting.
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
 beforeEach(() => {
@@ -17,8 +15,7 @@ beforeEach(() => {
   vi.stubGlobal('EventSource', FakeEventSource);
 });
 
-// An accepted comment the user wrote.
-const draft = (over: Partial<Draft>): Draft =>
+const acceptedUserDraft = (over: Partial<Draft>): Draft =>
   aDraft({
     origin: 'user',
     agentRunId: null,
@@ -33,7 +30,7 @@ const draft = (over: Partial<Draft>): Draft =>
     ...over,
   });
 
-const DRAFTS = [draft({ id: 7, body: 'Why uppercase?' })];
+const DRAFTS = [acceptedUserDraft({ id: 7, body: 'Why uppercase?' })];
 
 function stubApi({ drafts = DRAFTS, summary = 'S' }: { drafts?: Draft[]; summary?: string } = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {

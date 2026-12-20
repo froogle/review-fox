@@ -94,7 +94,7 @@ function PostReviewDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, polishMine);
   const { kept } = useKeptPreview(sessionId);
-  // Once, on opening: the kept preview, or else a new consolidation (it starts one each call).
+  // Once, on opening: consolidate starts a new run each time it is called.
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     if (kept) setPhase({ kind: 'editing' });
@@ -223,7 +223,7 @@ type Phase =
   | { kind: 'consolidateFailed'; error: string }
   | { kind: 'loading' }
   | { kind: 'loadFailed'; error: string }
-  | { kind: 'editing' } // the kept preview
+  | { kind: 'editing' }
   | { kind: 'posted'; review: PostedReview };
 
 // Where posting is: from consolidating the drafts (or loading them as they are) to the preview

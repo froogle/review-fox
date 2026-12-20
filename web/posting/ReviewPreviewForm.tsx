@@ -32,9 +32,8 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 // The review preview (spec §10): the editable summary, the inline comments (read-only, grouped by
 // file: a comment is edited through its draft, #15), the follow-ups under their threads (#24) and
-// the review type, posted only when Post review is pressed. Every change goes to `onChange`, so it
-// is kept when the dialog closes (#15). `previous`: reviews already posted for this session; posting
-// another one has to be asked for.
+// the review type, posted only when Post review is pressed. `previous`: reviews already posted for this
+// session; posting another one has to be asked for.
 export function ReviewPreviewForm({
   sessionId,
   kept: { preview, previous, body, event, another },
