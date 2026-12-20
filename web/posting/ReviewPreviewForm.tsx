@@ -244,17 +244,14 @@ interface LabelledComment {
   label: string;
 }
 
-const place = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
 
 function withLabels(comments: PreviewComment[]): LabelledComment[] {
+  const labels = comments.map(commentLabel);
   return comments.map((comment, i) => {
-    const atPlace = (cs: PreviewComment[]) => cs.filter((c) => place(c) === place(comment)).length;
-    const count = atPlace(comments);
-    const label =
-      count === 1
-        ? place(comment)
-        : `${place(comment)} (${atPlace(comments.slice(0, i + 1))} of ${count})`;
-    return { comment, label };
+    const label = commentLabel(comment);
+    const count = (upTo?: number) => labels.slice(0, upTo).filter((l) => l === label).length;
+    return { comment, label: count() === 1 ? label : `${label} (${count(i + 1)} of ${count()})` };
   });
 }
 
