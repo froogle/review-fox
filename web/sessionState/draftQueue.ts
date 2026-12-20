@@ -10,6 +10,11 @@ import { useSessionEvents } from './sessionEvents';
 export const where = (file: string, { line, endLine }: LineRange): string =>
   endLine === line ? `${file}:${line}` : `${file}:${line}–${endLine}`;
 
+export interface DraftChange {
+  body: string;
+  suggestedFix?: string;
+}
+
 export interface DraftsApi {
   drafts: Draft[]; // every draft but the suppressed ones and the follow-ups, which are kept apart
   suppressed: Draft[]; // findings the matching agent judged repeats of a prior issue (#22)
@@ -19,13 +24,11 @@ export interface DraftsApi {
   loadError: string | null;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<void>;
-  edit: (id: number, body: string) => Promise<void>;
+  edit: (id: number, change: DraftChange) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
 }
 
-// The session's draft queue (spec §9), loaded once (and on `reload`) and kept in sync with each
-// change. A finished run has just added its suggested drafts, so every `done` run event reloads.
 export function useDrafts(sessionId: number): DraftsApi {
   const [all, setDrafts] = useState<Draft[]>([]);
   const drafts = useMemo(
@@ -51,7 +54,7 @@ export function useDrafts(sessionId: number): DraftsApi {
   useEffect(() => onRun((run) => run.status === 'done' && reload()), [onRun, reload]);
 
   const patch = useCallback(
-    async (id: number, change: { body: string } | { state: Draft['state'] }) => {
+    async (id: number, change: DraftChange | { state: Draft['state'] }) => {
       const d = await patchJson<Draft>(`${base}/${id}`, change);
       setDrafts((ds) => ds.map((x) => (x.id === id ? d : x)));
     },
@@ -74,7 +77,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
     },
-    edit: (id: number, body: string) => patch(id, { body }),
+    edit: patch,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {
