@@ -100,7 +100,7 @@ function PostReviewDialog({
     ref.current?.showModal();
     if (kept) {
       setPhase({ kind: 'editing' });
-      void refreshLeftOut();
+      if (staleness(kept, basisOf(kept.plain)) === null) void refreshLeftOut();
     } else void consolidate();
   });
   useEffect(() => onOpened(), []);
