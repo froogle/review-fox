@@ -34,7 +34,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 export function ReviewPreviewForm({
   sessionId,
-  kept: { preview, previous, body, event, another },
+  kept: { preview, previous, body, comments, event, another },
   staleness,
   onRebuild,
   onChange,
@@ -68,7 +68,7 @@ export function ReviewPreviewForm({
         void post({
           event,
           body,
-          comments: preview.comments,
+          comments,
           summaryDraftIds: preview.summaryDraftIds,
           followUpDraftIds: preview.followUps.map((f) => f.draftId),
           another,
@@ -93,7 +93,13 @@ export function ReviewPreviewForm({
         disabled={posting}
         onChange={(b) => onChange({ body: b })}
       />
-      <InlineComments comments={preview.comments} />
+      <InlineComments
+        comments={comments}
+        disabled={posting}
+        onChange={(i, b) =>
+          onChange({ comments: comments.map((c, j) => (j === i ? { ...c, body: b } : c)) })
+        }
+      />
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
       <ReviewType
         event={event}
@@ -224,23 +230,35 @@ function PostActions({
   );
 }
 
-// The review's inline comments, read-only and grouped by file (each file where its first comment
-// is; posting keeps the preview's order).
-function InlineComments({ comments }: { comments: PreviewComment[] }) {
+function InlineComments({
+  comments,
+  disabled,
+  onChange,
+}: {
+  comments: PreviewComment[];
+  disabled: boolean;
+  onChange: (index: number, body: string) => void;
+}) {
   if (comments.length === 0) return <p className="muted">No inline comments.</p>;
-  const byFile = new Map<string, PreviewComment[]>();
-  for (const c of comments) byFile.set(c.path, [...(byFile.get(c.path) ?? []), c]);
+  const byFile = new Map<string, { c: PreviewComment; i: number }[]>();
+  for (const [i, c] of comments.entries())
+    byFile.set(c.path, [...(byFile.get(c.path) ?? []), { c, i }]);
   return [...byFile].map(([path, cs]) => (
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
-      {cs.map((c) => (
+      {cs.map(({ c, i }) => (
         <article
           key={c.draftIds.join(',')}
           aria-label={`Comment on ${where(c.path, c)}`}
           className="stack"
         >
-          <span className="location muted">{where(c.path, c)}</span>
-          <Markdown>{c.body}</Markdown>
+          <MarkdownField
+            heading={<span className="location muted">{where(c.path, c)}</span>}
+            label={`Comment on ${where(c.path, c)}`}
+            value={c.body}
+            disabled={disabled}
+            onChange={(b) => onChange(i, b)}
+          />
         </article>
       ))}
     </section>

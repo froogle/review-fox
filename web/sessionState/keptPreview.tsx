@@ -1,6 +1,6 @@
 import { createContext, type JSX, type ReactNode, useContext, useState } from 'react';
 
-import type { PostedReview, ReviewEvent, ReviewPreview } from '../api';
+import type { PostedReview, PreviewComment, ReviewEvent, ReviewPreview } from '../api';
 
 export interface PreviewBasis {
   headSha: string;
@@ -12,6 +12,7 @@ export interface KeptPreview {
   preview: ReviewPreview;
   previous: PostedReview[];
   body: string;
+  comments: PreviewComment[];
   event: ReviewEvent;
   another: boolean;
   plain: boolean;

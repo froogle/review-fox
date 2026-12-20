@@ -183,6 +183,27 @@ describe('PostReview', () => {
     });
   });
 
+  it('posts an inline comment as edited in the preview, under the same drafts, without changing a draft', async () => {
+    const fetchMock = stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const field = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' });
+
+    await user.clear(field);
+    await user.type(field, 'Edited here');
+    await user.click(screen.getByRole('button', { name: 'Post review' }));
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      comments: [
+        { path: 'src/app.ts', line: 2, endLine: 2, body: 'Edited here', draftIds: [1, 4] },
+        { path: 'src/app.ts', line: 4, endLine: 6, body: 'Extract this', draftIds: [2] },
+      ],
+    });
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toEqual([]);
+  });
+
   it('shows each follow-up under its thread, apart from the inline comments, and posts it by its draft id', async () => {
     const fetchMock = stubApi({
       consolidate: async () => Response.json({ ...preview, followUps: [followUp(7)] }),
@@ -597,7 +618,7 @@ describe('PostReview', () => {
     expect(pinned?.contains(await screen.findByRole('alert'))).toBe(true);
   });
 
-  it('opens the posting flow in a modal, with the comments read-only and grouped by file', async () => {
+  it('opens the posting flow in a modal, with the summary and each comment editable and the comments grouped by file', async () => {
     stubApi();
     const user = userEvent.setup();
     renderPostReview();
@@ -614,9 +635,10 @@ describe('PostReview', () => {
         .getAllByRole('article')
         .map((a) => a.getAttribute('aria-label')),
     ).toEqual(['Comment on src/app.ts:2', 'Comment on src/app.ts:4–6']);
-    // the summary is the only text to edit: a comment is edited through its draft
     expect(within(dialog()).getAllByRole('textbox')).toEqual([
       screen.getByLabelText('Review summary'),
+      screen.getByRole('textbox', { name: 'Comment on src/app.ts:2' }),
+      screen.getByRole('textbox', { name: 'Comment on src/app.ts:4–6' }),
     ]);
   });
 
