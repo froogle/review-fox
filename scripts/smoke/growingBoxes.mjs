@@ -37,9 +37,7 @@ async function clickCodeLine(page) {
 
 async function growsAsTyped(page, label, typed, fill, button) {
   await typeInto(page, label, lines(typed));
-  const problems = await growingBoxProblems(page, label, typed, fill, button);
-  await empty(page, label);
-  return problems;
+  return growingBoxProblems(page, label, typed, fill, button);
 }
 
 export const growingBoxCases = (file) => [
@@ -53,6 +51,7 @@ export const growingBoxCases = (file) => [
       await clickCodeLine(page);
       return growsAsTyped(page, 'New draft on', 40, 'scrolls', 'Add draft');
     },
+    leave: (page) => empty(page, 'New draft on'),
   },
   {
     name: '1280-reply-grows',
@@ -66,5 +65,6 @@ export const growingBoxCases = (file) => [
       );
       return growsAsTyped(page, 'Your reply', 15, 'fits', 'Comment');
     },
+    leave: (page) => empty(page, 'Your reply'),
   },
 ];

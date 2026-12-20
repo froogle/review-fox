@@ -255,6 +255,7 @@ for (const {
   page: plain,
   edit,
   after,
+  leave,
 } of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, 800);
@@ -279,6 +280,7 @@ for (const {
   const extra = after ? await after(page) : [];
   const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
   await page.report(name, [...measured, ...extra, ...errors]);
+  if (leave) await leave(page);
 }
 
 await page.finish();
