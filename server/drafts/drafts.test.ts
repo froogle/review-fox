@@ -164,6 +164,28 @@ describe('drafts', () => {
     await app.close();
   });
 
+  it('removes a blank or null fix, and keeps any other fix byte for byte', async () => {
+    const { app, session, addDraft, listDrafts } = await openSession();
+    const draft = (
+      await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
+    ).json<DraftView>();
+    const fixAfter = async (suggestedFix: string | null) => {
+      for (const fix of ['old', suggestedFix])
+        await app.inject({
+          method: 'PATCH',
+          url: `/api/sessions/${session.id}/drafts/${draft.id}`,
+          payload: { suggestedFix: fix },
+        });
+      return (await listDrafts())[0]?.suggestedFix;
+    };
+
+    expect(await fixAfter('')).toBeNull();
+    expect(await fixAfter('  \n')).toBeNull();
+    expect(await fixAfter(null)).toBeNull();
+    expect(await fixAfter('    x()\n')).toBe('    x()\n');
+    await app.close();
+  });
+
   it('lists drafts by file and line, and keeps them across a restart', async () => {
     const { app, session, addDraft } = await openSession();
     await addDraft({ file: 'src/long.txt', line: 9, body: 'b' });

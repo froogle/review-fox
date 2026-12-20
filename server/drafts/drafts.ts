@@ -228,9 +228,16 @@ export function updateDraft(
 ): Draft | undefined {
   db.prepare(
     `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state),
-       suggested_fix = COALESCE(?, suggested_fix)
+       suggested_fix = CASE WHEN ? THEN ? ELSE suggested_fix END
      WHERE session_id = ? AND id = ?`,
-  ).run(changes.body ?? null, changes.state ?? null, changes.suggestedFix ?? null, sessionId, id);
+  ).run(
+    changes.body ?? null,
+    changes.state ?? null,
+    changes.suggestedFix === undefined ? 0 : 1,
+    changes.suggestedFix?.trim() === '' ? null : (changes.suggestedFix ?? null),
+    sessionId,
+    id,
+  );
   return getDraft(db, sessionId, id);
 }
 
