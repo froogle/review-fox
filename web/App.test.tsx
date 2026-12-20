@@ -812,7 +812,13 @@ describe('URLs', () => {
   });
 
   describe('the full-screen code view', () => {
-    const files = [aChangedFile({ path: 'src/app.ts' }), aChangedFile({ path: 'src/b.ts' })];
+    const files = [
+      aChangedFile({ path: 'src/app.ts' }),
+      aChangedFile({
+        path: 'src/b.ts',
+        hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
+      }),
+    ];
     const withFiles = () =>
       stubApi({
         sessions: [session],
@@ -855,6 +861,19 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
       expect(window.location.hash).toBe('#/session/1');
       expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
+
+    it('Next changed file opens the next file at its first change and writes that line', async () => {
+      window.history.replaceState(null, '', '#/session/1/code?file=src%2Fapp.ts&line=5');
+      withFiles();
+      render(<App />);
+      expect((await editor()).dataset['reveal']).toBe('5');
+
+      await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
+
+      await waitFor(async () => expect((await editor()).dataset['path']).toBe('src/b.ts'));
+      expect((await editor()).dataset['reveal']).toBe('118');
+      expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
     });
   });
 });
