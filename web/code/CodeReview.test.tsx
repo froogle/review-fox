@@ -563,14 +563,18 @@ describe('Back to Explain (#68)', () => {
 });
 
 describe('a new comment in the code view', () => {
-  it('warns before the page unloads while the comment form holds text', async () => {
+  const box = () => screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
+  async function openCommentForm() {
     await show();
     await enterCodeView();
     await editorEl();
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+  }
+
+  it('warns before the page unloads while the comment form holds text', async () => {
+    await openCommentForm();
     expect(unloadBlocked()).toBe(false);
 
-    const box = () => screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
     await userEvent.type(box(), '  {Enter}\t ');
     expect(unloadBlocked()).toBe(false);
 
@@ -584,31 +588,18 @@ describe('a new comment in the code view', () => {
   });
 
   it('keeps warning after adding the comment fails', async () => {
-    await show();
-    await enterCodeView();
-    await editorEl();
-    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
-    const box = screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
-    await userEvent.type(box, 'Extract this');
+    await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
     await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
     expect((await screen.findByRole('alert')).textContent).toBe('disk full');
-    expect(screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' })).toHaveProperty(
-      'value',
-      'Extract this',
-    );
+    expect(box()).toHaveProperty('value', 'Extract this');
     expect(unloadBlocked()).toBe(true);
   });
 
   it('stops warning when another file is opened over a comment form with text', async () => {
-    await show();
-    await enterCodeView();
-    await editorEl();
-    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' }),
-      'Extract this',
-    );
+    await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
     await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
     expect((await editorEl()).dataset['path']).toBe('src/routes.ts');
     expect(unloadBlocked()).toBe(false);

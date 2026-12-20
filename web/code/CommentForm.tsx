@@ -15,13 +15,14 @@ export function CommentForm({
   onSubmit: (body: string) => Promise<void>;
 }): JSX.Element {
   const [body, setBody] = useState('');
-  const add = useAction(() => onSubmit(body));
-  useBlockUnload(body.trim() !== '');
+  const blank = body.trim() === '';
+  const { error, run } = useAction(() => onSubmit(body));
+  useBlockUnload(!blank);
   return (
     <form
       onSubmit={(e) => {
         e.preventDefault();
-        void add.run();
+        void run();
       }}
     >
       <textarea
@@ -29,10 +30,10 @@ export function CommentForm({
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
-      <button type="submit" disabled={!body.trim()}>
+      <button type="submit" disabled={blank}>
         Add comment
       </button>
-      {add.error !== null && <span role="alert">{add.error}</span>}
+      {error !== null && <span role="alert">{error}</span>}
     </form>
   );
 }
