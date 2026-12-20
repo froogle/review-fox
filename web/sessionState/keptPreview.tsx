@@ -8,6 +8,8 @@ export interface KeptPreview {
   body: string;
   event: ReviewEvent;
   another: boolean;
+  plain: boolean;
+  fingerprint: string;
 }
 
 interface Kept {

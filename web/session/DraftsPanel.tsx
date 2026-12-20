@@ -102,7 +102,11 @@ export function DraftsPanel({
             fileName={`review-${baseName(session.repo)}-local-${session.id}.md`}
           />
         ) : (
-          <PostReview sessionId={session.id} onPosted={drafts.reload} />
+          <PostReview
+            sessionId={session.id}
+            drafts={[...drafts.drafts, ...drafts.followUps]}
+            onPosted={drafts.reload}
+          />
         )}
       </footer>
     </aside>

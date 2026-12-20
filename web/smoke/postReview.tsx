@@ -17,6 +17,7 @@ createRoot(root).render(
   <SessionProviders>
     <PostReview
       sessionId={1}
+      drafts={[]}
       onPosted={() => {
         // the harness never posts a review successfully
       }}

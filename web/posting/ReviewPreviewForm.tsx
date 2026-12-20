@@ -37,6 +37,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 export function ReviewPreviewForm({
   sessionId,
   kept: { preview, previous, body, event, another },
+  draftsChanged,
   onChange,
   agentsRunning,
   onPosted,
@@ -45,6 +46,7 @@ export function ReviewPreviewForm({
 }: {
   sessionId: number;
   kept: KeptPreview;
+  draftsChanged: boolean;
   onChange: (change: Partial<KeptPreview>) => void;
   agentsRunning: boolean;
   onPosted: (review: PostedReview) => void;
@@ -75,6 +77,11 @@ export function ReviewPreviewForm({
     >
       <h2>Review preview</h2>
       <RunningNotice running={agentsRunning} />
+      {draftsChanged && (
+        <p role="status">
+          The drafts changed since this preview was built. Rebuild preview to include the changes.
+        </p>
+      )}
       {last && (
         <AlreadyPosted
           last={last}
