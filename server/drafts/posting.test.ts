@@ -398,6 +398,40 @@ describe('consolidated preview', () => {
     );
   });
 
+  it('posts a changed fix as written, on and off the diff, and a removed fix not at all', async () => {
+    const { editDraft, addFindingDraft, consolidate, postPreview } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    const onDiff = addFindingDraft(2, { suggestedFix: 'theirs' });
+    const removed = addFindingDraft(3, { suggestedFix: 'theirs' });
+    const offDiff = addFindingDraft(9, { suggestedFix: 'theirs', onDiff: false });
+    await editDraft(onDiff, { suggestedFix: 'mine' });
+    await editDraft(removed, { suggestedFix: null });
+    await editDraft(offDiff, { suggestedFix: 'mine' });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+    await postPreview(p);
+
+    const withMine = `${FINDING_BODY}\n\n\`\`\`suggestion\nmine\n\`\`\``;
+    expect(p.comments.map((c) => c.body)).toEqual([withMine, FINDING_BODY]);
+    expect(p.body).toMatch(/Suggested fix:\n```\nmine\n```$/);
+    expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([withMine, FINDING_BODY]);
+  });
+
+  it('lets Polish mine too drop a changed fix when the agent returns no suggestion', async () => {
+    const { editDraft, addFindingDraft, consolidate } = await openSession(
+      consolidated({
+        summary: '',
+        comments: [{ draftIds: [1], body: 'Polished' }],
+      }),
+    );
+    await editDraft(addFindingDraft(2, { suggestedFix: 'theirs' }), { suggestedFix: 'mine' });
+
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
+
+    expect(p.comments.map((c) => c.body)).toEqual(['Polished']);
+  });
+
   it("still writes the agent's summary when every draft is yours", async () => {
     const { addDraft, consolidate } = await openSession(
       consolidated({ summary: 'Sum.', comments: [] }),
@@ -1221,6 +1255,28 @@ describe('posted drafts', () => {
     expect(outcome(await drafts())).toEqual([
       { body: 'Inconsistent casing', state: 'posted', githubCommentId: '2000' },
     ]);
+  });
+
+  it('posts the fix as it was when posting began, though it was changed while posting', async () => {
+    const { session, addAgentDraft, preview, postPreview, drafts } = await openSession();
+    const { id } = addAgentDraft({
+      file: 'src/long.txt',
+      line: 2,
+      body: 'B',
+      suggestedFix: 'orig',
+    });
+    const posting = github.postResult;
+    github.postResult = (n, review) => {
+      const db = openDb(home);
+      updateDraft(db, session.id, id, { suggestedFix: 'other' });
+      db.close();
+      return posting(n, review);
+    };
+
+    await postPreview(await preview());
+
+    expect(github.posted[0]?.review.threads[0]?.body).toBe('B\n\n```suggestion\norig\n```');
+    expect((await drafts())[0]?.state).toBe('posted');
   });
 
   it('keeps a comment id beyond JavaScript numbers exactly', async () => {
