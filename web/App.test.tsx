@@ -804,7 +804,9 @@ describe('URLs', () => {
     });
     render(<App />);
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Could not list repos');
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Could not list repos'),
+    );
     expect(window.location.hash).toBe(address);
 
     down = false;
@@ -1143,6 +1145,21 @@ describe('URLs', () => {
     await poll.answer({ error: 'not found' }, 404);
     expect(screen.getByRole('alert')).toBe(live);
     expect(live.textContent).toBe('There is no session 1.');
+  });
+
+  it('the reason a repo URL is dead goes into a live region that was already on the page', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/gone')}`);
+    const repos = heldResponse();
+    stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+
+    const live = await screen.findByRole('alert');
+    expect(live.textContent).toBe('');
+
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    await screen.findByRole('heading', { name: 'Repo not available' });
+    expect(screen.getByRole('alert')).toBe(live);
+    await expectAlert("That repo isn't under your repo folders.");
   });
 
   it.each([
@@ -1673,6 +1690,39 @@ describe('the session screen (#78)', () => {
     await browserForward();
 
     expect(window.location.hash).toBe('#/session/1/diagram');
+  });
+
+  it('a cancelled typed address, reached later by a jump of two, still undoes a cancelled Back from it', async () => {
+    const confirm = vi
+      .fn()
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+      .mockReturnValue(false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
+    await act(async () => {
+      window.location.hash = '#/session/1/diagram';
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress('#/session/1');
+    await browserBack();
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await act(async () => {
+      window.history.go(2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress('#/session/1/diagram');
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledTimes(3);
+    await expectAddress('#/session/1/diagram');
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
   });
 
   it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {

@@ -119,7 +119,8 @@ export function App(): JSX.Element {
             onRetry={home.reloadRepos}
           />
         );
-      if (repo.state === 'loading') return <Skeleton label="Loading repo" rows={3} />;
+      if (repo.state === 'loading')
+        return <Placeholder noun="Repo" says={null} onHome={() => go(HOME, true)} />;
       return (
         <RepoStart
           repo={repo.repo}

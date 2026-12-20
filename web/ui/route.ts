@@ -117,13 +117,13 @@ export function useRoute(): Router {
       }
       if (undoing) return;
       const at = position(window.history.state) ?? shown.current.at + 1;
+      window.history.replaceState(stamped(window.history.state, at), '');
       if (!leaving.current && !confirmLeave()) {
         undoing = true;
         window.history.go(shown.current.at - at);
         return;
       }
       leaving.current = false;
-      window.history.replaceState(stamped(window.history.state, at), '');
       shown.current = { hash: window.location.hash, at };
       setHash(shown.current.hash);
     };
