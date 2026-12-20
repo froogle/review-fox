@@ -6,7 +6,7 @@ import { type ChangedFile, type Diagram, type Draft, type LineRange, parseApiJso
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
-import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
+import { aChangedFile, aChangedFileAt, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
 
@@ -84,8 +84,6 @@ const session = aSession();
 const changed = (path: string) =>
   aChangedFile({ path, hunks: [{ oldStart: 1, oldLines: 50, newStart: 1, newLines: 50 }] });
 const files = [changed('src/app.ts'), changed('src/routes.ts')];
-const changedAt = (path: string, newStart: number) =>
-  aChangedFile({ path, hunks: [{ oldStart: newStart, oldLines: 2, newStart, newLines: 3 }] });
 
 const graph: Diagram = {
   layers: [{ id: 'controller', label: 'Controllers' }],
@@ -479,7 +477,9 @@ describe('full-screen code view', () => {
   });
 
   it("opens a node's files at their first change: the first file, then another tab", async () => {
-    await show({ changedFiles: [changedAt('src/app.ts', 40), changedAt('src/routes.ts', 60)] });
+    await show({
+      changedFiles: [aChangedFileAt('src/app.ts', 40), aChangedFileAt('src/routes.ts', 60)],
+    });
     await showMap();
     await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
 
@@ -497,7 +497,7 @@ describe('full-screen code view', () => {
     const jumped = () =>
       show({
         initial: [...drafts, early],
-        changedFiles: [changedAt('src/app.ts', 40), changed('src/routes.ts')],
+        changedFiles: [aChangedFileAt('src/app.ts', 40), changed('src/routes.ts')],
       });
     const openNode = async () => {
       await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
@@ -587,7 +587,7 @@ describe('full-screen code view', () => {
   });
 
   it('opens a draft in the code view from its card, selected at its lines', async () => {
-    await show({ changedFiles: [changed('src/app.ts'), changedAt('src/routes.ts', 118)] });
+    await show({ changedFiles: [changed('src/app.ts'), aChangedFileAt('src/routes.ts', 118)] });
 
     await userEvent.click(
       within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
@@ -645,7 +645,7 @@ describe('Back to Explain (#68)', () => {
   const backBar = () => screen.queryByRole('button', { name: BACK });
   const codeOf = (title: string) => screen.queryByRole('region', { name: `Code of ${title}` });
   async function followFromApp(ref: 'Follow to README.md:5' | 'Follow within the file') {
-    await show({ changedFiles: [changedAt('src/app.ts', 30), changed('src/routes.ts')] });
+    await show({ changedFiles: [aChangedFileAt('src/app.ts', 30), changed('src/routes.ts')] });
     await goTo('Open redirect', 'src/app.ts:10–12');
     const ed = await editorEl();
     expect(document.querySelector('.explain-back')).toBeNull(); // no origin yet: no bar at all

@@ -5,7 +5,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
-import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
+import {
+  aChangedFile,
+  aChangedFileAt,
+  aDraft,
+  aPr,
+  aRepoPrs,
+  aRun,
+  aSession,
+} from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
@@ -818,16 +826,7 @@ describe('URLs', () => {
   });
 
   describe('the full-screen code view', () => {
-    const files = [
-      aChangedFile({
-        path: 'src/app.ts',
-        hunks: [{ oldStart: 30, oldLines: 2, newStart: 30, newLines: 3 }],
-      }),
-      aChangedFile({
-        path: 'src/b.ts',
-        hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
-      }),
-    ];
+    const files = [aChangedFileAt('src/app.ts', 30), aChangedFileAt('src/b.ts', 118)];
     const withFiles = () =>
       stubApi({
         sessions: [session],
@@ -1093,13 +1092,7 @@ describe('the session screen (#78)', () => {
       withDrafts(
         {
           'GET /api/sessions/1/files': () =>
-            Response.json([
-              aChangedFile({
-                path: 'src/app.ts',
-                hunks: [{ oldStart: 40, oldLines: 2, newStart: 40, newLines: 3 }],
-              }),
-              aChangedFile({ path: 'src/b.ts' }),
-            ]),
+            Response.json([aChangedFileAt('src/app.ts', 40), aChangedFile({ path: 'src/b.ts' })]),
           [`GET /api/sessions/1/diff?path=${encodeURIComponent('src/app.ts')}`]: () =>
             Response.json({ base: 'a', head: long, binary: false }),
         },
@@ -1225,12 +1218,7 @@ describe('the session screen (#78)', () => {
   };
 
   it('a changed file in the rail opens the full-screen code view at its first change', async () => {
-    const editor = await openFromRail(
-      aChangedFile({
-        path: 'src/b.ts',
-        hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
-      }),
-    );
+    const editor = await openFromRail(aChangedFileAt('src/b.ts', 118));
 
     expect(editor.dataset['path']).toBe('src/b.ts');
     expect(editor.dataset['reveal']).toBe('118');

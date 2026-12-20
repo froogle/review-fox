@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
 import type { ChangedFile } from '../api';
-import { firstChange, type ReviewFocus } from '../sessionState/reviewFocus';
+import { firstChangedLine, type ReviewFocus } from '../sessionState/reviewFocus';
 import type { CodeAt } from '../ui/route';
 
 const key = (at: CodeAt | null) => (at ? `${at.line}:${at.file}` : '');
@@ -10,7 +10,7 @@ function shownAt({ full, code, reveal }: ReviewFocus): CodeAt | null {
   if (!full || !code) return null;
   if (reveal?.file === code.active) return { file: code.active, line: reveal.line };
   const diff = code.tabs.find((t) => t.path === code.active)?.diff;
-  return { file: code.active, line: diff ? firstChange(diff) : 1 };
+  return { file: code.active, line: diff ? firstChangedLine(diff) : 1 };
 }
 
 export function useCodeViewUrl(

@@ -10,7 +10,7 @@ import {
   type ReviewThread,
 } from '../api';
 import { type DraftsApi, where } from '../sessionState/draftQueue';
-import { type CodeTab, firstChange, useReviewFocus } from '../sessionState/reviewFocus';
+import { type CodeTab, firstChangedLine, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { CommentForm } from './CommentForm';
@@ -82,7 +82,7 @@ export function CodeFileView({
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);
   const [fitHeight, setFitHeight] = useState<number | null>(null);
   const firstReveal = useMemo(
-    () => (diff ? { file: path, line: firstChange(diff) } : null),
+    () => (diff ? { file: path, line: firstChangedLine(diff) } : null),
     [path, diff],
   );
 
