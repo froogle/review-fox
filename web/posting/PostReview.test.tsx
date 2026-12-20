@@ -162,7 +162,7 @@ const expectPostable = (postable: boolean) => {
 async function openEmpty({ over = {}, previous }: { over?: object; previous?: object[] } = {}) {
   const fetchMock = stubApi({
     consolidate: async () => Response.json({ ...empty, ...over }),
-    previous,
+    ...(previous !== undefined && { previous }),
   });
   const user = userEvent.setup();
   renderPostReview();
