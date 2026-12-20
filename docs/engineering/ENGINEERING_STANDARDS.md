@@ -123,7 +123,8 @@ cases apart; never `(e as Error)`.
   …), passing only what the test is about. One part of a session is rendered inside
   `SessionProviders` (`web/testing/sessionProviders.tsx`); `streamed` (`web/testing/streamed.ts`) is
   a streamed reply to feed line by line. `callsTo` and `sentJson` (`web/testing/fetchCalls.ts`)
-  find the calls a stubbed `fetch` got and read the JSON a call sent.
+  find the calls a stubbed `fetch` got and read the JSON a call sent. `unloadBlocked`
+  (`web/testing/beforeUnload.ts`) says whether a refresh or closing the tab would be blocked.
 - `web/testing/testSetup.ts` fills in what jsdom lacks (`matchMedia`, `ResizeObserver`, …), so the app
   never checks for a browser feature just for the tests. It also unmounts and removes stubbed
   globals after every web test; a test file's own `afterEach` is only for its extras

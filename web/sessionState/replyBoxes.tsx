@@ -1,5 +1,7 @@
 import { createContext, type JSX, type ReactNode, useContext, useState } from 'react';
 
+import { useBlockUnload } from '../ui/useBlockUnload';
+
 // The session's reply boxes (#7): what the Follow-ups tab's box on each thread holds, by the
 // thread's GitHub node ID. SessionView provides them above the drafts panel, so a box stays as it
 // was left while its tab or the panel is away. In a provider, not the session layout's state, so
@@ -25,6 +27,7 @@ const Shared = createContext<ReplyBoxes | null>(null);
 
 export function ReplyBoxesProvider({ children }: { children: ReactNode }): JSX.Element {
   const [boxes, setBoxes] = useState<Boxes>(() => new Map());
+  useBlockUnload([...boxes].some(([, box]) => box.busy || box.text.trim() !== ''));
   return <Shared.Provider value={{ boxes, setBoxes }}>{children}</Shared.Provider>;
 }
 

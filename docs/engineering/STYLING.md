@@ -111,7 +111,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.prompt-dialog` (an agent's prompt: `.prompt-fixed` read-only text around the `.prompt-editable` textarea)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
 - `.rail-open` / `.drafts-open` on `.session` pick the columns; a closed panel shows a `.panel-tab`
-- `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`)
+- `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`), and the "Update finished" bar (the result, or that it has finished, and Reload) that replaces the Updating dialog after Stay on the post-update reload
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.drafts-resize`, `.code-pane-resize` for placement).
