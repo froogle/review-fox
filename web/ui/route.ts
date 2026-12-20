@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { unsavedText } from './useBlockUnload';
+import { confirmLeave } from './useBlockUnload';
 
 export interface CodeAt {
   file: string;
@@ -117,11 +117,7 @@ export function useRoute(): Router {
       }
       if (undoing) return;
       const at = position(window.history.state) ?? shown.current.at + 1;
-      if (
-        !leaving.current &&
-        unsavedText() &&
-        !window.confirm('Leave this screen? Text you have not saved will be lost.')
-      ) {
+      if (!leaving.current && !confirmLeave()) {
         undoing = true;
         window.history.go(shown.current.at - at);
         return;
