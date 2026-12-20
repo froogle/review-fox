@@ -1,9 +1,3 @@
-// Post review layout check (#4): the real form (web/smoke/postReview.html) with a review long
-// enough to scroll, at a wide and a narrow window and at normal and largest font size. Fails
-// unless Post review stays fully visible before posting, while posting and after a failure, the
-// summary fills the form, and a review type reached with Tab scrolls clear of the pinned buttons.
-// Also that the dialog itself has focus from opening to the preview: pressing Enter twice on
-// Post review… must not press Skip.
 //   npm run smoke:post-review [-- <screenshot dir>]     CHROME=<binary> to pick the browser
 import { once } from 'node:events';
 
