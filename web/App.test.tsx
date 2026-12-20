@@ -782,6 +782,27 @@ describe('URLs', () => {
     expect(window.history).toHaveLength(before);
   });
 
+  it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
+    const address = `#/repo/${encodeURIComponent('/dev/other')}`;
+    window.history.replaceState(null, '', address);
+    let down = true;
+    stubApi({
+      repos: () =>
+        down
+          ? Response.json({ error: 'EACCES' }, { status: 500 })
+          : Response.json([{ path: '/dev/other', name: 'other', lastOpened: null }]),
+    });
+    render(<App />);
+
+    expect((await screen.findByRole('alert')).textContent).toContain('Could not list repos');
+    expect(window.location.hash).toBe(address);
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(address);
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);

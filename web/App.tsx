@@ -12,6 +12,7 @@ import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
+import { ErrorState } from './ui/ErrorState';
 import { currentRoute, NO_SUCH_SESSION, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
 import { useLatest } from './ui/useLatest';
@@ -99,6 +100,14 @@ export function App(): JSX.Element {
             noun="Repo"
             says="That repo isn't under your repo folders."
             onHome={leaveDeadSession}
+          />
+        );
+      if (!repo && home.reposError !== null)
+        return (
+          <ErrorState
+            title="Could not list repos"
+            error={home.reposError}
+            onRetry={home.reloadRepos}
           />
         );
       if (!repo) return <Skeleton label="Loading repo" rows={3} />;
