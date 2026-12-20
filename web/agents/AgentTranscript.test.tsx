@@ -119,6 +119,29 @@ describe('agent detail content', () => {
     expect(detail.querySelector('details')).toBeNull();
   });
 
+  it('shows a suggested fix only for a finding whose fix is not blank', async () => {
+    const finding = (id: number, title: string, suggestedFix: string) => ({
+      id,
+      severity: 'minor' as const,
+      file: 'auth.js',
+      line: id,
+      endLine: null,
+      title,
+      body: 'Body.',
+      suggestedFix,
+    });
+    const { detail } = await openDetail({
+      ...done,
+      findings: [finding(1, 'Blank', ' '.repeat(3)), finding(2, 'Fixed', 'fixed()')],
+    });
+    const fixIn = (title: string) =>
+      within(
+        within(detail).getByRole('heading', { name: title }).closest('article') ?? detail,
+      ).queryByRole('figure', { name: 'Suggested fix' });
+    expect(fixIn('Fixed')).not.toBeNull();
+    expect(fixIn('Blank')).toBeNull();
+  });
+
   it('renders the summary as Markdown', async () => {
     const { detail } = await openDetail({
       ...done,
