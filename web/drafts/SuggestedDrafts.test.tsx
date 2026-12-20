@@ -546,6 +546,27 @@ describe('how a draft reads in the queue', () => {
     );
   });
 
+  it('ignores a kept fix edit once the draft has no fix when the editor reopens', async () => {
+    const { fetchMock, api } = stubApi([draft({ suggestedFix: 'old()' })]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    await userEvent.type(fixBox(item), ' + 1');
+    first.unmount();
+    api.drafts = [draft({ suggestedFix: null })];
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    expect(within(item).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+    expect(unloadBlocked()).toBe(false);
+    await press(item, 'Save');
+    await vi.waitFor(() =>
+      expect(
+        callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => init?.body),
+      ).toEqual([JSON.stringify({ body: '**SQL injection**\n\nBind it.' })]),
+    );
+  });
+
   it('forgets an edit in progress once it is thrown away', async () => {
     stubApi([draft({})]);
     const first = renderSession();
