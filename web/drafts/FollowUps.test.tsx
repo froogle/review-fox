@@ -935,11 +935,11 @@ describe('Reply boxes are kept for the session (#7)', () => {
   it('keeps warning for the text of a thread that left the list when another was resolved', async () => {
     await openSession();
     await userEvent.type(box(A), 'Half a');
-    const server = fetch;
+    const stubbed = fetch;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
       url === '/api/sessions/1/threads/PRRT_b/resolve'
         ? Response.json(listOf([b]))
-        : server(url, init),
+        : stubbed(url, init),
     );
 
     await userEvent.click(button(B, 'Resolve'));
