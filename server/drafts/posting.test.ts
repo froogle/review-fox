@@ -86,9 +86,10 @@ async function openSession(...scripts: FakeScript[]) {
     >();
   const post = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/posted-reviews`, payload });
-  // An accepted agent draft (with a suggested fix), put straight in through the drafts
-  // module rather than via a full reviewer run.
-  const addAgentDraft = (d: Partial<NewDraft> & Pick<NewDraft, 'file' | 'line' | 'body'>) => {
+  const addAgentDraft = (
+    d: Partial<NewDraft> & Pick<NewDraft, 'file' | 'line' | 'body'>,
+    finding?: { title: string; body: string },
+  ) => {
     const db = openDb(home);
     const { lastInsertRowid } = db
       .prepare(
@@ -96,11 +97,20 @@ async function openSession(...scripts: FakeScript[]) {
       )
       .run(session.id);
     const runId = Number(lastInsertRowid);
+    const findingId = finding
+      ? Number(
+          db
+            .prepare(
+              `INSERT INTO findings (agent_run_id, severity, file, line, title, body) VALUES (?, 'minor', ?, ?, ?, ?)`,
+            )
+            .run(runId, d.file, d.line, finding.title, finding.body).lastInsertRowid,
+        )
+      : null;
     const draft = insertDraft(db, {
       sessionId: session.id,
       origin: 'agent',
       agentRunId: runId,
-      findingId: null,
+      findingId,
       state: 'accepted',
       endLine: d.line,
       suggestedFix: null,
@@ -153,6 +163,37 @@ const spawned = (i = 0) => {
     model: args[args.indexOf('--model') + 1],
   };
 };
+
+describe('drafts written by you', () => {
+  it("counts your own drafts and agent drafts you edited as yours, and an agent draft edited back as the agent's", async () => {
+    const { app, session, addDraft, addAgentDraft, drafts } = await openSession();
+    const generated = { title: 'T', body: 'B' };
+    const agentDraftAt = (line: number) =>
+      addAgentDraft({ file: 'src/long.txt', line, body: '**T**\n\nB' }, generated).id;
+    const mine = (await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' })).json<DraftView>()
+      .id;
+    const edited = agentDraftAt(3);
+    const untouched = agentDraftAt(4);
+    const editedBack = agentDraftAt(5);
+    const edit = (id: number, body: string) =>
+      app.inject({
+        method: 'PATCH',
+        url: `/api/sessions/${session.id}/drafts/${id}`,
+        payload: { body },
+      });
+    await edit(edited, 'Mine now');
+    await edit(editedBack, 'x');
+    await edit(editedBack, '**T**\n\nB');
+
+    expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
+      [mine, true],
+      [edited, true],
+      [untouched, false],
+      [editedBack, false],
+    ]);
+    await app.close();
+  });
+});
 
 describe('consolidated preview', () => {
   it('runs a Sonnet agent over the accepted drafts and previews its merged comments, suggestions and summary', async () => {
