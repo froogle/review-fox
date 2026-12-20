@@ -26,7 +26,8 @@ vi.mock('monaco-editor', () => ({
 }));
 
 const LINE_HEIGHT_PX = 20;
-const SCROLL_TOP_5PX_INTO_LINE_51 = 50 * LINE_HEIGHT_PX + 5;
+const lineTop = (line: number) => (line - 1) * LINE_HEIGHT_PX;
+const MID_LINE_51_SCROLL = lineTop(51) + 5;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
@@ -61,7 +62,7 @@ class StubEditor {
     this.scrollTop = top;
   }
   getTopForLineNumber(line: number) {
-    return (line - 1) * LINE_HEIGHT_PX;
+    return lineTop(line);
   }
   getVisibleRanges() {
     return [{ startLineNumber: Math.floor(this.scrollTop / LINE_HEIGHT_PX) + 1 }];
@@ -142,7 +143,7 @@ async function explained() {
   await userEvent.click(screen.getByRole('button', { name: 'Explain selection' }));
   const dialog = await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' });
   await within(dialog).findByRole('button', { name: 'src/b.ts:3' });
-  editor.setScrollTop(SCROLL_TOP_5PX_INTO_LINE_51);
+  editor.setScrollTop(MID_LINE_51_SCROLL);
   return { editor, dialog };
 }
 
@@ -183,7 +184,7 @@ describe('explain widget: Back to Explain (#68)', () => {
     act(() => focus.back());
 
     expect(editor.selection).toEqual(sel(10, 12));
-    expect(editor.scrollTop).toBe(SCROLL_TOP_5PX_INTO_LINE_51);
+    expect(editor.scrollTop).toBe(MID_LINE_51_SCROLL);
     expect(
       await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' }),
     ).toBeTruthy();
