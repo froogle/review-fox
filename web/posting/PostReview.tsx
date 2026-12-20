@@ -25,7 +25,7 @@ export function PostReview({
   sessionId: number;
   onPosted: () => void;
 }): JSX.Element {
-  const [polishMine, setPolishMine] = useState(false);
+  const { polishMine, update } = useKeptPreview(sessionId);
   const [open, setOpen] = useState(false);
   const agentsRunning = useAgentsRunning();
   const [last, setLast] = useState<PostedReview | null>(null);
@@ -45,7 +45,7 @@ export function PostReview({
       <PostStart
         agentsRunning={agentsRunning}
         polishMine={polishMine}
-        onPolishMine={setPolishMine}
+        onPolishMine={(polish) => update(() => ({ polishMine: polish }))}
         onStart={() => setOpen(true)}
       />
       {last && (

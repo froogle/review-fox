@@ -12,9 +12,10 @@ export interface KeptPreview {
 
 interface Kept {
   kept: KeptPreview | null;
+  polishMine: boolean;
 }
 
-const NOTHING: Kept = { kept: null };
+const NOTHING: Kept = { kept: null, polishMine: false };
 
 type KeptForSession = Kept & { sessionId: number | null };
 
