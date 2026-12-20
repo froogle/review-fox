@@ -1,5 +1,6 @@
 import '../styles/index.css';
 import '../styles/themes.css';
+import './measureEditor';
 
 import { createRoot } from 'react-dom/client';
 
@@ -109,6 +110,47 @@ const option = cheapest(options, limit) ?? { name: 'Collect in store', price: 0,
     1,
   ),
 ];
+
+const numbered = (n: number, line: (i: number) => string) =>
+  Array.from({ length: n }, (_, i) => line(i + 1)).join('\n');
+const fixLines = (n: number) =>
+  numbered(n, (i) => `const option${i} = cheapest(options, limit + ${i});`);
+
+const aboveOthersWithFix = (d: Draft, suggestedFix: string): Draft => ({
+  ...d,
+  line: AFTER - 10,
+  endLine: AFTER - 10,
+  suggestedFix,
+});
+const draftsToEdit = [
+  aboveOthersWithFix(draft(4, 'Name the limit', 'Call it maxPrice.'), 'const maxPrice = limit;'),
+  aboveOthersWithFix(
+    draft(
+      5,
+      'Every option is listed',
+      numbered(200, (i) => `Line ${i} of a long comment.`),
+    ),
+    fixLines(200),
+  ),
+  aboveOthersWithFix(
+    draft(
+      6,
+      'The options are sorted twice',
+      numbered(6, (i) => `Reason ${i}.`),
+    ),
+    numbered(6, (i) => `sort(options${i});`),
+  ),
+];
+
+function shownDrafts(): Draft[] {
+  if (reviewing) return [];
+  const editing = Number(query.get('editing') ?? 0);
+  if (editing === 0) return drafts;
+  return [
+    ...drafts.map((d) => (d.id === 1 ? { ...d, suggestedFix: fixLines(30) } : d)),
+    ...draftsToEdit.filter((d) => d.id === editing),
+  ];
+}
 
 const threads: ReviewThreadList = {
   threads: [
@@ -295,7 +337,7 @@ const replies: Record<string, unknown> = {
   '/api/runner': { fallback: null },
   '/api/repo-prs': aRepoPrs(),
   '/api/sessions/1/files': files,
-  '/api/sessions/1/drafts': reviewing ? [] : drafts,
+  '/api/sessions/1/drafts': shownDrafts(),
   '/api/sessions/1/review-threads': threads,
   '/api/sessions/1/config': {
     error: null,
