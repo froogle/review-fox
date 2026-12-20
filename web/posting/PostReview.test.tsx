@@ -204,6 +204,28 @@ describe('PostReview', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toEqual([]);
   });
 
+  it('will not post while an inline comment is empty or only spaces, and names it', async () => {
+    stubApi();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    const field = await screen.findByRole('textbox', { name: 'Comment on src/app.ts:2' });
+    const postButton = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Post review' });
+
+    await user.clear(field);
+    expect(postButton().disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
+
+    await user.type(field, 'Back');
+    expect(postButton().disabled).toBe(false);
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    await user.clear(field);
+    await user.type(field, '  \n');
+    expect(postButton().disabled).toBe(true);
+    expect(screen.getByRole('alert').textContent).toMatch('Comment on src/app.ts:2');
+  });
+
   it('shows each follow-up under its thread, apart from the inline comments, and posts it by its draft id', async () => {
     const fetchMock = stubApi({
       consolidate: async () => Response.json({ ...preview, followUps: [followUp(7)] }),

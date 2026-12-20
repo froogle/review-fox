@@ -57,6 +57,7 @@ export function ReviewPreviewForm({
   const last = previous.at(-1);
   const threads = preview.followUps.map((f) => f.threadNodeId);
   const twoReplies = new Set(threads).size !== threads.length;
+  const emptyComment = comments.find((c) => !c.body.trim());
 
   return (
     <form
@@ -100,6 +101,9 @@ export function ReviewPreviewForm({
           onChange({ comments: comments.map((c, j) => (j === i ? { ...c, body: b } : c)) })
         }
       />
+      {emptyComment && (
+        <p role="alert">{commentLabel(emptyComment)} is empty: write it before posting.</p>
+      )}
       <FollowUps followUps={preview.followUps} twoReplies={twoReplies} />
       <ReviewType
         event={event}
@@ -110,7 +114,13 @@ export function ReviewPreviewForm({
       <PostActions
         posting={posting}
         error={error}
-        canPost={!agentsRunning && !twoReplies && (!last || another) && staleness !== 'moved'}
+        canPost={
+          !agentsRunning &&
+          !twoReplies &&
+          !emptyComment &&
+          (!last || another) &&
+          staleness !== 'moved'
+        }
         canRebuild={!agentsRunning}
         edited={body !== preview.body}
         onRebuild={onRebuild}
@@ -230,6 +240,8 @@ function PostActions({
   );
 }
 
+const commentLabel = (c: PreviewComment) => `Comment on ${where(c.path, c)}`;
+
 function InlineComments({
   comments,
   disabled,
@@ -245,14 +257,10 @@ function InlineComments({
     <section key={path} aria-label={path} className="stack">
       <h3 className="location">{path}</h3>
       {cs.map(([i, c]) => (
-        <article
-          key={c.draftIds.join(',')}
-          aria-label={`Comment on ${where(c.path, c)}`}
-          className="stack"
-        >
+        <article key={c.draftIds.join(',')} aria-label={commentLabel(c)} className="stack">
           <MarkdownField
             heading={<span className="location muted">{where(c.path, c)}</span>}
-            label={`Comment on ${where(c.path, c)}`}
+            label={commentLabel(c)}
             value={c.body}
             disabled={disabled}
             onChange={(b) => onChange(i, b)}
