@@ -2,7 +2,7 @@ import { act, cleanup, render, screen, waitFor, within } from '@testing-library/
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { Session } from './api';
+import type { ChangedFile, Session } from './api';
 import { App } from './App';
 import type { Reveal } from './sessionState/reviewFocus';
 import { aChangedFile, aDraft, aPr, aRepoPrs, aRun, aSession } from './testing/builders';
@@ -1132,25 +1132,64 @@ describe('the session screen (#78)', () => {
     expect(screen.queryByText(/is no longer in the file/)).toBeNull();
   });
 
-  it('a changed file in the rail opens the full-screen code view at its first change', async () => {
-    const changedAt118 = aChangedFile({
-      path: 'src/b.ts',
-      hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
-    });
-    withDrafts({
-      'GET /api/sessions/1/files': () => Response.json([aChangedFile(), changedAt118]),
-    });
+  const openFromRail = async (file: ChangedFile) => {
+    withDrafts({ 'GET /api/sessions/1/files': () => Response.json([aChangedFile(), file]) });
     await open();
     const list = screen.getByRole('list', { name: 'Changed files' });
     await userEvent.click(within(list).getByRole('button', { name: /src\/b\.ts/ }));
+    return screen.findByTestId('editor');
+  };
 
-    const editor = await screen.findByTestId('editor');
+  it('a changed file in the rail opens the full-screen code view at its first change', async () => {
+    const editor = await openFromRail(
+      aChangedFile({
+        path: 'src/b.ts',
+        hunks: [{ oldStart: 118, oldLines: 6, newStart: 118, newLines: 8 }],
+      }),
+    );
+
     expect(editor.dataset['path']).toBe('src/b.ts');
     expect(editor.dataset['reveal']).toBe('118');
     expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
       'true',
     );
     expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=118');
+  });
+
+  it.each<[string, Partial<ChangedFile>]>([
+    [
+      'a file changed from line 1',
+      { hunks: [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4 }] },
+    ],
+    [
+      'an added file',
+      { status: 'added', hunks: [{ oldStart: 0, oldLines: 0, newStart: 1, newLines: 20 }] },
+    ],
+    [
+      'a deleted file',
+      { status: 'deleted', hunks: [{ oldStart: 1, oldLines: 20, newStart: 0, newLines: 0 }] },
+    ],
+  ])('%s opens from the rail at line 1', async (_, over) => {
+    const editor = await openFromRail(aChangedFile({ path: 'src/b.ts', ...over }));
+
+    expect(editor.dataset['reveal']).toBe('1');
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
+  });
+
+  it('a rename without changes says so and opens from the rail at line 1', async () => {
+    const editor = await openFromRail(
+      aChangedFile({
+        path: 'src/b.ts',
+        oldPath: 'src/old.ts',
+        status: 'renamed',
+        additions: 0,
+        deletions: 0,
+      }),
+    );
+
+    expect(screen.getByText('Renamed from src/old.ts without changes.')).toBeTruthy();
+    expect(editor.dataset['reveal']).toBe('1');
+    expect(window.location.hash).toBe('#/session/1/code?file=src%2Fb.ts&line=1');
   });
 
   it('j / k move through the list and a accepts the current draft', async () => {
