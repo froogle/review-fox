@@ -125,15 +125,15 @@ const STALE_NOTICES = {
     'The drafts changed since this preview was built. Rebuild preview to include the changes.',
 };
 
+const REFUSED =
+  'The drafts changed since this preview was built. Rebuild preview, then post again.';
+
 function StaleNotice({ staleness }: { staleness: Staleness }) {
   return staleness && <p role="status">{STALE_NOTICES[staleness]}</p>;
 }
 
 // Posting the review to GitHub; on failure the form stays, with the error. `another`: post even
 // though a review was posted for this session before.
-const REFUSED =
-  'The drafts changed since this preview was built. Rebuild preview, then post again.';
-
 function usePosting(
   sessionId: number,
   onPosted: (review: PostedReview) => void,

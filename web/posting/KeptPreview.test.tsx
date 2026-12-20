@@ -6,6 +6,7 @@ import { type Draft, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 import { SessionProviders } from '../testing/sessionProviders';
 import { PostReview } from './PostReview';
 
@@ -117,8 +118,6 @@ function stubApi({
   return fetchMock;
 }
 
-const callsTo = (f: ReturnType<typeof stubApi>, url: string, method = 'POST') =>
-  f.mock.calls.filter(([u, init]) => u === url && (init?.method ?? 'GET') === method);
 const consolidations = (f: ReturnType<typeof stubApi>) =>
   callsTo(f, '/api/sessions/1/consolidated-preview');
 const plainLoads = (f: ReturnType<typeof stubApi>) =>
@@ -188,12 +187,6 @@ async function editThenRebuild(user: User) {
 }
 const confirmRebuild = () =>
   within(dialog()).queryByRole('group', { name: 'Replace your summary?' });
-
-function sentJson(call: [url: string, init?: RequestInit | undefined] | undefined): unknown {
-  const body = call?.[1]?.body;
-  if (typeof body !== 'string') throw new TypeError('expected a call with a JSON body');
-  return parseApiJson<unknown>(body);
-}
 
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
 const summary = () => screen.findByLabelText<HTMLTextAreaElement>('Review summary');
