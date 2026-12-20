@@ -219,7 +219,7 @@ function PostActions({
       {asking && (
         <div role="group" aria-label="Replace your summary?" className="row">
           <span>Rebuilding replaces the summary you edited.</span>
-          <button type="button" onClick={onRebuild}>
+          <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
             Replace summary
           </button>
           <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>

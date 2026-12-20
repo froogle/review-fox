@@ -627,6 +627,23 @@ describe('the kept review preview (#15)', () => {
       expect(rebuildButton().disabled).toBe(false);
       expect(postButton().disabled).toBe(false);
     });
+
+    it('keeps Replace summary disabled while reviewers run', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.click(rebuildButton());
+      const replace = () =>
+        within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Replace summary' });
+
+      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+      await waitFor(() => expect(replace().disabled).toBe(true));
+
+      FakeEventSource.all.emit('run', aRun({ status: 'done' }));
+      await waitFor(() => expect(replace().disabled).toBe(false));
+    });
   });
 
   describe('after posting', () => {
