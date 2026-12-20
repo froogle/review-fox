@@ -30,7 +30,9 @@ export function App(): JSX.Element {
   const settingsState = useSettings();
   useEffect(() => {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
-    else document.title = routeRepo.repo ? baseName(routeRepo.repo.path) : 'review-fox';
+    else
+      document.title =
+        routeRepo.repo.state === 'found' ? baseName(routeRepo.repo.repo.path) : 'review-fox';
   }, [routeRepo.repo, session]);
   const atHome = route.screen === 'home';
   const wasHome = useRef(atHome);
@@ -101,7 +103,7 @@ export function App(): JSX.Element {
 
     if (route.screen === 'repo') {
       const repo = routeRepo.repo;
-      if (repo === null)
+      if (repo.state === 'missing')
         return (
           <Placeholder
             noun="Repo"
@@ -109,7 +111,7 @@ export function App(): JSX.Element {
             onHome={() => go(HOME, true)}
           />
         );
-      if (!repo && home.reposError !== null)
+      if (repo.state === 'loading' && home.reposError !== null)
         return (
           <ErrorState
             title="Could not list repos"
@@ -117,10 +119,10 @@ export function App(): JSX.Element {
             onRetry={home.reloadRepos}
           />
         );
-      if (!repo) return <Skeleton label="Loading repo" rows={3} />;
+      if (repo.state === 'loading') return <Skeleton label="Loading repo" rows={3} />;
       return (
         <RepoStart
-          repo={repo}
+          repo={repo.repo}
           sessions={home.sessions}
           search={route.q ?? null}
           onSearch={(q) => go({ screen: 'repo', path: route.path, ...(q !== null && { q }) })}
