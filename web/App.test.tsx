@@ -910,6 +910,24 @@ describe('URLs', () => {
     expect(document.title).toBe('review-fox');
   });
 
+  it('the tab title is review-fox while a repo address is loading and on its "Repo not available" screen', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    const repos = heldResponse();
+    stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+    await screen.findByLabelText('Loading repo');
+    expect(document.title).toBe('review-fox');
+
+    await act(async () => {
+      window.location.hash = `#/repo/${encodeURIComponent('/gone')}`;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    await screen.findByRole('heading', { name: 'Repo not available' });
+    expect(document.title).toBe('review-fox');
+  });
+
   it('the tab title is review-fox again after leaving a session for home', async () => {
     stubApi({ sessions: [session] });
     render(<App />);

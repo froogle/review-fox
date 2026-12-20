@@ -30,8 +30,8 @@ export function App(): JSX.Element {
   const settingsState = useSettings();
   useEffect(() => {
     if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
-    else document.title = route.screen === 'repo' ? baseName(route.path) : 'review-fox';
-  }, [route, session]);
+    else document.title = routeRepo.repo ? baseName(routeRepo.repo.path) : 'review-fox';
+  }, [routeRepo.repo, session]);
   const atHome = route.screen === 'home';
   const wasHome = useRef(atHome);
   const { reload } = home;
