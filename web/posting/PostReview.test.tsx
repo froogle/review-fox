@@ -659,6 +659,71 @@ describe('PostReview', () => {
     );
   });
 
+  it('brings the left-out line up to date when a reviewer run finishes while the preview is open', async () => {
+    const fetchMock = stubApi({
+      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(
+      "4 suggestions are still undecided and won't be posted.",
+    );
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
+    );
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
+  });
+
+  it('keeps the old left-out line when bringing it up to date fails', async () => {
+    const fetchMock = stubApi({
+      postPreview: async () => Response.json({ error: 'Boom' }, { status: 500 }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByLabelText('Review summary');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+
+    await vi.waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1),
+    );
+    expect(screen.queryByText(/won't be posted/)).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Review summary')).toBeTruthy();
+  });
+
+  it('brings the left-out line up to date when the kept preview is opened again', async () => {
+    const fetchMock = stubApi({
+      postPreview: async () => Response.json({ ...plain, leftOut: { undecided: 4, stale: 0 } }),
+    });
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.type(await screen.findByLabelText('Review summary'), ' edited');
+    await user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+
+    expect((await screen.findByText(/won't be posted/)).textContent).toBe(
+      "4 suggestions are still undecided and won't be posted.",
+    );
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe(
+      '**Comments outside the diff** edited',
+    );
+    expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(1);
+  });
+
   it('shows progress while posting and a clear error when GitHub rejects it, keeping the edits', async () => {
     let fail!: () => void;
     stubApi({

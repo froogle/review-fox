@@ -275,7 +275,7 @@ describe('the kept review preview (#15)', () => {
     await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
-    expect(plainLoads(fetchMock)).toHaveLength(1);
+    expect(plainLoads(fetchMock)).toHaveLength(2);
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 
@@ -293,7 +293,7 @@ describe('the kept review preview (#15)', () => {
     await openDialog(user);
 
     expect((await summary()).value).toBe('P extra');
-    expect(plainLoads(fetchMock)).toHaveLength(1);
+    expect(plainLoads(fetchMock)).toHaveLength(2);
     expect(consolidations(fetchMock)).toHaveLength(1);
   });
 

@@ -91,13 +91,29 @@ function PostReviewDialog({
 }): JSX.Element {
   const ref = useRef<HTMLDialogElement>(null);
   const { phase, setPhase, consolidate, openPlain } = usePostingPhase(sessionId, basisOf);
-  const { kept } = useKeptPreview(sessionId);
+  const { kept, update } = useKeptPreview(sessionId);
+  const refreshLeftOut = async () => {
+    try {
+      const { leftOut } = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`);
+      update(({ kept: k }) => ({ kept: k && { ...k, preview: { ...k.preview, leftOut } } }));
+    } catch {
+      return;
+    }
+  };
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
-    if (kept) setPhase({ kind: 'editing' });
-    else void consolidate();
+    if (kept) {
+      setPhase({ kind: 'editing' });
+      void refreshLeftOut();
+    } else void consolidate();
   });
   useEffect(() => onOpened(), []);
+  const wasRunning = useRef(agentsRunning);
+  const onAgentsChanged = useEffectEvent(() => {
+    if (!agentsRunning && wasRunning.current && phase.kind === 'editing') void refreshLeftOut();
+    wasRunning.current = agentsRunning;
+  });
+  useEffect(() => onAgentsChanged(), [agentsRunning]);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
   const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');
