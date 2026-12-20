@@ -242,6 +242,24 @@ describe('suggested drafts in the queue', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
+  it('warns while any of several draft edits has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    const nit = await queueItem('README.md:1–3');
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(nit).getByRole('button', { name: 'Edit' }));
+
+    await userEvent.type(within(blocker).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(within(blocker).getByRole('button', { name: 'Cancel' }));
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(within(nit).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    expect(unloadBlocked()).toBe(true);
+  });
+
   it('does not warn for a draft edit typed and deleted again when the body has CRLF line endings', async () => {
     stubApi([draft({ id: 1, body: 'a\r\nb' })]);
     renderSession();
@@ -440,6 +458,39 @@ describe('agent detail view', () => {
       within(await draftItem('auth.js:2')).getByRole('button', { name: 'Expand auth.js:2' }),
     );
     expect((await draftItem('auth.js:2')).textContent).toContain('Bind params.');
+  });
+
+  it('warns while a draft edit in the detail view has changed text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+
+    await userEvent.click(within(blockers).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(within(blockers).getByRole('textbox', { name: 'Edit draft' }), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.click(within(blockers).getByRole('button', { name: 'Cancel' }));
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('warns for an untouched queue edit once the detail view saves different text', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    const queued = await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+    await userEvent.click(within(queued).getByRole('button', { name: 'Edit' }));
+    await userEvent.click(within(blockers).getByRole('button', { name: 'Edit' }));
+    expect(unloadBlocked()).toBe(false);
+
+    const box = within(blockers).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'Bind params.');
+    await userEvent.click(within(blockers).getByRole('button', { name: 'Save' }));
+    await within(blockers).findByRole('button', { name: 'Accept' });
+
+    expect(within(queued).getByRole('textbox', { name: 'Edit draft' })).toBeTruthy();
+    expect(unloadBlocked()).toBe(true);
   });
 
   it('reloads the drafts when a run finishes', async () => {
