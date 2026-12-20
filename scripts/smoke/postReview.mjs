@@ -86,6 +86,43 @@ const dialogFocus = `(() => {
     ? [] : ['focus is on ' + focused.tagName + ' "' + focused.textContent.slice(0, 40) + '", not the dialog'];
 })()`;
 
+const accepted = {
+  id: 1,
+  state: 'accepted',
+  stale: false,
+  followUp: null,
+  body: 'Accepted after the preview was built',
+  suggestedFix: null,
+  file: 'src/file0.ts',
+  line: 2,
+  endLine: 2,
+  onDiff: true,
+};
+
+const staleState = (notice, postEnabled) => `(() => {
+  const dialog = document.querySelector('dialog');
+  const rebuild = ${button('Rebuild preview')};
+  const post = ${button('Post review')};
+  const covers = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  const r = rebuild.getBoundingClientRect();
+  const at = (y) => document.elementFromPoint(r.x + r.width / 2, y) === rebuild;
+  const others = [post, ${button('Cancel')}].map((b) => b.getBoundingClientRect());
+  return [
+    dialog.textContent.includes(${JSON.stringify(notice)}) || 'the notice is missing',
+    (at(r.top + 1) && at(r.bottom - 1)) || 'Rebuild preview is cut off or covered',
+    others.every((o) => !covers(r, o)) || 'Rebuild preview overlaps Post review or Cancel',
+    post.disabled !== ${postEnabled} || 'Post review is ${postEnabled ? 'disabled' : 'enabled'}',
+  ].filter((p) => p !== true);
+})()`;
+
+async function reopenAfter(change) {
+  await page.evaluate(`${button('Cancel')}.click()`);
+  await page.waitFor(`!document.querySelector('dialog')`);
+  await page.evaluate(change);
+  await page.evaluate(`${button('Post review…')}.click()`);
+  await page.waitFor(`!!${button('Rebuild preview')}`);
+}
+
 const TAB = { key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 };
 const ENTER = { key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13, text: '\r' };
 async function press(key) {
@@ -136,6 +173,18 @@ for (const [width, height] of [
     await page.report(`${name}-failed`, [
       ...(await page.evaluate(layout)),
       ...errors.map((e) => `console: ${e}`),
+    ]);
+
+    await reopenAfter(`showPostReview('h', [${JSON.stringify(accepted)}])`);
+    await page.report(`${name}-drafts-changed`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(staleState('The drafts changed since this preview was built', true))),
+    ]);
+
+    await reopenAfter(`showPostReview('moved', [${JSON.stringify(accepted)}])`);
+    await page.report(`${name}-moved`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(staleState('The session moved to new commits', false))),
     ]);
   }
 }
