@@ -41,15 +41,18 @@ export function KeptPreviewProvider({ children }: { children: ReactNode }): JSX.
 
 export function useKeptPreview(sessionId: number): PreviewState & {
   update: (change: (old: PreviewState) => Partial<PreviewState>) => void;
+  changeKept: (change: (kept: KeptPreview) => Partial<KeptPreview>) => void;
 } {
   const shared = useContext(Shared);
   if (!shared) throw new Error('useKeptPreview needs a KeptPreviewProvider');
   const { state, setState } = shared;
   const ifThisSession = (s: PreviewStateOfSession): PreviewState =>
     s.sessionId === sessionId ? s : NO_PREVIEW;
+  const update = (change: (old: PreviewState) => Partial<PreviewState>) =>
+    setState((old) => ({ ...ifThisSession(old), ...change(ifThisSession(old)), sessionId }));
   return {
     ...ifThisSession(state),
-    update: (change) =>
-      setState((old) => ({ ...ifThisSession(old), ...change(ifThisSession(old)), sessionId })),
+    update,
+    changeKept: (change) => update(({ kept }) => ({ kept: kept && { ...kept, ...change(kept) } })),
   };
 }

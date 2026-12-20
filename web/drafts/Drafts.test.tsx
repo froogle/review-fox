@@ -64,7 +64,6 @@ function sentBody(init?: RequestInit): string {
   return init.body;
 }
 
-// A fake server holding drafts in memory. onDiff here is a stand-in: lines 1-6 count as on-diff.
 function stubApi(initial: Draft[] = []) {
   let drafts = [...initial];
   let nextId = 100;
@@ -77,8 +76,6 @@ function stubApi(initial: Draft[] = []) {
     }
     const method = init?.method ?? 'GET';
     if (url === '/api/sessions/1/drafts' && method === 'GET') return Response.json(drafts);
-    // Posting: the preview is the accepted drafts as they are; a post makes the drafts it names
-    // posted, as the server does (#20).
     if (url === '/api/sessions/1/consolidated-preview' && method === 'POST') {
       const comments = drafts
         .filter((d) => d.state === 'accepted')
@@ -95,6 +92,7 @@ function stubApi(initial: Draft[] = []) {
         summaryDraftIds: [],
         followUps: [],
         ownPr: false,
+        leftOut: { undecided: 0, stale: 0 },
       });
     }
     if (url === '/api/sessions/1/posted-reviews' && method === 'GET') return Response.json([]);

@@ -4,12 +4,13 @@ import { fileURLToPath } from 'node:url';
 
 import { fetchCallsByHand } from './lintChecks/fetchCallsByHand.mjs';
 import { noComments } from './lintChecks/noComments.mjs';
+import { silentCatches } from './lintChecks/silentCatches.mjs';
 import { staleComments } from './lintChecks/staleComments.mjs';
 
 const FINDINGS = 2;
 const BROKEN = 1;
 
-const CHECKS = [noComments, staleComments, fetchCallsByHand];
+const CHECKS = [noComments, staleComments, fetchCallsByHand, silentCatches];
 
 const LINTABLE = /\.(ts|tsx|js|mjs|cjs)$/;
 
