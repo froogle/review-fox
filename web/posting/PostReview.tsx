@@ -7,7 +7,7 @@ import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
 import { useLatest } from '../ui/useLatest';
-import { previewBasis, staleness } from './previewBasis';
+import { previewBasis, type Staleness, staleness } from './previewBasis';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
 
 function Elapsed() {
@@ -96,16 +96,20 @@ function PostReviewDialog({
     basisOf,
   );
   const { kept } = useKeptPreview(sessionId);
+  const keptStaleness = kept && staleness(kept, basisOf(kept.plain));
+  const refreshIfCurrent = () => {
+    if (keptStaleness === null) void refreshLeftOut();
+  };
   const onOpened = useEffectEvent(() => {
     ref.current?.showModal();
     if (kept) {
       setPhase({ kind: 'editing' });
-      if (staleness(kept, basisOf(kept.plain)) === null) void refreshLeftOut();
+      refreshIfCurrent();
     } else void consolidate();
   });
   useEffect(() => onOpened(), []);
   const onRunsFinished = useEffectEvent(() => {
-    if (phase.kind === 'editing') void refreshLeftOut();
+    if (phase.kind === 'editing') refreshIfCurrent();
   });
   useEffect(() => {
     if (!agentsRunning) onRunsFinished();
@@ -130,7 +134,7 @@ function PostReviewDialog({
       <PhaseView
         phase={phase}
         sessionId={sessionId}
-        basisOf={basisOf}
+        keptStaleness={keptStaleness}
         agentsRunning={agentsRunning}
         consolidate={consolidate}
         openPlain={openPlain}
@@ -154,7 +158,7 @@ function PostReviewDialog({
 function PhaseView({
   phase,
   sessionId,
-  basisOf,
+  keptStaleness,
   agentsRunning,
   consolidate,
   openPlain,
@@ -164,7 +168,7 @@ function PhaseView({
 }: {
   phase: Phase;
   sessionId: number;
-  basisOf: (plain: boolean) => PreviewBasis;
+  keptStaleness: Staleness;
   agentsRunning: boolean;
   consolidate: () => Promise<void>;
   openPlain: () => Promise<void>;
@@ -220,7 +224,7 @@ function PhaseView({
     <ReviewPreviewForm
       sessionId={sessionId}
       kept={kept}
-      staleness={staleness(kept, basisOf(kept.plain))}
+      staleness={keptStaleness}
       onRebuild={() => void (kept.plain ? openPlain() : consolidate())}
       onChange={(change) => changeKept(() => change)}
       agentsRunning={agentsRunning}
@@ -239,6 +243,8 @@ type Phase =
   | { kind: 'loadFailed'; error: string }
   | { kind: 'editing' }
   | { kind: 'posted'; review: PostedReview };
+
+const keepOldLine = () => null;
 
 function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => PreviewBasis) {
   const [phase, setPhase] = useState<Phase>({ kind: 'opening' });
@@ -297,9 +303,8 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
   const openPlain = () => build(true);
   const refreshLeftOut = async () => {
     const latest = startRead();
-    const keepOldLineOnFailure = null;
     const fresh = await getJson<ReviewPreview>(`/api/sessions/${sessionId}/post-preview`).catch(
-      () => keepOldLineOnFailure,
+      keepOldLine,
     );
     if (!fresh || !latest()) return;
     const { leftOut } = fresh;

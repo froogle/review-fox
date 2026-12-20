@@ -5,11 +5,11 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import {
+  countLeftOut,
   describeThread,
   type Draft,
   type FollowUpThread,
   isPostable,
-  leftOut,
   listDrafts,
   markPosted,
   span,
@@ -177,7 +177,7 @@ export async function previewContext(
     headSha: session.headSha,
     ownPr: await isOwnPr(deps, session),
     followUps: previewFollowUps(deps.db, drafts),
-    leftOut: leftOut(drafts),
+    leftOut: countLeftOut(drafts),
     readFile: (path) => fileAt(deps.exec, session.repo, session.headSha, path),
   };
 }

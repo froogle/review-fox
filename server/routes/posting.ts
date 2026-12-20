@@ -41,11 +41,11 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: idParam, preHandler: pr },
     async (req) => {
       const session = await requireSession(db, req.params.id);
-      const all = listDrafts(db, session.id);
+      const sessionDrafts = listDrafts(db, session.id);
       const preview = await renderPreview(
-        all.filter(isPostable).map(draftItem),
+        sessionDrafts.filter(isPostable).map(draftItem),
         '',
-        await previewContext(postingDeps, session, all),
+        await previewContext(postingDeps, session, sessionDrafts),
       );
       return { ...preview, agentsRunning: agentRuns.running(session.id) };
     },
@@ -65,14 +65,14 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       if (agentRuns.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
-      const all = listDrafts(db, session.id);
-      const drafts = all.filter(isPostable);
-      const previewCtx = await previewContext(postingDeps, session, all);
-      if (drafts.length === 0) return renderPreview([], '', previewCtx);
+      const sessionDrafts = listDrafts(db, session.id);
+      const postable = sessionDrafts.filter(isPostable);
+      const previewCtx = await previewContext(postingDeps, session, sessionDrafts);
+      if (postable.length === 0) return renderPreview([], '', previewCtx);
 
       const author = (d: Draft) =>
         d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
-      const prompt = buildConsolidationPrompt(drafts, req.body?.polishMine ?? false, author);
+      const prompt = buildConsolidationPrompt(postable, req.body?.polishMine ?? false, author);
       const input = agentInput(session, prompt);
       let result;
       try {
@@ -84,7 +84,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
           return reply.code(502).send({ error: `Consolidation failed: ${e.message}` });
         throw e;
       }
-      return renderPreview(applyConsolidation(drafts, result), result.summary, previewCtx);
+      return renderPreview(applyConsolidation(postable, result), result.summary, previewCtx);
     },
   );
 

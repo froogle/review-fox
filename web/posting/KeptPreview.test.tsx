@@ -553,6 +553,60 @@ describe('the kept review preview (#15)', () => {
       expect(plainLoads(fetchMock)).toHaveLength(0);
     });
 
+    it('keeps the left-out line the preview was built with when a run finishes after it is reopened flagged as changed', async () => {
+      const fetchMock = stubApi({
+        consolidate: (n) =>
+          n === 1
+            ? Promise.resolve(
+                Response.json({ ...previewOf(DRAFTS, 'S'), leftOut: { undecided: 2, stale: 0 } }),
+              )
+            : undefined,
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await user.click(screen.getByLabelText('Polish mine too'));
+      await openPreview(user);
+
+      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+      await reloadDrafts(DRAFTS);
+
+      expect(changedNotice()).toBeTruthy();
+      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(
+        "2 suggestions are still undecided and won't be posted.",
+      );
+      expect(plainLoads(fetchMock)).toHaveLength(0);
+    });
+
+    it("keeps the later refresh's left-out line when a run finishes while the reopen refresh is in flight", async () => {
+      let answerReopenRefresh = (_: Response) => {};
+      const reopenRefresh = new Promise<Response>((resolve) => (answerReopenRefresh = resolve));
+      stubApi({
+        plain: (n) =>
+          n === 1
+            ? reopenRefresh
+            : Promise.resolve(
+                Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 4, stale: 0 } }),
+              ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await buildThenClose(user);
+      await openPreview(user);
+
+      FakeEventSource.all.emit('run', aRun({ status: 'working' }));
+      await reloadDrafts(DRAFTS);
+      const line = "4 suggestions are still undecided and won't be posted.";
+      expect((await within(dialog()).findByText(/won't be posted/)).textContent).toBe(line);
+      await act(async () =>
+        answerReopenRefresh(
+          Response.json({ ...previewOf(DRAFTS, 'P'), leftOut: { undecided: 6, stale: 0 } }),
+        ),
+      );
+
+      expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
+    });
+
     it('asks in the page before replacing an edited summary, and keeps the review type', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();

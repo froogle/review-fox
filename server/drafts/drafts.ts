@@ -113,7 +113,7 @@ export type NewDraft = Omit<
 export const isPostable = (d: Draft): boolean =>
   d.state === 'accepted' && !d.stale && d.followUp === null;
 
-export const leftOut = (drafts: Draft[]): { undecided: number; stale: number } => ({
+export const countLeftOut = (drafts: Draft[]): { undecided: number; stale: number } => ({
   undecided: drafts.filter((d) => d.state === 'suggested').length,
   stale: drafts.filter((d) => d.state === 'accepted' && d.stale).length,
 });
