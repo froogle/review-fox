@@ -256,6 +256,7 @@ for (const {
 }
 
 const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';
+const OLD_FOLDER = 'helpers/';
 const FILE_NAMES = [
   `modified ${FILE} +4 −1`,
   'modified packages/storefront/app/components/checkout/delivery_address_form.ts +4 −1',
@@ -265,7 +266,7 @@ const FILE_NAMES = [
   `renamed ${OLD_PATH} → packages/storefront/app/components/checkout/delivery_estimate.ts +0 −0`,
 ];
 
-async function fileNameProblems() {
+async function accessibleNameProblems() {
   const { nodes } = await page.send('Accessibility.getFullAXTree');
   const byId = new Map(nodes.map((n) => [n.nodeId, n]));
   const list = nodes.find((n) => n.role?.value === 'list' && n.name?.value === 'Changed files');
@@ -273,16 +274,22 @@ async function fileNameProblems() {
   const buttons = nodes
     .filter((n) => n.role?.value === 'button' && inList(n))
     .map((n) => n.name?.value);
-  const shown =
-    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button *')]
-    .filter((el) => el.getBoundingClientRect().width > 1)
-    .map((el) => [...el.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join(''))`);
+  const visibleRowTexts =
+    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button')]
+    .map((row) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement.closest('.visually-hidden')) texts.push(n.textContent);
+      }
+      return texts.join('');
+    })`);
   return [
     ...FILE_NAMES.filter((name) => !buttons.includes(name)).map(
       (name) => `no Changed files button is named "${name}" (names: ${JSON.stringify(buttons)})`,
     ),
-    ...shown
-      .filter((text) => text.includes(OLD_PATH))
+    ...visibleRowTexts
+      .filter((text) => text.includes('→') || text.includes(OLD_FOLDER))
       .map((text) => `a Changed files row shows the old path: "${text}"`),
   ];
 }
@@ -290,6 +297,6 @@ async function fileNameProblems() {
 await page.resize(1600, 800);
 await page.open('');
 await page.waitFor('!!window.smokeLayout');
-await page.report('1600-file-names-read', await fileNameProblems());
+await page.report('1600-file-names-read', await accessibleNameProblems());
 
 await page.finish();

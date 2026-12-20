@@ -70,14 +70,13 @@ function ChangedFiles({
               <button
                 onClick={() => onSelect(f)}
                 aria-current={f.path === selected || undefined}
-                title={f.oldPath === null ? f.path : `${f.oldPath} → ${f.path}`}
+                title={fullPath(f)}
               >
                 <small title={f.status} aria-hidden>
                   {f.status.charAt(0).toUpperCase()}
                 </small>
                 <span className="visually-hidden">
-                  {f.status} {f.oldPath !== null && `${f.oldPath} → `}
-                  {f.path}
+                  {f.status} {fullPath(f)}
                 </span>{' '}
                 <FilePath path={f.path} />{' '}
                 {f.binary ? (
@@ -95,6 +94,8 @@ function ChangedFiles({
     </section>
   );
 }
+
+const fullPath = (f: ChangedFile) => (f.oldPath === null ? f.path : `${f.oldPath} → ${f.path}`);
 
 function FilePath({ path }: { path: string }) {
   const box = useRef<HTMLSpanElement>(null);

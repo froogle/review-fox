@@ -166,13 +166,13 @@ describe('session view', () => {
       ['added feature.ts +1 −0', 'A', 'feature.ts'],
       ['deleted gone.txt +0 −3', 'D', 'gone.txt'],
       ['added logo.png binary', 'A', 'logo.png'],
+      ['renamed old/name.txt → new/name.txt +0 −0', 'R', 'old/name.txt → new/name.txt'],
     ] as const;
     for (const [name, letter, title] of rows) {
       const row = await fileButton(name);
       expect(within(row).getByText(letter)).toBeTruthy();
       expect(row.title).toBe(title);
     }
-    expect((await fileButton(/^renamed /)).textContent).toContain('R');
     const buttons = within(screen.getByRole('list', { name: 'Changed files' })).getAllByRole(
       'button',
     );
