@@ -428,6 +428,60 @@ describe('review preview', () => {
     }
   });
 
+  it('leaves nothing out when every draft is accepted and current, on both routes', async () => {
+    const { addDraft, addAgentDraft, preview, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Accepted' });
+
+    expect((await preview()).leftOut).toEqual({ undecided: 0, stale: 0 });
+    expect((await consolidate()).json<ReviewPreview>().leftOut).toEqual({
+      undecided: 0,
+      stale: 0,
+    });
+  });
+
+  it('counts a stale suggestion as undecided, not stale', async () => {
+    const { addAgentDraft, preview } = await openSession();
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 2,
+      body: 'Stale suggestion',
+      state: 'suggested',
+      anchoredSha: 'an-older-head',
+    });
+
+    expect((await preview()).leftOut).toEqual({ undecided: 1, stale: 0 });
+  });
+
+  it('builds the comments and the counts from one read of the drafts', async () => {
+    const { session, addAgentDraft, preview, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    const draft = addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Inconsistent casing' });
+    const setState = (state: 'accepted' | 'suggested') => {
+      const db = openDb(home);
+      updateDraft(db, session.id, draft.id, { state });
+      db.close();
+    };
+    Object.defineProperty(github, 'viewerLogin', {
+      get: () => {
+        setState('suggested');
+        return 'me';
+      },
+    });
+
+    const plain = await preview();
+    setState('accepted');
+    const merged = (await consolidate()).json<ReviewPreview>();
+
+    for (const p of [plain, merged]) {
+      const commented = p.comments.some((c) => c.draftIds.includes(draft.id));
+      expect(commented).toBe(p.leftOut.undecided === 0);
+    }
+  });
+
   it('reports whether any agent is still running (none without agents)', async () => {
     const { preview } = await openSession();
     expect((await preview()).agentsRunning).toBe(false);
