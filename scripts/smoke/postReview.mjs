@@ -132,11 +132,10 @@ const staleState = (notice, postEnabled) => `(() => {
   ].filter((p) => p !== true);
 })()`;
 
-const NOTHING_TO_POST = 'Nothing to post yet: accept drafts, or write a summary.';
 const nothingToPost = `(() => {
   const post = ${button('Post review')};
   const line = [...document.querySelectorAll('.post-actions [role=status]')]
-    .find((p) => p.textContent === ${JSON.stringify(NOTHING_TO_POST)});
+    .find((p) => p.textContent === window.NOTHING_TO_POST);
   if (!line) return ['the nothing-to-post line is not in the pinned footer'];
   const r = line.getBoundingClientRect();
   return [

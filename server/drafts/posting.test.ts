@@ -1,9 +1,9 @@
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { NOTHING_TO_POST } from '../../shared/review';
+import { NOTHING_TO_POST, OWN_PR_REFUSED } from '../../shared/review';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentInput, AgentRunner } from '../agents/runner';
 import { openDb } from '../infra/db';
@@ -964,6 +964,7 @@ describe('posting a review', () => {
     [
       'while a reviewer runs',
       async ({ app, session, preview }) => {
+        onTestFinished(() => app.close());
         await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
         await waitUntil(async () => (await preview()).agentsRunning);
         return EMPTY;
@@ -988,7 +989,7 @@ describe('posting a review', () => {
         return { ...EMPTY, event: 'REQUEST_CHANGES' };
       },
       422,
-      "GitHub doesn't allow approving or requesting changes on your own PR",
+      OWN_PR_REFUSED,
     ],
     [
       'naming a gone summary draft',
@@ -1012,7 +1013,6 @@ describe('posting a review', () => {
     expect(res.statusCode).toBe(code);
     expect(res.json<{ error: string }>().error).toMatch(error);
     expect(github.posted).toEqual([]);
-    await opened.app.close();
   });
 
   it('refuses a review whose only inline comment is a space', async () => {

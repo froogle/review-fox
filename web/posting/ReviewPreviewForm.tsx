@@ -119,7 +119,7 @@ export function ReviewPreviewForm({
       />
       <PostActions
         leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
-        nothingToPost={emptyReview && !staleness}
+        nothingToPostNotice={emptyReview && !staleness ? NOTHING_TO_POST : null}
         posting={posting}
         error={error}
         canPost={
@@ -194,7 +194,7 @@ function usePosting(
 
 function PostActions({
   leftOutNotice,
-  nothingToPost,
+  nothingToPostNotice,
   posting,
   error,
   canPost,
@@ -204,7 +204,7 @@ function PostActions({
   onCancel,
 }: {
   leftOutNotice: string | null;
-  nothingToPost: boolean;
+  nothingToPostNotice: string | null;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -221,7 +221,7 @@ function PostActions({
           {leftOutNotice}
         </p>
       )}
-      {nothingToPost && <p role="status">{NOTHING_TO_POST}</p>}
+      {nothingToPostNotice !== null && <p role="status">{nothingToPostNotice}</p>}
       {posting && (
         <ol className="steps">
           <li className="step-active">
