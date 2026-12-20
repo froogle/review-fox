@@ -493,11 +493,11 @@ describe('full-screen code view', () => {
   });
 
   it("opens a node's file outside the PR read-only with no reveal, and full screen at line 1", async () => {
-    const readme = {
+    const readmeMap = {
       ...graph,
       nodes: graph.nodes.map((n) => ({ ...n, files: ['README.md'] })),
     };
-    await show({ map: readme });
+    await show({ map: readmeMap });
     await showMap();
     await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
 
