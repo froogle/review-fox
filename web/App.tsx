@@ -109,7 +109,7 @@ export function App(): JSX.Element {
 
   function sessionScreen({ id, code, view }: Extract<Route, { screen: 'session' }>) {
     if (id === NO_SUCH_SESSION)
-      return <SessionProblem says="There is no such session." onHome={goHome} onRetry={null} />;
+      return <SessionProblem says="There is no such session." onHome={goHome} />;
     if (problem !== null) return <SessionProblem says={problem} onHome={goHome} onRetry={retry} />;
     if (!session) return <Skeleton label="Loading session" rows={3} />;
     const back = () => leave(session.id, { screen: 'repo', path: session.repo });
@@ -202,7 +202,7 @@ function SessionProblem({
 }: {
   says: string;
   onHome: () => void;
-  onRetry: (() => void) | null;
+  onRetry?: (() => void) | null;
 }) {
   return (
     <main>
