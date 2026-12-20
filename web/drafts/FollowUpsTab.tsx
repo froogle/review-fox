@@ -8,10 +8,10 @@ import {
   type ReviewThreadList,
   type ThreadReplyResult,
 } from '../api';
-import { type DraftsApi, where } from '../sessionState/draftQueue';
+import { type DraftDecisionApi, type DraftsApi, where } from '../sessionState/draftQueue';
 import { useReplyBox } from '../sessionState/replyBoxes';
 import {
-  decideAndMoveOn,
+  buildDecisionActions,
   type ReviewFocus,
   ReviewFocusProvider,
   stepIn,
@@ -34,13 +34,10 @@ const followUpsOf = (t: ReviewThread, drafts: DraftsApi): Draft[] =>
 export const listedFollowUps = (list: ReviewThreadList, drafts: DraftsApi): Draft[] =>
   list.toAnswer.flatMap((t) => followUpsOf(t, drafts));
 
-// The Follow-ups tab's review focus (#83): the session's, with its own current draft, which j / k
-// move through `order` (listedFollowUps) and accepting or discarding moves on from, as on the
-// Drafts tab. The moved-to card gets focus.
 export function useFollowUpsFocus(
   focus: ReviewFocus,
   order: Draft[],
-  setState: DraftsApi['setState'],
+  drafts: DraftDecisionApi,
 ): ReviewFocus {
   const [current, setCurrent] = useState<number | null>(null);
   const [focusReq, setFocusReq] = useState<{ id: number } | null>(null);
@@ -57,13 +54,11 @@ export function useFollowUpsFocus(
     current,
     next: () => moveTo(stepIn(order, current, 1)),
     prev: () => moveTo(stepIn(order, current, -1)),
-    decide: (id, state) =>
-      decideAndMoveOn(
-        order.filter((d) => d.state === 'suggested'),
-        { id, state },
-        setState,
-        moveTo,
-      ),
+    ...buildDecisionActions(
+      order.filter((d) => d.state === 'suggested'),
+      drafts,
+      moveTo,
+    ),
   };
 }
 

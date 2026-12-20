@@ -19,13 +19,13 @@ export interface DraftsApi {
   loadError: string | null;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<void>;
-  edit: (id: number, body: string) => Promise<void>;
+  acceptEdit: (id: number, body: string) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
 }
 
-// The session's draft queue (spec §9), loaded once (and on `reload`) and kept in sync with each
-// change. A finished run has just added its suggested drafts, so every `done` run event reloads.
+export type DraftDecisionApi = Pick<DraftsApi, 'setState' | 'acceptEdit'>;
+
 export function useDrafts(sessionId: number): DraftsApi {
   const [all, setDrafts] = useState<Draft[]>([]);
   const drafts = useMemo(
@@ -51,7 +51,7 @@ export function useDrafts(sessionId: number): DraftsApi {
   useEffect(() => onRun((run) => run.status === 'done' && reload()), [onRun, reload]);
 
   const patch = useCallback(
-    async (id: number, change: { body: string } | { state: Draft['state'] }) => {
+    async (id: number, change: { body?: string; state: Draft['state'] }) => {
       const d = await patchJson<Draft>(`${base}/${id}`, change);
       setDrafts((ds) => ds.map((x) => (x.id === id ? d : x)));
     },
@@ -60,6 +60,11 @@ export function useDrafts(sessionId: number): DraftsApi {
   // Stable, so the review focus (reviewFocus.tsx) built on it is too.
   const setState = useCallback(
     (id: number, state: Draft['state']) => patch(id, { state }),
+    [patch],
+  );
+
+  const acceptEdit = useCallback(
+    (id: number, body: string) => patch(id, { body, state: 'accepted' }),
     [patch],
   );
 
@@ -74,7 +79,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
     },
-    edit: (id: number, body: string) => patch(id, { body }),
+    acceptEdit,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {

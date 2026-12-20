@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
-import { callsTo } from '../testing/fetchCalls';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -412,21 +412,24 @@ describe('draft comments', () => {
       await screen.findByRole('list', { name: 'Draft queue' }),
     ).findAllByRole('listitem');
     if (!first || !second) throw new Error('expected two drafts in the queue');
+    expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
 
     await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
     const box = within(first).getByRole('textbox', { name: 'Edit draft' });
     await userEvent.clear(box);
     await userEvent.type(box, 'rewritten');
     await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(first.textContent).toContain('rewritten'));
+    expect(first.textContent).toContain('yours');
+    expect(first.textContent).toContain('accepted');
+    expect(within(first).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
     await userEvent.click(within(second).getByRole('button', { name: 'Delete' }));
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sessions/1/drafts/1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ body: 'rewritten' }),
-      }),
-    );
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')[0])).toEqual({
+      body: 'rewritten',
+      state: 'accepted',
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/2',
       expect.objectContaining({ method: 'DELETE' }),

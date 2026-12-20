@@ -9,6 +9,7 @@ import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aChangedFileAt, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 
 const LINE = 20;
 let geometry: FakeGeometry;
@@ -165,49 +166,48 @@ interface Shown {
 
 function stubApi({ initial = drafts, changedFiles = files, map = graph }: Shown) {
   const stored = initial.map((d) => ({ ...d }));
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (url: string, init?: RequestInit) => {
-      const patch = /^\/api\/sessions\/1\/drafts\/(\d+)$/.exec(url);
-      if (patch && init?.method === 'PATCH') {
-        const d = stored.find((x) => x.id === Number(patch[1]));
-        if (!d || typeof init.body !== 'string') throw new Error(`unexpected PATCH ${url}`);
-        Object.assign(d, JSON.parse(init.body));
-        return Response.json(d);
-      }
-      if (url === '/api/sessions/1/files') return Response.json(changedFiles);
-      if (url === '/api/sessions/1/diagram')
-        return Response.json({
-          runId: 4,
-          createdAt: '2026-11-28T12:01:00.000Z',
-          layout: { positions: {}, layers: {}, groups: {} },
-          graph: map,
-        });
-      if (url.startsWith('/api/sessions/1/diff?path=')) {
-        const [, encoded = ''] = url.split('=', 2);
-        const path = decodeURIComponent(encoded);
-        return Response.json({ path, oldPath: null, base: 'old\n', head: 'new\n', binary: false });
-      }
-      if (url.startsWith('/api/sessions/1/file?path='))
-        return Response.json({ path: 'README.md', content: 'readme\n', binary: false });
-      if (url === '/api/sessions/1/drafts' && init?.method === 'POST') {
-        if (typeof init.body !== 'string') throw new TypeError('unexpected POST');
-        const d = aDraft({ id: 100 + stored.length, ...parseApiJson<Partial<Draft>>(init.body) });
-        stored.push(d);
-        return Response.json(d);
-      }
-      if (url === '/api/sessions/1/drafts') return Response.json(stored);
-      if (url === '/api/sessions/1/review-threads')
-        return Response.json({ threads: [], toAnswer: [], error: null });
-      return new Response('not found', { status: 404 });
-    }),
-  );
+  const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
+    const patch = /^\/api\/sessions\/1\/drafts\/(\d+)$/.exec(url);
+    if (patch && init?.method === 'PATCH') {
+      const d = stored.find((x) => x.id === Number(patch[1]));
+      if (!d || typeof init.body !== 'string') throw new Error(`unexpected PATCH ${url}`);
+      Object.assign(d, JSON.parse(init.body));
+      return Response.json(d);
+    }
+    if (url === '/api/sessions/1/files') return Response.json(changedFiles);
+    if (url === '/api/sessions/1/diagram')
+      return Response.json({
+        runId: 4,
+        createdAt: '2026-11-28T12:01:00.000Z',
+        layout: { positions: {}, layers: {}, groups: {} },
+        graph: map,
+      });
+    if (url.startsWith('/api/sessions/1/diff?path=')) {
+      const [, encoded = ''] = url.split('=', 2);
+      const path = decodeURIComponent(encoded);
+      return Response.json({ path, oldPath: null, base: 'old\n', head: 'new\n', binary: false });
+    }
+    if (url.startsWith('/api/sessions/1/file?path='))
+      return Response.json({ path: 'README.md', content: 'readme\n', binary: false });
+    if (url === '/api/sessions/1/drafts' && init?.method === 'POST') {
+      if (typeof init.body !== 'string') throw new TypeError('unexpected POST');
+      const d = aDraft({ id: 100 + stored.length, ...parseApiJson<Partial<Draft>>(init.body) });
+      stored.push(d);
+      return Response.json(d);
+    }
+    if (url === '/api/sessions/1/drafts') return Response.json(stored);
+    if (url === '/api/sessions/1/review-threads')
+      return Response.json({ threads: [], toAnswer: [], error: null });
+    return new Response('not found', { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  return fetchMock;
 }
 
 const codeAt = vi.fn();
 async function show(shown: Shown = {}) {
   codeAt.mockClear();
-  stubApi(shown);
+  const fetchMock = stubApi(shown);
   render(
     <SessionView
       session={session}
@@ -220,6 +220,7 @@ async function show(shown: Shown = {}) {
   );
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer, security]);
   await within(queue()).findByText('Open redirect');
+  return fetchMock;
 }
 
 async function showMap() {
@@ -437,6 +438,29 @@ describe('full-screen code view', () => {
     expect(done.textContent).toContain('accepted');
     expect(within(done).getByRole('button', { name: 'Expand Open redirect' })).toBeTruthy();
     expect(within(done).queryByRole('button', { name: 'Edit' })).toBeNull();
+  });
+
+  it('Save in the margin accepts the draft unchanged and moves on, as Accept does', async () => {
+    const fetchMock = await show();
+    await enterCodeView();
+    await editorEl();
+    await userEvent.click(within(marginCard('Open redirect')).getByRole('heading'));
+
+    await userEvent.click(
+      within(marginCard('Open redirect')).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.click(
+      within(marginCard('Open redirect')).getByRole('button', { name: 'Save' }),
+    );
+
+    await waitFor(() =>
+      expect(marginCard('Missing rate limit').getAttribute('aria-current')).toBe('true'),
+    );
+    expect(marginCard('Open redirect').textContent).toContain('accepted');
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')[0])).toEqual({
+      body: '**Open redirect**\n\nBody.',
+      state: 'accepted',
+    });
   });
 
   it('the current draft’s file:line chip, clicked again, leaves the code view for the list (#41)', async () => {

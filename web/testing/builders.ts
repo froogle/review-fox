@@ -148,7 +148,6 @@ export const aThread = (over: Partial<ReviewThread> = {}): ReviewThread => ({
   ...over,
 });
 
-// An empty draft queue that takes every change and does nothing with it.
 export const aDraftsApi = (): DraftsApi => ({
   drafts: [],
   suppressed: [],
@@ -157,7 +156,7 @@ export const aDraftsApi = (): DraftsApi => ({
   loadError: null,
   reload: () => {},
   add: () => Promise.resolve(),
-  edit: () => Promise.resolve(),
+  acceptEdit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),
 });
@@ -195,6 +194,7 @@ export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   next: () => {},
   prev: () => {},
   decide: async () => {},
+  saveAndAccept: async () => {},
   open: () => {},
   toggleFull: () => {},
   ...over,

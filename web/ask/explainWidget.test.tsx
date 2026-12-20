@@ -93,7 +93,10 @@ const aFile = aChangedFile({ path: 'src/a.ts' });
 
 let focus: ReviewFocus;
 function Harness({ editor, children }: { editor: StubEditor; children?: ReactNode }): ReactNode {
-  const f = useReviewFocusState({ drafts: [], setState: async () => {} }, [aFile]);
+  const f = useReviewFocusState(
+    { drafts: [], setState: async () => {}, acceptEdit: async () => {} },
+    [aFile],
+  );
   focus = f;
   return (
     <ReviewFocusProvider value={f}>{children ?? <Widget editor={editor} />}</ReviewFocusProvider>
