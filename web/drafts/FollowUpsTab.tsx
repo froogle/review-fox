@@ -207,13 +207,6 @@ function ThreadToAnswer({
   );
 }
 
-// An empty box to reply in the thread straight away (#81) or resolve it (#82), separate from any
-// follow-up draft. Resolve posts the text first, if there is any. A reply that posted clears the
-// box, with the server's warning if it isn't published (lifted to the panel if the thread is then
-// resolved); one that failed keeps the text. A resolve that failed after a reply offers Retry
-// resolve, which only resolves. While `waiting` for agents (#2), which may be about to add a
-// follow-up draft to the thread, none of these can be pressed, but the text can still be edited.
-// What the box holds is kept in replyBoxes (#7), so it and a request outlive this component.
 function ThreadBox({
   nodeId,
   url,
@@ -281,6 +274,7 @@ function ThreadBox({
     <div>
       <textarea
         aria-label="Your reply"
+        className="autogrow"
         value={text}
         onChange={(e) => update({ text: e.target.value })}
       />

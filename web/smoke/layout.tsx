@@ -152,23 +152,23 @@ function shownDrafts(): Draft[] {
   ];
 }
 
-const threads: ReviewThreadList = {
-  threads: [
-    aThread({
-      path: LONG_FILE,
-      line: AFTER + 7,
-      comments: [
-        {
-          id: '1',
-          author: 'reviewer',
-          body: 'Should this be a method on the option list?',
-          createdAt: '2026-01-01T12:00:00.000Z',
-          url: 'https://github.com/example/example-shop/pull/128#discussion_r1',
-        },
-      ],
-    }),
+const thread = aThread({
+  path: LONG_FILE,
+  line: AFTER + 7,
+  comments: [
+    {
+      id: '1',
+      author: 'reviewer',
+      body: 'Should this be a method on the option list?',
+      createdAt: '2026-01-01T12:00:00.000Z',
+      url: 'https://github.com/example/example-shop/pull/128#discussion_r1',
+    },
   ],
-  toAnswer: [],
+});
+
+const threads: ReviewThreadList = {
+  threads: [thread],
+  toAnswer: query.has('toanswer') ? [thread] : [],
   error: null,
 };
 

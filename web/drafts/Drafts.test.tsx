@@ -141,6 +141,15 @@ async function openFile(name: RegExp) {
 const queue = () => screen.getByRole('list', { name: 'Draft queue' });
 
 describe('draft comments', () => {
+  it('grows the new draft box with its text', async () => {
+    stubApi();
+    renderSession();
+    await openFile(/src\/app\.ts/);
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
+    expect(box.classList.contains('autogrow')).toBe(true);
+  });
+
   it('adds a comment on a selected range as an accepted draft and lists it in the queue', async () => {
     const fetchMock = stubApi();
     renderSession();
