@@ -81,10 +81,16 @@ function carriedState(to: Route, replace: boolean): unknown {
   return { from: routeHash(opened.from), back: replace && opened.back };
 }
 
-const here = () => ({
+const position = (state: unknown): number | null =>
+  typeof state === 'object' && state !== null && 'at' in state && typeof state.at === 'number'
+    ? state.at
+    : null;
+
+const stamped = (state: unknown, at: number) => ({ ...(typeof state === 'object' && state), at });
+
+const shownLocation = () => ({
   hash: window.location.hash,
-  url: window.location.href,
-  state: window.history.state as unknown,
+  at: position(window.history.state) ?? 0,
 });
 
 export interface Router {
@@ -96,21 +102,30 @@ export interface Router {
 
 export function useRoute(): Router {
   const [hash, setHash] = useState(() => window.location.hash);
-  const shown = useRef(here());
+  const shown = useRef(shownLocation());
   const leaving = useRef(false);
   useEffect(() => {
+    window.history.replaceState(stamped(window.history.state, shown.current.at), '');
+    let undoing = false;
     const read = () => {
-      if (window.location.hash === shown.current.hash) return;
+      if (window.location.hash === shown.current.hash) {
+        undoing = false;
+        return;
+      }
+      if (undoing) return;
+      const at = position(window.history.state) ?? shown.current.at + 1;
       if (
         !leaving.current &&
         unsavedText() &&
         !window.confirm('Leave this screen? Text you have not saved will be lost.')
       ) {
-        window.history.pushState(shown.current.state, '', shown.current.url);
+        undoing = true;
+        window.history.go(shown.current.at - at);
         return;
       }
       leaving.current = false;
-      shown.current = here();
+      window.history.replaceState(stamped(window.history.state, at), '');
+      shown.current = { hash: window.location.hash, at };
       setHash(shown.current.hash);
     };
     window.addEventListener('popstate', read);
@@ -123,9 +138,10 @@ export function useRoute(): Router {
   const write = useCallback((to: Route, replace: boolean, state: unknown) => {
     const next = routeHash(to);
     if (next === window.location.hash) return;
-    if (replace) window.history.replaceState(state, '', next);
-    else window.history.pushState(state, '', next);
-    shown.current = here();
+    const at = replace ? shown.current.at : shown.current.at + 1;
+    if (replace) window.history.replaceState(stamped(state, at), '', next);
+    else window.history.pushState(stamped(state, at), '', next);
+    shown.current = { hash: next, at };
     setHash(next);
   }, []);
   const go = useCallback(
