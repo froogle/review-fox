@@ -812,6 +812,23 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it.each([
+    ['closed', 'Session 1 was closed.'],
+    ['failed', "Session 1 isn't open."],
+    ['creating', "Session 1 isn't open."],
+  ] as const)(
+    'a %s session URL with a missing workspace says why and never offers to recreate it',
+    async (status, says) => {
+      window.history.replaceState(null, '', '#/session/1');
+      const fetchMock = stubApi({ polls: [{ ...broken, status }] });
+      render(<App />);
+
+      expect((await screen.findByRole('alert')).textContent).toBe(says);
+      expect(screen.queryByRole('button', { name: /Recreate workspace/ })).toBeNull();
+      expect(closeRequests(fetchMock)).toEqual([]);
+    },
+  );
+
   it.each(['abc', '12abc', '0', '1.5', '-1', '007', '', '9007199254740993'])(
     'a session URL with the id "%s" says there is no such session and asks the server nothing',
     async (id) => {
