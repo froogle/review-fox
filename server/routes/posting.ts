@@ -45,11 +45,11 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
       const session = await requireSession(db, req.params.id);
       // The drafts as they are: used when there is nothing to consolidate, and as the fallback when
       // consolidation fails.
-      const drafts = listDrafts(db, session.id).filter(isPostable);
+      const all = listDrafts(db, session.id);
       const preview = await renderPreview(
-        drafts.map(draftItem),
+        all.filter(isPostable).map(draftItem),
         '',
-        await previewContext(postingDeps, session),
+        await previewContext(postingDeps, session, all),
       );
       return { ...preview, agentsRunning: agentRuns.running(session.id) };
     },
@@ -73,8 +73,9 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const signal = requestSignal(agentRuns, reply.raw, session.id);
       // Follow-ups are never consolidated: not merged, rewritten or mentioned (#23).
-      const drafts = listDrafts(db, session.id).filter(isPostable);
-      const previewCtx = await previewContext(postingDeps, session);
+      const all = listDrafts(db, session.id);
+      const drafts = all.filter(isPostable);
+      const previewCtx = await previewContext(postingDeps, session, all);
       if (drafts.length === 0) return renderPreview([], '', previewCtx);
 
       const author = (d: Draft) =>

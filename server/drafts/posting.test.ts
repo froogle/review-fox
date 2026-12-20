@@ -188,6 +188,7 @@ describe('consolidated preview', () => {
       summaryDraftIds: [],
       followUps: [],
       ownPr: false,
+      leftOut: { undecided: 0, stale: 0 },
     });
     const { prompt, model } = spawned();
     expect(model).toBe('sonnet');
@@ -287,7 +288,11 @@ describe('consolidated preview', () => {
   });
 
   it('skips the agent when there are no accepted drafts', async () => {
-    const { consolidate } = await openSession(consolidated({ summary: 'x', comments: [] }));
+    const { addAgentDraft, consolidate } = await openSession(
+      consolidated({ summary: 'x', comments: [] }),
+    );
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Undecided', state: 'suggested' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Also undecided', state: 'suggested' });
 
     const res = await consolidate();
 
@@ -297,6 +302,7 @@ describe('consolidated preview', () => {
       summaryDraftIds: [],
       followUps: [],
       ownPr: false,
+      leftOut: { undecided: 2, stale: 0 },
     });
     expect(spawn.calls).toHaveLength(0);
   });
@@ -369,6 +375,57 @@ describe('review preview', () => {
       },
     ]);
     expect(p.body).toMatch(/Same here\n\nSuggested fix:\n````\nline ```9```\n````$/);
+  });
+
+  it('counts the undecided suggestions and stale accepted drafts it leaves out, on both routes', async () => {
+    const { addDraft, addAgentDraft, preview, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [] }),
+    );
+    const older = 'an-older-head';
+    await addDraft({ file: 'src/long.txt', line: 2, body: 'Mine' });
+    addAgentDraft({ file: 'src/long.txt', line: 17, body: 'Accepted' });
+    addAgentDraft({ file: 'src/long.txt', line: 3, body: 'Stale', anchoredSha: older });
+    addAgentDraft({ file: 'src/long.txt', line: 4, body: 'Undecided', state: 'suggested' });
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 5,
+      body: 'Restored',
+      state: 'suggested',
+      duplicateOfDraftId: 1,
+    });
+    addAgentDraft({ file: 'src/long.txt', line: 14, body: 'Discarded', state: 'discarded' });
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 15,
+      body: 'Suppressed',
+      state: 'suppressed',
+      duplicateOfDraftId: 1,
+    });
+    addAgentDraft({ file: 'src/long.txt', line: 16, body: 'Posted', state: 'posted' });
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 17,
+      body: 'Follow-up undecided',
+      state: 'suggested',
+      followUp: { threadNodeId: 'PRRT_1', commentId: '101' },
+    });
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 18,
+      body: 'Follow-up accepted',
+      anchoredSha: older,
+      followUp: { threadNodeId: 'PRRT_2', commentId: '102' },
+    });
+    const counted = new Set([3, 4, 5, 9]);
+
+    const plain = await preview();
+    const merged = (await consolidate()).json<ReviewPreview>();
+
+    for (const p of [plain, merged]) {
+      expect(p.leftOut).toEqual({ undecided: 3, stale: 1 });
+      const included = [...p.comments.flatMap((c) => c.draftIds), ...p.summaryDraftIds];
+      expect(included.filter((id) => counted.has(id))).toEqual([]);
+    }
   });
 
   it('reports whether any agent is still running (none without agents)', async () => {
