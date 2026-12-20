@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 
-import { CHECKED_FILE, FIX, parse, TOOL_DIRECTIVE, touchesChangedLine } from './noComments.mjs';
+import { childrenOf, parse, touchesChangedLine } from './ast.mjs';
+import { CHECKED_FILE, FIX, TOOL_DIRECTIVE } from './noComments.mjs';
 
 const blocksOf = (comments, text) => {
   const blocks = [];
@@ -17,10 +18,7 @@ const outermostNodeAt = ({ ast, visitorKeys }, start) => {
   const visit = (node) => {
     if (node.range[0] > start || node.range[1] <= start) return undefined;
     if (node.range[0] === start && node.type !== 'Program') return node;
-    const children = (visitorKeys[node.type] ?? [])
-      .flatMap((key) => [node[key]].flat())
-      .filter((child) => typeof child?.type === 'string');
-    for (const child of children) {
+    for (const child of childrenOf(node, visitorKeys)) {
       const found = visit(child);
       if (found) return found;
     }

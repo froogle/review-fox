@@ -2,11 +2,17 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SessionStep } from '../api';
+import type { LineRange, SessionStep } from '../api';
 import { App } from '../App';
-import { aSession } from '../testing/builders';
+import { aChangedFile, aSession } from '../testing/builders';
 
-vi.mock('../code/DiffEditor', () => ({ default: () => null }));
+vi.mock('../code/DiffEditor', () => ({
+  DiffEditor: (p: { onSelectLines?: (r: LineRange) => void }) => (
+    <button onClick={() => p.onSelectLines?.({ line: 3, endLine: 5 })}>
+      select head lines 3-5
+    </button>
+  ),
+}));
 
 const step = (label: string): SessionStep => ({
   label,
@@ -59,8 +65,17 @@ function stubApi({ sessions = [], refresh = running }: Api = {}) {
     }
     if (route === 'POST /api/local-sessions' || route === 'GET /api/sessions/1')
       return Response.json(local);
-    if (route === 'GET /api/sessions/1/files' || route === 'GET /api/sessions/1/drafts')
-      return Response.json([]);
+    if (route === 'GET /api/sessions/1/files') return Response.json([aChangedFile()]);
+    if (route === 'GET /api/sessions/1/drafts') return Response.json([]);
+    if (route.startsWith('GET /api/sessions/1/diff?path=')) {
+      return Response.json({
+        path: 'src/app.ts',
+        oldPath: null,
+        base: 'a\n',
+        head: 'b\n',
+        binary: false,
+      });
+    }
     if (route === 'GET /api/sessions/1/export') return Response.json({ markdown, comments: 1 });
     if (route === 'POST /api/sessions/1/refresh-snapshot') {
       return Response.json({ ...local, rebase: refresh });
@@ -150,6 +165,20 @@ describe('reviewing local changes', () => {
     expect(screen.queryByText(/will be posted/)).toBeNull();
     expect(await screen.findByText(/the components these changes touch/)).toBeTruthy();
     expect(screen.queryByText(/this PR/)).toBeNull();
+  });
+
+  it('says a new draft leaves review-fox only when the review is exported', async () => {
+    await openLocalSession();
+    const list = await screen.findByRole('list', { name: 'Changed files' });
+    await userEvent.click(within(list).getByRole('button', { name: /src\/app\.ts/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'select head lines 3-5' }));
+
+    const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
+    const form = box.closest('form');
+    if (!form) throw new Error('the comment box is not in a form');
+    expect(form.textContent).toContain('Nothing leaves review-fox until you export the review.');
+    expect(form.textContent).not.toMatch(/GitHub|post/i);
+    expect(within(form).getByRole('button', { name: 'Add draft' })).toBeTruthy();
   });
 
   it('does not ask for GitHub review threads', async () => {

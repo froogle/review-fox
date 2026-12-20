@@ -71,7 +71,7 @@ it('typing in a comment form, a draft edit or a reply box does not redraw the ma
   const files = await screen.findByRole('list', { name: 'Changed files' });
   await userEvent.click(within(files).getByRole('button', { name: /src\/app\.ts/ }));
   await userEvent.click(await screen.findByRole('button', { name: 'select head lines 3-5' }));
-  const comment = screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
+  const comment = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
   await typeWithoutRedrawingTheMap(comment);
   await userEvent.clear(comment);
 

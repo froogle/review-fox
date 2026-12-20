@@ -31,8 +31,10 @@ beforeEach(() => {
   }
   for (const script of [
     'lint.mjs',
+    'lintChecks/ast.mjs',
     'lintChecks/noComments.mjs',
     'lintChecks/staleComments.mjs',
+    'lintChecks/fetchCallsByHand.mjs',
     'lintChecks/silentCatches.mjs',
   ]) {
     copyFileSync(realFile(`./${script}`), join(repo, 'scripts', script));
@@ -180,6 +182,40 @@ describe('the lint harness', () => {
       write('web/a.ts', commented(directive, 'x'));
       commitAll('old directive');
       write('web/a.ts', commented(directive, 'x + 1'));
+
+      expect(lint().status).toBe(0);
+    });
+  });
+
+  describe('a web test reading a fetch mock by hand', () => {
+    const scan = "fetchMock.mock.calls.filter(([u]) => u === '/api/x');";
+
+    it('is flagged on a changed line, with the callsTo fix', () => {
+      write('web/a.test.ts', `export const posts = ${scan}\n`);
+
+      const { status, output } = lint();
+
+      expect(status).toBe(FINDINGS);
+      expect(output).toContain("web/a.test.ts:1: a web test scans a mock's `.mock.calls` by hand");
+      expect(output).toContain('callsTo(fetchMock, url, method)');
+    });
+
+    it('is left alone on a line that did not change', () => {
+      write('web/a.test.ts', `export const posts = ${scan}\nexport const b = 1;\n`);
+      commitAll('old scan');
+      write('web/a.test.ts', `export const posts = ${scan}\nexport const b = 2;\n`);
+
+      expect(lint().status).toBe(0);
+    });
+
+    it('is left alone when the test uses callsTo', () => {
+      write('web/a.test.ts', "export const posts = callsTo(fetchMock, '/api/x');\n");
+
+      expect(lint().status).toBe(0);
+    });
+
+    it('is left alone outside web tests', () => {
+      write('web/fetchCalls.ts', `export const posts = ${scan}\n`);
 
       expect(lint().status).toBe(0);
     });

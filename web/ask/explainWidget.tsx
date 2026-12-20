@@ -182,13 +182,12 @@ export function useExplainWidget(
             onClick={() => {
               if (!selection) return;
               onComment(selection.range);
-              // The form renders below the code on the next render; its box is labelled by file and lines.
               setTimeout(
                 () =>
-                  document
-                    .querySelector<HTMLTextAreaElement>(
-                      `textarea[aria-label^="Comment on ${CSS.escape(path)}:"]`,
-                    )
+                  editor
+                    .getContainerDomNode()
+                    .closest('.code-file')
+                    ?.querySelector<HTMLTextAreaElement>(':scope .comment-form-label textarea')
                     ?.focus(),
                 0,
               );

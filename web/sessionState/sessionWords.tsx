@@ -2,10 +2,15 @@ import { createContext, useContext } from 'react';
 
 import type { Session } from '../api';
 
-// UI wording that depends on what is being reviewed: a GitHub PR, or local changes (#32), which
-// are exported instead of posted. SessionView provides the kind; shared components read it here.
 type SessionWords = Record<
-  'published' | 'change' | 'touch' | 'changedFiles' | 'unchanged' | 'newWork' | 'large',
+  | 'published'
+  | 'change'
+  | 'touch'
+  | 'changedFiles'
+  | 'unchanged'
+  | 'newWork'
+  | 'large'
+  | 'draftNote',
   string
 >;
 
@@ -19,6 +24,7 @@ function sessionWords(kind: Session['kind']): SessionWords {
         unchanged: 'Not in your changes',
         newWork: 'the refreshed snapshot',
         large: 'Large change',
+        draftNote: 'Nothing leaves review-fox until you export the review.',
       }
     : {
         published: 'posted',
@@ -28,6 +34,7 @@ function sessionWords(kind: Session['kind']): SessionWords {
         unchanged: 'Unchanged in this PR',
         newWork: 'the new commits',
         large: 'Large PR',
+        draftNote: 'Nothing goes to GitHub until you post the review.',
       };
 }
 

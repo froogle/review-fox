@@ -1,4 +1,5 @@
-import { CHECKED_FILE, parse, touchesChangedLine } from './noComments.mjs';
+import { childrenOf, parse, touchesChangedLine } from './ast.mjs';
+import { CHECKED_FILE } from './noComments.mjs';
 
 const FIX = [
   'Do not swallow the error silently (docs/engineering/ENGINEERING_STANDARDS.md "Errors").',
@@ -42,10 +43,7 @@ const silentHandlersIn = ({ ast, visitorKeys }) => {
   const visit = (node) => {
     const handler = silentHandler(node);
     if (handler) found.push(handler);
-    const children = (visitorKeys[node.type] ?? []).flatMap((key) => [node[key]].flat());
-    for (const child of children) {
-      if (typeof child?.type === 'string') visit(child);
-    }
+    for (const child of childrenOf(node, visitorKeys)) visit(child);
   };
   visit(ast);
   return found;

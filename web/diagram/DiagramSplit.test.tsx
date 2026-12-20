@@ -7,6 +7,7 @@ import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { callsTo, sentJson } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom: the fakes show what each editor was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -221,17 +222,16 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
     );
 
     await userEvent.click(within(pane).getByRole('button', { name: 'select lines 2-3' }));
+    expect(
+      within(pane).getByText('Nothing goes to GitHub until you post the review.'),
+    ).toBeTruthy();
     await userEvent.type(
-      within(pane).getByRole('textbox', { name: 'Comment on src/util.ts:2–3' }),
+      within(pane).getByRole('textbox', { name: 'New draft on src/util.ts:2–3' }),
       'Why is this here?',
     );
-    await userEvent.click(within(pane).getByRole('button', { name: 'Add comment' }));
+    await userEvent.click(within(pane).getByRole('button', { name: 'Add draft' }));
 
-    const post = fetchMock.mock.calls.find(
-      ([u, i]) => u === '/api/sessions/1/drafts' && i?.method === 'POST',
-    );
-    if (!post) throw new Error('no draft was posted');
-    expect(jsonBody(post[1])).toEqual({
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts')[0])).toEqual({
       file: 'src/util.ts',
       line: 2,
       endLine: 3,

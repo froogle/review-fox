@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
+import { callsTo } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -146,11 +147,20 @@ describe('draft comments', () => {
     await openFile(/src\/app\.ts/);
 
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
-    await userEvent.type(
-      screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' }),
-      'Extract this',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    const box = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
+    expect(screen.getByText('New draft on src/app.ts:3–5')).toBeTruthy();
+    expect(box.hasAttribute('aria-label')).toBe(false);
+    const form = box.closest('form');
+    if (!form) throw new Error('the comment box is not in a form');
+    expect(
+      within(form)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual(['Add draft']);
+    const note = screen.getByText('Nothing goes to GitHub until you post the review.');
+    expect(note.closest('label')).toBeNull();
+    await userEvent.type(box, 'Extract this');
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts',
@@ -164,7 +174,54 @@ describe('draft comments', () => {
     expect(item.textContent).toContain('accepted');
     expect(item.textContent).toContain('on-diff');
     expect(item.textContent).toContain('Extract this');
-    expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull();
+    expect(screen.getByText('1 of 1 drafts will be posted')).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull();
+  });
+
+  it('keeps the typed text and follows a new selection in the comment box label', async () => {
+    const fetchMock = stubApi();
+    renderSession();
+    await openFile(/src\/app\.ts/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' }),
+      'keep me',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'click head line 9' }));
+
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'New draft on src/app.ts:9',
+    });
+    expect(box.value).toBe('keep me');
+    expect(screen.queryByRole('textbox', { name: /3–5/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ file: 'src/app.ts', line: 9, endLine: 9, body: 'keep me' }),
+      }),
+    );
+  });
+
+  it('keeps Add draft disabled until the box has more than whitespace', async () => {
+    const fetchMock = stubApi();
+    renderSession();
+    await openFile(/src\/app\.ts/);
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    const box = screen.getByRole('textbox', { name: /^New draft on/ });
+    const add = screen.getByRole<HTMLButtonElement>('button', { name: 'Add draft' });
+    expect(add.disabled).toBe(true);
+
+    await userEvent.type(box, ' '.repeat(3));
+    await userEvent.click(add);
+    expect(add.disabled).toBe(true);
+    expect(callsTo(fetchMock, '/api/sessions/1/drafts')).toEqual([]);
+
+    await userEvent.type(box, 'x');
+    expect(add.disabled).toBe(false);
   });
 
   it('says so when the drafts cannot be loaded', async () => {
@@ -343,8 +400,11 @@ describe('draft comments', () => {
     ).toEqual(['2-4 on']);
 
     await userEvent.click(screen.getByRole('button', { name: 'click head line 9' }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Comment on src/app.ts:9' }), 'later');
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:9' }),
+      'later',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
     await vi.waitFor(() =>
       expect(
         within(decorations)

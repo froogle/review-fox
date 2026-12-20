@@ -563,7 +563,7 @@ describe('Back to Explain (#68)', () => {
 });
 
 describe('a new comment in the code view', () => {
-  const box = () => screen.getByRole('textbox', { name: 'Comment on src/app.ts:3–5' });
+  const box = () => screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
   async function openCommentForm() {
     await show();
     await enterCodeView();
@@ -582,8 +582,8 @@ describe('a new comment in the code view', () => {
     await userEvent.type(box(), 'Extract this');
     expect(unloadBlocked()).toBe(true);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: /Comment on/ })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /New draft on/ })).toBeNull());
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -591,7 +591,7 @@ describe('a new comment in the code view', () => {
     await openCommentForm();
     await userEvent.type(box(), 'Extract this');
     vi.mocked(fetch).mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
-    await userEvent.click(screen.getByRole('button', { name: 'Add comment' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
     expect((await screen.findByRole('alert')).textContent).toBe('disk full');
     expect(box()).toHaveProperty('value', 'Extract this');
     expect(unloadBlocked()).toBe(true);
