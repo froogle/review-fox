@@ -5,7 +5,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
-import { callsTo } from '../testing/fetchCalls';
+import { editBox, fixBox } from '../testing/draftEditor';
+import { callsTo, sentPatches } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -448,12 +449,6 @@ describe('draft comments', () => {
 describe('editing a suggested fix (#25)', () => {
   const firstCard = async () =>
     within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
-  const commentBox = (card: HTMLElement) =>
-    within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' });
-  const fixBox = (card: HTMLElement) =>
-    within(card).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit suggested fix' });
-  const patches = (fetchMock: ReturnType<typeof stubApi>) =>
-    callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => sentBody(init));
 
   it('shows the fix in its own box while editing, and saves it with the comment', async () => {
     const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
@@ -461,7 +456,7 @@ describe('editing a suggested fix (#25)', () => {
     const card = await firstCard();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-    expect(commentBox(card).value).toBe('first');
+    expect(editBox(card).value).toBe('first');
     expect(fixBox(card).value).toBe('old()');
     await userEvent.clear(fixBox(card));
     await userEvent.type(fixBox(card), 'new()');
@@ -503,7 +498,7 @@ describe('editing a suggested fix (#25)', () => {
 
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
     expect(fixBox(card).value).toBe('new()');
-    expect(patches(fetchMock)).toEqual([]);
+    expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([]);
   });
 
   it('removes the fix for good when its box is emptied and saved', async () => {
@@ -519,13 +514,15 @@ describe('editing a suggested fix (#25)', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
 
     await vi.waitFor(() =>
-      expect(patches(fetchMock)).toEqual(['{"body":"first","suggestedFix":""}']),
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: 'first', suggestedFix: '' },
+      ]),
     );
     await vi.waitFor(() =>
       expect(within(card).queryByRole('figure', { name: 'Suggested fix' })).toBeNull(),
     );
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-    expect(commentBox(card)).toBeTruthy();
+    expect(editBox(card)).toBeTruthy();
     expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
   });
 
@@ -535,7 +532,7 @@ describe('editing a suggested fix (#25)', () => {
     const card = await firstCard();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-    await userEvent.clear(commentBox(card));
+    await userEvent.clear(editBox(card));
     await userEvent.type(fixBox(card), ' more');
     expect(within(card).getByRole<HTMLButtonElement>('button', { name: 'Save' }).disabled).toBe(
       true,
@@ -548,10 +545,12 @@ describe('editing a suggested fix (#25)', () => {
     const card = await firstCard();
 
     await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-    await userEvent.type(commentBox(card), ' more');
+    await userEvent.type(editBox(card), ' more');
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
 
-    await vi.waitFor(() => expect(patches(fetchMock)).toEqual(['{"body":"first more"}']));
+    await vi.waitFor(() =>
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([{ body: 'first more' }]),
+    );
   });
 
   it('treats a missing or blank fix as no fix: no figure and only the comment box', async () => {
@@ -567,7 +566,7 @@ describe('editing a suggested fix (#25)', () => {
     for (const card of cards) {
       expect(within(card).queryByRole('figure', { name: 'Suggested fix' })).toBeNull();
       await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
-      expect(commentBox(card)).toBeTruthy();
+      expect(editBox(card)).toBeTruthy();
       expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
     }
   });

@@ -322,7 +322,7 @@ button.location[aria-expanded="true"] {
   width: 100%;
 }
 .draft-editor textarea.autogrow {
-  max-height: 30vh;
+  max-height: var(--autogrow-in-card-max);
 }
 .draft-editor-actions {
   justify-content: flex-end;

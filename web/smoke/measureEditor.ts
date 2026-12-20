@@ -1,4 +1,5 @@
 import {
+  CODE,
   DRAFTS,
   type Expected,
   find,
@@ -66,8 +67,13 @@ async function scrollEditorToTop(editor: HTMLElement, place: Place): Promise<voi
 function boxProblems(box: HTMLTextAreaElement, fill: Fill): string[] {
   const name = `"${box.getAttribute('aria-label') ?? 'a box'}"`;
   const least = MIN_LINES * Number(getComputedStyle(box).lineHeight.replace('px', ''));
+  const cap = Number(getComputedStyle(box).maxHeight.replace('px', ''));
   const scrolls = box.scrollHeight > box.clientHeight + SLACK;
   const problems = [];
+  if (box.offsetHeight > cap + SLACK)
+    problems.push(`${name} is ${px(box.offsetHeight)} tall, over its cap of ${px(cap)}`);
+  if (fill === 'scrolls' && box.offsetHeight + SLACK < cap)
+    problems.push(`${name} stopped at ${px(box.offsetHeight)}, under its cap of ${px(cap)}`);
   if (box.offsetHeight + SLACK < least)
     problems.push(`${name} is ${px(box.offsetHeight)} tall, under ${MIN_LINES} lines`);
   if (fill === 'fits' && scrolls)
@@ -101,9 +107,41 @@ async function editorProblems(editor: HTMLElement, { place, fill }: Edit): Promi
   ];
 }
 
+const boxLabelled = (label: string) =>
+  [...document.querySelectorAll('textarea')].find(
+    (t) =>
+      t.getAttribute('aria-label') === label ||
+      [...t.labels].some((l) => l.textContent.startsWith(label)),
+  );
+
+function growingBoxProblems(label: string, lines: number, fill: Fill, button: string): string[] {
+  const box = boxLabelled(label);
+  if (!box) return [`"${label}" is missing`];
+  const held = box.value.split('\n').length;
+  const target = buttonIn(document, button);
+  target?.scrollIntoView({ block: 'nearest' });
+  return [
+    ...(held === lines ? [] : [`"${label}" holds ${held} lines, not ${lines}`]),
+    ...boxProblems(box, fill),
+    ...reachable(target, button),
+  ];
+}
+
+function codeLineSpot(): { x: number; y: number } | null {
+  const line = findAll(`${CODE} .editor.modified .view-line`).find((l) =>
+    /^export.const.ZONE_/.test(l.textContent),
+  );
+  if (!line) return null;
+  const r = line.getBoundingClientRect();
+  return { x: r.left + 30, y: r.top + r.height / 2 };
+}
+
 declare global {
   interface Window {
     smokeEditor?: (edit: Edit, expected: Expected) => Promise<string[]>;
+    smokeFocusBox?: (label: string) => boolean;
+    smokeGrowingBox?: typeof growingBoxProblems;
+    smokeCodeLine?: typeof codeLineSpot;
   }
 }
 
@@ -116,4 +154,11 @@ Object.assign(window, {
       return [String(e)];
     }
   },
+  smokeFocusBox: (label: string) => {
+    const box = boxLabelled(label);
+    box?.focus();
+    return box !== undefined;
+  },
+  smokeGrowingBox: growingBoxProblems,
+  smokeCodeLine: codeLineSpot,
 });

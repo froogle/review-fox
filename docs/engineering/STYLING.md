@@ -55,7 +55,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.grow`, `.truncate`, `.truncate-start` (cuts at the start, keeping a path's tail: repo paths)
 - A changed file in the rail is a `.file-path`: the folder dimmed (`.file-folder`), its first part kept and the rest cut from the front as room runs out, then the file name (`.file-name`) whole; the full path is the row's tooltip
 - `.mono` (code, SHAs, paths)
-- `textarea.autogrow` (grows to fit its text up to 60vh, then scrolls; still resizable: post review, a draft's Edit box)
+- `textarea.autogrow` (grows to fit its text up to `--autogrow-max`, 60vh, then scrolls; still resizable: post review, a draft's Edit box and its fix box, the new-draft box, the reply box). Inside the draft editor (`.draft-editor`) the cap is `--autogrow-in-card-max`, 30vh, so both boxes and Save/Cancel fit in the card
 - `.muted`, `.faint`
 - `.btn-primary`, `.btn-subtle`, `button.danger` (red outline: the button that throws something away in an inline confirm)
 - `.segmented` (a switch: a group of `aria-pressed` buttons, `web/posting/posting.css`): Write / Preview, Drafts | Diagram, a draft's Code | Diagram

@@ -18,7 +18,7 @@ import {
   settleSession,
   waitUntil,
 } from '../testing/fixtures';
-import { testApp } from '../testing/testApp';
+import { patchDraft, testApp } from '../testing/testApp';
 import type { Session } from './session';
 
 let tmp: string;
@@ -417,10 +417,8 @@ describe('local sessions', () => {
     const fixed = await draft({ file: 'untracked.ts', line: 1, body: 'Name this `freshCount`.' });
     await draft({ file: 'later.md', line: 1, endLine: 2, body: 'Say why.' });
     const dropped = await draft({ file: 'README.md', line: 2, body: 'Never mind.' });
-    const edit = (id: number, payload: object) =>
-      app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
-    await edit(dropped.id, { state: 'discarded' });
-    await edit(fixed.id, { suggestedFix: 'export const freshCount = 1;' });
+    await patchDraft(app, session.id, dropped.id, { state: 'discarded' });
+    await patchDraft(app, session.id, fixed.id, { suggestedFix: 'export const freshCount = 1;' });
 
     const res = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
 

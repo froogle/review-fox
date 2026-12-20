@@ -36,6 +36,9 @@
   --fs-read: calc(15px * var(--font-scale));
   --lh-read: 1.6;
   --lh: 1.45;
+
+  --autogrow-max: 60vh;
+  --autogrow-in-card-max: 30vh;
 }
 
 /* ---------- Base ---------- */
@@ -262,7 +265,7 @@ textarea {
 textarea.autogrow {
   field-sizing: content;
   min-height: 4lh;
-  max-height: 60vh;
+  max-height: var(--autogrow-max);
   overflow-y: auto;
 }
 input:focus,

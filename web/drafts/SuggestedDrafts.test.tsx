@@ -7,8 +7,9 @@ import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
+import { editBox, fixBox } from '../testing/draftEditor';
 import { FakeEventSource } from '../testing/fakeEventSource';
-import { callsTo } from '../testing/fetchCalls';
+import { sentPatches } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom: the fake shows which file is open and the line it was asked to reveal.
 vi.mock('../code/DiffEditor', () => ({
@@ -167,11 +168,6 @@ const queueItem = async (text: string) =>
   );
 const press = (item: HTMLElement, name: string) =>
   userEvent.click(within(item).getByRole('button', { name }));
-const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
-const fixBox = (item: HTMLElement) =>
-  within(item).getByRole('textbox', { name: 'Edit suggested fix' });
-const patchBodies = (fetchMock: ReturnType<typeof stubApi>['fetchMock']) =>
-  callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH').map(([, init]) => init?.body);
 
 describe('suggested drafts in the queue', () => {
   it('shares one SSE stream between the sidebar, the diagram and posting', async () => {
@@ -548,6 +544,28 @@ describe('how a draft reads in the queue', () => {
     );
   });
 
+  it('restores an edit kept before fixes could be edited, leaving the fix as it was', async () => {
+    const { fetchMock } = stubApi([draft({ suggestedFix: 'old()' })]);
+    sessionStorage.setItem(
+      'review-fox.draftEdit.1.1',
+      JSON.stringify({ title: 'SQL injection', rest: 'Bind it. More.' }),
+    );
+
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Bind it. More.',
+    );
+    expect(fixBox(item)).toHaveProperty('value', 'old()');
+    await press(item, 'Save');
+    await vi.waitFor(() =>
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it. More.' },
+      ]),
+    );
+  });
+
   it('ignores a kept fix edit once the draft has no fix when the editor reopens', async () => {
     const { fetchMock, api } = stubApi([draft({ suggestedFix: 'old()' })]);
     const first = renderSession();
@@ -563,8 +581,8 @@ describe('how a draft reads in the queue', () => {
     expect(unloadBlocked()).toBe(false);
     await press(item, 'Save');
     await vi.waitFor(() =>
-      expect(patchBodies(fetchMock)).toEqual([
-        JSON.stringify({ body: '**SQL injection**\n\nBind it.' }),
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it.' },
       ]),
     );
   });
@@ -812,9 +830,9 @@ describe('agent detail view', () => {
     await press(queued, 'Save');
 
     await vi.waitFor(() =>
-      expect(patchBodies(fetchMock)).toEqual([
-        JSON.stringify({ body: '**SQL injection**\n\nBind it.', suggestedFix: 'new()' }),
-        JSON.stringify({ body: '**SQL injection**\n\nBind it. Now.' }),
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it.', suggestedFix: 'new()' },
+        { body: '**SQL injection**\n\nBind it. Now.' },
       ]),
     );
   });

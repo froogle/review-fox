@@ -26,7 +26,7 @@ import {
   runGit,
   waitUntil,
 } from '../../testing/fixtures';
-import { openTestSession, testApp } from '../../testing/testApp';
+import { openTestSession, patchDraft, testApp } from '../../testing/testApp';
 import type { AgentRun, StoredEntry } from './storedRuns';
 
 let tmp: string;
@@ -885,11 +885,7 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
     const list = async () => (await app.inject({ method: 'GET', url })).json<DraftView[]>();
     const fixed = (await list()).find((d) => d.body.startsWith('**Fixed**'));
     if (!fixed) throw new Error('no draft titled Fixed');
-    await app.inject({
-      method: 'PATCH',
-      url: `${url}/${fixed.id}`,
-      payload: { suggestedFix: 'mine' },
-    });
+    await patchDraft(app, session.id, fixed.id, { suggestedFix: 'mine' });
 
     await app.inject({ method: 'POST', url: run, payload: {} });
     await waitFor(app, session.id, 'done');

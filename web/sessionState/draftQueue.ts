@@ -10,7 +10,7 @@ import { useSessionEvents } from './sessionEvents';
 export const where = (file: string, { line, endLine }: LineRange): string =>
   endLine === line ? `${file}:${line}` : `${file}:${line}–${endLine}`;
 
-export interface DraftChange {
+export interface DraftTextEdit {
   body: string;
   suggestedFix?: string;
 }
@@ -24,7 +24,7 @@ export interface DraftsApi {
   loadError: string | null;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<void>;
-  edit: (id: number, change: DraftChange) => Promise<void>;
+  edit: (id: number, change: DraftTextEdit) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
 }
@@ -54,7 +54,7 @@ export function useDrafts(sessionId: number): DraftsApi {
   useEffect(() => onRun((run) => run.status === 'done' && reload()), [onRun, reload]);
 
   const patch = useCallback(
-    async (id: number, change: DraftChange | { state: Draft['state'] }) => {
+    async (id: number, change: DraftTextEdit | { state: Draft['state'] }) => {
       const d = await patchJson<Draft>(`${base}/${id}`, change);
       setDrafts((ds) => ds.map((x) => (x.id === id ? d : x)));
     },

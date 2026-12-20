@@ -36,7 +36,7 @@ export const DRAFTS = 'section[aria-label="Drafts"]';
 const SWITCH = '[role=group][aria-label="Show"]';
 const MAP = 'section[aria-label="System diagram"]';
 const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
-const CODE = 'section[aria-label^="Code of "]';
+export const CODE = 'section[aria-label^="Code of "]';
 export const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;

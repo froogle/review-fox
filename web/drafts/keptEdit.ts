@@ -7,28 +7,29 @@ export interface DraftEdit {
   fix: string;
 }
 
+export type KeptEdit = Omit<DraftEdit, 'fix'> & Partial<Pick<DraftEdit, 'fix'>>;
+
 type EditedDraft = Pick<Draft, 'sessionId' | 'id'>;
 
 const keyOf = (d: EditedDraft) => `review-fox.draftEdit.${d.sessionId}.${d.id}`;
 
-const isDraftEdit = (v: unknown): v is DraftEdit =>
+const isKeptEdit = (v: unknown): v is KeptEdit =>
   typeof v === 'object' &&
   v !== null &&
   'title' in v &&
   typeof v.title === 'string' &&
   'rest' in v &&
   typeof v.rest === 'string' &&
-  'fix' in v &&
-  typeof v.fix === 'string';
+  (!('fix' in v) || typeof v.fix === 'string');
 
 const garbledKeptEdit = (): null => null;
 
-export function readKeptEdit(d: EditedDraft): DraftEdit | null {
+export function readKeptEdit(d: EditedDraft): KeptEdit | null {
   const raw = readStored(keyOf(d), 'session');
   if (raw === null) return null;
   try {
     const edit: unknown = JSON.parse(raw);
-    return isDraftEdit(edit) ? edit : null;
+    return isKeptEdit(edit) ? edit : null;
   } catch {
     return garbledKeptEdit();
   }

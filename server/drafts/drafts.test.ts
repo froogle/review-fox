@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { fakeGitHub } from '../testing/fakeGitHub';
 import { lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
-import { openTestSession, testApp } from '../testing/testApp';
+import { openTestSession, patchDraft, testApp } from '../testing/testApp';
 import type { DraftView } from './drafts';
 
 let tmp: string;
@@ -36,8 +36,7 @@ async function openSession() {
   );
   const addDraft = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload });
-  const editDraft = (id: number, payload: object) =>
-    app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
+  const editDraft = (id: number, payload: object) => patchDraft(app, session.id, id, payload);
   const listDrafts = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/drafts` })).json<
       DraftView[]

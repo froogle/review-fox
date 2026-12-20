@@ -1,12 +1,12 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { Draft } from '../api';
-import type { DraftChange, DraftsApi } from '../sessionState/draftQueue';
+import type { DraftsApi, DraftTextEdit } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { useBlockUnload } from '../ui/useBlockUnload';
-import { type DraftEdit, forgetEdit, keepEdit, readKeptEdit } from './keptEdit';
+import { type DraftEdit, forgetEdit, keepEdit, type KeptEdit, readKeptEdit } from './keptEdit';
 import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
@@ -108,9 +108,9 @@ function DraftEditor({
 }: {
   body: string;
   fix: string | null;
-  kept: DraftEdit | null;
+  kept: KeptEdit | null;
   onEdit: (edit: DraftEdit) => void;
-  onSave: (change: DraftChange) => Promise<void>;
+  onSave: (change: DraftTextEdit) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
@@ -140,7 +140,7 @@ function DraftEditor({
     box.current?.focus();
   };
   const text = joinTitle(title, rest);
-  const now = { title, rest, fix: fixText };
+  const typed = { title, rest, fix: fixText };
   const update = (edit: DraftEdit) => {
     setTitle(edit.title);
     setRest(edit.rest);
@@ -161,7 +161,7 @@ function DraftEditor({
         <input
           aria-label="Draft title"
           value={title}
-          onChange={(e) => update({ ...now, title: e.target.value })}
+          onChange={(e) => update({ ...typed, title: e.target.value })}
         />
       )}
       <textarea
@@ -169,14 +169,14 @@ function DraftEditor({
         className="autogrow"
         aria-label="Edit draft"
         value={rest}
-        onChange={(e) => update({ ...now, rest: e.target.value })}
+        onChange={(e) => update({ ...typed, rest: e.target.value })}
       />
       {fixShown && (
         <textarea
           className="autogrow"
           aria-label="Edit suggested fix"
           value={fixText}
-          onChange={(e) => update({ ...now, fix: e.target.value })}
+          onChange={(e) => update({ ...typed, fix: e.target.value })}
         />
       )}
       {asking ? (
