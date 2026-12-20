@@ -267,6 +267,7 @@ describe('suggested drafts in the queue', () => {
     renderSession();
     const blocker = await queueItem('auth.js:2');
     await press(blocker, 'Edit');
+    expect(unloadBlocked()).toBe(false);
     await userEvent.type(editBox(blocker), 'x{Backspace}');
     expect(unloadBlocked()).toBe(false);
   });
