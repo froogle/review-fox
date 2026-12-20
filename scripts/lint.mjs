@@ -2,13 +2,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
+import { fetchCallsByHand } from './lintChecks/fetchCallsByHand.mjs';
 import { noComments } from './lintChecks/noComments.mjs';
 import { staleComments } from './lintChecks/staleComments.mjs';
 
 const FINDINGS = 2;
 const BROKEN = 1;
 
-const CHECKS = [noComments, staleComments];
+const CHECKS = [noComments, staleComments, fetchCallsByHand];
 
 const LINTABLE = /\.(ts|tsx|js|mjs|cjs)$/;
 
