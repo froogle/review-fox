@@ -390,6 +390,23 @@ describe('Update & restart', () => {
       expect(reload).toHaveBeenCalledTimes(1);
     });
 
+    it('lets the page be used again, says the update is done and offers Reload when the reload stays', async () => {
+      await start();
+      await found('dialog', 'Updating');
+
+      answer = () => ({ ...upToDate, current: '1.3.0' });
+      await poll();
+
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(modalIsOpen()).toBe(false);
+      const done = screen.getByRole('status', { name: 'Updating' });
+      expect(done.textContent).toContain('Updated to v1.3.0');
+      await act(() => vi.advanceTimersByTimeAsync(UPDATE_RESTART_TIMEOUT_MS));
+      expect(document.body.textContent).not.toContain('taking longer than expected');
+      fireEvent.click(within(done).getByRole('button', { name: 'Reload' }));
+      expect(reload).toHaveBeenCalledTimes(2);
+    });
+
     it('reloads when the server answers again after being down (a failed update rolled back)', async () => {
       await start();
       await found('dialog', 'Updating');
