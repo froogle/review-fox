@@ -1049,6 +1049,29 @@ describe('the session screen (#78)', () => {
     await waitFor(() => expect(callsTo(fetchMock, '/api/sessions/1/drafts')).not.toEqual([]));
   });
 
+  it('a draft added in the code under a draft leaves that draft current and expanded', async () => {
+    withDrafts({
+      'POST /api/sessions/1/drafts': () =>
+        Response.json(aDraft({ id: 9, origin: 'user', body: 'Why?' })),
+    });
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull(),
+    );
+    expect(codeUnder('First')).toBeTruthy();
+    expect(
+      [...document.querySelectorAll('[aria-current="true"]')].map((el) => el.textContent),
+    ).toEqual([card('First')?.textContent]);
+  });
+
   it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {
     withDrafts();
     await open();

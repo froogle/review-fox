@@ -150,7 +150,7 @@ export function CodeFileView({
             onSubmit={async (body) => {
               const added = await drafts.add(path, range, body);
               setRange(null);
-              focus.select({ draftId: added.id });
+              if (!at) focus.select({ draftId: added.id });
             }}
           />
         )}
