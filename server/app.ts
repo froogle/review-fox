@@ -7,7 +7,7 @@ import type { AgentTerminals } from './agents/openTerminal';
 import type { AgentRunner } from './agents/runner';
 import { DraftsChanged } from './drafts/posting';
 import { ghGitHub } from './github/ghGitHub';
-import { type GitHub, withSlugCache } from './github/github';
+import { type GitHub, NoGitHubRemote, withSlugCache } from './github/github';
 import { openDb } from './infra/db';
 import { type Exec, exec as realExec } from './infra/exec';
 import { ConfigError } from './review/config';
@@ -50,8 +50,6 @@ export interface AppOptions {
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
-// Answers a request that threw: an expected error with its status and message, anything else as
-// Fastify does by itself (400 for a request its schema refuses, 500 for the rest).
 function answerError(error: unknown, _req: FastifyRequest, reply: FastifyReply): FastifyReply {
   if (error instanceof BadPrRef || error instanceof BadBase || error instanceof OverrideError)
     return reply.code(400).send({ error: error.message });
@@ -60,7 +58,8 @@ function answerError(error: unknown, _req: FastifyRequest, reply: FastifyReply):
     error instanceof RebaseConflict ||
     error instanceof ActiveRunError ||
     error instanceof ConfigError ||
-    error instanceof DraftsChanged
+    error instanceof DraftsChanged ||
+    error instanceof NoGitHubRemote
   )
     return reply.code(409).send({ error: error.message });
   return reply.send(error);

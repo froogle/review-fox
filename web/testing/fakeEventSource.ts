@@ -1,7 +1,7 @@
 import { act } from '@testing-library/react';
 
-// Stands in for the browser's EventSource: tests stub it globally and emit SSE events by hand.
 export class FakeEventSource {
+  static readonly CLOSED = 2;
   // Tests reset it with `FakeEventSource.instances = []` before each test.
   // eslint-disable-next-line sonarjs/public-static-readonly -- reassigned by the tests' beforeEach
   static instances: FakeEventSource[] = [];
@@ -20,6 +20,7 @@ export class FakeEventSource {
   }
   listeners = new Map<string, ((e: MessageEvent) => void)[]>();
   closed = false;
+  readyState = 1;
   constructor(public url: string) {
     FakeEventSource.instances.push(this);
   }
@@ -28,8 +29,17 @@ export class FakeEventSource {
   }
   close() {
     this.closed = true;
+    this.readyState = FakeEventSource.CLOSED;
+  }
+  abortByBrowser() {
+    this.readyState = FakeEventSource.CLOSED;
+    const listeners = this.listeners.get('error') ?? [];
+    act(() => {
+      for (const fn of listeners) fn(new MessageEvent('error'));
+    });
   }
   emit(type: string, data: unknown) {
+    if (this.readyState === FakeEventSource.CLOSED) return;
     const listeners = this.listeners.get(type) ?? [];
     act(() => {
       for (const fn of listeners) fn(new MessageEvent(type, { data: JSON.stringify(data) }));

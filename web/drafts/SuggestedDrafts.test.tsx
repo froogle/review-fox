@@ -939,6 +939,22 @@ describe('agent detail view', () => {
     expect(within(queue()).getAllByRole('listitem')).toHaveLength(2);
   });
 
+  it('reloads the drafts when a run finished while the browser had ended the stream', async () => {
+    const { api } = stubApi([]);
+    renderSession();
+    FakeEventSource.at(0).emit('runs', [
+      { ...run, status: 'working', verdict: null, findings: [], rulesUsed: [] },
+    ]);
+    FakeEventSource.at(0).abortByBrowser();
+    api.drafts = runDrafts();
+
+    const reopened = await waitFor(() => FakeEventSource.at(1), { timeout: 2000 });
+    reopened.emit('runs', [run]);
+
+    await queueItem('auth.js:2');
+    expect(within(queue()).getAllByRole('listitem')).toHaveLength(2);
+  });
+
   it('reloads the drafts when a run finishes while the agents rail is hidden', async () => {
     const { api } = stubApi([]);
     renderSession();

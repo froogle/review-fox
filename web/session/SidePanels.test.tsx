@@ -97,7 +97,7 @@ describe('side panels (#38)', () => {
     expect(rail()).toBeTruthy();
     await userEvent.click(railToggle());
 
-    await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
     expect(rail()).toBeTruthy();
     expect(localStorage.getItem('review-fox.railOpen')).toBeNull();
   });

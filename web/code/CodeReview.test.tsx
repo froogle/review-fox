@@ -323,7 +323,7 @@ const offset = (el: HTMLElement) => {
 const enterCodeView = () => userEvent.click(screen.getByRole('button', { name: 'Code view' }));
 
 describe('full-screen code view', () => {
-  it('toggles from the header: the code takes the main area over the list, and leaving closes it', async () => {
+  it('opens from the header: the code takes the main area over the list; the lit button stays put and Back closes it', async () => {
     await show();
 
     await enterCodeView();
@@ -339,6 +339,9 @@ describe('full-screen code view', () => {
     expect(screen.queryByRole('button', { name: 'Code beside the diagram' })).toBeNull();
 
     await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
+    expect(screen.getByRole('main').className).toContain('full');
+
+    await userEvent.click(screen.getByRole('button', { name: /Back to drafts/ }));
     expect(screen.getByRole('main').className).not.toContain('full');
     expect(screen.queryByRole('region', { name: /^Code of / })).toBeNull();
     expect(screen.getByRole('region', { name: 'Drafts' })).toBeTruthy();
@@ -349,7 +352,7 @@ describe('full-screen code view', () => {
     await showMap();
 
     await enterCodeView();
-    await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Code beside the diagram' }));
 
     expect(screen.getByRole('main').className).not.toContain('full');
     expect(screen.getByRole('region', { name: /^Code of / })).toBeTruthy();

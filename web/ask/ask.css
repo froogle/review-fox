@@ -3,11 +3,11 @@
   z-index: 10;
 }
 .explain-button {
-  width: 22px;
-  height: 22px;
+  width: 18px;
+  height: 18px;
   min-height: 0;
   padding: 0;
-  margin: 2px 0 0 2px;
+  margin: 0 0 0 var(--sp-1);
   border-radius: 50%;
   border: 1px solid var(--accent);
   background: var(--surface-raised);
@@ -27,11 +27,11 @@
   gap: var(--sp-1);
 }
 .explain-comment {
-  height: 22px;
+  height: 18px;
   min-height: 0;
-  margin: 2px 0 0;
+  margin: 0;
   padding: 0 var(--sp-2);
-  border-radius: 11px;
+  border-radius: 9px;
   border: 1px solid var(--border-strong);
   background: var(--surface-raised);
   color: var(--text);

@@ -16,9 +16,13 @@ import { aReviewFocus } from '../testing/builders';
 // Ruby, so `#{…}` is Ruby interpolation: plain strings, not template literals.
 const original =
   '# Says hello\nclass Greeter\n  def greet(name)\n    puts "Hello, #{name}"\n  end\nend\n';
-const modified =
-  '# Says hello\nclass Greeter\n  def greet(name, loud: false)\n    msg = "Hello, #{name}"\n    puts loud ? msg.upcase : msg\n  end\nend\n';
-const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n`;
+const longComment = 'a comment long enough to wrap '.repeat(8).trim();
+const modified = [
+  '# Says hello\nclass Greeter\n  def greet(name, loud: false)\n    msg = "Hello, #{name}"',
+  `    # ${longComment}`,
+  '    puts loud ? msg.upcase : msg\n  end\nend\n',
+].join('\n');
+const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n// ${longComment}\nadd(1, 2);\n`;
 const noop = () => {
   // the harness ignores what the editors report
 };
@@ -54,7 +58,8 @@ function Harness() {
   const first = n % 2 === 0;
   const display = useThreadDisplay();
   return (
-    <div style={{ display: 'grid', gridTemplateRows: '1fr 1fr', height: '100vh' }}>
+    <div style={{ display: 'grid', gridTemplateRows: '83px 1fr 1fr', height: '100vh' }}>
+      <header>header</header>
       <div data-smoke="diff">
         {first ? (
           <DiffEditor

@@ -23,7 +23,12 @@ const Shared = createContext<ReplyBoxes | null>(null);
 
 export function ReplyBoxesProvider({ children }: { children: ReactNode }): JSX.Element {
   const [boxes, setBoxes] = useState<Boxes>(() => new Map());
-  useBlockUnload([...boxes].some(([, box]) => box.busy || box.text.trim() !== ''));
+  useBlockUnload(
+    [...boxes].some(([, box]) => box.busy || box.text.trim() !== ''),
+    {
+      survivesViewChange: true,
+    },
+  );
   return <Shared.Provider value={{ boxes, setBoxes }}>{children}</Shared.Provider>;
 }
 

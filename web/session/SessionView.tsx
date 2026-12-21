@@ -1,4 +1,13 @@
-import { type JSX, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type JSX,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import {
@@ -14,6 +23,7 @@ import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
 import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
+import { DraftEditsProvider, useDropGoneDraftEdits } from '../sessionState/draftEdits';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
 import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
 import { KeptPreviewProvider } from '../sessionState/keptPreview';
@@ -25,7 +35,7 @@ import {
   ReviewFocusProvider,
   useReviewFocusState,
 } from '../sessionState/reviewFocus';
-import { SessionEventsProvider } from '../sessionState/sessionEvents';
+import { SessionEventsProvider, useSessionEvents } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import type { CodeAt } from '../ui/route';
 import { useCodeViewUrl } from './codeViewUrl';
@@ -55,9 +65,11 @@ export function SessionView(props: SessionViewProps): JSX.Element {
     <SessionEventsProvider sessionId={props.session.id}>
       <SessionMapProvider sessionId={props.session.id}>
         <ReplyBoxesProvider>
-          <KeptPreviewProvider>
-            <SessionLayout {...props} />
-          </KeptPreviewProvider>
+          <DraftEditsProvider>
+            <KeptPreviewProvider>
+              <SessionLayout {...props} />
+            </KeptPreviewProvider>
+          </DraftEditsProvider>
         </ReplyBoxesProvider>
       </SessionMapProvider>
     </SessionEventsProvider>
@@ -82,6 +94,10 @@ function SessionLayout({
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const drafts = useDrafts(session.id);
+  useDropGoneDraftEdits(
+    session.id,
+    [...drafts.drafts, ...drafts.followUps].filter((d) => d.state !== 'posted'),
+  );
   const [ownView, setOwnView] = useState<MainView>('comments');
   const view = routeView ?? ownView;
   const setView = onView ?? setOwnView;
@@ -97,8 +113,16 @@ function SessionLayout({
   useReloadOnNewHead(session.headSha, drafts.reload, focus.open);
   useCodeViewUrl(focus, files, codeAt, onCodeAt);
 
+  const setClosing = useClosedElsewhere(() => onSession({ ...session, status: 'closed' }));
+
   async function close() {
-    await postJson<Session>(`/api/sessions/${session.id}/close`);
+    setClosing(true);
+    try {
+      await postJson<Session>(`/api/sessions/${session.id}/close`);
+    } catch (e) {
+      setClosing(false);
+      throw e;
+    }
     onClosed();
   }
 
@@ -329,4 +353,14 @@ function useChangedFiles(session: Session) {
       );
   }, [session.id, session.headSha, session.kind]);
   return { files, filesError, threadList, setThreadList };
+}
+
+function useClosedElsewhere(onClosedElsewhere: () => void) {
+  const { closed } = useSessionEvents();
+  const [closing, setClosing] = useState(false);
+  const closedElsewhere = useEffectEvent(onClosedElsewhere);
+  useEffect(() => {
+    if (closed && !closing) closedElsewhere();
+  }, [closed, closing]);
+  return setClosing;
 }

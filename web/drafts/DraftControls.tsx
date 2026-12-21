@@ -2,30 +2,31 @@ import { type JSX, type ReactNode, useEffect, useId, useRef, useState } from 're
 
 import { hasFix } from '../../shared/fix';
 import type { Draft } from '../api';
+import { type DraftEdit, useDraftEdit } from '../sessionState/draftEdits';
 import type { DraftsApi, DraftTextEdit } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { useBlockUnload } from '../ui/useBlockUnload';
-import { type DraftEdit, forgetEdit, keepEdit, type KeptEdit, readKeptEdit } from './keptEdit';
 import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
-  const [kept, setKept] = useState(() => readKeptEdit(draft));
-  const [editing, setEditing] = useState(kept !== null);
+  const { kept, keep } = useDraftEdit(draft);
+  const [editing, setEditing] = useState(false);
   const { decide, saveAndAccept } = useReviewFocus();
   const close = () => {
-    forgetEdit(draft);
-    setKept(null);
+    keep(null);
     setEditing(false);
   };
-  if (editing && draft.state !== 'posted' && draft.state !== 'suppressed') {
+  if ((editing || kept !== null) && draft.state !== 'posted' && draft.state !== 'suppressed') {
     return (
       <DraftEditor
         body={draft.body}
         fix={draft.suggestedFix}
         kept={kept}
-        onEdit={(edit) => keepEdit(draft, edit)}
+        onEdit={(edit) => {
+          keep(edit);
+          setEditing(true);
+        }}
         onSave={async (change) => {
           await saveAndAccept(draft.id, change);
           close();
@@ -122,18 +123,18 @@ function DraftEditor({
 }: {
   body: string;
   fix: string | null;
-  kept: KeptEdit | null;
-  onEdit: (edit: DraftEdit) => void;
+  kept: DraftEdit | null;
+  onEdit: (edit: DraftEdit | null) => void;
   onSave: (change: DraftTextEdit) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
-  const [title, setTitle] = useState(kept?.title ?? original.title ?? '');
-  const [rest, setRest] = useState(kept?.rest ?? original.rest);
+  const title = kept?.title ?? original.title ?? '';
+  const rest = kept?.rest ?? original.rest;
   const [openedFix] = useState(fix ?? '');
-  const [fixText, setFixText] = useState(kept?.fix ?? openedFix);
+  const fixText = kept?.fix ?? openedFix;
   const fixShown = hasFix(openedFix);
-  const fixChanged = fixShown && sameLineEnds(fixText) !== sameLineEnds(openedFix);
+  const fixDiffers = (to: string) => fixShown && sameLineEnds(to) !== sameLineEnds(openedFix);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const fixId = useId();
@@ -144,24 +145,26 @@ function DraftEditor({
     b.focus();
     b.setSelectionRange(b.value.length, b.value.length);
   }, [openedNow]);
-  const changed =
-    title !== (original.title ?? '') ||
-    sameLineEnds(rest) !== sameLineEnds(original.rest) ||
-    fixChanged;
-  useBlockUnload(changed);
+  const differs = (edit: DraftEdit) =>
+    edit.title !== (original.title ?? '') ||
+    sameLineEnds(edit.rest) !== sameLineEnds(original.rest) ||
+    fixDiffers(edit.fix ?? openedFix);
+  const typed = { title, rest, fix: fixText };
+  const edit = (to: Partial<DraftEdit>) => {
+    const next = { ...typed, ...to };
+    onEdit(differs(next) ? next : null);
+  };
+  const stale = kept !== null && !differs(kept);
+  useEffect(() => {
+    if (stale) onEdit(null);
+  }, [stale, onEdit]);
+  const changed = kept !== null && !stale;
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);
     box.current?.focus();
   };
   const text = joinTitle(title, rest);
-  const typed = { title, rest, fix: fixText };
-  const update = (edit: DraftEdit) => {
-    setTitle(edit.title);
-    setRest(edit.rest);
-    setFixText(edit.fix);
-    onEdit(edit);
-  };
   return (
     <div
       className="stack draft-editor"
@@ -176,7 +179,7 @@ function DraftEditor({
         <input
           aria-label="Draft title"
           value={title}
-          onChange={(e) => update({ ...typed, title: e.target.value })}
+          onChange={(e) => edit({ title: e.target.value })}
         />
       )}
       <textarea
@@ -184,7 +187,7 @@ function DraftEditor({
         className="autogrow"
         aria-label="Edit draft"
         value={rest}
-        onChange={(e) => update({ ...typed, rest: e.target.value })}
+        onChange={(e) => edit({ rest: e.target.value })}
       />
       {fixShown && (
         <>
@@ -196,7 +199,7 @@ function DraftEditor({
             className="autogrow"
             aria-label="Edit suggested fix"
             value={fixText}
-            onChange={(e) => update({ ...typed, fix: e.target.value })}
+            onChange={(e) => edit({ fix: e.target.value })}
           />
         </>
       )}
@@ -213,7 +216,7 @@ function DraftEditor({
           <ActionButton
             disabled={!rest.trim()}
             onClick={() =>
-              onSave(fixChanged ? { body: text, suggestedFix: fixText } : { body: text })
+              onSave(fixDiffers(fixText) ? { body: text, suggestedFix: fixText } : { body: text })
             }
           >
             Save

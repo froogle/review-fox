@@ -4,7 +4,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
+import type { EditorGeometry } from './code/DraftMargin';
 import type { Reveal } from './sessionState/reviewFocus';
+import { unloadBlocked } from './testing/beforeUnload';
 import {
   aChangedFile,
   aChangedFileAt,
@@ -13,20 +15,27 @@ import {
   aRepoPrs,
   aRun,
   aSession,
+  aThread,
 } from './testing/builders';
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
 
 vi.mock('./code/DiffEditor', async () => {
-  const { useState } = await import('react');
+  const { useEffect, useState } = await import('react');
+  const { FakeGeometry } = await import('./testing/fakeGeometry');
   const Fake = (p: {
     path: string;
     reveal: Reveal | null;
     fit: { line: number; endLine: number } | null;
     onSelectLines: (range: { line: number; endLine: number }) => void;
+    onGeometry?: (geometry: EditorGeometry | null) => void;
   }) => {
     const [reveals] = useState(() => new Set<Reveal>());
+    const { onGeometry } = p;
+    useEffect(() => {
+      onGeometry?.(new FakeGeometry(10));
+    }, [onGeometry]);
     if (p.reveal) reveals.add(p.reveal);
     return (
       <div
@@ -87,7 +96,7 @@ interface Api {
   created?: Session[];
   polls?: Session[];
   held?: Record<string, { response: Promise<Response> }>;
-  more?: Record<string, () => Response>;
+  more?: Record<string, () => Response | Promise<Response>>;
 }
 
 function stubApi({
@@ -581,6 +590,7 @@ describe('sessions', () => {
     await close.answer({ ...session, status: 'closed' });
 
     expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/2');
     expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1); // home's lists still reload
   });
 
@@ -734,6 +744,15 @@ const browserBack = () =>
     await new Promise((r) => setTimeout(r, 0));
   });
 
+const browserForward = () =>
+  act(async () => {
+    window.history.forward();
+    await new Promise((r) => setTimeout(r, 0));
+  });
+
+const expectAlert = (says: string) =>
+  waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
+
 describe('URLs', () => {
   it("a repo's page has a URL: a reload stays on it", async () => {
     stubApi();
@@ -746,6 +765,333 @@ describe('URLs', () => {
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(await screen.findByRole('button', { name: /#7 Add feature/ })).toBeTruthy();
+  });
+
+  it("a repo's address opened before the repo list loads waits for it, then records the repo as opened once", async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    const repos = heldResponse();
+    const fetchMock = stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+
+    expect(await screen.findByLabelText('Loading repo')).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Pick a repo' })).toBeNull();
+
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
+    expect(requests(fetchMock, `/api/repo-prs?repo=${encodeURIComponent('/dev/other')}`)).toBe(1);
+  });
+
+  it('a repo address not under the repo folders says so, and All repos replaces it', async () => {
+    window.history.replaceState(null, '', '#/');
+    window.history.pushState(null, '', `#/repo/${encodeURIComponent('/gone')}`);
+    const before = window.history.length;
+    const fetchMock = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
+    await expectAlert("/gone isn't one of the repos in your repo folders.");
+    expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+  });
+
+  it.each([
+    ['session', '#/session/99', 'There is no session 99.'],
+    [
+      'repo',
+      `#/repo/${encodeURIComponent('/tmp/not-a-repo')}`,
+      "/tmp/not-a-repo isn't one of the repos in your repo folders.",
+    ],
+  ])(
+    'a dead %s address keeps the review-fox header and says what was asked for',
+    async (_, hash, says) => {
+      window.history.replaceState(null, '', hash);
+      stubApi();
+      render(<App />);
+
+      await expectAlert(says);
+      expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
+    },
+  );
+
+  it.each([
+    ['a missing folder inside the repo folders', '/dev/nothere'],
+    ['the repo folder itself', '/dev'],
+  ])('a repo address for %s says it is not one of the repos', async (_, path) => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent(path)}`);
+    stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
+    await expectAlert(`${path} isn't one of the repos in your repo folders.`);
+  });
+
+  it('a repo address with a trailing slash opens that repo', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other/')}`);
+    const fetchMock = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
+  });
+
+  it.each(['#/foo/bar', '#/repo/'])(
+    'an address that does not parse, %s, shows home and is replaced with #/',
+    async (hash) => {
+      window.history.replaceState(null, '', '#/');
+      window.history.pushState(null, '', hash);
+      const before = window.history.length;
+      stubApi();
+      render(<App />);
+
+      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+      expect(window.location.hash).toBe('#/');
+      expect(window.history).toHaveLength(before);
+    },
+  );
+
+  it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
+    const address = `#/repo/${encodeURIComponent('/dev/other')}`;
+    window.history.replaceState(null, '', address);
+    let down = true;
+    stubApi({
+      repos: () =>
+        down
+          ? Response.json({ error: 'EACCES' }, { status: 500 })
+          : Response.json([{ path: '/dev/other', name: 'other', lastOpened: null }]),
+    });
+    render(<App />);
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toContain('Could not list repos'),
+    );
+    expect(window.location.hash).toBe(address);
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(address);
+  });
+
+  it('a reload while a session is being created shows the repo page, and home lists the session once it is ready', async () => {
+    let open: Session[] = [];
+    stubApi({
+      created: [creating],
+      held: { 'GET /api/sessions/1': heldResponse() },
+      more: { 'GET /api/sessions': () => Response.json(open) },
+    });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('list', { name: 'Creating workspace' });
+    const address = window.location.hash;
+    open = [session];
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(screen.queryByRole('list', { name: 'Creating workspace' })).toBeNull();
+    expect(window.location.hash).toBe(address);
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
+    const list = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(list).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+  });
+
+  it('a repo path with spaces, +, &, # and non-ASCII survives a reload of its address', async () => {
+    const path = '/dev/my repo+c++ & #1 café';
+    stubApi({
+      repos: () => Response.json([{ path, name: 'my repo+c++ & #1 café', lastOpened: null }]),
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /my repo/ }));
+    await screen.findByRole('heading', { name: 'my repo+c++ & #1 café' });
+
+    reload();
+
+    expect(await screen.findByRole('heading', { name: 'my repo+c++ & #1 café' })).toBeTruthy();
+    expect(screen.getByText(path)).toBeTruthy();
+  });
+
+  it('arriving at a repo by browser Back or Forward records it as opened, once each time', async () => {
+    const fetchMock = stubApi();
+    const opened = () => callsTo(fetchMock, '/api/repos/open').length;
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+    await userEvent.click(screen.getByRole('button', { name: '← All repos' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    expect(opened()).toBe(1);
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'other' });
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([
+      { path: '/dev/other' },
+      { path: '/dev/other' },
+    ]);
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await browserForward();
+    await screen.findByRole('button', { name: /#7 Add feature/ });
+    expect(opened()).toBe(3);
+  });
+
+  it("a repo's page lists its open reviews of local changes, and opens one", async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({ sessions: [local], polls: [local] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^other/ }));
+
+    const open = await screen.findByRole('list', { name: 'Open reviews of your changes' });
+    await userEvent.click(within(open).getByRole('button', { name: /Local changes on main/ }));
+
+    expect(await screen.findByRole('heading', { name: /Local changes on main/ })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('two local reviews of one repo name their bases on the home cards and in the tab title', async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({ sessions: [local, { ...local, id: 2, baseRef: 'release' }], polls: [local] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    within(open).getByRole('button', {
+      name: 'Local Local changes on main against release other',
+    });
+    await userEvent.click(
+      within(open).getByRole('button', {
+        name: 'Local Local changes on main against origin/main other',
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Local changes on main against origin/main' });
+
+    await waitFor(() =>
+      expect(document.title).toBe('Local changes on main against origin/main · other'),
+    );
+  });
+
+  it('a local review against the branch it is on leaves the base out of its title', async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on master',
+      baseRef: 'master',
+    };
+    stubApi({ sessions: [local], polls: [local] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    await userEvent.click(
+      within(open).getByRole('button', { name: 'Local Local changes on master other' }),
+    );
+    await screen.findByRole('heading', { name: 'Local changes on master' });
+
+    await waitFor(() => expect(document.title).toBe('Local changes on master · other'));
+  });
+
+  it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await screen.findByRole('heading', { name: 'other' });
+
+    await waitFor(() => expect(document.title).toBe('other'));
+  });
+
+  it("the tab title in a PR session is the PR's number and title, then the repo's folder name", async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    await waitFor(() => expect(document.title).toBe('#7 Add feature · other'));
+  });
+
+  it("the tab title in a local session is its title, then the repo's folder name", async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const local = { ...session, kind: 'local' as const, prNumber: 0, title: 'Local changes' };
+    stubApi({ polls: [local] });
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Local changes' });
+
+    await waitFor(() => expect(document.title).toBe('Local changes · other'));
+  });
+
+  it('the tab title at home is review-fox', async () => {
+    document.title = 'stale';
+    stubApi();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox while a session address is loading', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', '#/session/1');
+    stubApi({ held: { 'GET /api/sessions/1': heldResponse() } });
+    render(<App />);
+    await screen.findByLabelText('Loading session');
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox on the "Session not available" screen', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', '#/session/99');
+    stubApi();
+    render(<App />);
+    await screen.findByRole('alert');
+
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox while a repo address is loading and on its "Repo not available" screen', async () => {
+    document.title = 'stale';
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    const repos = heldResponse();
+    stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+    await screen.findByLabelText('Loading repo');
+    expect(document.title).toBe('review-fox');
+
+    await act(async () => {
+      window.location.hash = `#/repo/${encodeURIComponent('/gone')}`;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    await screen.findByRole('heading', { name: 'Repo not available' });
+    expect(document.title).toBe('review-fox');
+  });
+
+  it('the tab title is review-fox again after leaving a session for home', async () => {
+    stubApi({ sessions: [session] });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+
+    await waitFor(() => expect(document.title).toBe('review-fox'));
   });
 
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
@@ -773,6 +1119,79 @@ describe('URLs', () => {
 
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('browser Back to home reloads its lists, and Forward returns to the repo and the session', async () => {
+    let open: Session[] = [];
+    const fetchMock = stubApi({ more: { 'GET /api/sessions': () => Response.json(open) } });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    open = [session];
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    const loads = requests(fetchMock, '/api/sessions');
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    const list = await screen.findByRole('list', { name: 'Open sessions' });
+    expect(within(list).getByRole('button', { name: /^PR #7 Add feature/ })).toBeTruthy();
+    expect(requests(fetchMock, '/api/sessions')).toBe(loads + 1);
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+
+    await browserForward();
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+  });
+
+  it('Close steps back to the repo the session was opened from, so browser Back goes home', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+    const length = window.history.length;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.history).toHaveLength(length);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('Close after a reload of a session opened from a repo still goes to that repo', async () => {
+    stubApi();
+    render(<App />);
+    await pickRepo();
+    await startReview();
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    reload();
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+  });
+
+  it.each([
+    ['no', null],
+    ['a text', 'junk'],
+    ['a numeric', { from: 7, back: true }],
+    ['a session', { from: '#/session/2', back: true }],
+    ['an undecodable', { from: '#/repo/%E0', back: true }],
+    ['a non-boolean back', { from: '#/repo/x', back: 'yes' }],
+  ])('Close with %s history state goes home', async (_, state) => {
+    window.history.replaceState(state, '', '#/session/1');
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
   });
 
   it("a reloaded session that is left with Back in the app goes to its repo's page", async () => {
@@ -807,12 +1226,208 @@ describe('URLs', () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
 
-    expect((await screen.findByRole('alert')).textContent).toBe(says);
+    await expectAlert(says);
     await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
-  it('Back to a session closed since says it was closed', async () => {
+  it.each([
+    ['closed', 'Session 1 was closed.'],
+    ['failed', "Session 1 isn't open."],
+    ['creating', "Session 1 isn't open."],
+  ] as const)(
+    'a %s session URL with a missing workspace says why and never offers to recreate it',
+    async (status, says) => {
+      window.history.replaceState(null, '', '#/session/1');
+      const fetchMock = stubApi({ polls: [{ ...broken, status }] });
+      render(<App />);
+
+      await expectAlert(says);
+      expect(screen.queryByRole('button', { name: /Recreate workspace/ })).toBeNull();
+      expect(closeRequests(fetchMock)).toEqual([]);
+    },
+  );
+
+  it('the settings gear stays off the page while a session URL loads', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    await screen.findByLabelText('Loading session');
+    expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+
+    await poll.answer(session);
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
+  });
+
+  it('the reason a session URL is dead goes into a live region that was already on the page', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    const poll = heldResponse();
+    stubApi({ held: { 'GET /api/sessions/1': poll } });
+    render(<App />);
+
+    const live = await screen.findByRole('alert');
+    expect(live.textContent).toBe('');
+
+    await poll.answer({ error: 'not found' }, 404);
+    expect(screen.getByRole('alert')).toBe(live);
+    expect(live.textContent).toBe('There is no session 1.');
+  });
+
+  it('the reason a repo URL is dead goes into a live region that was already on the page', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/gone')}`);
+    const repos = heldResponse();
+    stubApi({ held: { 'GET /api/repos': repos } });
+    render(<App />);
+
+    const live = await screen.findByRole('alert');
+    expect(live.textContent).toBe('');
+
+    await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
+    await screen.findByRole('heading', { name: 'Repo not available' });
+    expect(screen.getByRole('alert')).toBe(live);
+    await expectAlert("/gone isn't one of the repos in your repo folders.");
+  });
+
+  it.each([
+    ['a malformed session id', '#/session/abc', 'There is no such session.'],
+    [
+      'a repo not under the repo folders',
+      `#/repo/${encodeURIComponent('/gone')}`,
+      "/gone isn't one of the repos in your repo folders.",
+    ],
+  ])(
+    'the reason %s is dead arrives in a live region already on the page',
+    async (_, hash, says) => {
+      window.history.replaceState(null, '', hash);
+      const changes: MutationRecord[] = [];
+      const observer = new MutationObserver((records) => {
+        changes.push(...records);
+      });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+      stubApi();
+      render(<App />);
+
+      const live = await screen.findByRole('alert');
+      await waitFor(() => expect(live.textContent).toBe(says));
+      changes.push(...observer.takeRecords());
+      observer.disconnect();
+      expect(changes.some((change) => change.target === live)).toBe(true);
+    },
+  );
+
+  it('All repos from a dead session URL replaces it, so browser Back skips it', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    window.history.pushState(null, '', '#/session/99');
+    const before = window.history.length;
+    stubApi();
+    render(<App />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'All repos' }));
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.history).toHaveLength(before);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
+
+  it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
+    window.history.replaceState(null, '', '#/session/1');
+    let down = true;
+    stubApi({
+      more: {
+        'GET /api/sessions/1': () =>
+          down
+            ? Response.json({ error: 'database locked' }, { status: 500 })
+            : Response.json(session),
+      },
+    });
+    render(<App />);
+
+    await expectAlert('Could not load session 1: database locked');
+    expect(window.location.hash).toBe('#/session/1');
+
+    down = false;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it.each(['abc', '12abc', '0', '1.5', '-1', '007', '', '9007199254740993'])(
+    'a session URL with the id "%s" says there is no such session and asks the server nothing',
+    async (id) => {
+      window.history.replaceState(null, '', `#/session/${id}`);
+      const fetchMock = stubApi();
+      render(<App />);
+
+      await expectAlert('There is no such session.');
+      expect(callsTo(fetchMock, /^\/api\/sessions\//, 'GET')).toEqual([]);
+    },
+  );
+
+  it('browser Back to a session closed from its card since says it was closed', async () => {
+    let closed = false;
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+        'GET /api/sessions/1/close-check': () =>
+          Response.json({ unsentDrafts: 0, runningAgents: [] }),
+        'POST /api/sessions/1/close': () => {
+          closed = true;
+          return Response.json({ ...session, status: 'closed' });
+        },
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: '← All repos' }));
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    await userEvent.click(
+      within(open).getByRole('button', { name: 'Close session #7 Add feature' }),
+    );
+    await userEvent.click(await within(open).findByRole('button', { name: 'Close session' }));
+    await waitFor(() => expect(closed).toBe(true));
+
+    await browserBack();
+    await screen.findByRole('heading', { name: 'other' });
+    await browserBack();
+
+    await expectAlert('Session 1 was closed.');
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+  });
+
+  it("jumping straight from one session to another shows the other's own data", async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const fetchMock = stubApi({
+      sessions: [session, other],
+      prs: () =>
+        Response.json(aRepoPrs({ requested: [aPr(), aPr({ number: 8, title: 'Fix bug' })] })),
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back' }));
+    await userEvent.click(await screen.findByRole('button', { name: /#8 Fix bug/ }));
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
+
+    await act(async () => {
+      window.history.go(-2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+    await waitFor(() =>
+      expect(callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length).toBeGreaterThan(drafts),
+    );
+  });
+
+  it('Forward to a session closed since says it was closed', async () => {
     stubApi({ polls: [{ ...session, status: 'closed' }] });
     render(<App />);
     await pickRepo();
@@ -820,9 +1435,70 @@ describe('URLs', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
     await screen.findByRole('heading', { name: 'other' });
 
-    await browserBack();
+    await browserForward();
 
-    expect((await screen.findByRole('alert')).textContent).toBe('Session 1 was closed.');
+    await expectAlert('Session 1 was closed.');
+  });
+
+  it('a session closed in another tab says it was closed', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    let closed = false;
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    closed = true;
+    FakeEventSource.all.emit('closed', null);
+
+    await expectAlert('Session 1 was closed.');
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('a session the list still shows open says it was closed when its stream says so on connect', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    stubApi({
+      sessions: [session],
+      more: { 'GET /api/sessions/1': () => Response.json({ ...session, status: 'closed' }) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    FakeEventSource.all.emit('runs', []);
+    FakeEventSource.all.emit('closed', null);
+
+    await expectAlert('Session 1 was closed.');
+  });
+
+  it('closing a session here still returns to the picker when the closed event comes first', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const close = heldResponse();
+    stubApi({
+      sessions: [session],
+      polls: [{ ...session, status: 'closed' }],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    FakeEventSource.all.emit('closed', null);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.queryByRole('heading', { name: 'Session not available' })).toBeNull();
+    await close.answer({ ...session, status: 'closed' });
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
   describe('the full-screen code view', () => {
@@ -869,6 +1545,20 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
       expect(window.location.hash).toBe('#/session/1');
       expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
+
+    it("the tab title names the file on screen, then the session's title", async () => {
+      withFiles();
+      render(<App />);
+      await resume(/^PR #7 Add feature/);
+      await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+
+      await userEvent.click(codeView());
+      await editor();
+      await waitFor(() => expect(document.title).toBe('app.ts · #7 Add feature · other'));
+
+      await browserBack();
+      await waitFor(() => expect(document.title).toBe('#7 Add feature · other'));
     });
 
     it('Next changed file opens the next file at its first change and writes that line', async () => {
@@ -965,7 +1655,10 @@ describe('the session screen (#78)', () => {
   };
   const tenLines = Array.from({ length: 10 }, (_, i) => `line ${i + 1}`).join('\n');
   const diff = () => Response.json({ base: 'a', head: tenLines, binary: false });
-  function withDrafts(more: Record<string, () => Response> = {}, list = suggestions) {
+  function withDrafts(
+    more: Record<string, () => Response | Promise<Response>> = {},
+    list = suggestions,
+  ) {
     const drafts = list.map((d) => ({ ...d }));
     return stubApi({
       sessions: [session],
@@ -1054,9 +1747,628 @@ describe('the session screen (#78)', () => {
     expect(window.location.hash).toBe('#/session/1');
   });
 
+  const expectAddress = (hash: string) => waitFor(() => expect(window.location.hash).toBe(hash));
+
+  async function editFirst(text: string, answer: boolean) {
+    const confirm = vi.fn(() => answer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, text);
+    return confirm;
+  }
+
+  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = await editFirst('keep me', false);
+    const length = window.history.length;
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    await expectAddress('#/session/1');
+    expect(window.history.length - length).toBe(0);
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
+      'keep me',
+    );
+  });
+
+  it('a draft edited and then dropped by a finished rerun leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    let list = suggestions;
+    withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' more');
+
+    list = suggestions.filter((d) => d.id !== 1);
+    FakeEventSource.all.emit('run', aRun({ id: 5, status: 'done' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Draft queue' })).queryByText('First'),
+      ).toBeNull(),
+    );
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
+  it('a draft edited and then posted leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    let list = suggestions;
+    withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' more');
+
+    list = suggestions.map((d) => (d.id === 1 ? { ...d, state: 'posted' } : d));
+    FakeEventSource.all.emit('run', aRun({ id: 5, status: 'done' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit draft' })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
+  it('a kept edit for a draft that is posted by the time the page reloads holds nothing: leaving asks nothing and it is forgotten', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    window.sessionStorage.setItem(
+      'review-fox.draftEdit.1.1',
+      JSON.stringify({ title: 'First', rest: 'One, edited.' }),
+    );
+    withDrafts(
+      {},
+      suggestions.map((d) => (d.id === 1 ? { ...d, state: 'posted' } : d)),
+    );
+    await open();
+    await userEvent.click(screen.getByText('Posted (1)'));
+    const posted = screen.getByRole('list', { name: 'Posted drafts' });
+    await userEvent.click(within(posted).getByRole('heading', { name: /First/ }));
+    expect(await within(posted).findByText('One.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
+
+  it('Back in the app with a draft being edited asks first; Cancel keeps the screen and the text', async () => {
+    const confirm = await editFirst('keep me', false);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress('#/session/1');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
+      'keep me',
+    );
+  });
+
+  it('Back in the app with only a draft’s fix edited asks first (#25)', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts({}, [
+      aDraft({ id: 1, line: 3, endLine: 3, body: '**First**\n\nOne.', suggestedFix: 'old()' }),
+    ]);
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit suggested fix' }), ' + 1');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit suggested fix' }).value,
+    ).toBe('old() + 1');
+  });
+
+  it('after a cancelled browser Back, Back in the app answered OK leaves without blocking unload, and browser Back from there asks nothing', async () => {
+    const confirm = await editFirst('keep me', false);
+    await browserBack();
+    await expectAddress('#/session/1');
+    confirm.mockReturnValue(true);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(unloadBlocked()).toBe(false);
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  const expectEditKept = () =>
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
+      'keep me',
+    );
+
+  it('switching between Drafts and Diagram with a draft being edited asks nothing and keeps the edit; leaving the session still asks', async () => {
+    const confirm = await editFirst('keep me', false);
+
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+    await switchTo('Drafts');
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
+    const confirm = await editFirst('keep me', false);
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+    await waitFor(() => expect(window.location.hash).not.toBe('#/session/1'));
+
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserForward();
+    await waitFor(() => expect(window.location.hash).not.toBe('#/session/1'));
+    await browserBack();
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
+  });
+
+  it('Close session with a draft being edited leaves without asking', async () => {
+    const confirm = await editFirst('keep me', false);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('browser Back with a draft being edited leaves once you answer OK', async () => {
+    const confirm = await editFirst('keep me', true);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back while a reply is posting asks first', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+      'POST /api/sessions/1/threads/PRRT_a/reply': () => new Promise<Response>(() => {}),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress('#/session/1');
+  });
+
+  it('switching to the diagram with only a follow-up reply typed asks nothing; the reply is still there on return', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+    await switchTo('Drafts');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' }).value).toBe(
+      'Done.',
+    );
+  });
+
+  it('browser Back from the diagram to the drafts with only a follow-up reply typed asks nothing; leaving the session still asks', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await switchTo('Diagram');
+
+    await browserBack();
+
+    await expectAddress('#/session/1');
+    expect(confirm).not.toHaveBeenCalled();
+    await browserBack();
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress('#/session/1');
+  });
+
+  it('a cancelled browser Back keeps the screens after it: Forward still reaches them', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await browserBack();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
+
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserForward();
+
+    expect(window.location.hash).toBe('#/session/1/diagram');
+  });
+
+  it('after a jump onto an earlier entry with the same address, a cancelled Back from a new screen keeps it, and Back and Forward still work', async () => {
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await switchTo('Drafts');
+    await expectAddress('#/session/1');
+    await act(async () => {
+      window.history.go(-2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    const code = window.location.hash;
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    await browserForward();
+    await expectAddress('#/session/1');
+  });
+
+  it('a second browser Back while the leave question is open, dropping the undo, still ends on the shown screen and address', async () => {
+    const confirm = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        window.history.back();
+        vi.spyOn(window.history, 'go').mockImplementationOnce(() => {});
+        return false;
+      })
+      .mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    const code = window.location.hash;
+
+    await browserBack();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    await browserForward();
+    await expectAddress('#/session/1');
+  });
+
+  it('a session closed in another tab says it was closed, after a second browser Back while the leave question was open ended its streams', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn().mockImplementationOnce(() => {
+      window.history.back();
+      for (const es of FakeEventSource.instances) es.abortByBrowser();
+      return false;
+    });
+    vi.stubGlobal('confirm', confirm);
+    let closed = false;
+    withDrafts({
+      'GET /api/sessions/1': () =>
+        Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+    });
+    await open();
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    await browserBack();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    await userEvent.clear(screen.getByRole('textbox'));
+
+    closed = true;
+    await waitFor(
+      () => {
+        FakeEventSource.all.emit('closed', null);
+        expect(screen.getByRole('alert').textContent).toBe('Session 1 was closed.');
+      },
+      { timeout: 2000 },
+    );
+  });
+
+  async function commentInCodeView(...answers: boolean[]) {
+    const confirm = vi.fn();
+    for (const answer of answers) confirm.mockReturnValueOnce(answer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    return confirm;
+  }
+
+  const expectCodeViewKept = () => {
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
+  };
+
+  it('← Back to drafts with a comment typed asks first; Cancel keeps the code view and the text, OK goes to the drafts', async () => {
+    const confirm = await commentInCodeView(false, true);
+    const code = window.location.hash;
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expectCodeViewKept();
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  async function commentWithDraftsAhead(...answers: boolean[]) {
+    const confirm = vi.fn();
+    for (const answer of answers) confirm.mockReturnValueOnce(answer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back to drafts' }));
+    await expectAddress('#/session/1');
+    await browserBack();
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    return confirm;
+  }
+
+  it('browser Forward with a comment typed asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = await commentWithDraftsAhead(false);
+    const code = window.location.hash;
+
+    await browserForward();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expectCodeViewKept();
+  });
+
+  it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
+    await commentWithDraftsAhead(false, true);
+    const length = window.history.length;
+
+    await browserForward();
+    expect(window.history).toHaveLength(length);
+
+    await browserBack();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('a cancelled typed address, reached later by a jump of two, still undoes a cancelled Back from it', async () => {
+    const confirm = await commentInCodeView(false, true, false);
+    const code = window.location.hash;
+    const typed = code.replace(/line=\d+/, 'line=9');
+    await act(async () => {
+      window.location.hash = typed;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress(code);
+    await browserBack();
+    await expectAddress('#/session/1');
+    await act(async () => {
+      window.history.go(2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress(typed);
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledTimes(3);
+    await expectAddress(typed);
+    expectCodeViewKept();
+  });
+
+  async function editInCodeView(list = suggestions) {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts({}, list);
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Open in code view' }),
+    );
+    const margin = await screen.findByRole('complementary', { name: 'Drafts beside the code' });
+    await userEvent.click(await within(margin).findByRole('button', { name: 'Edit' }));
+    const box = within(margin).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'keep me');
+    act(() => box.blur());
+    return confirm;
+  }
+
+  const listEdit = () =>
+    within(card('First') ?? document.body).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Edit draft',
+    }).value;
+
+  it.each([
+    ['Esc', () => userEvent.keyboard('{Escape}')],
+    [
+      '← Back to drafts',
+      () => userEvent.click(screen.getByRole('button', { name: '← Back to drafts' })),
+    ],
+    ['browser Back', () => browserBack()],
+  ])(
+    '%s from the code view with a draft edited in its side panel asks nothing and the Drafts list shows the edit; leaving the session still asks',
+    async (_, leave) => {
+      const confirm = await editInCodeView();
+
+      await leave();
+      await expectAddress('#/session/1');
+
+      expect(confirm).not.toHaveBeenCalled();
+      await waitFor(() => expect(listEdit()).toBe('keep me'));
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+      expect(confirm).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('a side-panel edit survives moving to another draft and back, and closing the code view: no question, the Drafts list shows it; leaving the session asks', async () => {
+    const confirm = await editInCodeView([
+      ...suggestions,
+      aDraft({ id: 3, line: 6, endLine: 6, body: '**Third**\n\nThree.' }),
+    ]);
+    const margin = screen.getByRole('complementary', { name: 'Drafts beside the code' });
+
+    await userEvent.click(within(margin).getByRole('heading', { name: 'Third' }));
+    await waitFor(() =>
+      expect(within(margin).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
+    );
+    await userEvent.click(within(margin).getByRole('heading', { name: 'First' }));
+    expect(
+      (await within(margin).findByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }))
+        .value,
+    ).toBe('keep me');
+    await userEvent.keyboard('{Escape}');
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(listEdit()).toBe('keep me'));
+    await userEvent.type(
+      within(card('First') ?? document.body).getByRole('textbox', { name: 'Edit draft' }),
+      ' too',
+    );
+    expect(listEdit()).toBe('keep me too');
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {
+    const confirm = await commentInCodeView(false);
+    const code = window.location.hash;
+    act(() => screen.getByRole('textbox').blur());
+
+    await userEvent.keyboard('{Escape}');
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expectCodeViewKept();
+  });
+
+  it('Esc again while the code view slides out, after answering OK, asks nothing more', async () => {
+    const confirm = await commentInCodeView(true, false);
+    act(() => screen.getByRole('textbox').blur());
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{Escape}');
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+  });
+
+  it('clicking the lit Code view button with a comment typed stays put: no question, the code view and the text kept', async () => {
+    const confirm = await commentInCodeView();
+    const code = window.location.hash;
+
+    await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    await expectAddress(code);
+    expectCodeViewKept();
+  });
+
+  it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    const comment = screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' });
+    await userEvent.type(comment, 'Why?');
+    await userEvent.clear(comment);
+
+    await browserBack();
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(confirm).not.toHaveBeenCalled();
+  });
 
   it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {
     withDrafts();

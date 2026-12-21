@@ -56,7 +56,7 @@ export function SessionCard({
           <span className="badge">
             {session.kind === 'local' ? 'Local' : `PR #${session.prNumber}`}
           </span>{' '}
-          <strong>{session.title}</strong>
+          <strong>{session.kind === 'local' ? name : session.title}</strong>
         </span>{' '}
         <small className="mono" title={session.repo}>
           {baseName(session.repo)}

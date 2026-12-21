@@ -147,6 +147,10 @@ export class AgentRuns {
     return () => set.delete(fn);
   }
 
+  closed(sessionId: number): void {
+    this.emit(sessionId, { event: 'closed', data: null });
+  }
+
   // Latest run per agent, in agent-key order of first run.
   latest(sessionId: number): AgentRun[] {
     return latestRunIds(this.deps.db, sessionId).map((id) => this.existing(id));

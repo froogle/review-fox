@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import type { PrPage, RepoPrs } from '../github/github';
+import { type Exec, exec } from '../infra/exec';
 import {
   fakeComment,
   type FakeGitHub,
@@ -113,6 +114,48 @@ describe('GET /api/repo-prs', () => {
     expect((await app.inject({ method: 'GET', url })).statusCode).toBe(200);
     await app.close();
   });
+
+  it.each([
+    [
+      'no remote',
+      'no git remotes found',
+      'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.',
+    ],
+    [
+      'only remotes on hosts gh is not logged in to',
+      'none of the git remotes configured for this repository point to a known GitHub host. To tell gh about a new GitHub host, please use `gh auth login`',
+      "None of this repo's remotes is on a GitHub host gh is logged in to. For GitHub Enterprise, run `gh auth login --hostname <host>`; otherwise add a github.com remote. You can still review your local changes.",
+    ],
+  ])(
+    'says plainly why it cannot reach the PRs when the repo has %s, when listing PRs and when starting one',
+    async (_, stderr, message) => {
+      const ghFails: Exec = async (cmd, args, opts) => {
+        if (cmd !== 'gh') return exec(cmd, args, opts);
+        if (args[0] === 'api') return { stdout: JSON.stringify({ login: 'me' }), stderr: '' };
+        throw Object.assign(new Error(`Command failed: gh ${args.join(' ')}`), {
+          stdout: '',
+          stderr: `${stderr}\n`,
+        });
+      };
+      const app = testApp({ home, roots: [root], exec: ghFails });
+      await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
+      const res = await app.inject({
+        method: 'GET',
+        url: `/api/repo-prs?repo=${encodeURIComponent(fixture.path)}`,
+      });
+      const started = await app.inject({
+        method: 'POST',
+        url: '/api/sessions',
+        payload: { repo: fixture.path, pr: 7 },
+      });
+      await app.close();
+
+      for (const reply of [res, started]) {
+        expect(reply.statusCode).toBe(409);
+        expect(reply.json<{ error: string }>().error).toBe(message);
+      }
+    },
+  );
 });
 
 describe('GET /api/prs', () => {
