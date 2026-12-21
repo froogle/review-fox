@@ -58,8 +58,14 @@ function useStream(sessionId: number): SessionEvents {
     };
   });
 
+  const [opened, setOpened] = useState(0);
   useEffect(() => {
     const es = new EventSource(`/api/sessions/${sessionId}/events`);
+    let reopen: ReturnType<typeof setTimeout> | undefined;
+    es.addEventListener('error', () => {
+      if (es.readyState === EventSource.CLOSED)
+        reopen = setTimeout(() => setOpened((n) => n + 1), 500);
+    });
     es.addEventListener('runs', (e: MessageEvent<string>) =>
       setRuns(parseApiJson<AgentRun[]>(e.data)),
     );
@@ -75,8 +81,11 @@ function useStream(sessionId: number): SessionEvents {
       setLive((prev) => ({ ...prev, [runId]: [...(prev[runId] ?? []), { seq, entry }] }));
     });
     es.addEventListener('closed', () => setClosed(true));
-    return () => es.close();
-  }, [sessionId]);
+    return () => {
+      clearTimeout(reopen);
+      es.close();
+    };
+  }, [sessionId, opened]);
 
   return { runs, live, onRun, closed };
 }

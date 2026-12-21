@@ -2006,6 +2006,40 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
+  it('a session closed in another tab says it was closed, after a second browser Back while the leave question was open ended its streams', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn().mockImplementationOnce(() => {
+      window.history.back();
+      for (const es of FakeEventSource.instances) es.abortByBrowser();
+      return false;
+    });
+    vi.stubGlobal('confirm', confirm);
+    let closed = false;
+    withDrafts({
+      'GET /api/sessions/1': () =>
+        Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+    });
+    await open();
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    await browserBack();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    await userEvent.clear(screen.getByRole('textbox'));
+
+    closed = true;
+    await waitFor(
+      () => {
+        FakeEventSource.all.emit('closed', null);
+        expect(screen.getByRole('alert').textContent).toBe('Session 1 was closed.');
+      },
+      { timeout: 2000 },
+    );
+  });
+
   async function commentInCodeView(...answers: boolean[]) {
     const confirm = vi.fn();
     for (const answer of answers) confirm.mockReturnValueOnce(answer);
