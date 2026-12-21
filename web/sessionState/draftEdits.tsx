@@ -1,4 +1,12 @@
-import { createContext, type JSX, type ReactNode, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  type JSX,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 
 import type { Draft } from '../api';
 import { forgetStored, readStored, writeStored } from '../ui/stored';
@@ -9,9 +17,13 @@ export interface DraftEdit {
   rest: string;
 }
 
-type EditedDraft = Pick<Draft, 'sessionId' | 'id'>;
+type EditedDraft = Pick<Draft, 'sessionId' | 'id' | 'state'>;
 
-const keyOf = (d: EditedDraft) => `review-fox.draftEdit.${d.sessionId}.${d.id}`;
+const keepNothing = (): void => undefined;
+
+const editable = (d: Pick<Draft, 'state'>) => d.state !== 'posted' && d.state !== 'suppressed';
+
+const keyOf = (d: Pick<Draft, 'sessionId' | 'id'>) => `review-fox.draftEdit.${d.sessionId}.${d.id}`;
 
 const isDraftEdit = (v: unknown): v is DraftEdit =>
   typeof v === 'object' &&
@@ -34,44 +46,80 @@ function readKeptEdit(d: EditedDraft): DraftEdit | null {
   }
 }
 
-type Edits = ReadonlyMap<number, DraftEdit | null>;
-
-interface DraftEdits {
-  edits: Edits;
-  setEdits: (change: (edits: Edits) => Edits) => void;
+function editStore() {
+  const edits = new Map<number, DraftEdit | null>();
+  const listeners = new Set<() => void>();
+  const changed = () => {
+    for (const listener of listeners) listener();
+  };
+  return {
+    get: (id: number) => edits.get(id),
+    ids: () => [...edits.keys()],
+    held: () => {
+      for (const edit of edits.values()) if (edit !== null) return true;
+      return false;
+    },
+    set: (id: number, edit: DraftEdit | null) => {
+      edits.set(id, edit);
+      changed();
+    },
+    drop: (ids: readonly number[]) => {
+      for (const id of ids) edits.delete(id);
+      changed();
+    },
+    subscribe: (listener: () => void) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
 }
+
+type DraftEdits = ReturnType<typeof editStore>;
 
 const Shared = createContext<DraftEdits | null>(null);
 
 export function DraftEditsProvider({ children }: { children: ReactNode }): JSX.Element {
-  const [edits, setEdits] = useState<Edits>(() => new Map());
-  useBlockUnload(
-    [...edits].some(([, edit]) => edit !== null),
-    { survivesViewChange: true },
-  );
-  return <Shared.Provider value={{ edits, setEdits }}>{children}</Shared.Provider>;
+  const [store] = useState(editStore);
+  useBlockUnload(useSyncExternalStore(store.subscribe, store.held), { survivesViewChange: true });
+  return <Shared.Provider value={store}>{children}</Shared.Provider>;
+}
+
+function useShared(): DraftEdits {
+  const shared = useContext(Shared);
+  if (!shared) throw new Error('useDraftEdit needs a DraftEditsProvider');
+  return shared;
+}
+
+export function useDropGoneDraftEdits(sessionId: number, live: readonly Draft[]): void {
+  const store = useShared();
+  useEffect(() => {
+    const gone = store.ids().filter((id) => live.every((d) => d.id !== id));
+    if (gone.length === 0) return;
+    for (const id of gone) forgetStored(keyOf({ sessionId, id }), 'session');
+    store.drop(gone);
+  }, [store, live, sessionId]);
 }
 
 export function useDraftEdit(draft: EditedDraft): {
   kept: DraftEdit | null;
   keep: (edit: DraftEdit | null) => void;
 } {
-  const shared = useContext(Shared);
-  if (!shared) throw new Error('useDraftEdit needs a DraftEditsProvider');
-  const { edits, setEdits } = shared;
-  const known = edits.has(draft.id);
+  const store = useShared();
+  const entry = useSyncExternalStore(store.subscribe, () => store.get(draft.id));
+  const open = editable(draft);
   useEffect(() => {
-    if (!known)
-      setEdits((old) =>
-        old.has(draft.id) ? old : new Map(old).set(draft.id, readKeptEdit(draft)),
-      );
-  }, [known, draft, setEdits]);
+    if (!open) forgetStored(keyOf(draft), 'session');
+    else if (entry === undefined) store.set(draft.id, readKeptEdit(draft));
+  }, [open, entry, draft, store]);
+  if (!open) return { kept: null, keep: keepNothing };
   return {
-    kept: known ? (edits.get(draft.id) ?? null) : readKeptEdit(draft),
+    kept: entry === undefined ? readKeptEdit(draft) : entry,
     keep: (edit) => {
       if (edit === null) forgetStored(keyOf(draft), 'session');
       else writeStored(keyOf(draft), JSON.stringify(edit), 'session');
-      setEdits((old) => new Map(old).set(draft.id, edit));
+      store.set(draft.id, edit);
     },
   };
 }

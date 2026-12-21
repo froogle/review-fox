@@ -23,7 +23,7 @@ import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
 import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
-import { DraftEditsProvider } from '../sessionState/draftEdits';
+import { DraftEditsProvider, useDropGoneDraftEdits } from '../sessionState/draftEdits';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
 import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
 import { KeptPreviewProvider } from '../sessionState/keptPreview';
@@ -94,6 +94,10 @@ function SessionLayout({
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const drafts = useDrafts(session.id);
+  useDropGoneDraftEdits(
+    session.id,
+    [...drafts.drafts, ...drafts.followUps].filter((d) => d.state !== 'posted'),
+  );
   const [ownView, setOwnView] = useState<MainView>('comments');
   const view = routeView ?? ownView;
   const setView = onView ?? setOwnView;

@@ -1776,6 +1776,76 @@ describe('the session screen (#78)', () => {
     );
   });
 
+  it('a draft edited and then dropped by a finished rerun leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    let list = suggestions;
+    withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' more');
+
+    list = suggestions.filter((d) => d.id !== 1);
+    FakeEventSource.all.emit('run', aRun({ id: 5, status: 'done' }));
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Draft queue' })).queryByText('First'),
+      ).toBeNull(),
+    );
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
+  it('a draft edited and then posted leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    let list = suggestions;
+    withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' more');
+
+    list = suggestions.map((d) => (d.id === 1 ? { ...d, state: 'posted' } : d));
+    FakeEventSource.all.emit('run', aRun({ id: 5, status: 'done' }));
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit draft' })).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
+  it('a kept edit for a draft that is posted by the time the page reloads holds nothing: leaving asks nothing and it is forgotten', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    window.sessionStorage.setItem(
+      'review-fox.draftEdit.1.1',
+      JSON.stringify({ title: 'First', rest: 'One, edited.' }),
+    );
+    withDrafts(
+      {},
+      suggestions.map((d) => (d.id === 1 ? { ...d, state: 'posted' } : d)),
+    );
+    await open();
+    await userEvent.click(screen.getByText('Posted (1)'));
+    const posted = screen.getByRole('list', { name: 'Posted drafts' });
+    await userEvent.click(within(posted).getByRole('heading', { name: /First/ }));
+    expect(await within(posted).findByText('One.')).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
+  });
+
   const clickDraft = (title: string) =>
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
