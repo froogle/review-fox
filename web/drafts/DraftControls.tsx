@@ -1,38 +1,30 @@
 import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
 
 import type { Draft } from '../api';
+import { type DraftEdit, useDraftEdit } from '../sessionState/draftEdits';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { useBlockUnload } from '../ui/useBlockUnload';
-import { type DraftEdit, forgetEdit, keepEdit, readKeptEdit } from './keptEdit';
 import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
-export function DraftControls({
-  draft,
-  drafts,
-  inCodeView = false,
-}: {
-  draft: Draft;
-  drafts: DraftsApi;
-  inCodeView?: boolean;
-}): JSX.Element {
-  const [kept, setKept] = useState(() => readKeptEdit(draft));
-  const [editing, setEditing] = useState(kept !== null);
+export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
+  const { kept, keep } = useDraftEdit(draft);
+  const [editing, setEditing] = useState(false);
   const { decide, saveAndAccept } = useReviewFocus();
   const close = () => {
-    forgetEdit(draft);
-    setKept(null);
+    keep(null);
     setEditing(false);
   };
-  if (editing && draft.state !== 'posted' && draft.state !== 'suppressed') {
+  if ((editing || kept !== null) && draft.state !== 'posted' && draft.state !== 'suppressed') {
     return (
       <DraftEditor
         body={draft.body}
         kept={kept}
-        inCodeView={inCodeView}
-        onEdit={(edit) => keepEdit(draft, edit)}
+        onEdit={(edit) => {
+          keep(edit);
+          setEditing(true);
+        }}
         onSave={async (body) => {
           await saveAndAccept(draft.id, body);
           close();
@@ -111,25 +103,19 @@ function SecondaryAction({
 function DraftEditor({
   body,
   kept,
-  inCodeView,
   onEdit,
   onSave,
   onClose,
 }: {
   body: string;
   kept: DraftEdit | null;
-  inCodeView: boolean;
-  onEdit: (edit: DraftEdit) => void;
+  onEdit: (edit: DraftEdit | null) => void;
   onSave: (body: string) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
-  const [opened] = useState({
-    title: kept?.title ?? original.title ?? '',
-    rest: kept?.rest ?? original.rest,
-  });
-  const [title, setTitle] = useState(opened.title);
-  const [rest, setRest] = useState(opened.rest);
+  const title = kept?.title ?? original.title ?? '';
+  const rest = kept?.rest ?? original.rest;
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const [openedNow] = useState(kept === null);
@@ -139,10 +125,11 @@ function DraftEditor({
     b.focus();
     b.setSelectionRange(b.value.length, b.value.length);
   }, [openedNow]);
-  const differsFrom = (from: DraftEdit) =>
-    title !== from.title || sameLineEnds(rest) !== sameLineEnds(from.rest);
-  const changed = differsFrom({ title: original.title ?? '', rest: original.rest });
-  useBlockUnload(inCodeView ? differsFrom(opened) : changed, { survivesViewChange: !inCodeView });
+  const differs = (edit: DraftEdit) =>
+    edit.title !== (original.title ?? '') ||
+    sameLineEnds(edit.rest) !== sameLineEnds(original.rest);
+  const edit = (to: DraftEdit) => onEdit(differs(to) ? to : null);
+  const changed = kept !== null;
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);
@@ -163,10 +150,7 @@ function DraftEditor({
         <input
           aria-label="Draft title"
           value={title}
-          onChange={(e) => {
-            setTitle(e.target.value);
-            onEdit({ title: e.target.value, rest });
-          }}
+          onChange={(e) => edit({ title: e.target.value, rest })}
         />
       )}
       <textarea
@@ -174,10 +158,7 @@ function DraftEditor({
         className="autogrow"
         aria-label="Edit draft"
         value={rest}
-        onChange={(e) => {
-          setRest(e.target.value);
-          onEdit({ title, rest: e.target.value });
-        }}
+        onChange={(e) => edit({ title, rest: e.target.value })}
       />
       {asking ? (
         <div role="group" aria-label="Throw away your edits?" className="row draft-discard">

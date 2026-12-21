@@ -23,6 +23,7 @@ import { useChatTurns } from '../ask/chatTurns';
 import { CodePane } from '../code/CodePane';
 import { SessionMapProvider } from '../diagram/sessionMap';
 import { SystemDiagram } from '../diagram/SystemDiagram';
+import { DraftEditsProvider } from '../sessionState/draftEdits';
 import { type DraftsApi, useDrafts } from '../sessionState/draftQueue';
 import { type ExpandedBody, ExpandedBodyProvider } from '../sessionState/expandedBody';
 import { KeptPreviewProvider } from '../sessionState/keptPreview';
@@ -64,9 +65,11 @@ export function SessionView(props: SessionViewProps): JSX.Element {
     <SessionEventsProvider sessionId={props.session.id}>
       <SessionMapProvider sessionId={props.session.id}>
         <ReplyBoxesProvider>
-          <KeptPreviewProvider>
-            <SessionLayout {...props} />
-          </KeptPreviewProvider>
+          <DraftEditsProvider>
+            <KeptPreviewProvider>
+              <SessionLayout {...props} />
+            </KeptPreviewProvider>
+          </DraftEditsProvider>
         </ReplyBoxesProvider>
       </SessionMapProvider>
     </SessionEventsProvider>

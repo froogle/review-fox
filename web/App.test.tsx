@@ -2151,10 +2151,10 @@ describe('the session screen (#78)', () => {
     expectCodeViewKept();
   });
 
-  async function editInCodeView() {
+  async function editInCodeView(list = suggestions) {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
-    withDrafts();
+    withDrafts({}, list);
     await open();
     await userEvent.click(
       within(card('First') ?? document.body).getByRole('button', { name: 'Open in code view' }),
@@ -2168,15 +2168,10 @@ describe('the session screen (#78)', () => {
     return confirm;
   }
 
-  const expectMarginEditKept = (code: string) =>
-    waitFor(() => {
-      expect(window.location.hash).toBe(code);
-      expect(
-        within(
-          screen.getByRole('complementary', { name: 'Drafts beside the code' }),
-        ).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
-      ).toBe('keep me');
-    });
+  const listEdit = () =>
+    within(card('First') ?? document.body).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Edit draft',
+    }).value;
 
   it.each([
     ['Esc', () => userEvent.keyboard('{Escape}')],
@@ -2186,18 +2181,49 @@ describe('the session screen (#78)', () => {
     ],
     ['browser Back', () => browserBack()],
   ])(
-    '%s from the code view with a draft edited in its side panel asks first; Cancel keeps the code view and the edit',
+    '%s from the code view with a draft edited in its side panel asks nothing and the Drafts list shows the edit; leaving the session still asks',
     async (_, leave) => {
       const confirm = await editInCodeView();
-      const code = window.location.hash;
 
       await leave();
-      await act(() => new Promise((r) => setTimeout(r, 200)));
+      await expectAddress('#/session/1');
 
+      expect(confirm).not.toHaveBeenCalled();
+      await waitFor(() => expect(listEdit()).toBe('keep me'));
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
       expect(confirm).toHaveBeenCalledOnce();
-      await expectMarginEditKept(code);
     },
   );
+
+  it('a side-panel edit survives moving to another draft and back, and closing the code view: no question, the Drafts list shows it; leaving the session asks', async () => {
+    const confirm = await editInCodeView([
+      ...suggestions,
+      aDraft({ id: 3, line: 6, endLine: 6, body: '**Third**\n\nThree.' }),
+    ]);
+    const margin = screen.getByRole('complementary', { name: 'Drafts beside the code' });
+
+    await userEvent.click(within(margin).getByRole('heading', { name: 'Third' }));
+    await waitFor(() =>
+      expect(within(margin).queryByRole('textbox', { name: 'Edit draft' })).toBeNull(),
+    );
+    await userEvent.click(within(margin).getByRole('heading', { name: 'First' }));
+    expect(
+      (await within(margin).findByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }))
+        .value,
+    ).toBe('keep me');
+    await userEvent.keyboard('{Escape}');
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(listEdit()).toBe('keep me'));
+    await userEvent.type(
+      within(card('First') ?? document.body).getByRole('textbox', { name: 'Edit draft' }),
+      ' too',
+    );
+    expect(listEdit()).toBe('keep me too');
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
 
   it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {
     const confirm = await commentInCodeView(false);
