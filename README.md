@@ -52,6 +52,10 @@ The Cartographer draws the part of the system the PR touches, in layers and grou
 
 ![The change map: changed parts outlined, findings marked on their boxes](docs/images/change-map.png)
 
+Every draft gets its own piece of the map too. Open a draft, press **Diagram**, and you see exactly where that one change sits: the box it is in and the boxes it links to, right under the comment, without leaving the list.
+
+![A single draft with its own diagram underneath: the changed box, its neighbours and the links between them](docs/images/draft-diagram.png)
+
 <table>
 <tr>
 <td width="140" align="center"><img src="docs/images/fox/ponder.svg" alt="" width="124"></td>
