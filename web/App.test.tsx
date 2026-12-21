@@ -1856,6 +1856,28 @@ describe('the session screen (#78)', () => {
     );
   });
 
+  it('browser Back from the diagram to the drafts with only a follow-up reply typed asks nothing; leaving the session still asks', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await switchTo('Diagram');
+
+    await browserBack();
+
+    await expectAddress('#/session/1');
+    expect(confirm).not.toHaveBeenCalled();
+    await browserBack();
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress('#/session/1');
+  });
+
   it('browser Forward with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);

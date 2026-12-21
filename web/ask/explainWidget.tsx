@@ -132,7 +132,18 @@ export function useExplainWidget(
     lastLine === null || !editor
       ? null
       : { lineNumber: lastLine, column: editor.getModel()?.getLineMaxColumn(lastLine) ?? 1 };
-  const atLineEnd = editor !== null && lineEnd !== null && fitsAtLineEnd(editor, lineEnd);
+  const [atLineEnd, setAtLineEnd] = useState(false);
+  const endColumn = lineEnd?.column;
+  useEffect(() => {
+    if (!editor || lastLine === null || endColumn === undefined) return;
+    const check = () =>
+      setAtLineEnd(fitsAtLineEnd(editor, { lineNumber: lastLine, column: endColumn }));
+    check();
+    const subs = [editor.onDidLayoutChange(check), editor.onDidScrollChange(check)];
+    return () => {
+      for (const s of subs) s.dispose();
+    };
+  }, [editor, lastLine, endColumn]);
   useContentWidget(
     editor,
     'rb.explain.button',
@@ -224,7 +235,11 @@ export function useExplainWidget(
 function fitsAtLineEnd(editor: monaco.editor.ICodeEditor, lineEnd: monaco.IPosition): boolean {
   const at = editor.getScrolledVisiblePosition(lineEnd);
   const { contentLeft, contentWidth } = editor.getLayoutInfo();
-  return at !== null && at.left + ACTIONS_WIDTH_PX <= contentLeft + contentWidth;
+  return (
+    at !== null &&
+    at.left >= contentLeft &&
+    at.left + ACTIONS_WIDTH_PX <= contentLeft + contentWidth
+  );
 }
 
 function useContentWidget(
