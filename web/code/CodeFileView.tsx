@@ -79,6 +79,7 @@ export function CodeFileView({
   const focus = useReviewFocus();
   const [text, setText] = useState<Loaded | null>(null);
   const [range, setRange] = useState<LineRange | null>(null);
+  const [addedAt, setAddedAt] = useState<LineRange | null>(null);
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);
   const [fitHeight, setFitHeight] = useState<number | null>(null);
 
@@ -116,7 +117,11 @@ export function CodeFileView({
   const editor: EditorProps = {
     path,
     drafts: fileDrafts,
-    onSelectLines: setRange,
+    onSelectLines: (lines) => {
+      setRange(lines);
+      setAddedAt(null);
+    },
+    commenting: range,
     reveal: at || focus.reveal?.file !== path ? null : focus.reveal,
     fit: at?.fit ?? null,
     onFitHeight: setFitHeight,
@@ -150,9 +155,15 @@ export function CodeFileView({
             onSubmit={async (body) => {
               const added = await drafts.add(path, range, body);
               setRange(null);
-              if (!at) focus.select({ draftId: added.id });
+              if (at) setAddedAt(range);
+              else focus.select({ draftId: added.id });
             }}
           />
+        )}
+        {addedAt && (
+          <p role="status" className="faint">
+            Draft added on {where(path, addedAt)}
+          </p>
         )}
         <OutdatedThreads threads={outdated} display={display} />
       </div>

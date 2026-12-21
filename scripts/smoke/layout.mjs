@@ -24,6 +24,12 @@ const CASES = [
   { name: '2560-list-expanded', width: 2560, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
   { name: '1600-list', width: 1600, clicks: [], expect: { ...LIST, wide: true } },
   { name: '2560-list', width: 2560, clicks: [], expect: { ...LIST, wide: true } },
+  {
+    name: '1600-draft-code-button',
+    width: 1600,
+    clicks: ['Code'],
+    expect: { ...EXPANDED, wide: true },
+  },
   { name: '1280-one-line-draft-code', width: 1280, clicks: [LAST_DRAFT], expect: EXPANDED },
   { name: '1024-list-expanded', width: 1024, clicks: [DRAFT], expect: EXPANDED },
   { name: '1280-list-expanded', width: 1280, clicks: [DRAFT], expect: EXPANDED },

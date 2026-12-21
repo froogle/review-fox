@@ -416,6 +416,22 @@ describe('draft comments', () => {
     );
   });
 
+  it('asks before deleting your draft, and keeps it on Keep', async () => {
+    const fetchMock = stubApi([draft({ id: 1, body: 'first' })]);
+    renderSession();
+    const card = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
+      'listitem',
+    );
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Delete' }));
+    const ask = within(card).getByRole('group', { name: 'Delete this draft?' });
+    await userEvent.click(within(ask).getByRole('button', { name: 'Keep' }));
+
+    expect(within(card).queryByRole('group', { name: 'Delete this draft?' })).toBeNull();
+    expect(within(card).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'DELETE')).toEqual([]);
+  });
+
   it('edits and deletes drafts from the queue', async () => {
     const fetchMock = stubApi([
       draft({ id: 1, body: 'first' }),
@@ -433,6 +449,7 @@ describe('draft comments', () => {
     await userEvent.type(box, 'rewritten');
     await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
     await userEvent.click(within(second).getByRole('button', { name: 'Delete' }));
+    await userEvent.click(within(second).getByRole('button', { name: 'Delete draft' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/1',

@@ -133,7 +133,12 @@ function codeLineSpot(): { x: number; y: number } | null {
   );
   if (!line) return null;
   const r = line.getBoundingClientRect();
-  return { x: r.left + 30, y: r.top + r.height / 2 };
+  const number = findAll(`${CODE} .editor.modified .line-numbers`).find(
+    (n) => Math.abs(n.getBoundingClientRect().top - r.top) <= SLACK,
+  );
+  if (!number) return null;
+  const n = number.getBoundingClientRect();
+  return { x: n.left + n.width / 2, y: r.top + r.height / 2 };
 }
 
 declare global {

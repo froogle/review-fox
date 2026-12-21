@@ -39,7 +39,8 @@ export function useExplainWidget(
   editor: monaco.editor.ICodeEditor | null,
   sessionId: number,
   path: string,
-  onComment: (range: LineRange) => void, // the editor's onSelectLines: shows the comment form
+  onComment: (range: LineRange) => void,
+  commenting: LineRange | null,
   diff?: monaco.editor.IDiffEditor | null, // when `editor` is a diff's head side
 ): ReactNode {
   type Anchor = { range: LineRange; position: monaco.IPosition; selection: TextSelection };
@@ -59,6 +60,11 @@ export function useExplainWidget(
     setSelection(null);
     setOpen(null);
   }, [path]);
+
+  useEffect(() => {
+    const s = editor?.getSelection();
+    if (commenting === null && s && !s.isEmpty()) editor?.setPosition(s.getPosition());
+  }, [editor, commenting]);
 
   // Memoised, so a re-render doesn't remount the answer's reference buttons (losing keyboard focus).
   const focus = useReviewFocus();

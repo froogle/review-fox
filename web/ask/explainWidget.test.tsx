@@ -29,6 +29,16 @@ const LINE_HEIGHT_PX = 20;
 const lineTop = (line: number) => (line - 1) * LINE_HEIGHT_PX;
 const midLine51Scroll = lineTop(51) + 5;
 
+const asSelection = (s: TextSelection) => {
+  const end = { lineNumber: s.endLineNumber, column: s.endColumn };
+  return {
+    ...s,
+    isEmpty: () => s.startLineNumber === s.endLineNumber && s.startColumn === s.endColumn,
+    getEndPosition: () => end,
+    getPosition: () => end,
+  };
+};
+
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
   scrollTop = 0;
@@ -70,14 +80,20 @@ class StubEditor {
   setSelection(s: TextSelection) {
     this.select(s, 'api');
   }
-  // As the user (or the API) selecting text.
+  getSelection() {
+    return this.selection && asSelection(this.selection);
+  }
+  setPosition({ lineNumber, column }: monaco.IPosition) {
+    this.setSelection({
+      startLineNumber: lineNumber,
+      startColumn: column,
+      endLineNumber: lineNumber,
+      endColumn: column,
+    });
+  }
   select(s: TextSelection, source = 'mouse') {
     this.selection = s;
-    const selection = {
-      ...s,
-      isEmpty: () => false,
-      getEndPosition: () => ({ lineNumber: s.endLineNumber, column: s.endColumn }),
-    };
+    const selection = asSelection(s);
     for (const f of this.onSelection) f({ selection, source });
   }
 }
@@ -102,12 +118,20 @@ function Harness({ editor, children }: { editor: StubEditor; children?: ReactNod
 function Widget({
   editor,
   onComment = () => {},
+  commenting = null,
 }: {
   editor: StubEditor;
   onComment?: (range: LineRange) => void;
+  commenting?: LineRange | null;
 }): ReactNode {
-  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few ICodeEditor members the widget uses (above)
-  return useExplainWidget(editor as unknown as monaco.editor.ICodeEditor, 1, 'src/a.ts', onComment);
+  return useExplainWidget(
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few ICodeEditor members the widget uses (above)
+    editor as unknown as monaco.editor.ICodeEditor,
+    1,
+    'src/a.ts',
+    onComment,
+    commenting,
+  );
 }
 function FileView({ editor }: { editor: StubEditor }): ReactNode {
   const [range, setRange] = useState<LineRange | null>(null);
@@ -118,8 +142,8 @@ function FileView({ editor }: { editor: StubEditor }): ReactNode {
           editor.container = node;
         }}
       />
-      <Widget editor={editor} onComment={setRange} />
-      {range && <CommentForm file="src/a.ts" range={range} onSubmit={async () => {}} />}
+      <Widget editor={editor} onComment={setRange} commenting={range} />
+      {range && <CommentForm file="src/a.ts" range={range} onSubmit={async () => setRange(null)} />}
     </section>
   );
 }
@@ -205,5 +229,24 @@ describe('explain widget: Comment', () => {
 
     const box = await screen.findByRole('textbox', { name: 'New draft on src/a.ts:3–5' });
     await vi.waitFor(() => expect(document.activeElement).toBe(box));
+  });
+
+  it('clears the selection, and with it the Comment button, once the draft is added', async () => {
+    const editor = new StubEditor();
+    render(
+      <Harness editor={editor}>
+        <FileView editor={editor} />
+      </Harness>,
+    );
+    act(() => editor.select(sel(3, 5)));
+    await userEvent.click(screen.getByRole('button', { name: 'Comment' }));
+    await userEvent.type(
+      await screen.findByRole('textbox', { name: 'New draft on src/a.ts:3–5' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    await vi.waitFor(() => expect(screen.queryByRole('button', { name: 'Comment' })).toBeNull());
+    expect(editor.getSelection()?.isEmpty()).toBe(true);
   });
 });

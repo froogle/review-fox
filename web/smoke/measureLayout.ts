@@ -487,7 +487,9 @@ function expandedProblems({ expanded = false }: Expected): string[] {
   const box = find('.code-editor', code)?.getBoundingClientRect();
   const editor = box?.height ?? 0;
   const open = findAll('button', card).find((b) => b.textContent.trim() === 'Open full file');
+  const list = card.parentElement?.getBoundingClientRect();
   return [
+    ...(list ? problem('the draft card with its code', sticksOut(card, list)) : []),
     ...problem('the expanded code', sticksOut(code, card.getBoundingClientRect())),
     ...(lines.length === 0 ? ['the expanded code has no lines drawn'] : []),
     ...(lineHeight > 0 && editor < MIN_ROWS_SHOWN * lineHeight - SLACK
@@ -527,7 +529,7 @@ function wideProblems({ wide = false }: Expected): string[] {
     const name = `draft card ${i + 1}`;
     const { left, right, width } = card.getBoundingClientRect();
     const off = (left - start - (end - right)) / 2;
-    const opened = isOpen(card);
+    const opened = find('.draft-diagram', card) !== null;
     return [
       ...(opened && width < want - SLACK
         ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]

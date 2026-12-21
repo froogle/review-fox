@@ -1072,6 +1072,28 @@ describe('the session screen (#78)', () => {
     ).toEqual([card('First')?.textContent]);
   });
 
+  it('says where a draft added in the code under a draft went, until lines are selected again', async () => {
+    withDrafts({
+      'POST /api/sessions/1/drafts': () =>
+        Response.json(aDraft({ id: 9, origin: 'user', body: 'Why?' })),
+    });
+    await open();
+    await clickDraft('First');
+    const select = await screen.findByRole('button', { name: 'Select lines 3–4' });
+    await userEvent.click(select);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    expect((await screen.findByText('Draft added on src/app.ts:3–4')).getAttribute('role')).toBe(
+      'status',
+    );
+    await userEvent.click(select);
+    expect(screen.queryByText('Draft added on src/app.ts:3–4')).toBeNull();
+  });
+
   it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {
     withDrafts();
     await open();

@@ -163,6 +163,24 @@ describe('Re-run everything', () => {
     expect(progress.textContent).toMatch(/Re-run finished: 2 done, 1 failed/);
   });
 
+  it('drops the "Starting agents" step once the agents have started', async () => {
+    stubApi(local);
+    const es = open(local);
+    const dialog = await confirmDialog();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
+    const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await within(progress).findByText(/0 of 3 agents finished/);
+
+    for (const r of rerun) es.emit('run', { ...r, status: 'done' });
+
+    expect(progress.textContent).toMatch(/Re-run finished: 3 done/);
+    expect(
+      within(progress)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual([expect.stringMatching(/^Snapshot refreshed to ccccccc/)]);
+  });
+
   it('reviews the whole PR when asked, instead of only what is new (#79)', async () => {
     stubApi(pr);
     open(pr);

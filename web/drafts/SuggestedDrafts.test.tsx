@@ -383,6 +383,25 @@ describe('how a draft reads in the queue', () => {
     expect(within(item).getByText('bind').tagName).toBe('STRONG');
   });
 
+  it.each([
+    { name: 'an edited suggestion', over: { yours: true }, mark: ['suggested', 'edited'] },
+    { name: 'an untouched suggestion', over: { yours: false }, mark: ['suggested'] },
+    {
+      name: 'an edited suggestion once posted',
+      over: { yours: true, state: 'posted' as const },
+      mark: ['posted'],
+    },
+  ])('marks $name in its card head: $mark', async ({ over, mark }) => {
+    stubApi([draft({ origin: 'agent', ...over })]);
+    renderSession();
+    const head = (await screen.findByRole('heading', { name: 'SQL injection' })).closest(
+      '.review-card-head',
+    );
+    expect(
+      [...(head?.querySelectorAll('.badge') ?? [])].slice(1).map((b) => b.textContent),
+    ).toEqual(mark);
+  });
+
   it('shows the suggested fix as its own labelled, highlighted block', async () => {
     stubApi([draft({ suggestedFix: 'Bind it:\n\n```\nconst x = db.query(sql, [name]);\n```' })]);
     renderSession();

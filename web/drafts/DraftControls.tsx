@@ -76,7 +76,6 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
   );
 }
 
-// Beside Edit: Delete for your own draft, Discard for a suggestion, Undo for a decided one.
 function SecondaryAction({
   draft,
   drafts,
@@ -86,9 +85,7 @@ function SecondaryAction({
   drafts: DraftsApi;
   decide: ReviewFocus['decide'];
 }) {
-  if (draft.origin === 'user') {
-    return <ActionButton onClick={() => drafts.remove(draft.id)}>Delete</ActionButton>;
-  }
+  if (draft.origin === 'user') return <DeleteAction onDelete={() => drafts.remove(draft.id)} />;
   if (draft.state === 'suggested') {
     return (
       <ActionButton action="discard" onClick={() => decide(draft.id, 'discarded')}>
@@ -97,6 +94,22 @@ function SecondaryAction({
     );
   }
   return <ActionButton onClick={() => decide(draft.id, 'suggested')}>Undo</ActionButton>;
+}
+
+function DeleteAction({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button onClick={() => setAsking(true)}>Delete</button>;
+  return (
+    <span role="group" aria-label="Delete this draft?" className="row draft-discard">
+      <span>Delete this draft?</span>
+      <ActionButton className="danger" onClick={onDelete}>
+        Delete draft
+      </ActionButton>
+      <button autoFocus onClick={() => setAsking(false)}>
+        Keep
+      </button>
+    </span>
+  );
 }
 
 function DraftEditor({

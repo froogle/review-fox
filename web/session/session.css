@@ -291,16 +291,14 @@ ul.file-rows > li > button > .file-path {
   inherits: true;
   initial-value: 0px;
 }
-.session-drafts-body .review-card:has(> .draft-code, > .draft-diagram) {
+.session-drafts-body .review-card:has(> .draft-diagram) {
   --open-w: min(1600px, 100cqw);
   --shut-w: min(var(--drafts-measure), 100cqw);
   width: var(--open-w);
   max-width: none;
   margin-inline: calc((100% - var(--open-w)) / 2);
 }
-.session-drafts-body
-  .review-card:has(> .draft-code, > .draft-diagram)
-  > :not(.draft-code, .draft-diagram) {
+.session-drafts-body .review-card:has(> .draft-diagram) > :not(.draft-diagram) {
   margin-inline: calc((var(--open-w) - var(--shut-w)) / 2);
 }
 .session-drafts-body > .panel {

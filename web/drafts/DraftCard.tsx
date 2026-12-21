@@ -33,9 +33,18 @@ export function DraftCard({
   // A decided suggestion is one line (#41) until its row is clicked open.
   const [open, setOpen] = useState(false);
   const rolled = isDecided(d) && !open;
-  const chevron = isDecided(d) ? (
-    <Chevron open={open} onToggle={() => setOpen(!open)} label={title ?? where(d.file, d)} />
-  ) : undefined;
+  const after = (
+    <>
+      {d.yours && d.origin === 'agent' && d.state !== 'posted' && (
+        <span className="badge" title="You changed this suggestion's text">
+          edited
+        </span>
+      )}
+      {isDecided(d) && (
+        <Chevron open={open} onToggle={() => setOpen(!open)} label={title ?? where(d.file, d)} />
+      )}
+    </>
+  );
   const badge = <DraftBadge draft={d} />;
   const sev = d.severity ? ` sev-${d.severity}` : '';
   const excerpt = d.body.trim().split('\n', 1)[0] ?? '';
@@ -60,12 +69,12 @@ export function DraftCard({
     >
       {rolled ? (
         <>
-          <ReviewCardHead badge={badge} title={title ?? excerpt} state={d.state} after={chevron} />
+          <ReviewCardHead badge={badge} title={title ?? excerpt} state={d.state} after={after} />
           <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
         </>
       ) : (
         <>
-          <ReviewCardHead badge={badge} title={title} state={d.state} after={chevron} />
+          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} />
           <DraftMeta draft={d} inCodeView={inCodeView} />
           {d.stale && d.state !== 'posted' && (
             <p role="status">
