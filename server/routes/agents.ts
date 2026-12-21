@@ -146,7 +146,6 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       reply.code(404).send({ error: 'No such run' }),
   );
 
-  // SSE: `runs` (snapshot on connect), then `run` (a run changed) and `transcript` events.
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/events',
     { schema: idParam },

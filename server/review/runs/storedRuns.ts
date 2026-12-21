@@ -73,7 +73,8 @@ export function sentRules({ rules, skipped }: ReviewerRules): SentRule[] {
 
 export type SessionEvent =
   | { event: 'run'; data: AgentRun }
-  | { event: 'transcript'; data: { runId: number; agentKey: string } & StoredEntry };
+  | { event: 'transcript'; data: { runId: number; agentKey: string } & StoredEntry }
+  | { event: 'closed'; data: null };
 
 // A transcript entry as stored: `seq` counts from 1 per run, so live SSE entries and the
 // stored copy can be merged without duplicates.

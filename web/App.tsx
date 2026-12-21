@@ -28,12 +28,18 @@ export function App(): JSX.Element {
   const { session, setSession, problem, retry } = useRouteSession(shownId);
   const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
+  const codeFile = route.screen === 'session' ? route.code?.file : undefined;
   useEffect(() => {
-    if (session) document.title = `${sessionTitle(session)} · ${baseName(session.repo)}`;
+    if (session)
+      document.title = [
+        ...(codeFile === undefined ? [] : [baseName(codeFile)]),
+        sessionTitle(session),
+        baseName(session.repo),
+      ].join(' · ');
     else
       document.title =
         routeRepo.repo.state === 'found' ? baseName(routeRepo.repo.repo.path) : 'review-fox';
-  }, [routeRepo.repo, session]);
+  }, [codeFile, routeRepo.repo, session]);
   const atHome = route.screen === 'home';
   const wasHome = useRef(atHome);
   const { reload } = home;
@@ -198,7 +204,7 @@ function useRouteSession(id: number | null) {
     setShownId(id);
     if (session && session.id !== id) setSession(null);
   }
-  const loadedId = session?.id ?? null;
+  const loadedId = session?.status === 'open' ? session.id : null;
   useEffect(() => {
     if (id === null || loadedId === id) return;
     let current = true;
@@ -228,7 +234,7 @@ function useRouteSession(id: number | null) {
   }, [id, loadedId, attempt]);
   const shown = loadedId !== id && problem?.id === id;
   return {
-    session: session?.id === id ? session : null,
+    session: loadedId === id ? session : null,
     setSession,
     problem: shown ? problem.says : null,
     retry: shown && problem.retry ? () => setAttempt((n) => n + 1) : null,

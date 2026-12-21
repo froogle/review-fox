@@ -185,6 +185,18 @@ describe('local sessions', () => {
     await app.close();
   });
 
+  it('reviewing the same changes again returns the open review instead of making a second', async () => {
+    const { app } = await openApp();
+    const first = await createLocal(app);
+
+    const again = await createLocal(app);
+
+    expect(again.id).toBe(first.id);
+    const list = (await app.inject({ method: 'GET', url: '/api/sessions' })).json<Session[]>();
+    expect(list.map((s) => s.id)).toEqual([first.id]);
+    await app.close();
+  });
+
   it('rejects a base that is not a commit', async () => {
     const { app } = await openApp();
     const res = await app.inject({
@@ -275,7 +287,7 @@ describe('local sessions', () => {
         url: `/api/sessions/${id}/drafts`,
         payload: { file: 'untracked.ts', line: 1, body },
       });
-    const other = await createLocal(app);
+    const other = await createLocal(app, { base: 'mywork' });
     await note(other.id, 'Note in the other local session.');
     const session = await createLocal(app);
     await note(session.id, 'Note in this session.');
