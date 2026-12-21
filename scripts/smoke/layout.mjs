@@ -14,6 +14,7 @@ const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 const LIST = { list: true, map: 'hidden' };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
+const REVIEWING = { ...LIST, progress: true };
 
 const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
@@ -185,13 +186,22 @@ const CASES = [
     clicks: [DRAFT_CODE, OPEN_RAIL],
     expect: FULL,
   },
-  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: LIST },
+  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: REVIEWING },
   {
     name: '1024-reviewing-large-text',
     width: 1024,
     query: 'reviewing&scale=1.5',
     clicks: [],
-    expect: LIST,
+    expect: REVIEWING,
+  },
+  { name: '1600-reviewing', width: 1600, query: 'reviewing', clicks: [], expect: REVIEWING },
+  { name: '2560-reviewing', width: 2560, query: 'reviewing', clicks: [], expect: REVIEWING },
+  {
+    name: '2560-reviewing-large-text',
+    width: 2560,
+    query: 'reviewing&scale=1.5',
+    clicks: [],
+    expect: REVIEWING,
   },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },

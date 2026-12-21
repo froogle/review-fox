@@ -203,7 +203,8 @@ ul.rules-used code {
   gap: var(--sp-3);
 }
 .review-progress > [role="status"] {
-  margin: 0;
+  width: 100%;
+  margin-block: 0;
   padding: 0;
   border: 0;
   background: none;

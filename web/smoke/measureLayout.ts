@@ -9,6 +9,7 @@ export interface Expected {
   expanded?: boolean;
   wide?: boolean;
   linked?: boolean;
+  progress?: boolean;
 }
 
 const SLACK = 1;
@@ -89,7 +90,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...editorProblems(),
     ...wrapProblems(),
     ...marginProblems(expected),
-    ...progressProblems(),
+    ...progressProblems(expected),
     ...mapBarProblems(),
     ...diagramProblems(),
     ...diagramTextProblems(),
@@ -626,11 +627,31 @@ function wrapProblems(): string[] {
 
 const PROGRESS_FOX = 40;
 
-function progressProblems(): string[] {
-  const fox = find(`${PROGRESS} svg`);
-  if (!shown(fox)) return [];
+function progressProblems({ progress = false }: Expected): string[] {
+  const status = find(`${PROGRESS} > [role=status]`);
+  if (!shown(status)) return progress ? ['the status line is missing'] : [];
+  if (!progress) return ['the status line is shown'];
+  const fox = need(`${PROGRESS} svg`);
   const { height } = fox.getBoundingClientRect();
-  return height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : [];
+  return [
+    ...(height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : []),
+    ...edgeProblems(
+      'the status line',
+      status,
+      need(`${PROGRESS} > ul[aria-label="Agents at work"]`),
+    ),
+  ];
+}
+
+function edgeProblems(name: string, el: HTMLElement, column: HTMLElement): string[] {
+  const r = el.getBoundingClientRect();
+  const c = column.getBoundingClientRect();
+  return [
+    { side: 'left', off: r.left - c.left },
+    { side: 'right', off: r.right - c.right },
+  ]
+    .filter(({ off }) => Math.abs(off) > SLACK)
+    .map(({ side, off }) => `${name}'s ${side} edge is ${px(off)} off the column's`);
 }
 
 function marginProblems({ full = false, linked = false }: Expected): string[] {
