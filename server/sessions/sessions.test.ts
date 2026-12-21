@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { openDb } from '../infra/db';
+import { type Exec, exec as realExec } from '../infra/exec';
 import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
@@ -35,11 +36,12 @@ afterEach(() => {
 const prGitHub = () =>
   fakeGitHub({ prs: [fakePr({ additions: 12, deletions: 3, changedFiles: 2 })] });
 
-async function openApp(github: FakeGitHub = prGitHub()) {
+async function openApp(github: FakeGitHub = prGitHub(), exec: Exec = realExec) {
   const app = testApp({
     home,
     roots: [root],
     github,
+    exec,
     now: () => new Date('2026-11-28T12:00:00.000Z'),
   });
   const res = await app.inject({
@@ -141,6 +143,32 @@ describe('POST /api/sessions', () => {
     const second = await createSession(app, 7);
     expect(second.statusCode).toBe(200);
     expect(second.json()).toEqual(first);
+    await app.close();
+  });
+
+  it('waits for a closing session of the same PR to close, then makes a new one', async () => {
+    let removing = () => {};
+    const closeUnderway = new Promise<void>((r) => (removing = r));
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const { app } = await openApp(prGitHub(), async (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'remove') {
+        removing();
+        await gate;
+      }
+      return realExec(cmd, args, opts);
+    });
+    const first = await createAndWait(app, 7);
+    const closing = app.inject({ method: 'POST', url: `/api/sessions/${first.id}/close` });
+    await closeUnderway;
+
+    const starting = createAndWait(app, 7);
+    release();
+    await closing;
+    const again = await starting;
+
+    expect(again).toMatchObject({ status: 'open', worktreeOk: true });
+    expect(again.id).not.toBe(first.id);
     await app.close();
   });
 });

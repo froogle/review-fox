@@ -6,7 +6,7 @@ import { type PromptView, type ReviewPlan, reviewPlan } from '../review/plan';
 import { overriddenAgents } from '../review/promptOverrides';
 import type { SessionEvent } from '../review/runs/storedRuns';
 import { runName } from '../sessions/runNames';
-import { getSession, hasSession } from '../sessions/sessionStore';
+import { getSession } from '../sessions/sessionStore';
 import {
   agentParams,
   idParam,
@@ -150,7 +150,8 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     '/api/sessions/:id/events',
     { schema: idParam },
     async (req, reply) => {
-      if (!hasSession(db, req.params.id)) throw new NotFound('No such session');
+      const session = await getSession(db, req.params.id);
+      if (!session) throw new NotFound('No such session');
       reply.hijack();
       const res = reply.raw;
       res.writeHead(200, {
@@ -161,6 +162,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       const send = (e: { event: string; data: unknown }) =>
         res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
       send({ event: 'runs', data: agentRuns.latest(req.params.id) });
+      if (session.status === 'closed') send({ event: 'closed', data: null });
       const unsubscribe = agentRuns.subscribe(req.params.id, (e: SessionEvent) => send(e));
       const done = () => {
         openStreams.delete(done);

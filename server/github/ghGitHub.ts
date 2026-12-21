@@ -38,8 +38,16 @@ const LATEST_RELEASE = 'repos/froogle/review-fox/releases/latest';
 
 const PR_FIELDS = 'number,title,author,additions,deletions,changedFiles,isDraft';
 const NO_SUCH_PR = 'Could not resolve to a PullRequest';
-const NO_GITHUB_REMOTE =
-  /no git remotes found|none of the git remotes .* point to a known GitHub host/;
+const NO_GITHUB_REMOTE: [RegExp, string][] = [
+  [
+    /no git remotes found/,
+    'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.',
+  ],
+  [
+    /none of the git remotes .* point to a known GitHub host/,
+    "None of this repo's remotes is on a GitHub host gh is logged in to. For GitHub Enterprise, run `gh auth login --hostname <host>`; otherwise add a github.com remote. You can still review your local changes.",
+  ],
+];
 
 const toSummary = (value: unknown): PrSummary => {
   const p = ghObject(value);
@@ -147,11 +155,8 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     if (hasSlug(repo)) return { owner: repo.owner, name: repo.name };
     const r = ghObject(
       await gh(repo, ['repo', 'view', '--json', 'owner,name']).catch((e: unknown) => {
-        if (NO_GITHUB_REMOTE.test(ghErrorText(e)))
-          throw new NoGitHubRemote(
-            'This repo has no GitHub remote, so it has no PRs to list. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.',
-            { cause: e },
-          );
+        const match = NO_GITHUB_REMOTE.find(([pattern]) => pattern.test(ghErrorText(e)));
+        if (match) throw new NoGitHubRemote(match[1], { cause: e });
         throw e;
       }),
     );
