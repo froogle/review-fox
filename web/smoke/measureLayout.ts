@@ -85,7 +85,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...cardProblems(expected),
     ...expandedProblems(expected),
     ...wideProblems(expected),
-    ...openedTextProblems(),
+    ...openCardProblems(),
     ...editorProblems(),
     ...wrapProblems(),
     ...marginProblems(expected),
@@ -498,7 +498,8 @@ function halfLines(lines: HTMLElement[], box: DOMRect): string[] {
 function wideProblems({ wide = false }: Expected): string[] {
   if (!wide) return [];
   const body = need('.session-drafts-body');
-  const want = Math.min(body.clientWidth - padding(body), MAX_DRAFTS);
+  const room = body.clientWidth - padding(body);
+  const want = Math.min(room, MAX_DRAFTS);
   const start = body.getBoundingClientRect().left + body.clientLeft;
   const end = start + body.clientWidth;
   return findAll(CARDS).flatMap((card, i) => {
@@ -506,9 +507,16 @@ function wideProblems({ wide = false }: Expected): string[] {
     const { left, right, width } = card.getBoundingClientRect();
     const off = (left - start - (end - right)) / 2;
     const opened = isOpen(card);
+    const shut = Math.min(
+      Number(getComputedStyle(card.parentElement ?? card).maxWidth.replace('px', '')),
+      room,
+    );
     return [
       ...(opened && width < want - SLACK
         ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
+        : []),
+      ...(!opened && Math.abs(width - shut) > SLACK
+        ? [`${name}, closed, is ${px(width)} wide (want ${px(shut)})`]
         : []),
       ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
       ...problem(name, halfEmpty(card)),
@@ -519,22 +527,35 @@ function wideProblems({ wide = false }: Expected): string[] {
 const isOpen = (card: HTMLElement) =>
   find(EXPANDED, card) !== null || find('.draft-diagram', card) !== null;
 
-function openedTextProblems(): string[] {
-  const cards = findAll(CARDS);
-  const shut = cards.find((card) => !isOpen(card));
-  if (!shut) return [];
-  return cards.flatMap((card, i) =>
-    isOpen(card) ? problem(`draft card ${i + 1}`, textMoved(card, shut)) : [],
-  );
+function openCardProblems(): string[] {
+  return findAll(CARDS).flatMap((card, i) => {
+    const view = find(':scope > .draft-code, :scope > .draft-diagram', card);
+    if (!view) return [];
+    const name = `draft card ${i + 1}`;
+    return [
+      ...problem(`${name}'s text`, capped(card)),
+      ...findAll(':scope > *', card)
+        .filter(shown)
+        .flatMap((child) => problem(`${name}'s ${child.className}`, inset(child, view))),
+    ];
+  });
 }
 
-function textMoved(card: HTMLElement, shut: HTMLElement): string | null {
-  const head = need('.review-card-head', card).getBoundingClientRect();
-  const was = need('.review-card-head', shut).getBoundingClientRect();
-  const dx = head.left - was.left;
-  const dw = head.width - was.width;
-  return Math.abs(dx) > SLACK || Math.abs(dw) > SLACK
-    ? `opened, its text moves ${px(dx)} and is ${px(dw)} wider than a closed draft's`
+function capped(card: HTMLElement): string | null {
+  const text = find('.review-body .markdown', card);
+  if (!text) return null;
+  const room = need('.review-body', card).getBoundingClientRect().width;
+  const { width } = text.getBoundingClientRect();
+  return room - width > SLACK ? `${px(width)} wide (want ${px(room)})` : null;
+}
+
+function inset(child: HTMLElement, view: HTMLElement): string | null {
+  const edge = view.getBoundingClientRect();
+  const { left, right } = child.getBoundingClientRect();
+  const dl = left - edge.left;
+  const dr = edge.right - right;
+  return Math.abs(dl) > SLACK || Math.abs(dr) > SLACK
+    ? `inset ${px(dl)} left and ${px(dr)} right of its view`
     : null;
 }
 
