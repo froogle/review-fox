@@ -9,6 +9,7 @@ import { ExplainPanel } from './ExplainPanel';
 const { BELOW, ABOVE, EXACT } = monaco.editor.ContentWidgetPositionPreference;
 const AT_LINE_END = [EXACT];
 const BELOW_OR_ABOVE = [BELOW, ABOVE];
+const ACTIONS_WIDTH_PX = 120;
 
 // Head lines of a selection, to explain or comment on: a drag ending at column 1 doesn't include
 // that line.
@@ -127,16 +128,19 @@ export function useExplainWidget(
 
   const showButton = selection !== null && !(open && sameRange(open.range, selection.range));
   const lastLine = showButton ? selection.range.endLine : null;
+  const lineEnd =
+    lastLine === null || !editor
+      ? null
+      : { lineNumber: lastLine, column: editor.getModel()?.getLineMaxColumn(lastLine) ?? 1 };
+  const atLineEnd = editor !== null && lineEnd !== null && fitsAtLineEnd(editor, lineEnd);
   useContentWidget(
     editor,
     'rb.explain.button',
     buttonNode,
-    lastLine === null
-      ? null
-      : { lineNumber: lastLine, column: editor?.getModel()?.getLineMaxColumn(lastLine) ?? 1 },
-    AT_LINE_END,
+    lineEnd,
+    atLineEnd ? AT_LINE_END : BELOW_OR_ABOVE,
     true,
-    true,
+    atLineEnd,
   );
   useContentWidget(
     editor,
@@ -217,6 +221,12 @@ export function useExplainWidget(
     </>
   );
 }
+function fitsAtLineEnd(editor: monaco.editor.ICodeEditor, lineEnd: monaco.IPosition): boolean {
+  const at = editor.getScrolledVisiblePosition(lineEnd);
+  const { contentLeft, contentWidth } = editor.getLayoutInfo();
+  return at !== null && at.left + ACTIONS_WIDTH_PX <= contentLeft + contentWidth;
+}
+
 function useContentWidget(
   editor: monaco.editor.ICodeEditor | null,
   id: string,

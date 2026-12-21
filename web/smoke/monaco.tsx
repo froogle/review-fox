@@ -18,7 +18,7 @@ const original =
   '# Says hello\nclass Greeter\n  def greet(name)\n    puts "Hello, #{name}"\n  end\nend\n';
 const modified =
   '# Says hello\nclass Greeter\n  def greet(name, loud: false)\n    msg = "Hello, #{name}"\n    puts loud ? msg.upcase : msg\n  end\nend\n';
-const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n`;
+const code = `// Adds numbers\nexport function add(a: number, b: number): number {\n  return a + b; // 42\n}\n// ${'a comment long enough to wrap '.repeat(8).trim()}\nadd(1, 2);\n`;
 const noop = () => {
   // the harness ignores what the editors report
 };

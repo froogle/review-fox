@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 
 import type { Draft } from '../api';
 import { postableCount } from '../sessionState/draftQueue';
-import { confirmLeave } from '../ui/useBlockUnload';
+import { confirmViewChange } from '../ui/useBlockUnload';
 
 export type MainView = 'comments' | 'diagram';
 
@@ -16,7 +16,7 @@ export function ViewSwitch({
   drafts: Draft[];
 }): JSX.Element {
   const pick = (to: MainView) => {
-    if (to !== view && confirmLeave()) onView(to);
+    if (to !== view && confirmViewChange()) onView(to);
   };
   return (
     <div className="session-views">

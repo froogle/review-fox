@@ -1816,6 +1816,29 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
+  it('switching to the diagram with only a follow-up reply typed asks nothing; the reply is still there on return', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    const thread = aThread({ nodeId: 'PRRT_a' });
+    withDrafts({
+      'GET /api/sessions/1/review-threads': () =>
+        Response.json({ threads: [thread], toAnswer: [thread], error: null }),
+    });
+    await open();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    await userEvent.type(screen.getByRole('textbox', { name: 'Your reply' }), 'Done.');
+
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+    await switchTo('Drafts');
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' }).value).toBe(
+      'Done.',
+    );
+  });
+
   it('browser Forward with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
@@ -2024,6 +2047,18 @@ describe('the session screen (#78)', () => {
     expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
     expectCodeViewKept();
+  });
+
+  it('Esc again while the code view slides out, after answering OK, asks nothing more', async () => {
+    const confirm = await commentInCodeView(true, false);
+    act(() => screen.getByRole('textbox').blur());
+
+    await userEvent.keyboard('{Escape}');
+    await userEvent.keyboard('{Escape}');
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
   });
 
   it('clicking the lit Code view button with a comment typed stays put: no question, the code view and the text kept', async () => {

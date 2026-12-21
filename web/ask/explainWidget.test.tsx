@@ -30,6 +30,8 @@ class StubEditor {
   scrollTop = 0;
   selection: TextSelection | null = null;
   container: HTMLElement | null = null;
+  lineEndLeft = 100;
+  widgets = new Map<string, monaco.editor.IContentWidget>();
 
   onDidChangeCursorSelection(f: (e: { selection: unknown; source: string }) => void) {
     this.onSelection.push(f);
@@ -39,13 +41,17 @@ class StubEditor {
     return { dispose: () => {} };
   }
   addContentWidget(w: monaco.editor.IContentWidget) {
+    this.widgets.set(w.getId(), w);
     document.body.append(w.getDomNode());
   }
   removeContentWidget(w: monaco.editor.IContentWidget) {
     w.getDomNode().remove();
   }
   getLayoutInfo() {
-    return { contentWidth: 800 };
+    return { contentLeft: 0, contentWidth: 800 };
+  }
+  getScrolledVisiblePosition() {
+    return { left: this.lineEndLeft, top: 0, height: LINE_HEIGHT_PX };
   }
   getModel() {
     return { getLineMaxColumn: () => 1 };
@@ -207,5 +213,27 @@ describe('explain widget: Comment', () => {
 
     const box = await screen.findByRole('textbox', { name: 'New draft on src/a.ts:3–5' });
     await vi.waitFor(() => expect(document.activeElement).toBe(box));
+  });
+});
+
+describe('explain widget: where the selection buttons go', () => {
+  const placed = (lineEndLeft: number) => {
+    const editor = new StubEditor();
+    editor.lineEndLeft = lineEndLeft;
+    render(<Harness editor={editor} />);
+    act(() => editor.select(sel(3, 5)));
+    const widget = editor.widgets.get('rb.explain.button');
+    return {
+      preference: widget?.getPosition()?.preference,
+      overflow: widget?.allowEditorOverflow,
+    };
+  };
+
+  it('at the end of the last selected line when they fit beside it', () => {
+    expect(placed(100)).toEqual({ preference: [0], overflow: true });
+  });
+
+  it('below or above the line, kept inside the editor, when its end is too near the editor edge for them', () => {
+    expect(placed(760)).toEqual({ preference: [2, 1], overflow: false });
   });
 });

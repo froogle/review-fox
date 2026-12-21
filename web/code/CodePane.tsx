@@ -17,7 +17,7 @@ import { baseName } from '../ui/baseName';
 import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
-import { confirmLeave } from '../ui/useBlockUnload';
+import { confirmViewChange } from '../ui/useBlockUnload';
 import { CodeFileView } from './CodeFileView';
 import {
   THREAD_MODES,
@@ -125,8 +125,11 @@ export function CodePane({
 
 function useClosing(close: () => void): [closing: boolean, startClosing: () => void] {
   const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
   const startClosing = () => {
-    if (confirmLeave()) setClosing(true);
+    if (closingRef.current || !confirmViewChange()) return;
+    closingRef.current = true;
+    setClosing(true);
   };
   const onClosed = useEffectEvent(close);
   useEffect(() => {

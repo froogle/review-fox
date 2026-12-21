@@ -7,7 +7,7 @@ import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
-import { confirmLeave } from '../ui/useBlockUnload';
+import { confirmViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
@@ -60,7 +60,7 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
     return (
       <button
         className="btn-subtle"
-        onClick={() => confirmLeave() && focus.close()}
+        onClick={() => confirmViewChange() && focus.close()}
         title={`Close the code and go back to the ${to} (Esc)`}
       >
         ← <span className="back-words">Back to {to}</span>
