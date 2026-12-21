@@ -20,12 +20,11 @@ export interface ReviewContext {
   linkedIssues: { number: number; title: string; body: string }[];
   diff: ReviewDiff;
   later: LaterReview | null;
+  keptSuggestions: Draft[];
   // Discovered rules (§5), read from the BASE commit so a PR can't rewrite its own rules (ADR 0001).
   rules: DiscoveredRules;
   threads: ReviewThread[]; // existing GitHub review threads, so covered points aren't re-raised
   priorDrafts: Draft[]; // the PR history's accepted, discarded and posted drafts (#21)
-  // The session's agent drafts the user restored from suppressed (#22): kept as not-duplicates.
-  restoredDrafts: Draft[];
   pushback: PushbackCheck; // the threads the follow-up agent answers (#23)
 }
 
@@ -55,11 +54,13 @@ export async function gatherContext(
   const history = listPrHistory(db, session.id);
   // A follow-up is a reply in a thread, not an issue of its own: the thread is the prior issue.
   const priorDrafts = history.filter((d) => d.followUp === null && PRIOR_STATES.has(d.state));
-  const restoredDrafts = history.filter(
+  const keptSuggestions = history.filter(
     (d) =>
       d.sessionId === session.id &&
       d.state === 'suggested' &&
-      (d.duplicateOfDraftId !== null || d.duplicateOfThreadId !== null),
+      (d.duplicateOfDraftId !== null ||
+        d.duplicateOfThreadId !== null ||
+        (d.findingId !== null && d.yours)),
   );
   if (session.kind === 'local') {
     return {
@@ -68,7 +69,7 @@ export async function gatherContext(
       linkedIssues: [],
       threads: [],
       priorDrafts,
-      restoredDrafts,
+      keptSuggestions,
       pushback: { threads: [] },
       diff,
       later,
@@ -102,7 +103,7 @@ export async function gatherContext(
   return {
     threads,
     priorDrafts,
-    restoredDrafts,
+    keptSuggestions,
     pushback,
     title: pr.title,
     body: pr.body,

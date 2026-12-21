@@ -1658,6 +1658,32 @@ describe('suppressing duplicate findings (#22)', () => {
       await app.close();
     });
 
+    it('suppresses a re-run copy of an edited suggestion beside it', async () => {
+      const { app, session, matchPrompts } = await openMatchingSession(
+        (prompt) =>
+          prompt.includes('edited suggestion')
+            ? [{ finding: 'F0', of: priorId(prompt, 'auth.js:2', 'edited suggestion') }]
+            : [],
+        reviewing('Again'),
+      );
+      await run(app, session.id);
+      const kept = titled(await draftsOf(app, session.id), 'Again');
+      await patchDraft(app, session.id, kept.id, { body: '**Again**\n\nIn my words.' });
+
+      await run(app, session.id);
+
+      expect(matchPrompts.at(-1)).toContain(
+        `- id D${kept.id}: auth.js:2 (edited suggestion, at ${session.headSha.slice(0, 7)})`,
+      );
+      expect(
+        (await draftsOf(app, session.id)).map((d) => [d.id === kept.id, d.state, d.duplicateOf]),
+      ).toEqual([
+        [true, 'suggested', null],
+        [false, 'suppressed', expect.objectContaining({ kind: 'draft', id: kept.id })],
+      ]);
+      await app.close();
+    });
+
     it("offers only this session's restored drafts, not a closed session's undecided ones", async () => {
       const { app, session, matchPrompts, d } = await suppressed();
       await setState(app, session.id, d.id, { state: 'suggested' });
