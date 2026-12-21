@@ -5,9 +5,22 @@ import { expect, it, vi } from 'vitest';
 import type { LineRange } from '../api';
 import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aSession, aThread } from '../testing/builders';
+import type * as MarkdownModule from '../ui/Markdown';
 import { SessionView } from './SessionView';
 
 const diagram = vi.hoisted(() => ({ renders: 0 }));
+const bodies = vi.hoisted(() => new Map<string, number>());
+
+vi.mock('../ui/Markdown', async (original) => {
+  const actual = await original<typeof MarkdownModule>();
+  return {
+    ...actual,
+    Markdown: (p: Parameters<typeof actual.Markdown>[0]) => {
+      bodies.set(p.children, (bodies.get(p.children) ?? 0) + 1);
+      return <actual.Markdown {...p} />;
+    },
+  };
+});
 
 vi.mock('../diagram/SystemDiagram', () => ({
   SystemDiagram: () => {
@@ -26,7 +39,7 @@ vi.mock('../code/DiffEditor', () => ({
 
 const thread = aThread();
 
-function stubApi() {
+function stubApi(drafts = [aDraft({ body: 'note', state: 'accepted', origin: 'user' })]) {
   vi.stubGlobal('fetch', async (url: string) => {
     if (url === '/api/sessions/1/files') return Response.json([aChangedFile()]);
     if (url.startsWith('/api/sessions/1/diff?path='))
@@ -37,8 +50,7 @@ function stubApi() {
         head: 'b\n',
         binary: false,
       });
-    if (url === '/api/sessions/1/drafts')
-      return Response.json([aDraft({ body: 'note', state: 'accepted', origin: 'user' })]);
+    if (url === '/api/sessions/1/drafts') return Response.json(drafts);
     if (url === '/api/sessions/1/review-threads')
       return Response.json({ threads: [thread], toAnswer: [thread], error: null });
     return new Response('not found', { status: 404 });
@@ -87,4 +99,29 @@ it('typing in a comment form, a draft edit or a reply box does not redraw the ma
 
   await userEvent.click(screen.getByRole('tab', { name: /^Follow-ups/ }));
   await typeWithoutRedrawingTheMap(screen.getByRole('textbox', { name: 'Your reply' }));
+});
+
+it("typing in one draft's edit does not redraw another draft's text", async () => {
+  stubApi([
+    aDraft({ id: 1, body: 'note', state: 'accepted', origin: 'user' }),
+    aDraft({ id: 2, body: 'other note', state: 'accepted', origin: 'user' }),
+  ]);
+  render(
+    <SessionView
+      session={aSession()}
+      settings={null}
+      onClosed={() => {}}
+      onLeave={() => {}}
+      onSession={() => {}}
+    />,
+  );
+  await screen.findByText('other note');
+  const [first] = screen.getAllByRole('button', { name: 'Edit' });
+  await userEvent.click(first ?? document.body);
+  const before = bodies.get('other note');
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), thirtyCharacters);
+
+  expect(unloadBlocked()).toBe(true);
+  expect(bodies.get('other note')).toBe(before);
 });
