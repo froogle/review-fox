@@ -43,7 +43,7 @@ const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
-const MEASURED = '.session-drafts-footer > .stack';
+const POST_ROW = '.session-drafts-footer > .stack';
 const FINISHED = '.session-drafts-footer > .review-finished';
 
 export async function waitForSession(): Promise<void> {
@@ -514,7 +514,7 @@ function wideProblems({ wide = false }: Expected): string[] {
   const want = Math.min(room, MAX_DRAFTS);
   const start = body.getBoundingClientRect().left + body.clientLeft;
   const end = start + body.clientWidth;
-  const measure = pixels(getComputedStyle(need(MEASURED)).maxWidth);
+  const measure = pixels(getComputedStyle(need(POST_ROW)).maxWidth);
   if (Number.isNaN(measure)) return ['the drafts column has no measure'];
   const shut = Math.min(measure, room);
   return findAll(CARDS).flatMap((card, i) => {
@@ -543,12 +543,18 @@ function openCardProblems(): string[] {
     const view = find(':scope > .draft-code, :scope > .draft-diagram', card);
     if (!view) return [];
     const name = `draft card ${i + 1}`;
+    const reference = `its ${view.matches('.draft-code') ? 'code' : 'diagram'} view`;
     return [
       ...problem(`${name}'s text`, textNarrowerThanRoom(card)),
       ...findAll(':scope > *', card)
         .filter(shown)
         .flatMap((child) =>
-          edgeProblems(`${name}'s ${[child.localName, ...child.classList].join('.')}`, child, view),
+          edgeProblems(
+            `${name}'s ${[child.localName, ...child.classList].join('.')}`,
+            child,
+            view,
+            reference,
+          ),
         ),
     ];
   });
@@ -665,7 +671,7 @@ function progressProblems({ progress = false }: Expected): string[] {
       ? ['the progress fox overlaps the status line']
       : []),
     ...(status.scrollWidth > status.clientWidth + SLACK ? ['the status line overflows'] : []),
-    ...edgeProblems('the status line', status, list),
+    ...edgeProblems('the status line', status, list, "the column's"),
   ];
 }
 
@@ -673,18 +679,18 @@ function finishedProblems({ finished = false }: Expected): string[] {
   const line = find(FINISHED);
   if (!shown(line)) return finished ? ['the finished line is missing'] : [];
   if (!finished) return ['the finished line is shown'];
-  return edgeProblems('the finished line', line, need(MEASURED));
+  return edgeProblems('the finished line', line, need(POST_ROW), "the column's");
 }
 
-function edgeProblems(name: string, el: HTMLElement, column: HTMLElement): string[] {
+function edgeProblems(name: string, el: HTMLElement, box: HTMLElement, boxName: string): string[] {
   const own = el.getBoundingClientRect();
-  const columnBox = column.getBoundingClientRect();
+  const edges = box.getBoundingClientRect();
   return [
-    { side: 'left', off: own.left - columnBox.left },
-    { side: 'right', off: own.right - columnBox.right },
+    { side: 'left', off: own.left - edges.left },
+    { side: 'right', off: own.right - edges.right },
   ]
     .filter(({ off }) => Math.abs(off) > SLACK)
-    .map(({ side, off }) => `${name}'s ${side} edge is ${px(off)} off the column's`);
+    .map(({ side, off }) => `${name}'s ${side} edge is ${px(off)} off ${boxName}`);
 }
 
 function marginProblems({ full = false, linked = false }: Expected): string[] {
