@@ -9,6 +9,8 @@ export interface Expected {
   expanded?: boolean;
   wide?: boolean;
   linked?: boolean;
+  progress?: boolean;
+  finished?: boolean;
 }
 
 const SLACK = 1;
@@ -89,7 +91,8 @@ export function layoutProblems(expected: Expected): string[] {
     ...editorProblems(),
     ...wrapProblems(),
     ...marginProblems(expected),
-    ...progressProblems(),
+    ...progressProblems(expected),
+    ...finishedProblems(expected),
     ...mapBarProblems(),
     ...diagramProblems(),
     ...diagramTextProblems(),
@@ -647,11 +650,41 @@ function wrapProblems(): string[] {
 
 const PROGRESS_FOX = 40;
 
-function progressProblems(): string[] {
-  const fox = find(`${PROGRESS} svg`);
-  if (!shown(fox)) return [];
-  const { height } = fox.getBoundingClientRect();
-  return height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : [];
+function progressProblems({ progress = false }: Expected): string[] {
+  const status = find(`${PROGRESS} > [role=status]`);
+  if (!shown(status)) return progress ? ['the status line is missing'] : [];
+  if (!progress) return ['the status line is shown'];
+  const fox = need(`${PROGRESS} svg`).getBoundingClientRect();
+  const list = need(`${PROGRESS} > ul[aria-label="Agents at work"]`);
+  const { left, right } = list.getBoundingClientRect();
+  const off = (fox.left + fox.right - left - right) / 2;
+  return [
+    ...(fox.height < PROGRESS_FOX ? [`the progress fox is ${px(fox.height)} tall`] : []),
+    ...(Math.abs(off) > SLACK ? [`the progress fox sits ${px(off)} off-centre`] : []),
+    ...(fox.bottom > status.getBoundingClientRect().top + SLACK
+      ? ['the progress fox overlaps the status line']
+      : []),
+    ...(status.scrollWidth > status.clientWidth + SLACK ? ['the status line overflows'] : []),
+    ...edgeProblems('the status line', status, list),
+  ];
+}
+
+function finishedProblems({ finished = false }: Expected): string[] {
+  const line = find('.session-drafts-footer > .review-finished');
+  if (!shown(line)) return finished ? ['the finished line is missing'] : [];
+  if (!finished) return ['the finished line is shown'];
+  return edgeProblems('the finished line', line, need('.session-drafts-footer > .stack'));
+}
+
+function edgeProblems(name: string, el: HTMLElement, column: HTMLElement): string[] {
+  const r = el.getBoundingClientRect();
+  const c = column.getBoundingClientRect();
+  return [
+    { side: 'left', off: r.left - c.left },
+    { side: 'right', off: r.right - c.right },
+  ]
+    .filter(({ off }) => Math.abs(off) > SLACK)
+    .map(({ side, off }) => `${name}'s ${side} edge is ${px(off)} off the column's`);
 }
 
 function marginProblems({ full = false, linked = false }: Expected): string[] {
