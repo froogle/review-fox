@@ -16,12 +16,8 @@ import {
 import { aChangedFile } from '../testing/builders';
 import { useExplainWidget } from './explainWidget';
 
-// The explain widget's part in Back to Explain (#68), with the real hook and review focus and a
-// stub Monaco editor: Monaco itself doesn't run in jsdom, but the widget only needs these few
-// members of it. Content widgets show their node in the document, so the "?" and the popover
-// can be clicked.
 vi.mock('monaco-editor', () => ({
-  editor: { ContentWidgetPositionPreference: { ABOVE: 1, BELOW: 2 } },
+  editor: { ContentWidgetPositionPreference: { EXACT: 0, ABOVE: 1, BELOW: 2 } },
   KeyCode: { Escape: 9 },
 }));
 
@@ -50,6 +46,9 @@ class StubEditor {
   }
   getLayoutInfo() {
     return { contentWidth: 800 };
+  }
+  getModel() {
+    return { getLineMaxColumn: () => 1 };
   }
   focus() {}
   getContainerDomNode() {
