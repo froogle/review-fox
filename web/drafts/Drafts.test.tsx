@@ -485,6 +485,15 @@ describe('editing a suggested fix (#25)', () => {
     expect(fixBox(card).classList.contains('autogrow')).toBe(true);
   });
 
+  it('labels the fix box "Suggested fix" while editing', async () => {
+    stubApi([draft({ id: 1, body: 'first', suggestedFix: 'old()' })]);
+    renderSession();
+    const card = await firstCard();
+
+    await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
+    expect(within(card).getByLabelText('Suggested fix')).toBe(fixBox(card));
+  });
+
   it('asks before Cancel throws away a changed fix, then reopens the saved fix', async () => {
     const fetchMock = stubApi([draft({ id: 1, body: 'first', suggestedFix: 'new()' })]);
     renderSession();
@@ -568,6 +577,7 @@ describe('editing a suggested fix (#25)', () => {
       await userEvent.click(within(card).getByRole('button', { name: 'Edit' }));
       expect(editBox(card)).toBeTruthy();
       expect(within(card).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+      expect(within(card).queryByText('Suggested fix')).toBeNull();
     }
   });
 });

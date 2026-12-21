@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 import { hasFix } from '../../shared/fix';
 import type { Draft } from '../api';
@@ -123,6 +123,7 @@ function DraftEditor({
   const fixChanged = fixShown && sameLineEnds(fixText) !== sameLineEnds(openedFix);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const fixId = useId();
   const [openedNow] = useState(kept === null);
   useEffect(() => {
     const b = box.current;
@@ -173,12 +174,18 @@ function DraftEditor({
         onChange={(e) => update({ ...typed, rest: e.target.value })}
       />
       {fixShown && (
-        <textarea
-          className="autogrow"
-          aria-label="Edit suggested fix"
-          value={fixText}
-          onChange={(e) => update({ ...typed, fix: e.target.value })}
-        />
+        <>
+          <label htmlFor={fixId} className="draft-editor-fix-label">
+            Suggested fix
+          </label>
+          <textarea
+            id={fixId}
+            className="autogrow"
+            aria-label="Edit suggested fix"
+            value={fixText}
+            onChange={(e) => update({ ...typed, fix: e.target.value })}
+          />
+        </>
       )}
       {asking ? (
         <div role="group" aria-label="Throw away your edits?" className="row draft-discard">
