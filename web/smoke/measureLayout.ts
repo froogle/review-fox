@@ -498,7 +498,8 @@ function halfLines(lines: HTMLElement[], box: DOMRect): string[] {
 function wideProblems({ wide = false }: Expected): string[] {
   if (!wide) return [];
   const body = need('.session-drafts-body');
-  const want = Math.min(body.clientWidth - padding(body), MAX_DRAFTS);
+  const room = body.clientWidth - padding(body);
+  const want = Math.min(room, MAX_DRAFTS);
   const start = body.getBoundingClientRect().left + body.clientLeft;
   const end = start + body.clientWidth;
   return findAll(CARDS).flatMap((card, i) => {
@@ -506,24 +507,22 @@ function wideProblems({ wide = false }: Expected): string[] {
     const { left, right, width } = card.getBoundingClientRect();
     const off = (left - start - (end - right)) / 2;
     const opened = isOpen(card);
+    const shut = Math.min(
+      Number(getComputedStyle(card.parentElement ?? card).maxWidth.replace('px', '')),
+      room,
+    );
     return [
       ...(opened && width < want - SLACK
         ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
         : []),
-      ...(!opened && Math.abs(width - column(card, body)) > SLACK
-        ? [`${name}, closed, is ${px(width)} wide (want ${px(column(card, body))})`]
+      ...(!opened && Math.abs(width - shut) > SLACK
+        ? [`${name}, closed, is ${px(width)} wide (want ${px(shut)})`]
         : []),
       ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
       ...problem(name, halfEmpty(card)),
     ];
   });
 }
-
-const column = (card: HTMLElement, body: HTMLElement) =>
-  Math.min(
-    Number(getComputedStyle(card.parentElement ?? card).maxWidth.replace('px', '')),
-    body.clientWidth - padding(body),
-  );
 
 const isOpen = (card: HTMLElement) =>
   find(EXPANDED, card) !== null || find('.draft-diagram', card) !== null;
