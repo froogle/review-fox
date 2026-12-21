@@ -1434,6 +1434,23 @@ describe('URLs', () => {
     expect(window.location.hash).toBe('#/session/1');
   });
 
+  it('a session the list still shows open says it was closed when its stream says so on connect', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    stubApi({
+      sessions: [session],
+      more: { 'GET /api/sessions/1': () => Response.json({ ...session, status: 'closed' }) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    FakeEventSource.all.emit('runs', []);
+    FakeEventSource.all.emit('closed', null);
+
+    await expectAlert('Session 1 was closed.');
+  });
+
   it('closing a session here still returns to the picker when the closed event comes first', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
