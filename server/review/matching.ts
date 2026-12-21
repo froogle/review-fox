@@ -87,7 +87,7 @@ function candidates(prior: PriorIssues): Map<string, { link: DuplicateLink; text
       text: `${span(t.path, t.startLine ?? t.line, t.line)} (GitHub thread${t.outdated ? ', outdated' : ''}) by ${root.author}\n${block(root.body)}`,
     });
   }
-  for (const d of prior.restored)
+  for (const d of prior.kept)
     list.set(`D${d.id}`, {
       link: { draftId: d.id },
       text: `${span(d.file, d.line, d.endLine)} (${d.duplicateOfDraftId === null && d.duplicateOfThreadId === null ? 'edited' : 'restored'} suggestion, at ${d.anchoredSha.slice(0, 7)})\n${block(d.body)}`,
