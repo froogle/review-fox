@@ -142,6 +142,10 @@ async function openFile(name: RegExp) {
 const queue = () => screen.getByRole('list', { name: 'Draft queue' });
 
 describe('draft comments', () => {
+  beforeEach(() => {
+    Element.prototype.scrollIntoView = vi.fn();
+  });
+
   it('grows the new draft box with its text', async () => {
     stubApi();
     renderSession();
