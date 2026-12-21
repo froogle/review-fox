@@ -59,7 +59,9 @@ export async function gatherContext(
     (d) =>
       d.sessionId === session.id &&
       d.state === 'suggested' &&
-      (d.duplicateOfDraftId !== null || d.duplicateOfThreadId !== null),
+      (d.duplicateOfDraftId !== null ||
+        d.duplicateOfThreadId !== null ||
+        (d.findingId !== null && d.yours)),
   );
   if (session.kind === 'local') {
     return {
