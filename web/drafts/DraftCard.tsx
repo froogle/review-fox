@@ -75,7 +75,7 @@ export function DraftCard({
           {collapsed ? (
             (title ?? '') === '' && <p className="review-card-excerpt">{excerpt}</p>
           ) : (
-            <DraftControls draft={d} drafts={drafts} />
+            <DraftControls draft={d} drafts={drafts} inCodeView={inCodeView} />
           )}
           {!collapsed && !inCodeView && <DraftExpansion draft={d} />}
         </>
