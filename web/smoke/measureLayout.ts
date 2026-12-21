@@ -85,7 +85,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...cardProblems(expected),
     ...expandedProblems(expected),
     ...wideProblems(expected),
-    ...openedTextProblems(),
+    ...openCardProblems(),
     ...editorProblems(),
     ...wrapProblems(),
     ...marginProblems(expected),
@@ -510,31 +510,53 @@ function wideProblems({ wide = false }: Expected): string[] {
       ...(opened && width < want - SLACK
         ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
         : []),
+      ...(!opened && Math.abs(width - column(card, body)) > SLACK
+        ? [`${name}, closed, is ${px(width)} wide (want ${px(column(card, body))})`]
+        : []),
       ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
       ...problem(name, halfEmpty(card)),
     ];
   });
 }
 
+const column = (card: HTMLElement, body: HTMLElement) =>
+  Math.min(
+    Number(getComputedStyle(card.parentElement ?? card).maxWidth.replace('px', '')),
+    body.clientWidth - padding(body),
+  );
+
 const isOpen = (card: HTMLElement) =>
   find(EXPANDED, card) !== null || find('.draft-diagram', card) !== null;
 
-function openedTextProblems(): string[] {
-  const cards = findAll(CARDS);
-  const shut = cards.find((card) => !isOpen(card));
-  if (!shut) return [];
-  return cards.flatMap((card, i) =>
-    isOpen(card) ? problem(`draft card ${i + 1}`, textMoved(card, shut)) : [],
-  );
+function openCardProblems(): string[] {
+  return findAll(CARDS).flatMap((card, i) => {
+    const view = find(':scope > .draft-code, :scope > .draft-diagram', card);
+    if (!view) return [];
+    const name = `draft card ${i + 1}`;
+    return [
+      ...problem(`${name}'s text`, capped(card)),
+      ...findAll(':scope > *', card)
+        .filter(shown)
+        .flatMap((child) => problem(`${name}'s ${child.className}`, inset(child, view))),
+    ];
+  });
 }
 
-function textMoved(card: HTMLElement, shut: HTMLElement): string | null {
-  const head = need('.review-card-head', card).getBoundingClientRect();
-  const was = need('.review-card-head', shut).getBoundingClientRect();
-  const dx = head.left - was.left;
-  const dw = head.width - was.width;
-  return Math.abs(dx) > SLACK || Math.abs(dw) > SLACK
-    ? `opened, its text moves ${px(dx)} and is ${px(dw)} wider than a closed draft's`
+function capped(card: HTMLElement): string | null {
+  const text = find('.review-body .markdown', card);
+  if (!text) return null;
+  const room = need('.review-body', card).getBoundingClientRect().width;
+  const { width } = text.getBoundingClientRect();
+  return room - width > SLACK ? `${px(width)} wide (want ${px(room)})` : null;
+}
+
+function inset(child: HTMLElement, view: HTMLElement): string | null {
+  const edge = view.getBoundingClientRect();
+  const { left, right } = child.getBoundingClientRect();
+  const dl = left - edge.left;
+  const dr = edge.right - right;
+  return Math.abs(dl) > SLACK || Math.abs(dr) > SLACK
+    ? `inset ${px(dl)} left and ${px(dr)} right of its view`
     : null;
 }
 
