@@ -10,6 +10,7 @@ import type { DraftView } from '../../drafts/drafts';
 import { openDb } from '../../infra/db';
 import { type Exec, exec as realExec } from '../../infra/exec';
 import { isJsonObject, parseJson } from '../../infra/json';
+import type { Session } from '../../sessions/session';
 import {
   fakeClaude,
   type FakeScript,
@@ -530,6 +531,53 @@ describe('GET /api/sessions/:id/events (SSE)', () => {
       agentKey: 'security',
       entry: { kind: 'tool_use', name: 'Read' },
     });
+
+    await reader.cancel();
+    await app.close();
+  });
+
+  it('says the session was closed once closing it has finished', async () => {
+    const { app, session } = await openSession();
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const res = await fetch(`${address}/api/sessions/${session.id}/events`);
+    if (!res.body) throw new Error('no response body');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const readUntil = async (needle: string) => {
+      let text = '';
+      while (!text.includes(needle)) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error(`stream ended before ${needle}`);
+        text += value;
+      }
+    };
+    await readUntil('event: runs\n');
+
+    void app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    await readUntil('event: closed\n');
+
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}` })).json<Session>()
+        .status,
+    ).toBe('closed');
+
+    await reader.cancel();
+    await app.close();
+  });
+
+  it('says the session was closed to a stream that connects after the close', async () => {
+    const { app, session } = await openSession();
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const res = await fetch(`${address}/api/sessions/${session.id}/events`);
+    if (!res.body) throw new Error('no response body');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = '';
+    while (!text.includes('event: closed\n')) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error('stream ended before event: closed');
+      text += value;
+    }
+    expect(text).toContain('event: closed\ndata: null\n\n');
 
     await reader.cancel();
     await app.close();

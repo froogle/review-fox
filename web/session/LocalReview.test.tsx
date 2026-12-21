@@ -102,7 +102,7 @@ async function openLocalSession(api: Parameters<typeof stubApi>[0] = {}) {
   await userEvent.click(await screen.findByRole('button', { name: /other/ }));
   await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
   await userEvent.click(await screen.findByRole('button', { name: 'Start reviewing my changes' }));
-  await screen.findByRole('heading', { name: 'Local changes on mywork' });
+  await screen.findByRole('heading', { name: 'Local changes on mywork against origin/main' });
   return fetchMock;
 }
 
@@ -120,7 +120,7 @@ describe('reviewing local changes', () => {
     await userEvent.type(base, 'main');
     await userEvent.click(screen.getByRole('button', { name: 'Start reviewing my changes' }));
 
-    await screen.findByRole('heading', { name: 'Local changes on mywork' });
+    await screen.findByRole('heading', { name: 'Local changes on mywork against origin/main' });
     expect(
       calls(fetchMock, '/api/local-sessions').map(([, init]): unknown =>
         JSON.parse(sentBody(init)),

@@ -7,6 +7,7 @@ import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
+import { confirmViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
@@ -59,7 +60,7 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
     return (
       <button
         className="btn-subtle"
-        onClick={focus.close}
+        onClick={() => confirmViewChange() && focus.close()}
         title={`Close the code and go back to the ${to} (Esc)`}
       >
         ← <span className="back-words">Back to {to}</span>
@@ -83,8 +84,8 @@ function CodeViewToggle({ focus, hasFiles }: { focus: ReviewFocus; hasFiles: boo
     <button
       aria-pressed={full}
       disabled={!full && !focus.code && !hasFiles}
-      onClick={focus.toggleFull}
-      title={full ? 'Leave the code view (Esc)' : 'Full-screen code with drafts beside their lines'}
+      onClick={full ? undefined : focus.toggleFull}
+      title={full ? 'Showing the code view' : 'Full-screen code with drafts beside their lines'}
     >
       Code view
     </button>

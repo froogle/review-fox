@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { DraftView } from '../drafts/drafts';
 import type { ChangedFile } from '../git/diff';
+import { type Exec, exec as realExec } from '../infra/exec';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub } from '../testing/fakeGitHub';
 import {
@@ -81,13 +82,13 @@ async function checkoutState() {
   };
 }
 
-// No GitHub in local mode: any GitHub call fails the test's expectations.
-async function openApp() {
+async function openApp(exec: Exec = realExec) {
   const github = fakeGitHub();
   const app = testApp({
     home,
     roots: [root],
     github,
+    exec,
     now: () => new Date('2026-11-28T12:00:00.000Z'),
   });
   const res = await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: repo } });
@@ -185,6 +186,44 @@ describe('local sessions', () => {
     await app.close();
   });
 
+  it('reviewing the same changes again returns the open review instead of making a second', async () => {
+    const { app } = await openApp();
+    const first = await createLocal(app);
+
+    const again = await createLocal(app);
+
+    expect(again.id).toBe(first.id);
+    const list = (await app.inject({ method: 'GET', url: '/api/sessions' })).json<Session[]>();
+    expect(list.map((s) => s.id)).toEqual([first.id]);
+    await app.close();
+  });
+
+  it('reviewing the same changes while their review is closing makes a new review', async () => {
+    let removing = () => {};
+    const closeUnderway = new Promise<void>((r) => (removing = r));
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    const { app } = await openApp(async (cmd, args, opts) => {
+      if (args[0] === 'worktree' && args[1] === 'remove') {
+        removing();
+        await gate;
+      }
+      const result = await realExec(cmd, args, opts);
+      if (args[0] === 'rev-parse') setImmediate(release);
+      return result;
+    });
+    const first = await createLocal(app, { base: 'origin/main' });
+    const closing = app.inject({ method: 'POST', url: `/api/sessions/${first.id}/close` });
+    await closeUnderway;
+
+    const again = await createLocal(app, { base: 'origin/main' });
+
+    await closing;
+    expect(again).toMatchObject({ status: 'open', worktreeOk: true });
+    expect(again.id).not.toBe(first.id);
+    await app.close();
+  });
+
   it('rejects a base that is not a commit', async () => {
     const { app } = await openApp();
     const res = await app.inject({
@@ -275,7 +314,7 @@ describe('local sessions', () => {
         url: `/api/sessions/${id}/drafts`,
         payload: { file: 'untracked.ts', line: 1, body },
       });
-    const other = await createLocal(app);
+    const other = await createLocal(app, { base: 'mywork' });
     await note(other.id, 'Note in the other local session.');
     const session = await createLocal(app);
     await note(session.id, 'Note in this session.');

@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { findRepo, type RepoRow } from '../github/github';
 import { type Db, openDb } from '../infra/db';
-import { exec } from '../infra/exec';
+import { type Exec, exec } from '../infra/exec';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import { type FixtureRepo, makeFixtureRepo, runGit } from '../testing/fixtures';
 import { RebaseConflict } from './rebase';
@@ -24,6 +24,7 @@ let github: FakeGitHub;
 let agentsRunning: boolean;
 let cancelled: number[];
 let store: SessionStore;
+let storeExec: Exec;
 
 beforeEach(async () => {
   tmp = mkdtempSync(join(tmpdir(), 'review-fox-store-'));
@@ -37,9 +38,10 @@ beforeEach(async () => {
   github = fakeGitHub();
   agentsRunning = false;
   cancelled = [];
+  storeExec = exec;
   store = new SessionStore({
     db,
-    exec,
+    exec: (cmd, args, opts) => storeExec(cmd, args, opts),
     github,
     home,
     now: () => new Date('2026-11-28T12:00:00.000Z'),
@@ -218,5 +220,25 @@ describe('SessionStore', () => {
     expect(closed).toMatchObject({ status: 'closed', closedAt: '2026-11-28T12:00:00.000Z' });
     expect(existsSync(s.worktreePath)).toBe(false);
     expect(await store.close(s.id)).toMatchObject({ status: 'closed' });
+  });
+
+  it('a second close while one is underway waits for it, so it cannot remove the next session of the PR', async () => {
+    const s = await createPr();
+    let removes = 0;
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    storeExec = async (cmd, args, opts) => {
+      if (args[1] === 'remove' && ++removes > 1) await held;
+      return exec(cmd, args, opts);
+    };
+    const first = store.close(s.id);
+    const second = store.close(s.id);
+    await Promise.race([first, second]);
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+
+    release();
+    await Promise.all([first, second]);
+    expect(await storedSession(id)).toMatchObject({ status: 'open', worktreeOk: true });
   });
 });

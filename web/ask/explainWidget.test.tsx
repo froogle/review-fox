@@ -16,12 +16,8 @@ import {
 import { aChangedFile } from '../testing/builders';
 import { useExplainWidget } from './explainWidget';
 
-// The explain widget's part in Back to Explain (#68), with the real hook and review focus and a
-// stub Monaco editor: Monaco itself doesn't run in jsdom, but the widget only needs these few
-// members of it. Content widgets show their node in the document, so the "?" and the popover
-// can be clicked.
 vi.mock('monaco-editor', () => ({
-  editor: { ContentWidgetPositionPreference: { ABOVE: 1, BELOW: 2 } },
+  editor: { ContentWidgetPositionPreference: { EXACT: 0, ABOVE: 1, BELOW: 2 } },
   KeyCode: { Escape: 9 },
 }));
 
@@ -31,25 +27,51 @@ const midLine51Scroll = lineTop(51) + 5;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
+  private onLayout: (() => void)[] = [];
+  private onScroll: (() => void)[] = [];
   scrollTop = 0;
   selection: TextSelection | null = null;
   container: HTMLElement | null = null;
+  lineEndLeft = 100;
+  contentWidth = 800;
+  widgets = new Map<string, monaco.editor.IContentWidget>();
 
   onDidChangeCursorSelection(f: (e: { selection: unknown; source: string }) => void) {
     this.onSelection.push(f);
     return { dispose: () => (this.onSelection = this.onSelection.filter((g) => g !== f)) };
   }
+  onDidLayoutChange(f: () => void) {
+    this.onLayout.push(f);
+    return { dispose: () => (this.onLayout = this.onLayout.filter((g) => g !== f)) };
+  }
+  onDidScrollChange(f: () => void) {
+    this.onScroll.push(f);
+    return { dispose: () => (this.onScroll = this.onScroll.filter((g) => g !== f)) };
+  }
+  laidOut() {
+    for (const f of this.onLayout) f();
+  }
+  scrolled() {
+    for (const f of this.onScroll) f();
+  }
   onKeyDown() {
     return { dispose: () => {} };
   }
   addContentWidget(w: monaco.editor.IContentWidget) {
+    this.widgets.set(w.getId(), w);
     document.body.append(w.getDomNode());
   }
   removeContentWidget(w: monaco.editor.IContentWidget) {
     w.getDomNode().remove();
   }
   getLayoutInfo() {
-    return { contentWidth: 800 };
+    return { contentLeft: 0, contentWidth: this.contentWidth };
+  }
+  getScrolledVisiblePosition() {
+    return { left: this.lineEndLeft, top: 0, height: LINE_HEIGHT_PX };
+  }
+  getModel() {
+    return { getLineMaxColumn: () => 1 };
   }
   focus() {}
   getContainerDomNode() {
@@ -208,5 +230,50 @@ describe('explain widget: Comment', () => {
 
     const box = await screen.findByRole('textbox', { name: 'New draft on src/a.ts:3–5' });
     await vi.waitFor(() => expect(document.activeElement).toBe(box));
+  });
+});
+
+describe('explain widget: where the selection buttons go', () => {
+  const placement = (editor: StubEditor) => {
+    const widget = editor.widgets.get('rb.explain.button');
+    return widget?.getPosition()?.preference;
+  };
+  const selected = (lineEndLeft: number) => {
+    const editor = new StubEditor();
+    editor.lineEndLeft = lineEndLeft;
+    render(<Harness editor={editor} />);
+    act(() => editor.select(sel(3, 5)));
+    return editor;
+  };
+  const placed = (lineEndLeft: number) => placement(selected(lineEndLeft));
+
+  it('at the end of the last selected line when they fit beside it', () => {
+    expect(placed(100)).toEqual([0]);
+  });
+
+  it('below or above the line, kept inside the editor, when its end is too near the editor edge for them', () => {
+    expect(placed(760)).toEqual([2, 1]);
+  });
+
+  it('below or above the line when its end is scrolled out of view', () => {
+    expect(placed(-1)).toEqual([2, 1]);
+  });
+
+  it('puts them at the line end once a line end that was out of view scrolls in and fits', () => {
+    const editor = selected(-1);
+
+    editor.lineEndLeft = 100;
+    act(() => editor.scrolled());
+
+    expect(placement(editor)).toEqual([0]);
+  });
+
+  it('moves them below or above when the editor narrows after selecting, so the line end is too near its edge', () => {
+    const editor = selected(100);
+
+    editor.contentWidth = 200;
+    act(() => editor.laidOut());
+
+    expect(placement(editor)).toEqual([2, 1]);
   });
 });

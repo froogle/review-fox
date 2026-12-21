@@ -17,6 +17,7 @@ import { baseName } from '../ui/baseName';
 import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
+import { confirmViewChange } from '../ui/useBlockUnload';
 import { CodeFileView } from './CodeFileView';
 import {
   THREAD_MODES,
@@ -53,7 +54,7 @@ export function CodePane({
     room: (el) => (el.parentElement?.clientWidth ?? 0) - MIN_DIAGRAM,
   });
 
-  const [closing, setClosing] = useClosing(focus.close);
+  const [closing, startClosing] = useClosing(focus.close);
   const display = useThreadDisplay();
 
   return (
@@ -90,7 +91,7 @@ export function CodePane({
           full={full}
           split={focus.split}
           onToggleFull={focus.toggleFull}
-          onClose={() => setClosing(true)}
+          onClose={startClosing}
         />
       </div>
       {focus.origin && (
@@ -122,11 +123,14 @@ export function CodePane({
   );
 }
 
-// Slide out, then close the code. (With reduced motion there is no animation, just the delay.)
-// Esc closes the code (back to the diagram, from the split or the full-screen view), unless
-// something inside (Monaco's find box, a comment box) used it.
-function useClosing(close: () => void): [closing: boolean, setClosing: (closing: boolean) => void] {
+function useClosing(close: () => void): [closing: boolean, startClosing: () => void] {
   const [closing, setClosing] = useState(false);
+  const closingRef = useRef(false);
+  const startClosing = () => {
+    if (closingRef.current || !confirmViewChange()) return;
+    closingRef.current = true;
+    setClosing(true);
+  };
   const onClosed = useEffectEvent(close);
   useEffect(() => {
     if (!closing) return;
@@ -138,12 +142,12 @@ function useClosing(close: () => void): [closing: boolean, setClosing: (closing:
       if (e.key !== 'Escape' || e.defaultPrevented || modalIsOpen()) return; // the modal's own Esc
       const t = e.target;
       if (t instanceof Element && t.closest('textarea, input, select, .monaco-editor')) return;
-      setClosing(true);
+      startClosing();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  return [closing, setClosing];
+  return [closing, startClosing];
 }
 
 // After following a reference from an explanation (#68): back to where it was, reopened.

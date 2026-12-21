@@ -50,13 +50,9 @@ export async function getSession(db: Db, id: number): Promise<Session | undefine
   return row && toSession(row);
 }
 
-// Whether session `id` exists, for routes that need nothing else from it.
-export function hasSession(db: Db, id: number): boolean {
-  return (
-    db.prepare<[number], { id: number }>('SELECT id FROM sessions WHERE id = ?').get(id) !==
-    undefined
-  );
-}
+export const sessionStatus = (db: Db, id: number): Session['status'] | undefined =>
+  db.prepare<[number], Pick<Session, 'status'>>('SELECT status FROM sessions WHERE id = ?').get(id)
+    ?.status;
 
 // A session this store has just written: missing only if the database lost it.
 async function savedSession(db: Db, id: number): Promise<Session> {
@@ -89,6 +85,7 @@ const gitHubUnreachable = (): null => null;
 
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
+  private readonly closing = new Map<number, Promise<void>>();
   private readonly at = () => this.deps.now().toISOString();
 
   constructor(private readonly deps: SessionStoreDeps) {}
@@ -237,7 +234,8 @@ export class SessionStore {
   }
 
   private async reopen(repo: RepoRow, session: Session): Promise<Session> {
-    if (session.status !== 'open' || !this.deps.reviewOnOpen) return session;
+    if (session.kind !== 'pr' || session.status !== 'open' || !this.deps.reviewOnOpen)
+      return session;
     const remote = await this.deps.github.pr(repo, session.prNumber).catch(gitHubUnreachable);
     if (remote === null || remote.headSha === session.headSha) return session;
     try {
@@ -248,17 +246,32 @@ export class SessionStore {
     }
   }
 
+  private async closeNow(id: number): Promise<void> {
+    const { db, exec } = this.deps;
+    this.deps.agents.cancelSession(id);
+    const session = await getSession(db, id);
+    if (!session || session.status === 'closed') return;
+    await removeWorktree(exec, session.repo, session.worktreePath);
+    db.prepare(`UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ?`).run(
+      this.at(),
+      id,
+    );
+  }
+
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {
     const { db } = this.deps;
     const s = target.kind === 'pr' ? { ...target, baseRef: null } : { ...target, prNumber: 0 };
-    if (s.kind === 'pr') {
-      const existing = db
-        .prepare<[number, number], { id: number }>(
-          `SELECT id FROM sessions WHERE repo_id = ? AND pr_number = ? AND kind = 'pr' AND status IN ('creating', 'open')`,
-        )
-        .get(repo.id, s.prNumber);
-      if (existing) return this.reopen(repo, await savedSession(db, existing.id));
+    const existing = db
+      .prepare<[number, string, number, string | null], { id: number }>(
+        `SELECT id FROM sessions WHERE repo_id = ? AND kind = ? AND pr_number = ? AND base_ref IS ? AND status IN ('creating', 'open')`,
+      )
+      .get(repo.id, s.kind, s.prNumber, s.baseRef);
+    const closing = existing && this.closing.get(existing.id);
+    if (closing) {
+      await Promise.allSettled([closing]);
+      return this.create(repo, target);
     }
+    if (existing) return this.reopen(repo, await savedSession(db, existing.id));
     const resolver = this.resolver(repo, s);
     const steps = newSteps([...resolver.labels, 'Creating worktree']);
     const id = db.transaction(() => {
@@ -310,19 +323,15 @@ export class SessionStore {
     return this.deps.agents.running(session.id) ? 'agents' : null;
   }
 
-  // Cancels the session's agents (they run in the worktree), removes the worktree (forced: it may
-  // hold untracked files) and marks the session closed. Closing a closed session is a no-op.
   async close(id: number): Promise<Session | undefined> {
-    const { db, exec } = this.deps;
-    this.deps.agents.cancelSession(id);
-    const session = await getSession(db, id);
-    if (!session || session.status === 'closed') return session;
-    await removeWorktree(exec, session.repo, session.worktreePath);
-    db.prepare(`UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ?`).run(
-      this.at(),
-      id,
-    );
-    return getSession(db, id);
+    const closing = this.closing.get(id) ?? this.closeNow(id);
+    this.closing.set(id, closing);
+    try {
+      await closing;
+    } finally {
+      this.closing.delete(id);
+    }
+    return getSession(this.deps.db, id);
   }
 
   // At startup. A session still 'creating' fails (at the step that was running) and its half-made

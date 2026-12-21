@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useState } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 
 import { errorMessage } from '../shared/errors';
 import { ApiError, getJson, postJson, type Repo, type Session } from './api';
@@ -6,12 +6,17 @@ import { Home } from './home/Home';
 import { RecreateWorkspace } from './home/RecreateWorkspace';
 import { RepoStart } from './home/RepoStart';
 import { useHome } from './home/useHome';
+import { recordOpened, useRouteRepo } from './home/useRouteRepo';
 import { SessionView } from './session/SessionView';
+import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
-import { currentRoute, type Route, useRoute } from './ui/route';
+import { Brand } from './ui/Brand';
+import { ErrorState } from './ui/ErrorState';
+import { currentRoute, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
+import { confirmLeave } from './ui/useBlockUnload';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
 
@@ -19,26 +24,44 @@ const HOME: Route = { screen: 'home' };
 
 export function App(): JSX.Element {
   const home = useHome();
-  const { route, go } = useRoute();
+  const { route, go, open, back: stepBack } = useRoute();
   const startOpen = useLatest();
-  const [from, setFrom] = useState<Route>(HOME);
   const shownId = route.screen === 'session' ? route.id : null;
-  const { session, setSession, problem } = useRouteSession(shownId);
+  const { session, setSession, problem, retry } = useRouteSession(shownId);
+  const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
+  const codeFile = route.screen === 'session' ? route.code?.file : undefined;
+  useEffect(() => {
+    if (session)
+      document.title = [
+        ...(codeFile === undefined ? [] : [baseName(codeFile)]),
+        sessionTitle(session),
+        baseName(session.repo),
+      ].join(' · ');
+    else
+      document.title =
+        routeRepo.repo.state === 'found' ? baseName(routeRepo.repo.repo.path) : 'review-fox';
+  }, [codeFile, routeRepo.repo, session]);
+  const atHome = route.screen === 'home';
+  const wasHome = useRef(atHome);
+  const { reload } = home;
+  useEffect(() => {
+    if (atHome && !wasHome.current) reload();
+    wasHome.current = atHome;
+  }, [atHome, reload]);
 
   async function openRepo(repo: Repo) {
     const latest = startOpen();
-    await postJson('/api/repos/open', { path: repo.path }).catch(() => {
-      // Only records it as recently opened: open the repo even if that fails.
-    });
-    if (latest()) go({ screen: 'repo', path: repo.path });
+    await recordOpened(repo);
+    if (!latest()) return;
+    routeRepo.arrived(repo);
+    go({ screen: 'repo', path: repo.path });
   }
 
   function openSession(s: Session) {
     startOpen();
-    setFrom(route.screen === 'repo' ? route : HOME);
     setSession(s);
-    go({ screen: 'session', id: s.id });
+    open({ screen: 'session', id: s.id }, route.screen === 'repo' ? route : HOME);
   }
 
   async function resumeSession(s: Session) {
@@ -53,45 +76,68 @@ export function App(): JSX.Element {
     if (latest()) openSession(opened);
   }
 
-  function leave(id: number, to: Route) {
-    const now = currentRoute();
-    if (now.screen === 'session' && now.id === id) go(to);
+  function leave(s: Session) {
+    if (!confirmLeave()) return;
+    if (showing(s.id)) go({ screen: 'repo', path: s.repo });
     home.reload();
   }
 
-  function goHome() {
-    go(HOME);
-    home.reload();
+  function close(id: number) {
+    if (!showing(id)) {
+      home.reload();
+      return;
+    }
+    const { from, back } = openedFrom();
+    if (back) stepBack();
+    else go(from, true);
+    if (from.screen !== 'home') home.reload();
   }
 
   // In a session the gear sits in the session header; elsewhere at the page's top right (#36).
   const settings = <SettingsButton {...settingsState} onRepos={home.showRepos} />;
   const inSession = session?.worktreeOk === true;
+  const loading = shownId !== null && session === null && problem === null;
   return (
     <>
       <UpdateBanner checkForUpdates={settingsState.settings?.checkForUpdates ?? true} />
       {screen()}
-      {!inSession && settings}
+      {!inSession && !loading && settings}
     </>
   );
 
   function screen() {
     if (route.screen === 'session') return sessionScreen(route);
+    if (route.screen === 'noSession')
+      return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
 
     if (route.screen === 'repo') {
-      const repo = home.repos?.find((r) => r.path === route.path) ?? {
-        path: route.path,
-        name: baseName(route.path),
-        lastOpened: null,
-      };
+      const repo = routeRepo.repo;
+      if (repo.state === 'missing')
+        return (
+          <Placeholder
+            noun="Repo"
+            says={`${route.path} isn't one of the repos in your repo folders.`}
+            onHome={() => go(HOME, true)}
+          />
+        );
+      if (repo.state === 'loading' && home.reposError !== null)
+        return (
+          <ErrorState
+            title="Could not list repos"
+            error={home.reposError}
+            onRetry={home.reloadRepos}
+          />
+        );
+      if (repo.state === 'loading')
+        return <Placeholder noun="Repo" says={null} onHome={() => go(HOME, true)} />;
       return (
         <RepoStart
-          repo={repo}
+          repo={repo.repo}
           sessions={home.sessions}
           search={route.q ?? null}
           onSearch={(q) => go({ screen: 'repo', path: route.path, ...(q !== null && { q }) })}
           onSession={openSession}
-          onHome={goHome}
+          onHome={() => go(HOME)}
         />
       );
     }
@@ -108,9 +154,9 @@ export function App(): JSX.Element {
   }
 
   function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
-    if (problem !== null) return <SessionProblem says={problem} onHome={goHome} />;
-    if (!session) return <Skeleton label="Loading session" rows={3} />;
-    const back = () => leave(session.id, { screen: 'repo', path: session.repo });
+    if (!session)
+      return <Placeholder says={problem} onHome={() => go(HOME, true)} onRetry={retry} />;
+    const back = () => leave(session);
 
     if (!session.worktreeOk)
       return (
@@ -140,22 +186,28 @@ export function App(): JSX.Element {
           go({ screen: 'session', id: session.id, ...(to === 'diagram' && { view: to }) })
         }
         onSession={(s) => setSession((shown) => (shown?.id === s.id ? s : shown))}
-        onClosed={() => leave(session.id, from)}
+        onClosed={() => close(session.id)}
         onLeave={back}
       />
     );
   }
 }
 
+function showing(id: number) {
+  const now = currentRoute();
+  return now.screen === 'session' && now.id === id;
+}
+
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
-  const [problem, setProblem] = useState<{ id: number; says: string } | null>(null);
+  const [problem, setProblem] = useState<{ id: number; says: string; retry: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [shownId, setShownId] = useState(id);
   if (shownId !== id) {
     setShownId(id);
     if (session && session.id !== id) setSession(null);
   }
-  const loadedId = session?.id ?? null;
+  const loadedId = session?.status === 'open' ? session.id : null;
   useEffect(() => {
     if (id === null || loadedId === id) return;
     let current = true;
@@ -167,6 +219,7 @@ function useRouteSession(id: number | null) {
           setProblem({
             id,
             says: `Session ${id} ${s.status === 'closed' ? 'was closed' : "isn't open"}.`,
+            retry: false,
           });
       },
       (e: unknown) => {
@@ -175,26 +228,48 @@ function useRouteSession(id: number | null) {
         const says = missing
           ? `There is no session ${id}.`
           : `Could not load session ${id}: ${errorMessage(e)}`;
-        setProblem({ id, says });
+        setProblem({ id, says, retry: !missing });
       },
     );
     return () => {
       current = false;
     };
-  }, [id, loadedId]);
+  }, [id, loadedId, attempt]);
+  const shown = loadedId !== id && problem?.id === id;
   return {
-    session: session?.id === id ? session : null,
+    session: loadedId === id ? session : null,
     setSession,
-    problem: loadedId !== id && problem?.id === id ? problem.says : null,
+    problem: shown ? problem.says : null,
+    retry: shown && problem.retry ? () => setAttempt((n) => n + 1) : null,
   };
 }
 
-function SessionProblem({ says, onHome }: { says: string; onHome: () => void }) {
+function Placeholder({
+  noun = 'Session',
+  says,
+  onHome,
+  onRetry,
+}: {
+  noun?: string;
+  says: string | null;
+  onHome: () => void;
+  onRetry?: (() => void) | null;
+}) {
+  const [announced, setAnnounced] = useState<string | null>(null);
+  useEffect(() => setAnnounced(says), [says]);
   return (
     <main>
-      <h1>Session not available</h1>
-      <p role="alert">{says}</p>
-      <button onClick={onHome}>All repos</button>
+      <p className="home-brand">
+        <Brand />
+      </p>
+      {says === null ? (
+        <Skeleton label={`Loading ${noun.toLowerCase()}`} rows={3} />
+      ) : (
+        <h1>{noun} not available</h1>
+      )}
+      <p role="alert">{announced}</p>
+      {onRetry && <button onClick={onRetry}>Retry</button>}
+      {says !== null && <button onClick={onHome}>All repos</button>}
     </main>
   );
 }

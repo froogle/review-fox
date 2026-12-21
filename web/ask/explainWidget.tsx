@@ -6,15 +6,10 @@ import type { LineRange } from '../api';
 import { type ScrollSpot, type TextSelection, useReviewFocus } from '../sessionState/reviewFocus';
 import { ExplainPanel } from './ExplainPanel';
 
-// "Explain this code" in any code view (#25): a small "?" Monaco content widget at the end of a
-// non-empty selection; clicking it opens the ExplainPanel in a popover widget anchored there.
-// Beside it, "Comment" opens the comment form for the selected lines and focuses it.
-// Clicks and selections still reach the editor as before, so select-to-comment is unaffected.
-// The answer's `path:line` references follow through review focus (#67). Following one leaves a way
-// back (#68): when review focus asks, the widget restores the selection and scroll and reopens the
-// explanation there.
-
-const { BELOW, ABOVE } = monaco.editor.ContentWidgetPositionPreference;
+const { BELOW, ABOVE, EXACT } = monaco.editor.ContentWidgetPositionPreference;
+const AT_LINE_END = [EXACT];
+const BELOW_OR_ABOVE = [BELOW, ABOVE];
+const ACTIONS_WIDTH_PX = 120;
 
 // Head lines of a selection, to explain or comment on: a drag ending at column 1 doesn't include
 // that line.
@@ -132,15 +127,39 @@ export function useExplainWidget(
   }, [editor, diff, path, reopen, reopened]);
 
   const showButton = selection !== null && !(open && sameRange(open.range, selection.range));
+  const lastLine = showButton ? selection.range.endLine : null;
+  const lineEnd =
+    lastLine === null || !editor
+      ? null
+      : { lineNumber: lastLine, column: editor.getModel()?.getLineMaxColumn(lastLine) ?? 1 };
+  const [atLineEnd, setAtLineEnd] = useState(false);
+  const endColumn = lineEnd?.column;
+  useEffect(() => {
+    if (!editor || lastLine === null || endColumn === undefined) return;
+    const check = () =>
+      setAtLineEnd(fitsAtLineEnd(editor, { lineNumber: lastLine, column: endColumn }));
+    check();
+    const subs = [editor.onDidLayoutChange(check), editor.onDidScrollChange(check)];
+    return () => {
+      for (const s of subs) s.dispose();
+    };
+  }, [editor, lastLine, endColumn]);
   useContentWidget(
     editor,
     'rb.explain.button',
     buttonNode,
-    showButton ? selection.position : null,
-    true,
+    lineEnd,
+    atLineEnd ? AT_LINE_END : BELOW_OR_ABOVE,
     true,
   );
-  useContentWidget(editor, 'rb.explain.popover', popoverNode, open?.position ?? null, false, false);
+  useContentWidget(
+    editor,
+    'rb.explain.popover',
+    popoverNode,
+    open?.position ?? null,
+    BELOW_OR_ABOVE,
+    false,
+  );
   useEffect(() => {
     if (open && editor)
       popoverNode.style.setProperty(
@@ -211,15 +230,23 @@ export function useExplainWidget(
     </>
   );
 }
+function fitsAtLineEnd(editor: monaco.editor.ICodeEditor, lineEnd: monaco.IPosition): boolean {
+  const at = editor.getScrolledVisiblePosition(lineEnd);
+  const { contentLeft, contentWidth } = editor.getLayoutInfo();
+  return (
+    at !== null &&
+    at.left >= contentLeft &&
+    at.left + ACTIONS_WIDTH_PX <= contentLeft + contentWidth
+  );
+}
 
-// Shows `node` as a content widget at `position`, below the line (above when there's no room).
 function useContentWidget(
   editor: monaco.editor.ICodeEditor | null,
   id: string,
   node: HTMLElement,
   position: monaco.IPosition | null,
+  preference: monaco.editor.ContentWidgetPositionPreference[],
   suppressMouseDown: boolean,
-  allowEditorOverflow: boolean,
 ) {
   const line = position?.lineNumber;
   const column = position?.column;
@@ -228,11 +255,10 @@ function useContentWidget(
     const widget: monaco.editor.IContentWidget = {
       getId: () => id,
       getDomNode: () => node,
-      getPosition: () => ({ position: { lineNumber: line, column }, preference: [BELOW, ABOVE] }),
-      allowEditorOverflow,
+      getPosition: () => ({ position: { lineNumber: line, column }, preference }),
       suppressMouseDown, // the "?" click must not move the cursor or clear the selection
     };
     editor.addContentWidget(widget);
     return () => editor.removeContentWidget(widget);
-  }, [editor, id, node, line, column, suppressMouseDown, allowEditorOverflow]);
+  }, [editor, id, node, line, column, preference, suppressMouseDown]);
 }

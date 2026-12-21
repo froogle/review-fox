@@ -1,6 +1,7 @@
 import { type JSX, type SubmitEvent, useId, useState } from 'react';
 
 import type { LocalBases, Repo, Session } from '../api';
+import { sessionTitle } from '../sessionState/sessionWords';
 import { Brand } from '../ui/Brand';
 import { ErrorState } from '../ui/ErrorState';
 import { Skeleton } from '../ui/Skeleton';
@@ -25,6 +26,7 @@ export function RepoStart({
 }): JSX.Element {
   const [local, setLocal] = useState(false);
   const id = useId();
+  const reviews = sessions.filter((s) => s.kind === 'local' && s.repo === repo.path);
   return (
     <main>
       <div className="home-brand repo-nav">
@@ -42,6 +44,18 @@ export function RepoStart({
           Review my changes
         </button>
       </div>
+      {reviews.length > 0 && (
+        <section className="repo-panel">
+          <h2>Open reviews of your changes</h2>
+          <ul aria-label="Open reviews of your changes">
+            {reviews.map((s) => (
+              <li key={s.id}>
+                <button onClick={() => onSession(s)}>{sessionTitle(s)}</button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {local && (
         <section id={id} className="repo-panel">
           <h2>Review your local changes</h2>

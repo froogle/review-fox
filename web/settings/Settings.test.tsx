@@ -224,6 +224,27 @@ describe('settings', () => {
     expect(within(dialog).getByRole('status').textContent).toContain('Found 1 repo');
   });
 
+  it("keeps a repo's page when folders saved from the gear no longer cover that repo", async () => {
+    stubApi();
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /develops-app/ }));
+    await screen.findByRole('heading', { name: 'develops-app' });
+    const dialog = await openSettings();
+    const field = within(dialog).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Repo folders',
+    });
+    await waitFor(() => expect(field.value).toBe('/home/me/develops'));
+
+    await userEvent.clear(field);
+    await userEvent.type(field, '/home/me/work');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save folders' }));
+    await within(dialog).findByText('Found 1 repo');
+
+    expect(screen.getByRole('heading', { name: 'develops-app' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: 'Repo not available' })).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   // Fixed bottom-left, it covered the code view's controls (#36): in a session it sits in the header.
   it('sits in the session header, not over the page, in a session', async () => {
     stubApi({}, [prSession]);

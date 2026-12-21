@@ -25,7 +25,6 @@ export interface RemoteHead {
   changed: boolean; // since the session's own head
 }
 
-// Creating, listing, closing and rebasing review sessions (spec §3, §11).
 export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, github, agentRuns, sessions } = ctx;
   const pr = prOnly(db);
@@ -76,9 +75,10 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     '/api/sessions/:id/close',
     { schema: idParam },
     async (req, reply) => {
-      return (
-        (await sessions.close(req.params.id)) ?? reply.code(404).send({ error: 'No such session' })
-      );
+      const closed = await sessions.close(req.params.id);
+      if (!closed) return reply.code(404).send({ error: 'No such session' });
+      agentRuns.closed(closed.id);
+      return closed;
     },
   );
 

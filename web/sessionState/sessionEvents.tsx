@@ -10,12 +10,11 @@ import {
 
 import { type AgentRun, parseApiJson, type SessionEvent, type StoredEntry } from '../api';
 
-// The session's SSE stream (/api/sessions/:id/events): `runs` snapshot, then `run` and
-// `transcript` events. SessionView opens it once and shares it through context.
 export interface SessionEvents {
-  runs: AgentRun[] | null; // latest run per agent; null until the snapshot arrives
-  live: Record<number, StoredEntry[]>; // live transcript entries per run id
-  onRun: (fn: (run: AgentRun) => void) => () => void; // every `run` event (not the snapshot)
+  closed: boolean;
+  runs: AgentRun[] | null;
+  live: Record<number, StoredEntry[]>;
+  onRun: (fn: (run: AgentRun) => void) => () => void;
 }
 
 const Shared = createContext<SessionEvents | null>(null);
@@ -50,7 +49,9 @@ export function useAgentsRunning(): boolean {
 function useStream(sessionId: number): SessionEvents {
   const [runs, setRuns] = useState<AgentRun[] | null>(null);
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});
+  const [closed, setClosed] = useState(false);
   const listeners = useRef(new Set<(run: AgentRun) => void>());
+  const known = useRef<AgentRun[] | null>(null);
   const [onRun] = useState(() => (fn: (run: AgentRun) => void) => {
     listeners.current.add(fn);
     return () => {
@@ -58,14 +59,28 @@ function useStream(sessionId: number): SessionEvents {
     };
   });
 
+  const [opened, setOpened] = useState(0);
   useEffect(() => {
     const es = new EventSource(`/api/sessions/${sessionId}/events`);
-    es.addEventListener('runs', (e: MessageEvent<string>) =>
-      setRuns(parseApiJson<AgentRun[]>(e.data)),
-    );
+    let reopen: ReturnType<typeof setTimeout> | undefined;
+    es.addEventListener('error', () => {
+      if (es.readyState === EventSource.CLOSED)
+        reopen = setTimeout(() => setOpened((n) => n + 1), 500);
+    });
+    es.addEventListener('runs', (e: MessageEvent<string>) => {
+      const snapshot = parseApiJson<AgentRun[]>(e.data);
+      const before = known.current;
+      known.current = snapshot;
+      setRuns(snapshot);
+      if (before === null) return;
+      for (const run of snapshot)
+        if (before.every((r) => r.id !== run.id || r.status !== run.status))
+          for (const fn of listeners.current) fn(run);
+    });
     es.addEventListener('run', (e: MessageEvent<string>) => {
       const run = parseApiJson<AgentRun>(e.data);
-      setRuns((prev) => upsert(prev ?? [], run));
+      known.current = upsert(known.current ?? [], run);
+      setRuns(known.current);
       for (const fn of listeners.current) fn(run);
     });
     es.addEventListener('transcript', (e: MessageEvent<string>) => {
@@ -74,10 +89,14 @@ function useStream(sessionId: number): SessionEvents {
       >(e.data);
       setLive((prev) => ({ ...prev, [runId]: [...(prev[runId] ?? []), { seq, entry }] }));
     });
-    return () => es.close();
-  }, [sessionId]);
+    es.addEventListener('closed', () => setClosed(true));
+    return () => {
+      clearTimeout(reopen);
+      es.close();
+    };
+  }, [sessionId, opened]);
 
-  return { runs, live, onRun };
+  return { runs, live, onRun, closed };
 }
 
 function upsert(runs: AgentRun[], run: AgentRun): AgentRun[] {
