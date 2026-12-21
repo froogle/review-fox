@@ -109,21 +109,21 @@ export function useRoute(): Router {
   const leaving = useRef(false);
   useEffect(() => {
     window.history.replaceState(stamped(window.history.state, shown.current.at), '');
-    let undoing = false;
+    let undoingFrom: number | null = null;
     const read = () => {
       if (window.location.hash === shown.current.hash) {
-        undoing = false;
+        undoingFrom = null;
         shown.current = {
           ...shown.current,
           at: position(window.history.state) ?? shown.current.at,
         };
         return;
       }
-      if (undoing) return;
       const at = position(window.history.state) ?? shown.current.at + 1;
+      if (undoingFrom === at) return;
       window.history.replaceState(stamped(window.history.state, at), '');
-      if (!leaving.current && !confirmLeave()) {
-        undoing = true;
+      if (undoingFrom !== null || (!leaving.current && !confirmLeave())) {
+        undoingFrom = at;
         window.history.go(shown.current.at - at);
         return;
       }

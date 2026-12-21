@@ -1757,6 +1757,40 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
+  it('a second browser Back while the leave question is open, dropping the undo, still ends on the shown screen and address', async () => {
+    const confirm = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        window.history.back();
+        vi.spyOn(window.history, 'go').mockImplementationOnce(() => {});
+        return false;
+      })
+      .mockReturnValue(true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    const codeView = () => screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView());
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    const code = window.location.hash;
+
+    await browserBack();
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expect(codeView().getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    await browserForward();
+    await expectAddress('#/session/1');
+  });
+
   it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
     const confirm = vi.fn(() => false);
     vi.stubGlobal('confirm', confirm);
