@@ -12,6 +12,7 @@ import { sessionTitle } from './sessionState/sessionWords';
 import { SettingsButton } from './settings/Settings';
 import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
+import { Brand } from './ui/Brand';
 import { ErrorState } from './ui/ErrorState';
 import { currentRoute, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
@@ -109,7 +110,7 @@ export function App(): JSX.Element {
         return (
           <Placeholder
             noun="Repo"
-            says="That isn't one of the repos in your repo folders."
+            says={`${route.path} isn't one of the repos in your repo folders.`}
             onHome={() => go(HOME, true)}
           />
         );
@@ -252,6 +253,9 @@ function Placeholder({
   useEffect(() => setAnnounced(says), [says]);
   return (
     <main>
+      <p className="home-brand">
+        <Brand />
+      </p>
       {says === null ? (
         <Skeleton label={`Loading ${noun.toLowerCase()}`} rows={3} />
       ) : (

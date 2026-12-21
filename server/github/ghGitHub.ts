@@ -21,6 +21,7 @@ import {
   type GitHub,
   hasSlug,
   type MyPr,
+  NoGitHubRemote,
   PR_LIMIT,
   PrNotFound,
   type PrSummary,
@@ -37,6 +38,8 @@ const LATEST_RELEASE = 'repos/froogle/review-fox/releases/latest';
 
 const PR_FIELDS = 'number,title,author,additions,deletions,changedFiles,isDraft';
 const NO_SUCH_PR = 'Could not resolve to a PullRequest';
+const NO_GITHUB_REMOTE =
+  /no git remotes found|none of the git remotes .* point to a known GitHub host/;
 
 const toSummary = (value: unknown): PrSummary => {
   const p = ghObject(value);
@@ -142,7 +145,16 @@ export function ghGitHub(exec: Exec, tmpDir: string): GitHub {
     };
   const repoName = async (repo: RepoRow): Promise<RepoName> => {
     if (hasSlug(repo)) return { owner: repo.owner, name: repo.name };
-    const r = ghObject(await gh(repo, ['repo', 'view', '--json', 'owner,name']));
+    const r = ghObject(
+      await gh(repo, ['repo', 'view', '--json', 'owner,name']).catch((e: unknown) => {
+        if (NO_GITHUB_REMOTE.test(ghErrorText(e)))
+          throw new NoGitHubRemote(
+            'This repo has no GitHub remote, so it has no PRs to list. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.',
+            { cause: e },
+          );
+        throw e;
+      }),
+    );
     return { owner: ghString(ghObject(r['owner']), 'login'), name: ghString(r, 'name') };
   };
   const slug = async (repo: RepoRow) => {

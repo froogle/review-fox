@@ -46,4 +46,40 @@ for (const theme of ['navy', 'paper']) {
   await page.report(theme, problems, JSON.stringify(result));
 }
 
+const codeLines = `[...document.querySelectorAll('[data-smoke=code] .view-line')]
+  .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)`;
+
+async function selectCodeLine(line) {
+  const { y, from, to } = await page.evaluate(`(() => {
+    const r = ${codeLines}[${line - 1}].firstElementChild.getBoundingClientRect();
+    return { y: r.top + r.height / 2, from: r.left + 1, to: r.right - 1 };
+  })()`);
+  const mouse = (type, x) =>
+    page.send('Input.dispatchMouseEvent', {
+      type,
+      x,
+      y,
+      button: 'left',
+      buttons: 1,
+      clickCount: 1,
+    });
+  await mouse('mousePressed', from);
+  await mouse('mouseMoved', to);
+  await mouse('mouseReleased', to);
+}
+
+await selectCodeLine(1);
+await page.waitFor(`!!document.querySelector('.explain-actions')?.getBoundingClientRect().width`);
+const covered = await page.evaluate(`(() => {
+  const actions = document.querySelector('.explain-actions').getBoundingClientRect();
+  const text = [...${codeLines}[1].querySelectorAll('span[class*=mtk]')]
+    .filter((s) => s.textContent.trim())
+    .map((s) => s.getBoundingClientRect());
+  return text.some((t) => t.left < actions.right && actions.left < t.right && t.top < actions.bottom && actions.top < t.bottom);
+})()`);
+await page.report('selection-actions', [
+  ...(covered ? ['the ? / Comment buttons cover the code on the next line'] : []),
+  ...page.takeErrors().map((e) => `console: ${e}`),
+]);
+
 await page.finish();

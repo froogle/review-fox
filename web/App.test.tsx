@@ -784,13 +784,32 @@ describe('URLs', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
-    await expectAlert("That isn't one of the repos in your repo folders.");
+    await expectAlert("/gone isn't one of the repos in your repo folders.");
     expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(window.history).toHaveLength(before);
   });
+
+  it.each([
+    ['session', '#/session/99', 'There is no session 99.'],
+    [
+      'repo',
+      `#/repo/${encodeURIComponent('/tmp/not-a-repo')}`,
+      "/tmp/not-a-repo isn't one of the repos in your repo folders.",
+    ],
+  ])(
+    'a dead %s address keeps the review-fox header and says what was asked for',
+    async (_, hash, says) => {
+      window.history.replaceState(null, '', hash);
+      stubApi();
+      render(<App />);
+
+      await expectAlert(says);
+      expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
+    },
+  );
 
   it.each([
     ['a missing folder inside the repo folders', '/dev/nothere'],
@@ -801,7 +820,7 @@ describe('URLs', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
-    await expectAlert("That isn't one of the repos in your repo folders.");
+    await expectAlert(`${path} isn't one of the repos in your repo folders.`);
   });
 
   it('a repo address with a trailing slash opens that repo', async () => {
@@ -1195,7 +1214,7 @@ describe('URLs', () => {
     await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     await screen.findByRole('heading', { name: 'Repo not available' });
     expect(screen.getByRole('alert')).toBe(live);
-    await expectAlert("That isn't one of the repos in your repo folders.");
+    await expectAlert("/gone isn't one of the repos in your repo folders.");
   });
 
   it.each([
@@ -1203,7 +1222,7 @@ describe('URLs', () => {
     [
       'a repo not under the repo folders',
       `#/repo/${encodeURIComponent('/gone')}`,
-      "That isn't one of the repos in your repo folders.",
+      "/gone isn't one of the repos in your repo folders.",
     ],
   ])(
     'the reason %s is dead arrives in a live region already on the page',
