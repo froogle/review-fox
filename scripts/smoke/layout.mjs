@@ -260,7 +260,7 @@ const EDITED = [
   { id: 6, fill: 'fits' },
 ];
 
-const EDIT_SIZES = [{ width: 1024 }, { width: 1280 }, { width: 1600 }, { width: 2560 }];
+const EDIT_SIZES = [{ width: 1024 }, { width: 1440 }, { width: 1600 }, { width: 2560 }];
 const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ width, large }) =>
   EDITED.flatMap(({ id, fill }) =>
     ['list', 'margin'].map((place) => ({

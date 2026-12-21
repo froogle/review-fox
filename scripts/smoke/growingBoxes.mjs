@@ -42,8 +42,8 @@ async function growsAsTyped(page, label, typed, fill, button) {
 
 export const growingBoxCases = (file) => [
   {
-    name: '1280-new-draft-grows',
-    width: 1280,
+    name: '1440-new-draft-grows',
+    width: 1440,
     query: 'toanswer',
     clicks: [file],
     expect: { code: true, full: true, map: 'hidden' },
