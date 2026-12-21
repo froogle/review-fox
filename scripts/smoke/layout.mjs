@@ -194,6 +194,7 @@ const CASES = [
     clicks: [],
     expect: LIST,
   },
+  { name: '1024-rerun-confirm', width: 1024, clicks: ['Re-run everything'], expect: LIST },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },
   { name: '1600-home', width: 1600, query: 'home', page: true },

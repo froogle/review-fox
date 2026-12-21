@@ -165,8 +165,8 @@ export function useReviewFocusState(
       ref &&
       drafts.find((x) => ('draftId' in ref ? x.id === ref.draftId : x.findingId === ref.findingId));
     const select = (ref?: DraftRef) => {
-      const d = refDraft(ref);
-      if (d) setCurrent(d.id);
+      const id = ref && 'draftId' in ref ? ref.draftId : refDraft(ref)?.id;
+      if (id !== undefined) setCurrent(id);
     };
     const moveTo = (d: Draft | null) => {
       setCurrent(d?.id ?? null);

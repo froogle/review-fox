@@ -72,6 +72,7 @@ export function layoutProblems(expected: Expected): string[] {
   const panels = [
     ...headerProblems(),
     ...railProblems(),
+    ...agentsHeadProblems(),
     ...panelWidthProblems(expected),
     ...sidewaysProblems(expected),
     ...handleProblems(expected),
@@ -173,6 +174,27 @@ function railProblems(): string[] {
         ...cut.map((el) => `the ${name} card cuts off "${el.textContent.slice(0, 40)}"`),
       ];
     }),
+  ];
+}
+
+function onTwoLines(el: HTMLElement): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getClientRects().length > 1;
+}
+
+function agentsHeadProblems(): string[] {
+  const head = find('aside[aria-label="Agents"] .agents-head');
+  if (!head) return [];
+  const title = need('h2', head);
+  const bottom = title.getBoundingClientRect().bottom - SLACK;
+  return [
+    ...findAll(':scope > button', head)
+      .filter(onTwoLines)
+      .map((b) => `the Agents "${nameOf(b)}" button wraps`),
+    ...findAll(':scope > :not(h2, button)', head)
+      .filter((el) => el.getBoundingClientRect().top < bottom)
+      .map((el) => `"${nameOf(el).slice(0, 40)}" sits beside the Agents heading`),
   ];
 }
 

@@ -16,7 +16,6 @@ const drafts = [
   draft(3, 500, 'Past the end'),
 ];
 
-// The margin only shows cards; none of these tests reach the queue.
 const api: DraftsApi = {
   drafts: [],
   suppressed: [],
@@ -24,7 +23,7 @@ const api: DraftsApi = {
   restore: () => Promise.resolve(),
   loadError: null,
   reload: () => {},
-  add: () => Promise.resolve(),
+  add: () => Promise.resolve(aDraft()),
   edit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),
@@ -66,6 +65,15 @@ describe('DraftMargin', () => {
     });
     expect(geometry.scrollTop).toBe(40);
     expect(offset('Further down')).toBe(29 * 20 - 40);
+  });
+
+  it('formats inline code in a collapsed card’s excerpt, as the drafts list does', () => {
+    show(new FakeGeometry(100), [
+      aDraft({ id: 9, line: 5, endLine: 5, body: 'These go through `volatile char *` casts' }),
+    ]);
+    const card = within(margin()).getByRole('listitem');
+    expect(within(card).getByText('volatile char *').tagName).toBe('CODE');
+    expect(card.textContent).not.toContain('`');
   });
 
   it('lists drafts past the end of the file above the code', () => {

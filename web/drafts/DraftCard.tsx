@@ -5,6 +5,7 @@ import { type DraftsApi, isDecided, where } from '../sessionState/draftQueue';
 import { useExpandedBody } from '../sessionState/expandedBody';
 import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
+import { Markdown } from '../ui/Markdown';
 import { DraftControls } from './DraftControls';
 import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
 
@@ -73,7 +74,11 @@ export function DraftCard({
             </p>
           )}
           {collapsed ? (
-            (title ?? '') === '' && <p className="review-card-excerpt">{excerpt}</p>
+            (title ?? '') === '' && (
+              <p className="review-card-excerpt">
+                <Markdown inline>{excerpt}</Markdown>
+              </p>
+            )
           ) : (
             <DraftControls draft={d} drafts={drafts} />
           )}

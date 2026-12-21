@@ -23,7 +23,7 @@ export interface DraftsApi {
   restore: (id: number) => Promise<void>; // a suppressed draft becomes a suggestion
   loadError: string | null;
   reload: () => void;
-  add: (file: string, range: LineRange, body: string) => Promise<void>;
+  add: (file: string, range: LineRange, body: string) => Promise<Draft>;
   edit: (id: number, change: DraftTextEdit) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
@@ -76,6 +76,7 @@ export function useDrafts(sessionId: number): DraftsApi {
     async add(file: string, range: LineRange, body: string) {
       const d = await postJson<Draft>(base, { file, ...range, body });
       setDrafts((ds) => [...ds, d]);
+      return d;
     },
     edit: patch,
     // `suggested` undoes a decision (#41).
