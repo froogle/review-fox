@@ -27,15 +27,32 @@ const midLine51Scroll = lineTop(51) + 5;
 
 class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
+  private onLayout: (() => void)[] = [];
+  private onScroll: (() => void)[] = [];
   scrollTop = 0;
   selection: TextSelection | null = null;
   container: HTMLElement | null = null;
   lineEndLeft = 100;
+  contentWidth = 800;
   widgets = new Map<string, monaco.editor.IContentWidget>();
 
   onDidChangeCursorSelection(f: (e: { selection: unknown; source: string }) => void) {
     this.onSelection.push(f);
     return { dispose: () => (this.onSelection = this.onSelection.filter((g) => g !== f)) };
+  }
+  onDidLayoutChange(f: () => void) {
+    this.onLayout.push(f);
+    return { dispose: () => (this.onLayout = this.onLayout.filter((g) => g !== f)) };
+  }
+  onDidScrollChange(f: () => void) {
+    this.onScroll.push(f);
+    return { dispose: () => (this.onScroll = this.onScroll.filter((g) => g !== f)) };
+  }
+  laidOut() {
+    for (const f of this.onLayout) f();
+  }
+  scrolled() {
+    for (const f of this.onScroll) f();
   }
   onKeyDown() {
     return { dispose: () => {} };
@@ -48,7 +65,7 @@ class StubEditor {
     w.getDomNode().remove();
   }
   getLayoutInfo() {
-    return { contentLeft: 0, contentWidth: 800 };
+    return { contentLeft: 0, contentWidth: this.contentWidth };
   }
   getScrolledVisiblePosition() {
     return { left: this.lineEndLeft, top: 0, height: LINE_HEIGHT_PX };
@@ -217,17 +234,21 @@ describe('explain widget: Comment', () => {
 });
 
 describe('explain widget: where the selection buttons go', () => {
-  const placed = (lineEndLeft: number) => {
-    const editor = new StubEditor();
-    editor.lineEndLeft = lineEndLeft;
-    render(<Harness editor={editor} />);
-    act(() => editor.select(sel(3, 5)));
+  const placement = (editor: StubEditor) => {
     const widget = editor.widgets.get('rb.explain.button');
     return {
       preference: widget?.getPosition()?.preference,
       overflow: widget?.allowEditorOverflow,
     };
   };
+  const selected = (lineEndLeft: number) => {
+    const editor = new StubEditor();
+    editor.lineEndLeft = lineEndLeft;
+    render(<Harness editor={editor} />);
+    act(() => editor.select(sel(3, 5)));
+    return editor;
+  };
+  const placed = (lineEndLeft: number) => placement(selected(lineEndLeft));
 
   it('at the end of the last selected line when they fit beside it', () => {
     expect(placed(100)).toEqual({ preference: [0], overflow: true });
@@ -235,5 +256,27 @@ describe('explain widget: where the selection buttons go', () => {
 
   it('below or above the line, kept inside the editor, when its end is too near the editor edge for them', () => {
     expect(placed(760)).toEqual({ preference: [2, 1], overflow: false });
+  });
+
+  it('below or above the line when its end is scrolled out of view', () => {
+    expect(placed(-1)).toEqual({ preference: [2, 1], overflow: false });
+  });
+
+  it('puts them at the line end once a line end that was out of view scrolls in and fits', () => {
+    const editor = selected(-1);
+
+    editor.lineEndLeft = 100;
+    act(() => editor.scrolled());
+
+    expect(placement(editor)).toEqual({ preference: [0], overflow: true });
+  });
+
+  it('moves them below or above when the editor narrows after selecting, so the line end is too near its edge', () => {
+    const editor = selected(100);
+
+    editor.contentWidth = 200;
+    act(() => editor.laidOut());
+
+    expect(placement(editor)).toEqual({ preference: [2, 1], overflow: false });
   });
 });

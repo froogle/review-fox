@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { confirmLeave } from './useBlockUnload';
+import { confirmLeave, confirmViewChange } from './useBlockUnload';
 
 export interface CodeAt {
   file: string;
@@ -56,6 +56,18 @@ function parseRoute(hash: string): Route {
   const line = Number(params.get('line'));
   return { ...shown, code: { file, line: line > 0 && Number.isSafeInteger(line) ? line : 1 } };
 }
+
+const sessionOf = (hash: string) => {
+  const route = parseRoute(hash);
+  return route.screen === 'session' ? route.id : null;
+};
+
+const confirmMove = (from: string): boolean => {
+  const session = sessionOf(from);
+  return session !== null && session === sessionOf(window.location.hash)
+    ? confirmViewChange()
+    : confirmLeave();
+};
 
 export const currentRoute = (): Route => parseRoute(window.location.hash);
 
@@ -126,7 +138,7 @@ export function useRoute(): Router {
       const at = position(window.history.state) ?? shown.current.at + 1;
       if (undoingFrom === at) return;
       window.history.replaceState(stamped(window.history.state, at), '');
-      if (undoingFrom !== null || (!leaving.current && !confirmLeave())) {
+      if (undoingFrom !== null || (!leaving.current && !confirmMove(shown.current.hash))) {
         undoingFrom = at;
         window.history.go(shown.current.at - at);
         return;
