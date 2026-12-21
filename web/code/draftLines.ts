@@ -21,16 +21,21 @@ export function useDraftLines(
       .toSorted((a, b) => a.endLine - a.line - (b.endLine - b.line))[0];
     if (hit) onSelectDraft(hit.id);
   });
+  const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
-      if (line !== undefined) onClickLine(line);
+      if (line === undefined) return;
+      onClickLine(line);
+      const pickedEmptyLine =
+        e.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS &&
+        editor.getSelection()?.isEmpty() === true;
+      if (pickedEmptyLine) onSelect({ line, endLine: line });
     });
     return () => sub.dispose();
   }, [editor]);
 
-  const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onDidChangeCursorSelection((e) => {
