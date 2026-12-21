@@ -7,9 +7,6 @@ import type { Draft, LineRange } from '../api';
 import { linesOf } from '../ask/explainWidget';
 import { draftEdges } from './draftEdges';
 
-// Head-side draft support for the diff editor's head side (or the read-only code editor):
-// outlines each draft's lines (on-diff vs off-diff, the current draft stronger) and reports the
-// lines the user clicks or selects, and the draft under a click.
 export function useDraftLines(
   editor: monaco.editor.ICodeEditor | null,
   drafts: Draft[],
@@ -24,21 +21,27 @@ export function useDraftLines(
       .toSorted((a, b) => a.endLine - a.line - (b.endLine - b.line))[0];
     if (hit) onSelectDraft(hit.id);
   });
+  const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
-      if (line !== undefined) onClickLine(line);
+      if (line === undefined) return;
+      onClickLine(line);
+      const pickedEmptyLine =
+        e.target.type === monaco.editor.MouseTargetType.GUTTER_LINE_NUMBERS &&
+        editor.getSelection()?.isEmpty() === true;
+      if (pickedEmptyLine) onSelect({ line, endLine: line });
     });
     return () => sub.dispose();
   }, [editor]);
 
-  const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
     const sub = editor.onDidChangeCursorSelection((e) => {
       // Only the user's clicks/selections, not cursor resets when the model changes.
       if (e.source !== 'mouse' && e.source !== 'keyboard') return;
+      if (e.selection.isEmpty()) return;
       onSelect(linesOf(e.selection));
     });
     return () => sub.dispose();

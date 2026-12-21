@@ -1,3 +1,4 @@
+import { hasFix } from '../../shared/fix';
 import { outputReader } from '../agents/agentOutput';
 import { fenced } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
@@ -96,7 +97,7 @@ export function buildConsolidationPrompt(
     [
       `### Draft ${d.id} (${author(d)}, ${where(d)})`,
       d.body,
-      ...(d.suggestedFix === null ? [] : ['Suggested fix:', '```', d.suggestedFix, '```']),
+      ...(hasFix(d.suggestedFix) ? ['Suggested fix:', '```', d.suggestedFix, '```'] : []),
     ].join('\n'),
   );
   const summaryOnly =

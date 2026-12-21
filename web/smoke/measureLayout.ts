@@ -13,14 +13,14 @@ export interface Expected {
   finished?: boolean;
 }
 
-const SLACK = 1;
+export const SLACK = 1;
 const MIN = { rail: 200, main: 480, map: 240, code: 360 };
 const MAX_DRAFTS = 1600;
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+export const wait = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 
-const find = (selector: string, root: ParentNode = document) =>
+export const find = (selector: string, root: ParentNode = document): HTMLElement | null =>
   root.querySelector<HTMLElement>(selector);
-const findAll = (selector: string, root: ParentNode = document) => [
+export const findAll = (selector: string, root: ParentNode = document): HTMLElement[] => [
   ...root.querySelectorAll<HTMLElement>(selector),
 ];
 const need = (selector: string, root: ParentNode = document): HTMLElement => {
@@ -30,16 +30,16 @@ const need = (selector: string, root: ParentNode = document): HTMLElement => {
 };
 const shown = (el: HTMLElement | null): el is HTMLElement =>
   el !== null && el.getClientRects().length > 0;
-const nameOf = (el: HTMLElement) =>
+export const nameOf = (el: HTMLElement): string =>
   el.getAttribute('aria-label') ?? (el.textContent.trim() || el.title);
 
 const RAIL = 'nav[aria-label="Session"]';
-const DRAFTS = 'section[aria-label="Drafts"]';
+export const DRAFTS = 'section[aria-label="Drafts"]';
 const SWITCH = '[role=group][aria-label="Show"]';
 const MAP = 'section[aria-label="System diagram"]';
 const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
-const CODE = 'section[aria-label^="Code of "]';
-const MARGIN = 'aside[aria-label="Drafts beside the code"]';
+export const CODE = 'section[aria-label^="Code of "]';
+export const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
@@ -80,6 +80,7 @@ export function layoutProblems(expected: Expected): string[] {
   const panels = [
     ...headerProblems(),
     ...railProblems(),
+    ...agentsHeadProblems(),
     ...panelWidthProblems(expected),
     ...sidewaysProblems(expected),
     ...handleProblems(expected),
@@ -112,7 +113,7 @@ export function layoutProblems(expected: Expected): string[] {
 const problem = (what: string, why: string | null): string[] =>
   why === null ? [] : [`${what} is ${why}`];
 
-const px = (n: number) => `${Math.round(n)}px`;
+export const px = (n: number): string => `${Math.round(n)}px`;
 const pixels = (value: string) => Number(value.replace('px', ''));
 
 // How far `el` sticks out of `box` sideways; null when it is inside.
@@ -183,6 +184,27 @@ function railProblems(): string[] {
         ...cut.map((el) => `the ${name} card cuts off "${el.textContent.slice(0, 40)}"`),
       ];
     }),
+  ];
+}
+
+function onTwoLines(el: HTMLElement): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  return range.getClientRects().length > 1;
+}
+
+function agentsHeadProblems(): string[] {
+  const head = find('aside[aria-label="Agents"] .agents-head');
+  if (!head) return [];
+  const title = need('h2', head);
+  const bottom = title.getBoundingClientRect().bottom - SLACK;
+  return [
+    ...findAll(':scope > button', head)
+      .filter(onTwoLines)
+      .map((b) => `the Agents "${nameOf(b)}" button wraps`),
+    ...findAll(':scope > :not(h2, button)', head)
+      .filter((el) => el.getBoundingClientRect().top < bottom)
+      .map((el) => `"${nameOf(el).slice(0, 40)}" sits beside the Agents heading`),
   ];
 }
 

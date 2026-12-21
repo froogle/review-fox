@@ -274,7 +274,7 @@ describe('buildPrompt rules section', () => {
     later: null,
     threads: [],
     priorDrafts: [],
-    restoredDrafts: [],
+    keptSuggestions: [],
     pushback: { threads: [] },
     rules,
   });

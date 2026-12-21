@@ -28,8 +28,6 @@ const TYPES = {
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-// Opens web/smoke/<name>.html. `api(req, path)` answers the page's /api/ requests with
-// `{ status?, json }`, or a promise of it to hold the answer back.
 export async function openSmokePage(name, api) {
   const root = resolve(import.meta.dirname, '../..');
   const work = mkdtempSync(join(tmpdir(), `smoke-${name}-`));
@@ -59,8 +57,10 @@ export async function openSmokePage(name, api) {
     ],
     { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
   );
-  process.on('exit', () => chrome.kill()); // also when the check throws
-  const { ws, send, takeErrors } = await connect(await debuggerUrl(chrome, profile, log));
+  process.on('exit', () => chrome.kill());
+  const { ws, send, takeErrors, nextEvent } = await connect(
+    await debuggerUrl(chrome, profile, log),
+  );
   const evaluate = async (expression) => {
     const { result, exceptionDetails } = await send('Runtime.evaluate', {
       expression,
@@ -76,11 +76,14 @@ export async function openSmokePage(name, api) {
   return {
     send,
     evaluate,
-    takeErrors, // what the page logged or threw since the last call
-    open: (query) =>
-      send('Page.navigate', {
+    takeErrors,
+    async open(query) {
+      const loaded = nextEvent('Page.loadEventFired');
+      await send('Page.navigate', {
         url: `http://127.0.0.1:${server.address().port}/smoke/${name}.html?${query}`,
-      }),
+      });
+      await loaded;
+    },
     resize: (width, height) =>
       send('Emulation.setDeviceMetricsOverride', {
         width,
@@ -163,8 +166,11 @@ async function connect(url) {
   await new Promise((r) => ws.addEventListener('open', r));
   const pending = new Map();
   let errors = [];
+  const waiting = new Map();
   ws.addEventListener('message', (m) => {
     const d = JSON.parse(m.data);
+    waiting.get(d.method)?.();
+    waiting.delete(d.method);
     if (d.id && pending.has(d.id)) {
       pending.get(d.id)(d.result);
       pending.delete(d.id);
@@ -181,12 +187,14 @@ async function connect(url) {
     });
   await send('Runtime.enable');
   await send('Log.enable');
+  await send('Page.enable');
+  const nextEvent = (method) => new Promise((r) => waiting.set(method, r));
   const takeErrors = () => {
     const taken = errors;
     errors = [];
     return taken;
   };
-  return { ws, send, takeErrors };
+  return { ws, send, takeErrors, nextEvent };
 }
 
 // The exception, console error or warning, or log error a DevTools message reports; null if none.

@@ -46,6 +46,7 @@ export interface EditorProps {
   path: string;
   drafts: Draft[];
   onSelectLines: (range: LineRange) => void;
+  commenting: LineRange | null;
   reveal: Reveal | null;
   currentDraftId: number | null;
   onSelectDraft: (id: number) => void;
@@ -155,7 +156,7 @@ function useHeadEditor(
   useReveal(editor, props.reveal, diff);
   useFitLines(editor, props.fit, props.onFitHeight, diff);
   useGeometry(editor, props.onGeometry);
-  return useExplainWidget(editor, props.sessionId, path, onSelectLines, diff);
+  return useExplainWidget(editor, props.sessionId, path, onSelectLines, props.commenting, diff);
 }
 
 // @monaco-editor/react disposes the diff's models before the diff editor on unmount, which Monaco

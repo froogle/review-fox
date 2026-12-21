@@ -104,9 +104,10 @@ async function openSession(...scripts: FakeScript[]) {
       ? Number(
           db
             .prepare(
-              `INSERT INTO findings (agent_run_id, severity, file, line, title, body) VALUES (?, 'minor', ?, ?, ?, ?)`,
+              `INSERT INTO findings (agent_run_id, severity, file, line, title, body, suggested_fix) VALUES (?, 'minor', ?, ?, ?, ?, ?)`,
             )
-            .run(runId, d.file, d.line, finding.title, finding.body).lastInsertRowid,
+            .run(runId, d.file, d.line, finding.title, finding.body, d.suggestedFix ?? null)
+            .lastInsertRowid,
         )
       : null;
     const draft = insertDraft(db, {
@@ -193,6 +194,33 @@ describe('drafts written by you', () => {
       [edited, true],
       [untouched, false],
       [editedBack, false],
+    ]);
+    await app.close();
+  });
+
+  it("counts an agent draft whose fix you changed as yours, and one changed back as the agent's", async () => {
+    const { app, editDraft, addAgentDraft, addFindingDraft, drafts } = await openSession();
+    const untouched = addFindingDraft(2, { suggestedFix: 'f' });
+    const changed = addFindingDraft(3, { suggestedFix: 'f' });
+    const changedBack = addFindingDraft(4, { suggestedFix: 'f' });
+    const cleared = addFindingDraft(5, { suggestedFix: 'f' });
+    const noFinding = addAgentDraft({
+      file: 'src/long.txt',
+      line: 6,
+      body: 'B',
+      suggestedFix: 'f',
+    });
+    await editDraft(changed, { suggestedFix: 'g' });
+    await editDraft(changedBack, { suggestedFix: 'g' });
+    await editDraft(changedBack, { suggestedFix: 'f' });
+    await editDraft(cleared, { suggestedFix: null });
+
+    expect((await drafts()).map((d) => [d.id, d.yours])).toEqual([
+      [untouched, false],
+      [changed, true],
+      [changedBack, false],
+      [cleared, true],
+      [noFinding.id, false],
     ]);
     await app.close();
   });
@@ -369,6 +397,53 @@ describe('consolidated preview', () => {
         '```',
       ].join('\n'),
     );
+  });
+
+  it('treats a blank stored fix as no fix: not in the consolidation prompt, the preview or the posted review', async () => {
+    const { addFindingDraft, consolidate, postPreview } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    addFindingDraft(2, { suggestedFix: ' \t ' });
+    addFindingDraft(9, { suggestedFix: ' \n ', onDiff: false });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+    await postPreview(p);
+
+    expect(spawned().prompt).not.toMatch(/Suggested fix:/);
+    expect(p.comments.map((c) => c.body)).toEqual([FINDING_BODY]);
+    expect(p.body).not.toMatch(/Suggested fix:/);
+    expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([FINDING_BODY]);
+  });
+
+  it('posts a changed fix as written, on and off the diff, and a removed fix not at all', async () => {
+    const { editDraft, addFindingDraft, consolidate, postPreview } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    const onDiff = addFindingDraft(2, { suggestedFix: 'theirs' });
+    const removed = addFindingDraft(3, { suggestedFix: 'theirs' });
+    const offDiff = addFindingDraft(9, { suggestedFix: 'theirs', onDiff: false });
+    await editDraft(onDiff, { suggestedFix: 'mine' });
+    await editDraft(removed, { suggestedFix: null });
+    await editDraft(offDiff, { suggestedFix: 'mine' });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+    await postPreview(p);
+
+    const withMine = `${FINDING_BODY}\n\n\`\`\`suggestion\nmine\n\`\`\``;
+    expect(p.comments.map((c) => c.body)).toEqual([withMine, FINDING_BODY]);
+    expect(p.body).toMatch(/Suggested fix:\n```\nmine\n```$/);
+    expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([withMine, FINDING_BODY]);
+  });
+
+  it('lets Polish mine too drop a changed fix when the agent returns no suggestion', async () => {
+    const { editDraft, addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: '', comments: [{ draftIds: [1], body: 'Polished' }] }),
+    );
+    await editDraft(addFindingDraft(2, { suggestedFix: 'theirs' }), { suggestedFix: 'mine' });
+
+    const p = (await consolidate({ polishMine: true })).json<ReviewPreview>();
+
+    expect(p.comments.map((c) => c.body)).toEqual(['Polished']);
   });
 
   it("still writes the agent's summary when every draft is yours", async () => {
@@ -1287,7 +1362,7 @@ describe('posted drafts', () => {
     await postPreview(await preview());
     const url = `/api/sessions/${session.id}/drafts/${draft.id}`;
 
-    for (const payload of [{ body: 'Changed' }, { state: 'accepted' }]) {
+    for (const payload of [{ body: 'Changed' }, { state: 'accepted' }, { suggestedFix: 'x' }]) {
       const res = await app.inject({ method: 'PATCH', url, payload });
       expect(res.statusCode).toBe(409);
       expect(res.json<{ error: string }>().error).toBe('This draft was posted');
@@ -1315,6 +1390,28 @@ describe('posted drafts', () => {
     expect(outcome(await drafts())).toEqual([
       { body: 'Inconsistent casing', state: 'posted', githubCommentId: '2000' },
     ]);
+  });
+
+  it('posts the fix as it was when posting began, though it was changed while posting', async () => {
+    const { session, addAgentDraft, preview, postPreview, drafts } = await openSession();
+    const { id } = addAgentDraft({
+      file: 'src/long.txt',
+      line: 2,
+      body: 'B',
+      suggestedFix: 'orig',
+    });
+    const posting = github.postResult;
+    github.postResult = (n, review) => {
+      const db = openDb(home);
+      updateDraft(db, session.id, id, { suggestedFix: 'other' });
+      db.close();
+      return posting(n, review);
+    };
+
+    await postPreview(await preview());
+
+    expect(github.posted[0]?.review.threads[0]?.body).toBe('B\n\n```suggestion\norig\n```');
+    expect((await drafts())[0]?.state).toBe('posted');
   });
 
   it('keeps a comment id beyond JavaScript numbers exactly', async () => {

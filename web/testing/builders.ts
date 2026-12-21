@@ -155,7 +155,7 @@ export const aDraftsApi = (): DraftsApi => ({
   restore: () => Promise.resolve(),
   loadError: null,
   reload: () => {},
-  add: () => Promise.resolve(),
+  add: () => Promise.resolve(aDraft()),
   acceptEdit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),

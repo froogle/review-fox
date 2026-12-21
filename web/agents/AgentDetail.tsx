@@ -1,5 +1,6 @@
 import { type JSX, useState } from 'react';
 
+import { hasFix } from '../../shared/fix';
 import { FOX_SLEEP } from '../../shared/foxSprites';
 import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
@@ -164,8 +165,6 @@ function Rerun({ sessionId, run }: { sessionId: number; run: AgentRun }) {
   );
 }
 
-// A decided finding (its draft accepted, discarded or suppressed as a repeat) rolls up to one line
-// until opened (#41, #22).
 function FindingItem({ finding: f, drafts }: { finding: Finding; drafts: DraftsApi }): JSX.Element {
   const draft = [...drafts.drafts, ...drafts.suppressed].find((d) => d.findingId === f.id);
   const [open, setOpen] = useState(false);
@@ -201,9 +200,7 @@ function FindingItem({ finding: f, drafts }: { finding: Finding; drafts: DraftsA
           ) : (
             <>
               <ReviewBody text={f.body} />
-              {f.suggestedFix !== null && f.suggestedFix !== '' && (
-                <SuggestedFix fix={f.suggestedFix} file={f.file} />
-              )}
+              {hasFix(f.suggestedFix) && <SuggestedFix fix={f.suggestedFix} file={f.file} />}
             </>
           )}
         </>

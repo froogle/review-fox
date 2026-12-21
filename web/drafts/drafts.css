@@ -321,6 +321,13 @@ button.location[aria-expanded="true"] {
 .draft-editor > input {
   width: 100%;
 }
+.draft-editor textarea.autogrow {
+  max-height: var(--autogrow-in-card-max);
+}
+.draft-editor-fix-label {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+}
 .draft-editor-actions {
   justify-content: flex-end;
 }

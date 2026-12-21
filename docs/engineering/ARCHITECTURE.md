@@ -25,7 +25,7 @@ flowchart LR
     review --> infra
     agents --> infra
   end
-  shared[shared/<br/>themes · errors · review · nodeFindings]
+  shared[shared/<br/>themes · errors · review · nodeFindings · fix]
   API -- "HTTP /api, SSE" --> routes
   API -. "import type" .-> features
   UI --> shared
@@ -49,15 +49,15 @@ anything that changes independently.
 
 ## Top-level folders
 
-| Folder           | Runtime                                   | Responsibility                                                                                                                                                                                                                                                                   |
-| ---------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                                                                                          |
-| `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                                                                                           |
-| `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the empty-review rule and its message, the severities, which review findings land on which diagram node, and the part of a map around one file. Imports nothing from `server/` or `web/` |
-| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, browser checks); shell scripts tested as subprocesses, Vite config in-process                                                                              |
-| `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                                                                                                    |
-| `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                                                                                               |
-| `docs/`          | –                                         | ADRs, engineering docs, agent-skill docs, screenshots                                                                                                                                                                                                                            |
+| Folder           | Runtime                                   | Responsibility                                                                                                                                                                                                                                                                                           |
+| ---------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                                                                                                                  |
+| `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                                                                                                                   |
+| `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the empty-review rule and its message, the severities, which review findings land on which diagram node, the part of a map around one file, and whether a fix is blank. Imports nothing from `server/` or `web/` |
+| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, browser checks); shell scripts tested as subprocesses, Vite config in-process                                                                                                      |
+| `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                                                                                                                            |
+| `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                                                                                                                       |
+| `docs/`          | –                                         | ADRs, engineering docs, agent-skill docs, screenshots                                                                                                                                                                                                                                                    |
 
 ## Server modules
 

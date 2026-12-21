@@ -151,11 +151,19 @@ ul.rules-used code {
 
 /* Re-run everything (#33): button beside the Agents heading; confirm + progress in the sidebar */
 .agents-head {
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
 }
 .agents-head h2 {
   margin: 0;
+}
+.agents-head > button {
+  white-space: nowrap;
+}
+.agents-head > .rerun-dialog,
+.agents-head > .rerun-progress {
+  flex-basis: 100%;
 }
 .rerun-plan {
   margin: 0;

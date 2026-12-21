@@ -190,9 +190,10 @@ function stepsOf(r: Running, local: boolean): SessionStep[] {
     startedAt: r.agentsStartedAt,
     finishedAt: null,
   };
-  if (refresh === null) return [agents];
+  const shown = agents.status === 'done' ? [] : [agents];
+  if (refresh === null) return shown;
   const label = r.refreshed ?? refreshLabel(local);
-  return [{ label, status: refresh, startedAt: r.refreshStartedAt, finishedAt: null }, agents];
+  return [{ label, status: refresh, startedAt: r.refreshStartedAt, finishedAt: null }, ...shown];
 }
 
 const refreshLabel = (local: boolean) =>
@@ -239,11 +240,13 @@ function Progress({
   return (
     <div role="status" aria-label="Re-run progress" className="rerun-progress">
       {!over && <Fox sprite={FOX_SHAKE} />}
-      <ol className="steps">
-        {steps.map((s, i) => (
-          <Step key={i} step={s} />
-        ))}
-      </ol>
+      {steps.length > 0 && (
+        <ol className="steps">
+          {steps.map((s, i) => (
+            <Step key={i} step={s} />
+          ))}
+        </ol>
+      )}
       {error !== null && <p role="alert">{error}</p>}
       {progress &&
         (over ? (

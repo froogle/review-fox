@@ -63,11 +63,10 @@ export type FollowUpBrief = Brief<FollowUpOutput> & { pushback: Pushback[] };
 
 type AgentBrief = ReviewerBrief | CartographerBrief | FollowUpBrief;
 
-// Prior issues (#21) and the drafts the user restored from suppressed (#22).
 export interface PriorIssues {
   drafts: Draft[];
   threads: ReviewThread[];
-  restored: Draft[];
+  kept: Draft[];
 }
 
 // A review of a session at its base..head: the agents that apply, the repo config, and the
@@ -184,7 +183,7 @@ export async function reviewPlan(
           diff: later ? promptDiff(later.diff, later.range) : common.diff,
           spec: applyAgentConfig(reviewerSpec(started(agent).agent), entry),
           prompt: buildPrompt(ctx, session, agent.key, { later }),
-          prior: { drafts: ctx.priorDrafts, threads: ctx.threads, restored: ctx.restoredDrafts },
+          prior: { drafts: ctx.priorDrafts, threads: ctx.threads, kept: ctx.keptSuggestions },
           later: later !== null,
         };
       }

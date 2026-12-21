@@ -15,3 +15,6 @@ export function sentJson(call: FetchCall | undefined): unknown {
   if (typeof body !== 'string') throw new TypeError('expected a call with a JSON body');
   return JSON.parse(body);
 }
+
+export const sentPatches = (fetchMock: { mock: { calls: FetchCall[] } }, url: string): unknown[] =>
+  callsTo(fetchMock, url, 'PATCH').map(sentJson);

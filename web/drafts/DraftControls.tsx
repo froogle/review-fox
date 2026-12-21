@@ -1,8 +1,9 @@
-import { type JSX, type ReactNode, useEffect, useRef, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
+import { hasFix } from '../../shared/fix';
 import type { Draft } from '../api';
 import { type DraftEdit, useDraftEdit } from '../sessionState/draftEdits';
-import type { DraftsApi } from '../sessionState/draftQueue';
+import type { DraftsApi, DraftTextEdit } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
@@ -20,13 +21,14 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
     return (
       <DraftEditor
         body={draft.body}
+        fix={draft.suggestedFix}
         kept={kept}
         onEdit={(edit) => {
           keep(edit);
           setEditing(true);
         }}
-        onSave={async (body) => {
-          await saveAndAccept(draft.id, body);
+        onSave={async (change) => {
+          await saveAndAccept(draft.id, change);
           close();
         }}
         onClose={close}
@@ -36,9 +38,7 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
   const content = (
     <>
       <ReviewBody text={splitTitle(draft.body).rest} from={draft.id} />
-      {draft.suggestedFix !== null && draft.suggestedFix !== '' && (
-        <SuggestedFix fix={draft.suggestedFix} file={draft.file} />
-      )}
+      {hasFix(draft.suggestedFix) && <SuggestedFix fix={draft.suggestedFix} file={draft.file} />}
     </>
   );
   if (draft.state === 'posted') return content;
@@ -77,7 +77,6 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
   );
 }
 
-// Beside Edit: Delete for your own draft, Discard for a suggestion, Undo for a decided one.
 function SecondaryAction({
   draft,
   drafts,
@@ -87,9 +86,7 @@ function SecondaryAction({
   drafts: DraftsApi;
   decide: ReviewFocus['decide'];
 }) {
-  if (draft.origin === 'user') {
-    return <ActionButton onClick={() => drafts.remove(draft.id)}>Delete</ActionButton>;
-  }
+  if (draft.origin === 'user') return <DeleteAction onDelete={() => drafts.remove(draft.id)} />;
   if (draft.state === 'suggested') {
     return (
       <ActionButton action="discard" onClick={() => decide(draft.id, 'discarded')}>
@@ -100,24 +97,47 @@ function SecondaryAction({
   return <ActionButton onClick={() => decide(draft.id, 'suggested')}>Undo</ActionButton>;
 }
 
+function DeleteAction({ onDelete }: { onDelete: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  if (!asking) return <button onClick={() => setAsking(true)}>Delete</button>;
+  return (
+    <span role="group" aria-label="Delete this draft?" className="row draft-discard">
+      <span>Delete this draft?</span>
+      <ActionButton className="danger" onClick={onDelete}>
+        Delete draft
+      </ActionButton>
+      <button autoFocus onClick={() => setAsking(false)}>
+        Keep
+      </button>
+    </span>
+  );
+}
+
 function DraftEditor({
   body,
+  fix,
   kept,
   onEdit,
   onSave,
   onClose,
 }: {
   body: string;
+  fix: string | null;
   kept: DraftEdit | null;
   onEdit: (edit: DraftEdit | null) => void;
-  onSave: (body: string) => Promise<void>;
+  onSave: (change: DraftTextEdit) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
   const title = kept?.title ?? original.title ?? '';
   const rest = kept?.rest ?? original.rest;
+  const [openedFix] = useState(fix ?? '');
+  const fixText = kept?.fix ?? openedFix;
+  const fixShown = hasFix(openedFix);
+  const fixDiffers = (to: string) => fixShown && sameLineEnds(to) !== sameLineEnds(openedFix);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+  const fixId = useId();
   const [openedNow] = useState(kept === null);
   useEffect(() => {
     const b = box.current;
@@ -127,9 +147,18 @@ function DraftEditor({
   }, [openedNow]);
   const differs = (edit: DraftEdit) =>
     edit.title !== (original.title ?? '') ||
-    sameLineEnds(edit.rest) !== sameLineEnds(original.rest);
-  const edit = (to: DraftEdit) => onEdit(differs(to) ? to : null);
-  const changed = kept !== null;
+    sameLineEnds(edit.rest) !== sameLineEnds(original.rest) ||
+    fixDiffers(edit.fix ?? openedFix);
+  const typed = { title, rest, fix: fixText };
+  const edit = (to: Partial<DraftEdit>) => {
+    const next = { ...typed, ...to };
+    onEdit(differs(next) ? next : null);
+  };
+  const stale = kept !== null && !differs(kept);
+  useEffect(() => {
+    if (stale) onEdit(null);
+  }, [stale, onEdit]);
+  const changed = kept !== null && !stale;
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);
@@ -150,7 +179,7 @@ function DraftEditor({
         <input
           aria-label="Draft title"
           value={title}
-          onChange={(e) => edit({ title: e.target.value, rest })}
+          onChange={(e) => edit({ title: e.target.value })}
         />
       )}
       <textarea
@@ -158,8 +187,22 @@ function DraftEditor({
         className="autogrow"
         aria-label="Edit draft"
         value={rest}
-        onChange={(e) => edit({ title, rest: e.target.value })}
+        onChange={(e) => edit({ rest: e.target.value })}
       />
+      {fixShown && (
+        <>
+          <label htmlFor={fixId} className="draft-editor-fix-label">
+            Suggested fix
+          </label>
+          <textarea
+            id={fixId}
+            className="autogrow"
+            aria-label="Edit suggested fix"
+            value={fixText}
+            onChange={(e) => edit({ fix: e.target.value })}
+          />
+        </>
+      )}
       {asking ? (
         <div role="group" aria-label="Throw away your edits?" className="row draft-discard">
           <span>Throw away your edits?</span>
@@ -170,7 +213,12 @@ function DraftEditor({
         </div>
       ) : (
         <span className="row draft-editor-actions">
-          <ActionButton disabled={!rest.trim()} onClick={() => onSave(text)}>
+          <ActionButton
+            disabled={!rest.trim()}
+            onClick={() =>
+              onSave(fixDiffers(fixText) ? { body: text, suggestedFix: fixText } : { body: text })
+            }
+          >
             Save
           </ActionButton>
           <button onClick={cancel}>Cancel</button>

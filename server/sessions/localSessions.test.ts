@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { DraftView } from '../drafts/drafts';
 import type { ChangedFile } from '../git/diff';
+import { openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
 import { fakeGitHub } from '../testing/fakeGitHub';
@@ -19,7 +20,7 @@ import {
   settleSession,
   waitUntil,
 } from '../testing/fixtures';
-import { testApp } from '../testing/testApp';
+import { patchDraft, testApp } from '../testing/testApp';
 import type { Session } from './session';
 
 let tmp: string;
@@ -446,21 +447,18 @@ describe('local sessions', () => {
     await app.close();
   });
 
-  it('exports accepted drafts as Markdown with path:line, leaving out discarded ones', async () => {
+  it('exports accepted drafts as Markdown with path:line and an edited fix, leaving out discarded ones', async () => {
     const { app } = await openApp();
     const session = await createLocal(app);
     const draft = async (payload: object) =>
       (
         await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/drafts`, payload })
       ).json<DraftView>();
-    await draft({ file: 'untracked.ts', line: 1, body: 'Name this `freshCount`.' });
+    const fixed = await draft({ file: 'untracked.ts', line: 1, body: 'Name this `freshCount`.' });
     await draft({ file: 'later.md', line: 1, endLine: 2, body: 'Say why.' });
     const dropped = await draft({ file: 'README.md', line: 2, body: 'Never mind.' });
-    await app.inject({
-      method: 'PATCH',
-      url: `/api/sessions/${session.id}/drafts/${dropped.id}`,
-      payload: { state: 'discarded' },
-    });
+    await patchDraft(app, session.id, dropped.id, { state: 'discarded' });
+    await patchDraft(app, session.id, fixed.id, { suggestedFix: 'export const freshCount = 1;' });
 
     const res = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
 
@@ -484,8 +482,34 @@ Say why.
 ### \`untracked.ts:1\`
 
 Name this \`freshCount\`.
+
+Suggested fix:
+
+\`\`\`
+export const freshCount = 1;
+\`\`\`
 `,
     });
+    await app.close();
+  });
+
+  it('exports a draft whose stored fix is blank without a suggested fix', async () => {
+    const { app } = await openApp();
+    const session = await createLocal(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/drafts`,
+      payload: { file: 'untracked.ts', line: 1, body: 'Name this.' },
+    });
+    const db = openDb(home);
+    db.prepare(`UPDATE drafts SET suggested_fix = '   ' WHERE id = ?`).run(
+      res.json<DraftView>().id,
+    );
+    db.close();
+
+    const exported = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
+
+    expect(exported.json<{ markdown: string }>().markdown).not.toMatch(/Suggested fix:/);
     await app.close();
   });
 

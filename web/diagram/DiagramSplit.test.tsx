@@ -159,6 +159,7 @@ function stubApi() {
 beforeEach(() => {
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
+  Element.prototype.scrollIntoView = vi.fn();
   diagram = graph;
   expandResult = async () => new Response('not found', { status: 404 });
   chatList = async () => Response.json({ nodeIds: [] });

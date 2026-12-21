@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { growingBoxCases } from './growingBoxes.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const NODE = 'Open Summary';
@@ -243,6 +244,7 @@ const CASES = [
     clicks: [],
     expect: { ...FINISHED, scrolls: true },
   },
+  { name: '1024-rerun-confirm', width: 1024, clicks: ['Re-run everything'], expect: LIST },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },
   { name: '1600-home', width: 1600, query: 'home', page: true },
@@ -250,6 +252,26 @@ const CASES = [
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
 ];
+
+const EDITED = [
+  { id: 1, fill: 'any' },
+  { id: 4, fill: 'any' },
+  { id: 5, fill: 'scrolls' },
+  { id: 6, fill: 'fits' },
+];
+
+const EDIT_SIZES = [{ width: 1024 }, { width: 1440 }, { width: 1600 }, { width: 2560 }];
+const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ width, large }) =>
+  EDITED.flatMap(({ id, fill }) =>
+    ['list', 'margin'].map((place) => ({
+      name: `${width}-edit-draft-${id}-${place}${large ? '-large-text' : ''}`,
+      width,
+      query: `editing=${id}${large ? '&scale=1.5' : ''}`,
+      edit: { id, place, fill },
+      expect: place === 'list' ? LIST : FULL,
+    })),
+  ),
+);
 
 const page = await openSmokePage('layout');
 
@@ -283,7 +305,10 @@ for (const {
   resize = false,
   drag,
   page: plain,
-} of CASES) {
+  edit,
+  after,
+  leave,
+} of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);
@@ -300,10 +325,14 @@ for (const {
     await sleep(500); // the map frames itself again
   }
   const measured = await page.evaluate(
-    `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
+    edit
+      ? `window.smokeEditor(${JSON.stringify(edit)}, ${JSON.stringify(expect)})`
+      : `window.smokeLayout(${JSON.stringify(clicks)}, ${JSON.stringify(expect)})`,
   );
+  const extra = after ? await after(page) : [];
   const errors = new Set(page.takeErrors().map((e) => `console: ${e}`));
-  await page.report(name, [...measured, ...errors]);
+  await page.report(name, [...measured, ...extra, ...errors]);
+  if (leave) await leave(page);
 }
 
 const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';

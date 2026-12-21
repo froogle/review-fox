@@ -29,6 +29,7 @@ const noop = () => {
 const head: Omit<EditorProps, 'path'> = {
   drafts: [],
   onSelectLines: noop,
+  commenting: null,
   reveal: null,
   currentDraftId: null,
   onSelectDraft: noop,

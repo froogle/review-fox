@@ -30,7 +30,7 @@ export function CommentForm({
     >
       <label className="stack comment-form-label">
         {`New draft on ${where(file, range)}`}
-        <textarea value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea className="autogrow" value={body} onChange={(e) => setBody(e.target.value)} />
       </label>
       <button type="submit" disabled={blank}>
         Add draft

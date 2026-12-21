@@ -1,3 +1,4 @@
+import { hasFix } from '../../shared/fix';
 import type { Severity } from '../../shared/nodeFindings';
 import type { Hunk } from '../git/diff';
 import { getReviewThreads, type ReviewComment } from '../github/reviewThreads';
@@ -135,6 +136,7 @@ const SELECT = `SELECT drafts.id, drafts.session_id AS sessionId, drafts.origin,
   drafts.follow_up_thread_id IS NULL
     AND drafts.anchored_sha != (SELECT head_sha FROM sessions WHERE sessions.id = drafts.session_id) AS stale,
   drafts.origin = 'user' OR drafts.body != '**' || findings.title || '**' || char(10) || char(10) || findings.body
+    OR (findings.id IS NOT NULL AND drafts.suggested_fix IS NOT findings.suggested_fix)
     AS yours
   FROM drafts LEFT JOIN agent_runs ON agent_runs.id = drafts.agent_run_id
   LEFT JOIN findings ON findings.id = drafts.finding_id`;
@@ -218,17 +220,27 @@ export function addDraft(db: Db, d: NewDraft): Draft {
   return draft;
 }
 
-// Changes only what it is given.
+export type DraftChanges = Partial<Pick<Draft, 'body' | 'state' | 'suggestedFix'>>;
+
 export function updateDraft(
   db: Db,
   sessionId: number,
   id: number,
-  changes: { body?: string; state?: Draft['state'] },
+  changes: DraftChanges,
 ): Draft | undefined {
+  const fix = changes.suggestedFix ?? null;
   db.prepare(
-    `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state)
+    `UPDATE drafts SET body = COALESCE(?, body), state = COALESCE(?, state),
+       suggested_fix = CASE WHEN ? THEN ? ELSE suggested_fix END
      WHERE session_id = ? AND id = ?`,
-  ).run(changes.body ?? null, changes.state ?? null, sessionId, id);
+  ).run(
+    changes.body ?? null,
+    changes.state ?? null,
+    changes.suggestedFix === undefined ? 0 : 1,
+    hasFix(fix) ? fix : null,
+    sessionId,
+    id,
+  );
   return getDraft(db, sessionId, id);
 }
 

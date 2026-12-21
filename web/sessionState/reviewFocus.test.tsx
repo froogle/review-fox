@@ -302,13 +302,13 @@ describe('review focus', () => {
   it('saveAndAccept stores the text and moves on as decide does; a decided draft stays current', async () => {
     const { focus, acceptEdit } = setup();
     act(() => focus().select({ draftId: 1 }));
-    await act(() => focus().saveAndAccept(1, 'x'));
-    expect(acceptEdit).toHaveBeenCalledWith(1, 'x');
+    await act(() => focus().saveAndAccept(1, { body: 'x' }));
+    expect(acceptEdit).toHaveBeenCalledWith(1, { body: 'x' });
     expect(focus().current).toBe(2);
 
     act(() => focus().select({ draftId: 4 }));
-    await act(() => focus().saveAndAccept(4, 'y'));
-    expect(acceptEdit).toHaveBeenCalledWith(4, 'y');
+    await act(() => focus().saveAndAccept(4, { body: 'y' }));
+    expect(acceptEdit).toHaveBeenCalledWith(4, { body: 'y' });
     expect(focus().current).toBe(4);
   });
 

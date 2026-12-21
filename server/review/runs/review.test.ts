@@ -27,7 +27,7 @@ import {
   runGit,
   waitUntil,
 } from '../../testing/fixtures';
-import { openTestSession, testApp } from '../../testing/testApp';
+import { openTestSession, patchDraft, testApp } from '../../testing/testApp';
 import type { AgentRun, StoredEntry } from './storedRuns';
 
 let tmp: string;
@@ -910,6 +910,39 @@ describe('transcripts and re-run with extra instructions (#11)', () => {
     ]);
     await app.close();
   });
+
+  it('keeps a draft whose only edit is its fix on a re-run, and removes its untouched sibling', async () => {
+    const f = (title: string) => ({
+      severity: 'minor',
+      file: 'auth.js',
+      line: 1,
+      title,
+      body: title,
+      suggestedFix: 'theirs',
+    });
+    const first = { summary: 'Two.', findings: [f('Fixed'), f('Sibling')], rulesUsed: [] };
+    const second = { summary: 'None.', findings: [], rulesUsed: [] };
+    const { app, session } = await openSession(
+      { events: withResult(sample, { structured_output: first }) },
+      { events: withResult(sample, { structured_output: second }) },
+    );
+    const run = `/api/sessions/${session.id}/agents/security/run`;
+    await app.inject({ method: 'POST', url: run });
+    await waitFor(app, session.id, 'done');
+    const url = `/api/sessions/${session.id}/drafts`;
+    const list = async () => (await app.inject({ method: 'GET', url })).json<DraftView[]>();
+    const fixed = (await list()).find((d) => d.body.startsWith('**Fixed**'));
+    if (!fixed) throw new Error('no draft titled Fixed');
+    await patchDraft(app, session.id, fixed.id, { suggestedFix: 'mine' });
+
+    await app.inject({ method: 'POST', url: run, payload: {} });
+    await waitFor(app, session.id, 'done');
+
+    expect((await list()).map((d) => [d.body, d.suggestedFix, d.yours])).toEqual([
+      ['**Fixed**\n\nFixed', 'mine', true],
+    ]);
+    await app.close();
+  });
 });
 
 describe('prior issues (#21)', () => {
@@ -1602,6 +1635,8 @@ describe('suppressing duplicate findings (#22)', () => {
       { state: 'discarded' },
       { body: 'Edited.' },
       { body: 'Edited.', state: 'suggested' },
+      { suggestedFix: 'x', state: 'suggested' },
+      { body: 'Edited.', suggestedFix: 'x', state: 'accepted' },
     ])('refuses %o on a suppressed draft, changing nothing', async (payload) => {
       const { app, session, d } = await suppressed();
       const res = await setState(app, session.id, d.id, payload);
@@ -1669,6 +1704,32 @@ describe('suppressing duplicate findings (#22)', () => {
       expect(matchPrompts.at(-1)).toContain(
         `- id D${d.id}: auth.js:2 (restored suggestion, at ${session.headSha.slice(0, 7)})`,
       );
+      await app.close();
+    });
+
+    it('suppresses a re-run copy of an edited suggestion beside it', async () => {
+      const { app, session, matchPrompts } = await openMatchingSession(
+        (prompt) =>
+          prompt.includes('edited suggestion')
+            ? [{ finding: 'F0', of: priorId(prompt, 'auth.js:2', 'edited suggestion') }]
+            : [],
+        reviewing('Again'),
+      );
+      await run(app, session.id);
+      const kept = titled(await draftsOf(app, session.id), 'Again');
+      await patchDraft(app, session.id, kept.id, { body: '**Again**\n\nIn my words.' });
+
+      await run(app, session.id);
+
+      expect(matchPrompts.at(-1)).toContain(
+        `- id D${kept.id}: auth.js:2 (edited suggestion, at ${session.headSha.slice(0, 7)})`,
+      );
+      expect(
+        (await draftsOf(app, session.id)).map((d) => [d.id === kept.id, d.state, d.duplicateOf]),
+      ).toEqual([
+        [true, 'suggested', null],
+        [false, 'suppressed', expect.objectContaining({ kind: 'draft', id: kept.id })],
+      ]);
       await app.close();
     });
 

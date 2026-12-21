@@ -2,7 +2,13 @@ import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 
 import type { ChangedFile, Draft, LineRange } from '../api';
 import type { MarkdownJump } from '../ui/Markdown';
-import { type DraftDecisionApi, type DraftRef, type DraftsApi, queueOrder } from './draftQueue';
+import {
+  type DraftDecisionApi,
+  type DraftRef,
+  type DraftsApi,
+  type DraftTextEdit,
+  queueOrder,
+} from './draftQueue';
 
 // One file in the split: a changed file shows as a diff, any other file read-only (spec §8).
 export interface CodeTab {
@@ -94,7 +100,7 @@ export interface ReviewFocus {
   prev: () => void;
   // Accepting or discarding moves on to the next undecided suggestion in queue order (#41).
   decide: (id: number, state: Draft['state']) => Promise<void>;
-  saveAndAccept: (id: number, body: string) => Promise<void>;
+  saveAndAccept: (id: number, change: DraftTextEdit) => Promise<void>;
   open: (code: CodeTarget | null) => void;
   toggleFull: () => void;
 }
@@ -129,7 +135,7 @@ export function buildDecisionActions(
   };
   return {
     decide: (id, state) => moveOn(id, state, setState(id, state)),
-    saveAndAccept: (id, body) => moveOn(id, 'accepted', acceptEdit(id, body)),
+    saveAndAccept: (id, change) => moveOn(id, 'accepted', acceptEdit(id, change)),
   };
 }
 
@@ -171,8 +177,8 @@ export function useReviewFocusState(
       ref &&
       drafts.find((x) => ('draftId' in ref ? x.id === ref.draftId : x.findingId === ref.findingId));
     const select = (ref?: DraftRef) => {
-      const d = refDraft(ref);
-      if (d) setCurrent(d.id);
+      const id = ref && 'draftId' in ref ? ref.draftId : refDraft(ref)?.id;
+      if (id !== undefined) setCurrent(id);
     };
     const moveTo = (d: Draft | null) => {
       setCurrent(d?.id ?? null);

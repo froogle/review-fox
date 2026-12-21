@@ -15,6 +15,7 @@ import { useBlockUnload } from '../ui/useBlockUnload';
 export interface DraftEdit {
   title: string;
   rest: string;
+  fix?: string;
 }
 
 type EditedDraft = Pick<Draft, 'sessionId' | 'id' | 'state'>;
@@ -31,7 +32,8 @@ const isDraftEdit = (v: unknown): v is DraftEdit =>
   'title' in v &&
   typeof v.title === 'string' &&
   'rest' in v &&
-  typeof v.rest === 'string';
+  typeof v.rest === 'string' &&
+  (!('fix' in v) || typeof v.fix === 'string');
 
 const garbledKeptEdit = (): null => null;
 

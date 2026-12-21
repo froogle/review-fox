@@ -35,3 +35,6 @@ export async function openTestSession(
   await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path } });
   return { app, session: await createSessionAndWait(app, path, pr) };
 }
+
+export const patchDraft = (app: FastifyInstance, sessionId: number, id: number, payload: object) =>
+  app.inject({ method: 'PATCH', url: `/api/sessions/${sessionId}/drafts/${id}`, payload });

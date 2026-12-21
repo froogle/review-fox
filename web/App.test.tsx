@@ -1865,6 +1865,26 @@ describe('the session screen (#78)', () => {
     );
   });
 
+  it('Back in the app with only a draft’s fix edited asks first (#25)', async () => {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts({}, [
+      aDraft({ id: 1, line: 3, endLine: 3, body: '**First**\n\nOne.', suggestedFix: 'old()' }),
+    ]);
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    await userEvent.type(screen.getByRole('textbox', { name: 'Edit suggested fix' }), ' + 1');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+    expect(confirm).toHaveBeenCalledOnce();
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit suggested fix' }).value,
+    ).toBe('old() + 1');
+  });
+
   it('after a cancelled browser Back, Back in the app answered OK leaves without blocking unload, and browser Back from there asks nothing', async () => {
     const confirm = await editFirst('keep me', false);
     await browserBack();
@@ -2416,6 +2436,51 @@ describe('the session screen (#78)', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
     await waitFor(() => expect(callsTo(fetchMock, '/api/sessions/1/drafts')).not.toEqual([]));
+  });
+
+  it('a draft added in the code under a draft leaves that draft current and expanded', async () => {
+    withDrafts({
+      'POST /api/sessions/1/drafts': () =>
+        Response.json(aDraft({ id: 9, origin: 'user', body: 'Why?' })),
+    });
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: /^New draft on/ })).toBeNull(),
+    );
+    expect(codeUnder('First')).toBeTruthy();
+    expect(
+      [...document.querySelectorAll('[aria-current="true"]')].map((el) => el.textContent),
+    ).toEqual([card('First')?.textContent]);
+  });
+
+  it('says where a draft added in the code under a draft went, until lines are selected again', async () => {
+    withDrafts({
+      'POST /api/sessions/1/drafts': () =>
+        Response.json(aDraft({ id: 9, origin: 'user', body: 'Why?' })),
+    });
+    await open();
+    await clickDraft('First');
+    const select = await screen.findByRole('button', { name: 'Select lines 3–4' });
+    await userEvent.click(select);
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    expect((await screen.findByText('Draft added on src/app.ts:3–4')).getAttribute('role')).toBe(
+      'status',
+    );
+    await userEvent.click(select);
+    expect(screen.queryByText('Draft added on src/app.ts:3–4')).toBeNull();
   });
 
   it('its location chip opens the full-screen code view; its one Back goes to the drafts, showing the code under it again', async () => {

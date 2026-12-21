@@ -7,8 +7,9 @@ import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
+import { editBox, fixBox } from '../testing/draftEditor';
 import { FakeEventSource } from '../testing/fakeEventSource';
-import { callsTo, sentJson } from '../testing/fetchCalls';
+import { callsTo, sentJson, sentPatches } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom: the fake shows which file is open and the line it was asked to reveal.
 vi.mock('../code/DiffEditor', () => ({
@@ -167,7 +168,6 @@ const queueItem = async (text: string) =>
   );
 const press = (item: HTMLElement, name: string) =>
   userEvent.click(within(item).getByRole('button', { name }));
-const editBox = (item: HTMLElement) => within(item).getByRole('textbox', { name: 'Edit draft' });
 async function saveEdit(item: HTMLElement, text: string) {
   await press(item, 'Edit');
   await userEvent.type(editBox(item), text);
@@ -288,6 +288,53 @@ describe('suggested drafts in the queue', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
+  it('warns before the page unloads while a fix edit has changed text (#25)', async () => {
+    stubApi([draft({ id: 1, suggestedFix: 'old()' })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+
+    await press(blocker, 'Edit');
+    await userEvent.type(fixBox(blocker), 'x');
+    expect(unloadBlocked()).toBe(true);
+
+    await userEvent.type(fixBox(blocker), '{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+
+    await userEvent.type(fixBox(blocker), 'y');
+    await press(blocker, 'Cancel');
+    await press(blocker, 'Throw away edits');
+    expect(unloadBlocked()).toBe(false);
+
+    await press(blocker, 'Edit');
+    await userEvent.type(fixBox(blocker), 'x');
+    await press(blocker, 'Save');
+    await screen.findByRole('group', { name: 'Decided (1)' });
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('does not warn for a fix typed and deleted again when the fix has CRLF line endings', async () => {
+    stubApi([draft({ id: 1, suggestedFix: 'a\r\nb' })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    expect(unloadBlocked()).toBe(false);
+    await userEvent.type(fixBox(blocker), 'x{Backspace}');
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('keeps warning after a fix edit fails to save', async () => {
+    const { fetchMock } = stubApi([draft({ id: 1, suggestedFix: 'old()' })]);
+    renderSession();
+    const blocker = await queueItem('auth.js:2');
+    await press(blocker, 'Edit');
+    await userEvent.type(fixBox(blocker), 'x');
+    fetchMock.mockResolvedValueOnce(Response.json({ error: 'disk full' }, { status: 500 }));
+    await press(blocker, 'Save');
+    expect(await within(blocker).findByRole('alert')).toBeTruthy();
+    expect(fixBox(blocker)).toHaveProperty('value', 'old()x');
+    expect(unloadBlocked()).toBe(true);
+  });
+
   it('warns while any of several draft edits has changed text', async () => {
     stubApi(runDrafts());
     renderSession();
@@ -386,6 +433,25 @@ describe('how a draft reads in the queue', () => {
     expect(item.textContent).not.toContain('**');
     expect(within(item).getByText('name').tagName).toBe('CODE');
     expect(within(item).getByText('bind').tagName).toBe('STRONG');
+  });
+
+  it.each([
+    { name: 'an edited suggestion', over: { yours: true }, mark: ['suggested', 'edited'] },
+    { name: 'an untouched suggestion', over: { yours: false }, mark: ['suggested'] },
+    {
+      name: 'an edited suggestion once posted',
+      over: { yours: true, state: 'posted' as const },
+      mark: ['posted'],
+    },
+  ])('marks $name in its card head: $mark', async ({ over, mark }) => {
+    stubApi([draft({ origin: 'agent', ...over })]);
+    renderSession();
+    const head = (await screen.findByRole('heading', { name: 'SQL injection' })).closest(
+      '.review-card-head',
+    );
+    expect(
+      [...(head?.querySelectorAll('.badge') ?? [])].slice(1).map((b) => b.textContent),
+    ).toEqual(mark);
   });
 
   it('shows the suggested fix as its own labelled, highlighted block', async () => {
@@ -537,6 +603,74 @@ describe('how a draft reads in the queue', () => {
     item = await draftItem('auth.js:2');
     await userEvent.click(within(item).getByRole('heading'));
     expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('keeps a fix edit in progress across a reload, and saves it', async () => {
+    const { fetchMock } = stubApi([draft({ suggestedFix: 'old()' })]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    await userEvent.type(fixBox(item), ' + 1');
+    first.unmount();
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    expect(fixBox(item)).toHaveProperty('value', 'old() + 1');
+    expect(unloadBlocked()).toBe(true);
+    await press(item, 'Save');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/sessions/1/drafts/1',
+      expect.objectContaining({
+        body: JSON.stringify({
+          body: '**SQL injection**\n\nBind it.',
+          suggestedFix: 'old() + 1',
+          state: 'accepted',
+        }),
+      }),
+    );
+  });
+
+  it('restores an edit kept before fixes could be edited, leaving the fix as it was', async () => {
+    const { fetchMock } = stubApi([draft({ suggestedFix: 'old()' })]);
+    sessionStorage.setItem(
+      'review-fox.draftEdit.1.1',
+      JSON.stringify({ title: 'SQL injection', rest: 'Bind it. More.' }),
+    );
+
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    expect(within(item).getByRole('textbox', { name: 'Edit draft' })).toHaveProperty(
+      'value',
+      'Bind it. More.',
+    );
+    expect(fixBox(item)).toHaveProperty('value', 'old()');
+    await press(item, 'Save');
+    await vi.waitFor(() =>
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it. More.', state: 'accepted' },
+      ]),
+    );
+  });
+
+  it('ignores a kept fix edit once the draft has no fix when the editor reopens', async () => {
+    const { fetchMock, api } = stubApi([draft({ suggestedFix: 'old()' })]);
+    const first = renderSession();
+    let item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    await userEvent.type(fixBox(item), ' + 1');
+    first.unmount();
+    api.drafts = [draft({ suggestedFix: null })];
+
+    renderSession();
+    item = await queueItem('auth.js:2');
+    expect(within(item).queryByRole('textbox', { name: 'Edit suggested fix' })).toBeNull();
+    expect(unloadBlocked()).toBe(false);
+    await press(item, 'Save');
+    await vi.waitFor(() =>
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it.', state: 'accepted' },
+      ]),
+    );
   });
 
   it('forgets an edit in progress once it is thrown away', async () => {
@@ -758,6 +892,40 @@ describe('agent detail view', () => {
       }),
     ).toBeNull();
     expect(unloadBlocked()).toBe(false);
+  });
+
+  it('edits a draft’s fix from the detail view too (#25)', async () => {
+    stubApi([draft({ id: 1, suggestedFix: 'old()' })]);
+    renderSession();
+    await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+
+    await press(blockers, 'Edit');
+    expect(editBox(blockers)).toHaveProperty('value', 'Bind it.');
+    expect(fixBox(blockers)).toHaveProperty('value', 'old()');
+  });
+
+  it('sends no fix from a queue edit of the comment after the detail view saved a new fix', async () => {
+    const { fetchMock } = stubApi([draft({ id: 1, suggestedFix: 'old()' })]);
+    renderSession();
+    await queueItem('auth.js:2');
+    const blockers = within(await openDetail()).getByRole('region', { name: 'Blocker findings' });
+    await press(blockers, 'Edit');
+
+    await userEvent.clear(fixBox(blockers));
+    await userEvent.type(fixBox(blockers), 'new()');
+    await press(blockers, 'Save');
+    await screen.findByRole('group', { name: 'Decided (1)' });
+    const row = await draftItem('auth.js:2');
+    await press(row, 'Expand SQL injection');
+    await saveEdit(row, ' Now.');
+
+    await vi.waitFor(() =>
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: '**SQL injection**\n\nBind it.', suggestedFix: 'new()', state: 'accepted' },
+        { body: '**SQL injection**\n\nBind it. Now.', state: 'accepted' },
+      ]),
+    );
   });
 
   it('reloads the drafts when a run finishes', async () => {

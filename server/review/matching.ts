@@ -72,7 +72,6 @@ const block = (text: string): string => {
   return `  ${indented(cut, 2)}`;
 };
 
-// The prior issues the agent may match against, by the id it is shown.
 function candidates(prior: PriorIssues): Map<string, { link: DuplicateLink; text: string }> {
   const list = new Map<string, { link: DuplicateLink; text: string }>();
   for (const d of standingDrafts(prior.drafts, prior.threads))
@@ -88,11 +87,10 @@ function candidates(prior: PriorIssues): Map<string, { link: DuplicateLink; text
       text: `${span(t.path, t.startLine ?? t.line, t.line)} (GitHub thread${t.outdated ? ', outdated' : ''}) by ${root.author}\n${block(root.body)}`,
     });
   }
-  // A suggestion the user restored from suppressed: a repeat of it is suppressed beside it.
-  for (const d of prior.restored)
+  for (const d of prior.kept)
     list.set(`D${d.id}`, {
       link: { draftId: d.id },
-      text: `${span(d.file, d.line, d.endLine)} (restored suggestion, at ${d.anchoredSha.slice(0, 7)})\n${block(d.body)}`,
+      text: `${span(d.file, d.line, d.endLine)} (${d.duplicateOfDraftId === null && d.duplicateOfThreadId === null ? 'edited' : 'restored'} suggestion, at ${d.anchoredSha.slice(0, 7)})\n${block(d.body)}`,
     });
   return list;
 }

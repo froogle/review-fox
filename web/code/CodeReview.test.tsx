@@ -752,6 +752,22 @@ describe('a new comment in the code view', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
+  it('makes the added draft current, shown in full beside its lines', async () => {
+    await openCommentForm();
+    await userEvent.click(within(marginCard('Open redirect')).getByRole('heading'));
+    await userEvent.type(box(), 'Line one{Enter}Line two{Enter}Line three');
+    await userEvent.click(screen.getByRole('button', { name: 'Add draft' }));
+
+    await waitFor(() =>
+      expect(
+        within(margin())
+          .getAllByRole('listitem')
+          .find((li) => li.getAttribute('aria-current') === 'true')?.textContent,
+      ).toContain('Line three'),
+    );
+    expect(marginCard('Open redirect').getAttribute('aria-current')).toBeNull();
+  });
+
   it('keeps warning after adding the comment fails', async () => {
     await openCommentForm();
     await userEvent.type(box(), 'Extract this');
