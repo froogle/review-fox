@@ -151,7 +151,6 @@ export function useExplainWidget(
     lineEnd,
     atLineEnd ? AT_LINE_END : BELOW_OR_ABOVE,
     true,
-    atLineEnd,
   );
   useContentWidget(
     editor,
@@ -159,7 +158,6 @@ export function useExplainWidget(
     popoverNode,
     open?.position ?? null,
     BELOW_OR_ABOVE,
-    false,
     false,
   );
   useEffect(() => {
@@ -249,7 +247,6 @@ function useContentWidget(
   position: monaco.IPosition | null,
   preference: monaco.editor.ContentWidgetPositionPreference[],
   suppressMouseDown: boolean,
-  allowEditorOverflow: boolean,
 ) {
   const line = position?.lineNumber;
   const column = position?.column;
@@ -259,10 +256,9 @@ function useContentWidget(
       getId: () => id,
       getDomNode: () => node,
       getPosition: () => ({ position: { lineNumber: line, column }, preference }),
-      allowEditorOverflow,
       suppressMouseDown, // the "?" click must not move the cursor or clear the selection
     };
     editor.addContentWidget(widget);
     return () => editor.removeContentWidget(widget);
-  }, [editor, id, node, line, column, preference, suppressMouseDown, allowEditorOverflow]);
+  }, [editor, id, node, line, column, preference, suppressMouseDown]);
 }
