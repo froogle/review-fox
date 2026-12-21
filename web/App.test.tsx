@@ -934,6 +934,50 @@ describe('URLs', () => {
     expect(opened()).toBe(3);
   });
 
+  it("a repo's page lists its open reviews of local changes, and opens one", async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({ sessions: [local], polls: [local] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^other/ }));
+
+    const open = await screen.findByRole('list', { name: 'Open reviews of your changes' });
+    await userEvent.click(within(open).getByRole('button', { name: /Local changes on main/ }));
+
+    expect(await screen.findByRole('heading', { name: /Local changes on main/ })).toBeTruthy();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('two local reviews of one repo name their bases on the home cards and in the tab title', async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({ sessions: [local, { ...local, id: 2, baseRef: 'release' }], polls: [local] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    within(open).getByRole('button', {
+      name: 'Local Local changes on main against release other',
+    });
+    await userEvent.click(
+      within(open).getByRole('button', {
+        name: 'Local Local changes on main against origin/main other',
+      }),
+    );
+    await screen.findByRole('heading', { name: 'Local changes on main against origin/main' });
+
+    expect(document.title).toBe('Local changes on main against origin/main · other');
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);
@@ -1367,6 +1411,50 @@ describe('URLs', () => {
     await expectAlert('Session 1 was closed.');
   });
 
+  it('a session closed in another tab says it was closed', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    let closed = false;
+    stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await screen.findByRole('heading', { name: '#7 Add feature' });
+
+    closed = true;
+    FakeEventSource.all.emit('closed', null);
+
+    await expectAlert('Session 1 was closed.');
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    expect(window.location.hash).toBe('#/session/1');
+  });
+
+  it('closing a session here still returns to the picker when the closed event comes first', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const close = heldResponse();
+    stubApi({
+      sessions: [session],
+      polls: [{ ...session, status: 'closed' }],
+      held: { 'POST /api/sessions/1/close': close },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    FakeEventSource.all.emit('closed', null);
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(screen.queryByRole('heading', { name: 'Session not available' })).toBeNull();
+    await close.answer({ ...session, status: 'closed' });
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
   describe('the full-screen code view', () => {
     const files = [aChangedFileAt('src/app.ts', 30), aChangedFileAt('src/b.ts', 118)];
     const withFiles = () =>
@@ -1411,6 +1499,20 @@ describe('URLs', () => {
       await waitFor(() => expect(codeView().getAttribute('aria-pressed')).toBe('false'));
       expect(window.location.hash).toBe('#/session/1');
       expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    });
+
+    it("the tab title names the file on screen, then the session's title", async () => {
+      withFiles();
+      render(<App />);
+      await resume(/^PR #7 Add feature/);
+      await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
+
+      await userEvent.click(codeView());
+      await editor();
+      expect(document.title).toBe('app.ts · #7 Add feature · other');
+
+      await browserBack();
+      await waitFor(() => expect(document.title).toBe('#7 Add feature · other'));
     });
 
     it('Next changed file opens the next file at its first change and writes that line', async () => {

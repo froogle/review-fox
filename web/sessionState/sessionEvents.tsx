@@ -10,9 +10,8 @@ import {
 
 import { type AgentRun, parseApiJson, type SessionEvent, type StoredEntry } from '../api';
 
-// The session's SSE stream (/api/sessions/:id/events): `runs` snapshot, then `run` and
-// `transcript` events. SessionView opens it once and shares it through context.
 export interface SessionEvents {
+  closed: boolean;
   runs: AgentRun[] | null; // latest run per agent; null until the snapshot arrives
   live: Record<number, StoredEntry[]>; // live transcript entries per run id
   onRun: (fn: (run: AgentRun) => void) => () => void; // every `run` event (not the snapshot)
@@ -50,6 +49,7 @@ export function useAgentsRunning(): boolean {
 function useStream(sessionId: number): SessionEvents {
   const [runs, setRuns] = useState<AgentRun[] | null>(null);
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});
+  const [closed, setClosed] = useState(false);
   const listeners = useRef(new Set<(run: AgentRun) => void>());
   const [onRun] = useState(() => (fn: (run: AgentRun) => void) => {
     listeners.current.add(fn);
@@ -74,10 +74,11 @@ function useStream(sessionId: number): SessionEvents {
       >(e.data);
       setLive((prev) => ({ ...prev, [runId]: [...(prev[runId] ?? []), { seq, entry }] }));
     });
+    es.addEventListener('closed', () => setClosed(true));
     return () => es.close();
   }, [sessionId]);
 
-  return { runs, live, onRun };
+  return { runs, live, onRun, closed };
 }
 
 function upsert(runs: AgentRun[], run: AgentRun): AgentRun[] {

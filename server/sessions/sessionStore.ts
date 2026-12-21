@@ -237,7 +237,8 @@ export class SessionStore {
   }
 
   private async reopen(repo: RepoRow, session: Session): Promise<Session> {
-    if (session.status !== 'open' || !this.deps.reviewOnOpen) return session;
+    if (session.kind !== 'pr' || session.status !== 'open' || !this.deps.reviewOnOpen)
+      return session;
     const remote = await this.deps.github.pr(repo, session.prNumber).catch(gitHubUnreachable);
     if (remote === null || remote.headSha === session.headSha) return session;
     try {
@@ -251,14 +252,12 @@ export class SessionStore {
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {
     const { db } = this.deps;
     const s = target.kind === 'pr' ? { ...target, baseRef: null } : { ...target, prNumber: 0 };
-    if (s.kind === 'pr') {
-      const existing = db
-        .prepare<[number, number], { id: number }>(
-          `SELECT id FROM sessions WHERE repo_id = ? AND pr_number = ? AND kind = 'pr' AND status IN ('creating', 'open')`,
-        )
-        .get(repo.id, s.prNumber);
-      if (existing) return this.reopen(repo, await savedSession(db, existing.id));
-    }
+    const existing = db
+      .prepare<[number, string, number, string | null], { id: number }>(
+        `SELECT id FROM sessions WHERE repo_id = ? AND kind = ? AND pr_number = ? AND base_ref IS ? AND status IN ('creating', 'open')`,
+      )
+      .get(repo.id, s.kind, s.prNumber, s.baseRef);
+    if (existing) return this.reopen(repo, await savedSession(db, existing.id));
     const resolver = this.resolver(repo, s);
     const steps = newSteps([...resolver.labels, 'Creating worktree']);
     const id = db.transaction(() => {
