@@ -50,6 +50,10 @@ export async function getSession(db: Db, id: number): Promise<Session | undefine
   return row && toSession(row);
 }
 
+export const sessionStatus = (db: Db, id: number): Session['status'] | undefined =>
+  db.prepare<[number], Pick<Session, 'status'>>('SELECT status FROM sessions WHERE id = ?').get(id)
+    ?.status;
+
 // A session this store has just written: missing only if the database lost it.
 async function savedSession(db: Db, id: number): Promise<Session> {
   const session = await getSession(db, id);
@@ -242,6 +246,18 @@ export class SessionStore {
     }
   }
 
+  private async closeNow(id: number): Promise<void> {
+    const { db, exec } = this.deps;
+    this.deps.agents.cancelSession(id);
+    const session = await getSession(db, id);
+    if (!session || session.status === 'closed') return;
+    await removeWorktree(exec, session.repo, session.worktreePath);
+    db.prepare(`UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ?`).run(
+      this.at(),
+      id,
+    );
+  }
+
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {
     const { db } = this.deps;
     const s = target.kind === 'pr' ? { ...target, baseRef: null } : { ...target, prNumber: 0 };
@@ -308,23 +324,14 @@ export class SessionStore {
   }
 
   async close(id: number): Promise<Session | undefined> {
-    const { db, exec } = this.deps;
-    this.deps.agents.cancelSession(id);
-    const session = await getSession(db, id);
-    if (!session || session.status === 'closed') return session;
-    const closing = removeWorktree(exec, session.repo, session.worktreePath).then(() => {
-      db.prepare(`UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ?`).run(
-        this.at(),
-        id,
-      );
-    });
+    const closing = this.closing.get(id) ?? this.closeNow(id);
     this.closing.set(id, closing);
     try {
       await closing;
     } finally {
       this.closing.delete(id);
     }
-    return getSession(db, id);
+    return getSession(this.deps.db, id);
   }
 
   // At startup. A session still 'creating' fails (at the step that was running) and its half-made
