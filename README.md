@@ -1,28 +1,120 @@
-# review-fox
+<p align="center">
+  <img src="docs/images/fox/banner.svg" alt="review-fox: pull request reviews with a team of Claude agents" width="880">
+</p>
 
-**New here? Start with the [video overview](https://www.youtube.com/watch?v=3L8IT0u782Y).** It's the quickest way to see what review-fox does and how a review feels.
+<p align="center">
+  <a href="#install"><b>Install</b></a> ·
+  <a href="#usage"><b>Usage</b></a> ·
+  <a href="#configuration"><b>Configuration</b></a> ·
+  <a href="#security-model"><b>Security model</b></a>
+</p>
 
-[![Watch the review-fox video overview on YouTube](https://img.youtube.com/vi/3L8IT0u782Y/hqdefault.jpg)](https://www.youtube.com/watch?v=3L8IT0u782Y)
+review-fox runs on your machine and reviews GitHub pull requests, or your own work before you push it, with a pack of Claude reviewers. Pick a PR and they get to work at once: each one reads the change for its own kind of problem, one draws a map of the code it touches, and what they find comes back as draft comments for you to keep, edit or bin. Nothing goes to GitHub until you have read the review and said yes.
 
-review-fox is a local web app for reviewing GitHub pull requests (or your own uncommitted work) with a team of Claude reviewer agents. Pick a repo and a PR; review-fox checks it out into an isolated worktree, runs security, performance, standards and domain reviewers in parallel, draws a map of the part of the system the change touches, and turns their findings into draft comments beside the code. You read, edit, accept or discard them, and nothing reaches GitHub until you have previewed the review and confirmed it.
+Free and open source (Apache 2.0). It uses your own `gh` and Claude Code logins.
 
-![A review session: agents and changed files on the left, the change map in the middle, draft comments on the right](docs/images/session.png)
+![A finished review: the agents and changed files on the left, the draft comments they wrote on the right](docs/images/session.png)
 
-![Code view: the diff with its draft comments beside the lines they belong to](docs/images/code-view.png)
+## What it does
 
-## Features
+<table>
+<tr>
+<td width="140" align="center"><img src="docs/images/fox/sniff.svg" alt="" width="96"></td>
+<td>
 
-- **Parallel reviewers**: Security, Performance, Code Quality / Standards and Domain Rules run side by side, plus any reviewers a repo defines itself (`.pr-review/reviewers/*.md`). Each one's status, findings, tokens and transcript are in the left rail.
-- **Rules from the project**: reviewers follow the repo's own `CLAUDE.md` / `AGENTS.md` (root and nested), `docs/adr/`, linter configs and `.pr-review/rules/`, falling back to bundled default packs. The Domain reviewer says so when a repo has no domain rules instead of passing.
-- **Change map**: the Cartographer agent draws the area under review as layers and feature groups, with changed parts highlighted. Click a box to open its files; expand a box to pull in its neighbours. A base map per repo is cached and reused.
-- **Code view**: Monaco diffs with syntax highlighting, existing GitHub review threads inline, draft comments in the margin next to their lines, and "Explain this code" on any selection.
-- **Draft queue**: suggested drafts from every reviewer plus your own comments, with severities and suggested fixes. Accept, edit or discard each.
-- **Posting**: Claude de-duplicates and tidies the accepted drafts (your own are only typo-fixed unless you ask), you preview and edit the result, then it is posted as one GitHub review (Comment, Request changes or Approve) as your `gh` user.
-- **Local mode**: "Review my changes" reviews your working tree (unpushed commits plus staged, unstaged and untracked files) against a base you pick, without touching your checkout. Export the review as Markdown instead of posting.
-- **PR updates**: when the PR gets new commits, a banner offers to rebase the session, re-anchor drafts and re-run only the reviewers whose files changed.
-- **Sessions persist** in SQLite, so you can close the browser and resume later. Twelve colour themes and a text-size setting.
+### A team of reviewers, side by side
 
-![A repo page: feedback waiting, review requests, my open PRs and one search box](docs/images/pick-a-pr.png)
+Security, Performance, Code Quality / Standards and Domain Rules run in parallel, plus any reviewer a repo writes for itself. Each card shows how it is getting on, what it found and the tokens it used.
+
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/fox/tilt.svg" alt="" width="64"></td>
+<td>
+
+### Reviews by your project's rules
+
+Reviewers read the repo's own `CLAUDE.md` / `AGENTS.md`, ADRs, linter configs and `.pr-review/rules/`, always from the base branch, so a PR can't rewrite the rules it is judged by.
+
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/fox/map.svg" alt="" width="80"></td>
+<td>
+
+### A map of the change
+
+The Cartographer draws the part of the system the PR touches, in layers and groups, with changed parts lit up and findings pinned to their boxes. Click a box for its code, expand it to pull in its neighbours, or ask Claude about it.
+
+</td>
+</tr>
+</table>
+
+![The change map: changed parts outlined, findings marked on their boxes](docs/images/change-map.png)
+
+<table>
+<tr>
+<td width="140" align="center"><img src="docs/images/fox/ponder.svg" alt="" width="124"></td>
+<td>
+
+### Drafts you decide on
+
+Every finding becomes a draft beside its code. Open one to see its lines or its corner of the map, then Accept, Edit or Discard, from the keyboard if you like (`j` / `k`, `a` / `d`). Select any code to add your own comment or ask "Explain this code".
+
+</td>
+</tr>
+</table>
+
+![The code view: the diff with the draft in the margin beside its lines](docs/images/code-view.png)
+
+<table>
+<tr>
+<td width="140" align="center"><img src="docs/images/fox/hop.svg" alt="" width="88"></td>
+<td>
+
+### No nagging about the same thing twice
+
+review-fox remembers what was already raised, accepted or dismissed on a PR. Repeats are folded away, and when the PR gets new commits the next review looks only at what changed.
+
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/fox/carry.svg" alt="" width="116"></td>
+<td>
+
+### One tidy review, posted when you say so
+
+Claude merges and tidies the accepted drafts (yours stay as you wrote them), you preview and edit the result, then it goes up as one GitHub review: Comment, Request changes or Approve. Replies to your comments show up as follow-ups, with an answer drafted for you.
+
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/fox/dig.svg" alt="" width="96"></td>
+<td>
+
+### Review your own work first
+
+**Review my changes** reviews your working tree (unpushed commits, staged, unstaged and new files) against a base you pick, without touching your checkout. Export the result as Markdown.
+
+</td>
+</tr>
+<tr>
+<td align="center"><img src="docs/images/fox/sleep.svg" alt="" width="112"></td>
+<td>
+
+### Pick up where you left off
+
+Sessions are saved, so you can close the tab and come back later. Every screen has its own address you can bookmark, and there are twelve colour themes.
+
+</td>
+</tr>
+</table>
+
+![The same review in three of the twelve themes: Forest, Daylight and Sand](docs/images/themes.png)
+
+### Safe by default
+
+Agents only read: each runs in Claude Code's sandbox, with no writes and no network, and without your own Claude settings, hooks or MCP servers. PRs are checked out into separate worktrees, so your checkout is never touched. See the [security model](#security-model).
 
 ## Requirements
 
