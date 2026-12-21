@@ -43,6 +43,8 @@ const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
+const MEASURED = '.session-drafts-footer > .stack';
+const FINISHED = '.session-drafts-footer > .review-finished';
 
 export async function waitForSession(): Promise<void> {
   for (let i = 0; i < 100; i++) {
@@ -68,6 +70,10 @@ export async function press(name: string): Promise<void> {
     await wait(100);
   for (let i = 0; i < 100 && shown(find(MAP)) && !find(MAP_NODES); i++) await wait(100);
   if (shown(find(MAP))) await wait(500);
+}
+
+export async function waitForFinished(): Promise<void> {
+  for (let i = 0; i < 100 && !shown(find(FINISHED)); i++) await wait(100);
 }
 
 export function layoutProblems(expected: Expected): string[] {
@@ -107,6 +113,7 @@ const problem = (what: string, why: string | null): string[] =>
   why === null ? [] : [`${what} is ${why}`];
 
 const px = (n: number) => `${Math.round(n)}px`;
+const pixels = (value: string) => Number(value.replace('px', ''));
 
 // How far `el` sticks out of `box` sideways; null when it is inside.
 function sticksOut(el: HTMLElement, box: { left: number; right: number }): string | null {
@@ -460,6 +467,8 @@ function expandedProblems({ expanded = false }: Expected): string[] {
   const code = find(EXPANDED);
   if (!expanded) return shown(code) ? ['a draft is expanded'] : [];
   if (!shown(code)) return ['no draft shows its code'];
+  const opened = findAll(CARDS).filter(isOpen).length;
+  if (opened !== 1) return [`${opened} drafts are open (want 1)`];
   const card = code.closest<HTMLElement>('[data-draft-id]');
   if (!card) return ['the expanded code is not in a draft card'];
   code.scrollIntoView({ block: 'nearest' });
@@ -505,15 +514,14 @@ function wideProblems({ wide = false }: Expected): string[] {
   const want = Math.min(room, MAX_DRAFTS);
   const start = body.getBoundingClientRect().left + body.clientLeft;
   const end = start + body.clientWidth;
+  const measure = pixels(getComputedStyle(need(MEASURED)).maxWidth);
+  if (Number.isNaN(measure)) return ['the drafts column has no measure'];
+  const shut = Math.min(measure, room);
   return findAll(CARDS).flatMap((card, i) => {
     const name = `draft card ${i + 1}`;
     const { left, right, width } = card.getBoundingClientRect();
     const off = (left - start - (end - right)) / 2;
     const opened = isOpen(card);
-    const shut = Math.min(
-      Number(getComputedStyle(card.parentElement ?? card).maxWidth.replace('px', '')),
-      room,
-    );
     return [
       ...(opened && width < want - SLACK
         ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
@@ -536,30 +544,22 @@ function openCardProblems(): string[] {
     if (!view) return [];
     const name = `draft card ${i + 1}`;
     return [
-      ...problem(`${name}'s text`, capped(card)),
+      ...problem(`${name}'s text`, textNarrowerThanRoom(card)),
       ...findAll(':scope > *', card)
         .filter(shown)
-        .flatMap((child) => problem(`${name}'s ${child.className}`, inset(child, view))),
+        .flatMap((child) =>
+          edgeProblems(`${name}'s ${[child.localName, ...child.classList].join('.')}`, child, view),
+        ),
     ];
   });
 }
 
-function capped(card: HTMLElement): string | null {
+function textNarrowerThanRoom(card: HTMLElement): string | null {
   const text = find('.review-body .markdown', card);
   if (!text) return null;
   const room = need('.review-body', card).getBoundingClientRect().width;
   const { width } = text.getBoundingClientRect();
   return room - width > SLACK ? `${px(width)} wide (want ${px(room)})` : null;
-}
-
-function inset(child: HTMLElement, view: HTMLElement): string | null {
-  const edge = view.getBoundingClientRect();
-  const { left, right } = child.getBoundingClientRect();
-  const dl = left - edge.left;
-  const dr = edge.right - right;
-  return Math.abs(dl) > SLACK || Math.abs(dr) > SLACK
-    ? `inset ${px(dl)} left and ${px(dr)} right of its view`
-    : null;
 }
 
 const FILLED = 0.7;
@@ -576,7 +576,7 @@ function halfEmpty(card: HTMLElement): string | null {
 
 const padding = (el: HTMLElement) => {
   const { paddingLeft, paddingRight } = getComputedStyle(el);
-  return Number(paddingLeft.replace('px', '')) + Number(paddingRight.replace('px', ''));
+  return pixels(paddingLeft) + pixels(paddingRight);
 };
 
 function nameCut(row: HTMLElement, name: string): boolean {
@@ -670,18 +670,18 @@ function progressProblems({ progress = false }: Expected): string[] {
 }
 
 function finishedProblems({ finished = false }: Expected): string[] {
-  const line = find('.session-drafts-footer > .review-finished');
+  const line = find(FINISHED);
   if (!shown(line)) return finished ? ['the finished line is missing'] : [];
   if (!finished) return ['the finished line is shown'];
-  return edgeProblems('the finished line', line, need('.session-drafts-footer > .stack'));
+  return edgeProblems('the finished line', line, need(MEASURED));
 }
 
 function edgeProblems(name: string, el: HTMLElement, column: HTMLElement): string[] {
-  const r = el.getBoundingClientRect();
-  const c = column.getBoundingClientRect();
+  const own = el.getBoundingClientRect();
+  const columnBox = column.getBoundingClientRect();
   return [
-    { side: 'left', off: r.left - c.left },
-    { side: 'right', off: r.right - c.right },
+    { side: 'left', off: own.left - columnBox.left },
+    { side: 'right', off: own.right - columnBox.right },
   ]
     .filter(({ off }) => Math.abs(off) > SLACK)
     .map(({ side, off }) => `${name}'s ${side} edge is ${px(off)} off the column's`);
@@ -711,7 +711,7 @@ function marginProblems({ full = false, linked = false }: Expected): string[] {
 const HIGH = 1 / 3;
 
 const lineOf = (card: HTMLElement) =>
-  card.getBoundingClientRect().top + Number(card.style.getPropertyValue('--dy').replace('px', ''));
+  card.getBoundingClientRect().top + pixels(card.style.getPropertyValue('--dy'));
 
 function aboveTop(card: HTMLElement, margin: DOMRect): string | null {
   const { top } = card.getBoundingClientRect();
@@ -783,8 +783,7 @@ function ligatureProblems(): string[] {
 }
 
 const wraps = (el: Element) =>
-  el.getBoundingClientRect().height >
-  1.5 * Number(getComputedStyle(el).lineHeight.replace('px', ''));
+  el.getBoundingClientRect().height > 1.5 * pixels(getComputedStyle(el).lineHeight);
 
 const LARGE_TEXT = 1.25;
 const largeText = () =>
@@ -875,7 +874,7 @@ const zoomOf = (canvas: HTMLElement) =>
 const drawnSize = (el: Element, zoom: number) => {
   const style = getComputedStyle(el);
   const scale = style.scale === 'none' ? 1 : Number(style.scale);
-  return Number(style.fontSize.replace('px', '')) * scale * zoom;
+  return pixels(style.fontSize) * scale * zoom;
 };
 
 const inside = (inner: DOMRect, outer: DOMRect) =>

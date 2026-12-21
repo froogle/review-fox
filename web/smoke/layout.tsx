@@ -23,6 +23,7 @@ import {
   layoutProblems,
   pageProblems,
   press,
+  waitForFinished,
   waitForSession,
 } from './measureLayout';
 
@@ -389,11 +390,11 @@ declare global {
 
 Object.assign(window, {
   EventSource: FinishedRuns,
-  // Presses the named controls in turn, then measures.
   smokeLayout: async (clicks: string[], expected: Expected) => {
     try {
       await waitForSession();
       for (const name of clicks) await press(name);
+      if (expected.finished === true) await waitForFinished();
       return layoutProblems(expected);
     } catch (e) {
       return [String(e)];
