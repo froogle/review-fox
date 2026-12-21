@@ -15,6 +15,7 @@ const LIST = { list: true, map: 'hidden' };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
 const REVIEWING = { ...LIST, progress: true };
+const FINISHED = { ...LIST, finished: true };
 
 const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
@@ -203,6 +204,31 @@ const CASES = [
     clicks: [],
     expect: REVIEWING,
   },
+  {
+    name: '640-reviewing',
+    width: 640,
+    height: 1100,
+    query: 'reviewing',
+    clicks: [],
+    expect: { ...REVIEWING, scrolls: true },
+  },
+  { name: '1024-finished', width: 1024, query: 'finished', clicks: [], expect: FINISHED },
+  { name: '1600-finished', width: 1600, query: 'finished', clicks: [], expect: FINISHED },
+  { name: '2560-finished', width: 2560, query: 'finished', clicks: [], expect: FINISHED },
+  {
+    name: '2560-finished-large-text',
+    width: 2560,
+    query: 'finished&scale=1.5',
+    clicks: [],
+    expect: FINISHED,
+  },
+  {
+    name: '640-finished',
+    width: 640,
+    query: 'finished',
+    clicks: [],
+    expect: { ...FINISHED, scrolls: true },
+  },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },
   { name: '1600-home', width: 1600, query: 'home', page: true },
@@ -236,6 +262,7 @@ async function dragRail(dx) {
 for (const {
   name,
   width,
+  height = 800,
   query = '',
   clicks,
   expect,
@@ -244,7 +271,7 @@ for (const {
   page: plain,
 } of CASES) {
   page.takeErrors();
-  await page.resize(width, 800);
+  await page.resize(width, height);
   if (!resize) await page.open(query);
   await sleep(500);
   if (plain) {

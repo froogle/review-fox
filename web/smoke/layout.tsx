@@ -28,6 +28,7 @@ import {
 
 const query = new URLSearchParams(location.search);
 const reviewing = query.has('reviewing');
+const finishing = query.has('finished');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -363,10 +364,14 @@ class FinishedRuns extends EventTarget {
         { ...run(4, 'style', 'Style'), status: 'error', error: 'The agent exited early' },
         { ...run(5, 'domain', 'Domain Rules'), status: 'queued', finishedAt: null },
       );
-    setTimeout(
-      () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(runs) })),
-      0,
-    );
+    const send = (sent: AgentRun[], ms: number) =>
+      setTimeout(
+        () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(sent) })),
+        ms,
+      );
+    if (finishing)
+      send([...runs, { ...run(3, 'tests', 'Tests'), status: 'working', finishedAt: null }], 0);
+    send(finishing ? [...runs, run(3, 'tests', 'Tests')] : runs, finishing ? 300 : 0);
   }
   close() {
     // nothing to close

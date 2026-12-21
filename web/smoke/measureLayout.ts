@@ -10,6 +10,7 @@ export interface Expected {
   wide?: boolean;
   linked?: boolean;
   progress?: boolean;
+  finished?: boolean;
 }
 
 const SLACK = 1;
@@ -91,6 +92,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...wrapProblems(),
     ...marginProblems(expected),
     ...progressProblems(expected),
+    ...finishedProblems(expected),
     ...mapBarProblems(),
     ...diagramProblems(),
     ...diagramTextProblems(),
@@ -631,15 +633,26 @@ function progressProblems({ progress = false }: Expected): string[] {
   const status = find(`${PROGRESS} > [role=status]`);
   if (!shown(status)) return progress ? ['the status line is missing'] : [];
   if (!progress) return ['the status line is shown'];
-  const { height } = need(`${PROGRESS} svg`).getBoundingClientRect();
+  const fox = need(`${PROGRESS} svg`).getBoundingClientRect();
+  const list = need(`${PROGRESS} > ul[aria-label="Agents at work"]`);
+  const { left, right } = list.getBoundingClientRect();
+  const off = (fox.left + fox.right - left - right) / 2;
   return [
-    ...(height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : []),
-    ...edgeProblems(
-      'the status line',
-      status,
-      need(`${PROGRESS} > ul[aria-label="Agents at work"]`),
-    ),
+    ...(fox.height < PROGRESS_FOX ? [`the progress fox is ${px(fox.height)} tall`] : []),
+    ...(Math.abs(off) > SLACK ? [`the progress fox sits ${px(off)} off-centre`] : []),
+    ...(fox.bottom > status.getBoundingClientRect().top + SLACK
+      ? ['the progress fox overlaps the status line']
+      : []),
+    ...(status.scrollWidth > status.clientWidth + SLACK ? ['the status line overflows'] : []),
+    ...edgeProblems('the status line', status, list),
   ];
+}
+
+function finishedProblems({ finished = false }: Expected): string[] {
+  const line = find('.session-drafts-footer > .review-finished');
+  if (!shown(line)) return finished ? ['the finished line is missing'] : [];
+  if (!finished) return ['the finished line is shown'];
+  return edgeProblems('the finished line', line, need('.session-drafts-footer > .stack'));
 }
 
 function edgeProblems(name: string, el: HTMLElement, column: HTMLElement): string[] {
