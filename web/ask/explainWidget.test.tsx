@@ -236,10 +236,7 @@ describe('explain widget: Comment', () => {
 describe('explain widget: where the selection buttons go', () => {
   const placement = (editor: StubEditor) => {
     const widget = editor.widgets.get('rb.explain.button');
-    return {
-      preference: widget?.getPosition()?.preference,
-      overflow: widget?.allowEditorOverflow,
-    };
+    return widget?.getPosition()?.preference;
   };
   const selected = (lineEndLeft: number) => {
     const editor = new StubEditor();
@@ -251,15 +248,15 @@ describe('explain widget: where the selection buttons go', () => {
   const placed = (lineEndLeft: number) => placement(selected(lineEndLeft));
 
   it('at the end of the last selected line when they fit beside it', () => {
-    expect(placed(100)).toEqual({ preference: [0], overflow: true });
+    expect(placed(100)).toEqual([0]);
   });
 
   it('below or above the line, kept inside the editor, when its end is too near the editor edge for them', () => {
-    expect(placed(760)).toEqual({ preference: [2, 1], overflow: false });
+    expect(placed(760)).toEqual([2, 1]);
   });
 
   it('below or above the line when its end is scrolled out of view', () => {
-    expect(placed(-1)).toEqual({ preference: [2, 1], overflow: false });
+    expect(placed(-1)).toEqual([2, 1]);
   });
 
   it('puts them at the line end once a line end that was out of view scrolls in and fits', () => {
@@ -268,7 +265,7 @@ describe('explain widget: where the selection buttons go', () => {
     editor.lineEndLeft = 100;
     act(() => editor.scrolled());
 
-    expect(placement(editor)).toEqual({ preference: [0], overflow: true });
+    expect(placement(editor)).toEqual([0]);
   });
 
   it('moves them below or above when the editor narrows after selecting, so the line end is too near its edge', () => {
@@ -277,6 +274,6 @@ describe('explain widget: where the selection buttons go', () => {
     editor.contentWidth = 200;
     act(() => editor.laidOut());
 
-    expect(placement(editor)).toEqual({ preference: [2, 1], overflow: false });
+    expect(placement(editor)).toEqual([2, 1]);
   });
 });

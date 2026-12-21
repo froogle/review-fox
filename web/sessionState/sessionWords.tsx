@@ -44,7 +44,9 @@ export const useSessionWords = (): SessionWords => sessionWords(useContext(Sessi
 
 export function sessionTitle(s: Session): string {
   if (s.kind === 'pr') return `#${s.prNumber} ${s.title}`;
-  return s.baseRef === null ? s.title : `${s.title} against ${s.baseRef}`;
+  return s.baseRef === null || s.title === `Local changes on ${s.baseRef}`
+    ? s.title
+    : `${s.title} against ${s.baseRef}`;
 }
 
 // A commit as the UI shows it: the first 7 characters.

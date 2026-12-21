@@ -978,6 +978,26 @@ describe('URLs', () => {
     expect(document.title).toBe('Local changes on main against origin/main · other');
   });
 
+  it('a local review against the branch it is on leaves the base out of its title', async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on master',
+      baseRef: 'master',
+    };
+    stubApi({ sessions: [local], polls: [local] });
+    render(<App />);
+
+    const open = await screen.findByRole('list', { name: 'Open sessions' });
+    await userEvent.click(
+      within(open).getByRole('button', { name: 'Local Local changes on master other' }),
+    );
+    await screen.findByRole('heading', { name: 'Local changes on master' });
+
+    expect(document.title).toBe('Local changes on master · other');
+  });
+
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
     stubApi();
     render(<App />);
@@ -1781,18 +1801,41 @@ describe('the session screen (#78)', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  it('switching to the diagram with a draft being edited asks first; Cancel keeps the drafts and the text; the lit Drafts button asks nothing', async () => {
-    const confirm = await editFirst('keep me', false);
-
-    await switchTo('Drafts');
-    expect(confirm).not.toHaveBeenCalled();
-    await switchTo('Diagram');
-
-    expect(confirm).toHaveBeenCalledOnce();
-    await expectAddress('#/session/1');
+  const expectEditKept = () =>
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
       'keep me',
     );
+
+  it('switching between Drafts and Diagram with a draft being edited asks nothing and keeps the edit; leaving the session still asks', async () => {
+    const confirm = await editFirst('keep me', false);
+
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+    await switchTo('Drafts');
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(confirm).toHaveBeenCalledOnce();
+  });
+
+  it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
+    const confirm = await editFirst('keep me', false);
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+    await waitFor(() => expect(window.location.hash).not.toBe('#/session/1'));
+
+    await browserBack();
+    await expectAddress('#/session/1');
+    await browserForward();
+    await waitFor(() => expect(window.location.hash).not.toBe('#/session/1'));
+    await browserBack();
+    await expectAddress('#/session/1');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
   });
 
   it('Close session with a draft being edited leaves without asking', async () => {
@@ -1878,48 +1921,6 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
-  it('browser Forward with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
-    withDrafts();
-    await open();
-    await switchTo('Diagram');
-    await browserBack();
-    await userEvent.click(
-      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
-    );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
-
-    await browserForward();
-
-    expect(confirm).toHaveBeenCalledOnce();
-    await expectAddress('#/session/1');
-    expect(
-      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
-    ).toContain('keep me');
-  });
-
-  it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-    vi.stubGlobal('confirm', confirm);
-    withDrafts();
-    await open();
-    await switchTo('Diagram');
-    await browserBack();
-    await userEvent.click(
-      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
-    );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
-    const length = window.history.length;
-
-    await browserForward();
-    await expectAddress('#/session/1');
-    expect(window.history).toHaveLength(length);
-
-    await browserBack();
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-  });
-
   it('a cancelled browser Back keeps the screens after it: Forward still reaches them', async () => {
     const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
     vi.stubGlobal('confirm', confirm);
@@ -1937,39 +1938,6 @@ describe('the session screen (#78)', () => {
     await browserForward();
 
     expect(window.location.hash).toBe('#/session/1/diagram');
-  });
-
-  it('a cancelled typed address, reached later by a jump of two, still undoes a cancelled Back from it', async () => {
-    const confirm = vi
-      .fn()
-      .mockReturnValueOnce(false)
-      .mockReturnValueOnce(true)
-      .mockReturnValue(false);
-    vi.stubGlobal('confirm', confirm);
-    withDrafts();
-    await open();
-    await userEvent.click(
-      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
-    );
-    await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
-    await act(async () => {
-      window.location.hash = '#/session/1/diagram';
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    await expectAddress('#/session/1');
-    await browserBack();
-    await screen.findByRole('heading', { name: 'Pick a repo' });
-    await act(async () => {
-      window.history.go(2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
-    await expectAddress('#/session/1/diagram');
-
-    await browserBack();
-
-    expect(confirm).toHaveBeenCalledTimes(3);
-    await expectAddress('#/session/1/diagram');
-    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
   });
 
   it('after a jump onto an earlier entry with the same address, a cancelled Back from a new screen keeps it, and Back and Forward still work', async () => {
@@ -2073,6 +2041,73 @@ describe('the session screen (#78)', () => {
 
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
     expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  async function commentWithDraftsAhead(...answers: boolean[]) {
+    const confirm = vi.fn();
+    for (const answer of answers) confirm.mockReturnValueOnce(answer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+    await userEvent.click(await screen.findByRole('button', { name: '← Back to drafts' }));
+    await expectAddress('#/session/1');
+    await browserBack();
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+    return confirm;
+  }
+
+  it('browser Forward with a comment typed asks first; Cancel keeps the screen, the address and the text', async () => {
+    const confirm = await commentWithDraftsAhead(false);
+    const code = window.location.hash;
+
+    await browserForward();
+
+    expect(confirm).toHaveBeenCalledOnce();
+    await expectAddress(code);
+    expectCodeViewKept();
+  });
+
+  it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
+    await commentWithDraftsAhead(false, true);
+    const length = window.history.length;
+
+    await browserForward();
+    expect(window.history).toHaveLength(length);
+
+    await browserBack();
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('a cancelled typed address, reached later by a jump of two, still undoes a cancelled Back from it', async () => {
+    const confirm = await commentInCodeView(false, true, false);
+    const code = window.location.hash;
+    const typed = code.replace(/line=\d+/, 'line=9');
+    await act(async () => {
+      window.location.hash = typed;
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress(code);
+    await browserBack();
+    await expectAddress('#/session/1');
+    await act(async () => {
+      window.history.go(2);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    await expectAddress(typed);
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(await screen.findByRole('textbox'), 'Why?');
+
+    await browserBack();
+
+    expect(confirm).toHaveBeenCalledTimes(3);
+    await expectAddress(typed);
+    expectCodeViewKept();
   });
 
   it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {

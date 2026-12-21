@@ -46,7 +46,9 @@ for (const theme of ['navy', 'paper']) {
   await page.report(theme, problems, JSON.stringify(result));
 }
 
-const codeLines = `[...document.querySelectorAll('[data-smoke=code] .view-line')]
+const headSide = '[data-smoke=diff] .editor.modified';
+const codeLines = `[...document.querySelectorAll('${headSide} .view-line')]
+  .filter((r) => !r.closest('.view-zones'))
   .sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)`;
 
 async function selectCodeRows(first, last) {
@@ -81,12 +83,14 @@ async function actionsAfterSelecting(first, last, next) {
   await sleep(200);
   return page.evaluate(`(() => {
     const actions = document.querySelector('.explain-actions').getBoundingClientRect();
-    const editor = document.querySelector('[data-smoke=code] .monaco-editor').getBoundingClientRect();
+    const editor = document.querySelector('${headSide}').getBoundingClientRect();
+    const line = ${codeLines}[${next} - 1].getBoundingClientRect();
     const text = [...${codeLines}[${next}].querySelectorAll('span[class*=mtk]')]
       .filter((s) => s.textContent.trim())
       .map((s) => s.getBoundingClientRect());
     return {
       covered: text.some((t) => t.left < actions.right && actions.left < t.right && t.top < actions.bottom && actions.top < t.bottom),
+      offLine: actions.top < line.top - ${MONACO_ROUNDING_PX} || actions.top > line.bottom,
       outside: actions.left < editor.left - ${MONACO_ROUNDING_PX} || actions.right > editor.right + ${MONACO_ROUNDING_PX},
     };
   })()`);
@@ -94,19 +98,19 @@ async function actionsAfterSelecting(first, last, next) {
 
 const rowStarting = (start) =>
   page.evaluate(
-    `${codeLines}.findIndex((r) => r.textContent.startsWith(${JSON.stringify(start)}))`,
+    `${codeLines}.findIndex((r) => r.textContent.trim().startsWith(${JSON.stringify(start)}))`,
   );
 const shortLine = await actionsAfterSelecting(0, 0, 1);
 async function narrowUntilLongLineEndsBesideEdge() {
   const roomLeftForButtonsPx = 80;
   let nextRow = -1;
   for (let width = 1000; width > 600; width -= 7) {
-    await page.evaluate(`document.querySelector('[data-smoke=code]').style.width = '${width}px'`);
+    await page.evaluate(`document.querySelector('[data-smoke=diff]').style.width = '${width}px'`);
     await sleep(150);
-    nextRow = await rowStarting('add(1,');
+    nextRow = await rowStarting('puts');
     const room = await page.evaluate(`(() => {
       const last = ${codeLines}[${nextRow} - 1].lastElementChild.getBoundingClientRect();
-      return document.querySelector('[data-smoke=code] .monaco-editor').getBoundingClientRect().right - last.right;
+      return document.querySelector('${headSide}').getBoundingClientRect().right - last.right;
     })()`);
     if (room < roomLeftForButtonsPx) break;
   }
@@ -116,6 +120,8 @@ const wrapped = await narrowUntilLongLineEndsBesideEdge();
 const longLine = await actionsAfterSelecting(4, wrapped - 1, wrapped);
 await page.report('selection-actions', [
   ...(shortLine.covered ? ['the ? / Comment buttons cover the code on the next line'] : []),
+  ...(shortLine.offLine ? ['the ? / Comment buttons are not on the selected line'] : []),
+  ...(longLine.offLine ? ['after a wrapped line, the buttons are not on its last row'] : []),
   ...(longLine.covered
     ? ['after a wrapped line, the buttons cover the code on the next line']
     : []),

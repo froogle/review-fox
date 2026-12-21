@@ -126,7 +126,7 @@ function DraftEditor({
   }, [openedNow]);
   const changed =
     title !== (original.title ?? '') || sameLineEnds(rest) !== sameLineEnds(original.rest);
-  useBlockUnload(changed);
+  useBlockUnload(changed, { survivesViewChange: true });
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);
