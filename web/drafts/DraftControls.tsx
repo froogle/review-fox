@@ -9,7 +9,15 @@ import { useBlockUnload } from '../ui/useBlockUnload';
 import { type DraftEdit, forgetEdit, keepEdit, readKeptEdit } from './keptEdit';
 import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
 
-export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
+export function DraftControls({
+  draft,
+  drafts,
+  inCodeView = false,
+}: {
+  draft: Draft;
+  drafts: DraftsApi;
+  inCodeView?: boolean;
+}): JSX.Element {
   const [kept, setKept] = useState(() => readKeptEdit(draft));
   const [editing, setEditing] = useState(kept !== null);
   const { decide, saveAndAccept } = useReviewFocus();
@@ -23,6 +31,7 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
       <DraftEditor
         body={draft.body}
         kept={kept}
+        inCodeView={inCodeView}
         onEdit={(edit) => keepEdit(draft, edit)}
         onSave={async (body) => {
           await saveAndAccept(draft.id, body);
@@ -102,19 +111,25 @@ function SecondaryAction({
 function DraftEditor({
   body,
   kept,
+  inCodeView,
   onEdit,
   onSave,
   onClose,
 }: {
   body: string;
   kept: DraftEdit | null;
+  inCodeView: boolean;
   onEdit: (edit: DraftEdit) => void;
   onSave: (body: string) => Promise<void>;
   onClose: () => void;
 }) {
   const original = splitTitle(body);
-  const [title, setTitle] = useState(kept?.title ?? original.title ?? '');
-  const [rest, setRest] = useState(kept?.rest ?? original.rest);
+  const [opened] = useState({
+    title: kept?.title ?? original.title ?? '',
+    rest: kept?.rest ?? original.rest,
+  });
+  const [title, setTitle] = useState(opened.title);
+  const [rest, setRest] = useState(opened.rest);
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const [openedNow] = useState(kept === null);
@@ -124,9 +139,10 @@ function DraftEditor({
     b.focus();
     b.setSelectionRange(b.value.length, b.value.length);
   }, [openedNow]);
-  const changed =
-    title !== (original.title ?? '') || sameLineEnds(rest) !== sameLineEnds(original.rest);
-  useBlockUnload(changed, { survivesViewChange: true });
+  const differsFrom = (from: DraftEdit) =>
+    title !== from.title || sameLineEnds(rest) !== sameLineEnds(from.rest);
+  const changed = differsFrom({ title: original.title ?? '', rest: original.rest });
+  useBlockUnload(inCodeView ? differsFrom(opened) : changed, { survivesViewChange: !inCodeView });
   const cancel = () => (changed ? setAsking(true) : onClose());
   const keep = () => {
     setAsking(false);

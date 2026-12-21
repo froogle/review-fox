@@ -12,9 +12,9 @@ import { type AgentRun, parseApiJson, type SessionEvent, type StoredEntry } from
 
 export interface SessionEvents {
   closed: boolean;
-  runs: AgentRun[] | null; // latest run per agent; null until the snapshot arrives
-  live: Record<number, StoredEntry[]>; // live transcript entries per run id
-  onRun: (fn: (run: AgentRun) => void) => () => void; // every `run` event (not the snapshot)
+  runs: AgentRun[] | null;
+  live: Record<number, StoredEntry[]>;
+  onRun: (fn: (run: AgentRun) => void) => () => void;
 }
 
 const Shared = createContext<SessionEvents | null>(null);
@@ -51,6 +51,7 @@ function useStream(sessionId: number): SessionEvents {
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});
   const [closed, setClosed] = useState(false);
   const listeners = useRef(new Set<(run: AgentRun) => void>());
+  const known = useRef<AgentRun[] | null>(null);
   const [onRun] = useState(() => (fn: (run: AgentRun) => void) => {
     listeners.current.add(fn);
     return () => {
@@ -66,12 +67,20 @@ function useStream(sessionId: number): SessionEvents {
       if (es.readyState === EventSource.CLOSED)
         reopen = setTimeout(() => setOpened((n) => n + 1), 500);
     });
-    es.addEventListener('runs', (e: MessageEvent<string>) =>
-      setRuns(parseApiJson<AgentRun[]>(e.data)),
-    );
+    es.addEventListener('runs', (e: MessageEvent<string>) => {
+      const snapshot = parseApiJson<AgentRun[]>(e.data);
+      const before = known.current;
+      known.current = snapshot;
+      setRuns(snapshot);
+      if (before === null) return;
+      for (const run of snapshot)
+        if (before.every((r) => r.id !== run.id || r.status !== run.status))
+          for (const fn of listeners.current) fn(run);
+    });
     es.addEventListener('run', (e: MessageEvent<string>) => {
       const run = parseApiJson<AgentRun>(e.data);
-      setRuns((prev) => upsert(prev ?? [], run));
+      known.current = upsert(known.current ?? [], run);
+      setRuns(known.current);
       for (const fn of listeners.current) fn(run);
     });
     es.addEventListener('transcript', (e: MessageEvent<string>) => {

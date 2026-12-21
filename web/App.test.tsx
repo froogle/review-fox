@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
+import type { EditorGeometry } from './code/DraftMargin';
 import type { Reveal } from './sessionState/reviewFocus';
 import { unloadBlocked } from './testing/beforeUnload';
 import {
@@ -21,14 +22,20 @@ import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
 
 vi.mock('./code/DiffEditor', async () => {
-  const { useState } = await import('react');
+  const { useEffect, useState } = await import('react');
+  const { FakeGeometry } = await import('./testing/fakeGeometry');
   const Fake = (p: {
     path: string;
     reveal: Reveal | null;
     fit: { line: number; endLine: number } | null;
     onSelectLines: (range: { line: number; endLine: number }) => void;
+    onGeometry?: (geometry: EditorGeometry | null) => void;
   }) => {
     const [reveals] = useState(() => new Set<Reveal>());
+    const { onGeometry } = p;
+    useEffect(() => {
+      onGeometry?.(new FakeGeometry(10));
+    }, [onGeometry]);
     if (p.reveal) reveals.add(p.reveal);
     return (
       <div
@@ -2143,6 +2150,54 @@ describe('the session screen (#78)', () => {
     await expectAddress(typed);
     expectCodeViewKept();
   });
+
+  async function editInCodeView() {
+    const confirm = vi.fn(() => false);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Open in code view' }),
+    );
+    const margin = await screen.findByRole('complementary', { name: 'Drafts beside the code' });
+    await userEvent.click(await within(margin).findByRole('button', { name: 'Edit' }));
+    const box = within(margin).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'keep me');
+    act(() => box.blur());
+    return confirm;
+  }
+
+  const expectMarginEditKept = (code: string) =>
+    waitFor(() => {
+      expect(window.location.hash).toBe(code);
+      expect(
+        within(
+          screen.getByRole('complementary', { name: 'Drafts beside the code' }),
+        ).getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value,
+      ).toBe('keep me');
+    });
+
+  it.each([
+    ['Esc', () => userEvent.keyboard('{Escape}')],
+    [
+      '← Back to drafts',
+      () => userEvent.click(screen.getByRole('button', { name: '← Back to drafts' })),
+    ],
+    ['browser Back', () => browserBack()],
+  ])(
+    '%s from the code view with a draft edited in its side panel asks first; Cancel keeps the code view and the edit',
+    async (_, leave) => {
+      const confirm = await editInCodeView();
+      const code = window.location.hash;
+
+      await leave();
+      await act(() => new Promise((r) => setTimeout(r, 200)));
+
+      expect(confirm).toHaveBeenCalledOnce();
+      await expectMarginEditKept(code);
+    },
+  );
 
   it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {
     const confirm = await commentInCodeView(false);
