@@ -10,7 +10,7 @@ import {
   type ReviewThread,
 } from '../api';
 import { type DraftsApi, where } from '../sessionState/draftQueue';
-import { type CodeTab, useReviewFocus } from '../sessionState/reviewFocus';
+import { type CodeTab, firstChangedLine, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { CommentForm } from './CommentForm';
@@ -82,6 +82,10 @@ export function CodeFileView({
   const [addedAt, setAddedAt] = useState<LineRange | null>(null);
   const [geometry, setGeometry] = useState<EditorGeometry | null>(null);
   const [fitHeight, setFitHeight] = useState<number | null>(null);
+  const firstReveal = useMemo(
+    () => (diff ? { file: path, line: firstChangedLine(diff) } : null),
+    [path, diff],
+  );
 
   useEffect(() => {
     setText(null);
@@ -114,6 +118,7 @@ export function CodeFileView({
         {gone}
       </p>
     );
+  const shownReveal = focus.reveal?.file === path ? focus.reveal : firstReveal;
   const editor: EditorProps = {
     path,
     drafts: fileDrafts,
@@ -122,7 +127,7 @@ export function CodeFileView({
       setAddedAt(null);
     },
     commenting: range,
-    reveal: at || focus.reveal?.file !== path ? null : focus.reveal,
+    reveal: at ? null : shownReveal,
     fit: at?.fit ?? null,
     onFitHeight: setFitHeight,
     currentDraftId: focus.current,

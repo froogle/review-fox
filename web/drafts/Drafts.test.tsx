@@ -6,7 +6,7 @@ import { type Draft, type LineRange, parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aSession } from '../testing/builders';
 import { editBox, fixBox } from '../testing/draftEditor';
-import { callsTo, sentPatches } from '../testing/fetchCalls';
+import { callsTo, sentJson, sentPatches } from '../testing/fetchCalls';
 
 // Monaco doesn't run in jsdom. The fake lets a test "select" lines and shows the decorations it was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -442,22 +442,25 @@ describe('draft comments', () => {
       await screen.findByRole('list', { name: 'Draft queue' }),
     ).findAllByRole('listitem');
     if (!first || !second) throw new Error('expected two drafts in the queue');
+    expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
 
     await userEvent.click(within(first).getByRole('button', { name: 'Edit' }));
     const box = within(first).getByRole('textbox', { name: 'Edit draft' });
     await userEvent.clear(box);
     await userEvent.type(box, 'rewritten');
     await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() => expect(first.textContent).toContain('rewritten'));
+    expect(first.textContent).toContain('yours');
+    expect(first.textContent).toContain('accepted');
+    expect(within(first).getByRole('button', { name: 'Delete' })).toBeTruthy();
+    expect(screen.getByText('2 of 2 drafts will be posted')).toBeTruthy();
     await userEvent.click(within(second).getByRole('button', { name: 'Delete' }));
     await userEvent.click(within(second).getByRole('button', { name: 'Delete draft' }));
 
-    expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sessions/1/drafts/1',
-      expect.objectContaining({
-        method: 'PATCH',
-        body: JSON.stringify({ body: 'rewritten' }),
-      }),
-    );
+    expect(sentJson(callsTo(fetchMock, '/api/sessions/1/drafts/1', 'PATCH')[0])).toEqual({
+      body: 'rewritten',
+      state: 'accepted',
+    });
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/2',
       expect.objectContaining({ method: 'DELETE' }),
@@ -487,7 +490,7 @@ describe('editing a suggested fix (#25)', () => {
       '/api/sessions/1/drafts/1',
       expect.objectContaining({
         method: 'PATCH',
-        body: JSON.stringify({ body: 'first', suggestedFix: 'new()' }),
+        body: JSON.stringify({ body: 'first', suggestedFix: 'new()', state: 'accepted' }),
       }),
     );
     await vi.waitFor(() =>
@@ -545,7 +548,7 @@ describe('editing a suggested fix (#25)', () => {
 
     await vi.waitFor(() =>
       expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
-        { body: 'first', suggestedFix: '' },
+        { body: 'first', suggestedFix: '', state: 'accepted' },
       ]),
     );
     await vi.waitFor(() =>
@@ -579,7 +582,9 @@ describe('editing a suggested fix (#25)', () => {
     await userEvent.click(within(card).getByRole('button', { name: 'Save' }));
 
     await vi.waitFor(() =>
-      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([{ body: 'first more' }]),
+      expect(sentPatches(fetchMock, '/api/sessions/1/drafts/1')).toEqual([
+        { body: 'first more', state: 'accepted' },
+      ]),
     );
   });
 

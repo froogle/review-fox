@@ -2,7 +2,12 @@ import { type JSX, type ReactNode, useId, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { FOX_CARRY } from '../../shared/foxSprites';
-import { DRAFTS_CHANGED_SINCE_PREVIEW, OWN_PR_REFUSED } from '../../shared/review';
+import {
+  DRAFTS_CHANGED_SINCE_PREVIEW,
+  isEmptyReview,
+  NOTHING_TO_POST,
+  OWN_PR_REFUSED,
+} from '../../shared/review';
 import {
   ApiError,
   type PostedReview,
@@ -62,6 +67,7 @@ export function ReviewPreviewForm({
   const twoReplies = new Set(threads).size !== threads.length;
   const labelled = withLabels(comments);
   const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
+  const emptyReview = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
 
   return (
     <form
@@ -115,12 +121,14 @@ export function ReviewPreviewForm({
       />
       <PostActions
         leftOutNotice={staleness ? null : leftOutLine(preview.leftOut)}
+        nothingToPostNotice={emptyReview && !staleness ? NOTHING_TO_POST : null}
         posting={posting}
         error={error}
         canPost={
           !agentsRunning &&
           !twoReplies &&
           !emptyComment &&
+          !emptyReview &&
           (!last || another) &&
           staleness !== 'moved'
         }
@@ -188,6 +196,7 @@ function usePosting(
 
 function PostActions({
   leftOutNotice,
+  nothingToPostNotice,
   posting,
   error,
   canPost,
@@ -197,6 +206,7 @@ function PostActions({
   onCancel,
 }: {
   leftOutNotice: string | null;
+  nothingToPostNotice: string | null;
   posting: boolean;
   error: string | null;
   canPost: boolean;
@@ -213,6 +223,7 @@ function PostActions({
           {leftOutNotice}
         </p>
       )}
+      {nothingToPostNotice !== null && <p role="status">{nothingToPostNotice}</p>}
       {posting && <Fox sprite={FOX_CARRY} across />}
       {posting && (
         <ol className="steps">

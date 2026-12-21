@@ -10,11 +10,14 @@ const OPEN_RAIL = 'Show agents and files';
 const DRAFT = 'The delivery options are sorted again on every render';
 const LAST_DRAFT = 'The price limit is inclusive';
 const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
+const CLOSE_DRAFT = 'Code';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
+const REVIEWING = { ...LIST, progress: true };
+const FINISHED = { ...LIST, finished: true };
 
 const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
@@ -24,12 +27,6 @@ const CASES = [
   { name: '2560-list-expanded', width: 2560, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
   { name: '1600-list', width: 1600, clicks: [], expect: { ...LIST, wide: true } },
   { name: '2560-list', width: 2560, clicks: [], expect: { ...LIST, wide: true } },
-  {
-    name: '1600-draft-code-button',
-    width: 1600,
-    clicks: ['Code'],
-    expect: { ...EXPANDED, wide: true },
-  },
   { name: '1280-one-line-draft-code', width: 1280, clicks: [LAST_DRAFT], expect: EXPANDED },
   { name: '1024-list-expanded', width: 1024, clicks: [DRAFT], expect: EXPANDED },
   { name: '1280-list-expanded', width: 1280, clicks: [DRAFT], expect: EXPANDED },
@@ -53,6 +50,19 @@ const CASES = [
   { name: '1024-map-wide', width: 1024, query: 'widemap', clicks: [MAP], expect: { map: 'alone' } },
   { name: '1024-draft-map', width: 1024, clicks: [DRAFT_MAP], expect: LIST },
   { name: '1600-draft-map', width: 1600, clicks: [DRAFT_MAP], expect: LIST },
+  { name: '2560-draft-map', width: 2560, clicks: [DRAFT_MAP], expect: { ...LIST, wide: true } },
+  {
+    name: '1600-draft-closed',
+    width: 1600,
+    clicks: [DRAFT, CLOSE_DRAFT],
+    expect: { ...LIST, wide: true },
+  },
+  {
+    name: '1600-draft-switched',
+    width: 1600,
+    clicks: [DRAFT, LAST_DRAFT],
+    expect: { ...EXPANDED, wide: true },
+  },
   {
     name: '1280-grouped-map',
     width: 1280,
@@ -192,13 +202,47 @@ const CASES = [
     clicks: [DRAFT_CODE, OPEN_RAIL],
     expect: FULL,
   },
-  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: LIST },
+  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: REVIEWING },
   {
     name: '1024-reviewing-large-text',
     width: 1024,
     query: 'reviewing&scale=1.5',
     clicks: [],
-    expect: LIST,
+    expect: REVIEWING,
+  },
+  { name: '1600-reviewing', width: 1600, query: 'reviewing', clicks: [], expect: REVIEWING },
+  { name: '2560-reviewing', width: 2560, query: 'reviewing', clicks: [], expect: REVIEWING },
+  {
+    name: '2560-reviewing-large-text',
+    width: 2560,
+    query: 'reviewing&scale=1.5',
+    clicks: [],
+    expect: REVIEWING,
+  },
+  {
+    name: '640-reviewing',
+    width: 640,
+    height: 1100,
+    query: 'reviewing',
+    clicks: [],
+    expect: { ...REVIEWING, scrolls: true },
+  },
+  { name: '1024-finished', width: 1024, query: 'finished', clicks: [], expect: FINISHED },
+  { name: '1600-finished', width: 1600, query: 'finished', clicks: [], expect: FINISHED },
+  { name: '2560-finished', width: 2560, query: 'finished', clicks: [], expect: FINISHED },
+  {
+    name: '2560-finished-large-text',
+    width: 2560,
+    query: 'finished&scale=1.5',
+    clicks: [],
+    expect: FINISHED,
+  },
+  {
+    name: '640-finished',
+    width: 640,
+    query: 'finished',
+    clicks: [],
+    expect: { ...FINISHED, scrolls: true },
   },
   { name: '1024-rerun-confirm', width: 1024, clicks: ['Re-run everything'], expect: LIST },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
@@ -254,6 +298,7 @@ async function dragRail(dx) {
 for (const {
   name,
   width,
+  height = 800,
   query = '',
   clicks,
   expect,
@@ -265,7 +310,7 @@ for (const {
   leave,
 } of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
-  await page.resize(width, 800);
+  await page.resize(width, height);
   if (!resize) await page.open(query);
   await sleep(500);
   if (plain) {
@@ -289,5 +334,49 @@ for (const {
   await page.report(name, [...measured, ...extra, ...errors]);
   if (leave) await leave(page);
 }
+
+const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';
+const OLD_FOLDER = 'helpers/';
+const FILE_NAMES = [
+  `modified ${FILE} +4 −1`,
+  'modified packages/storefront/app/components/checkout/delivery_address_form.ts +4 −1',
+  'modified packages/storefront/app/services/shipping_rates.ts +4 −1',
+  'modified docs/adr/0002-hc-runner.md +4 −1',
+  'modified README.md +4 −1',
+  `renamed ${OLD_PATH} → packages/storefront/app/components/checkout/delivery_estimate.ts +0 −0`,
+];
+
+async function accessibleNameProblems() {
+  const { nodes } = await page.send('Accessibility.getFullAXTree');
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const list = nodes.find((n) => n.role?.value === 'list' && n.name?.value === 'Changed files');
+  const inList = (n) => n !== undefined && (n === list || inList(byId.get(n.parentId)));
+  const buttons = nodes
+    .filter((n) => n.role?.value === 'button' && inList(n))
+    .map((n) => n.name?.value);
+  const visibleRowTexts =
+    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button')]
+    .map((row) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement.closest('.visually-hidden')) texts.push(n.textContent);
+      }
+      return texts.join('');
+    })`);
+  return [
+    ...FILE_NAMES.filter((name) => !buttons.includes(name)).map(
+      (name) => `no Changed files button is named "${name}" (names: ${JSON.stringify(buttons)})`,
+    ),
+    ...visibleRowTexts
+      .filter((text) => text.includes('→') || text.includes(OLD_FOLDER))
+      .map((text) => `a Changed files row shows the old path: "${text}"`),
+  ];
+}
+
+await page.resize(1600, 800);
+await page.open('');
+await page.waitFor('!!window.smokeLayout');
+await page.report('1600-file-names-read', await accessibleNameProblems());
 
 await page.finish();

@@ -24,10 +24,12 @@ export interface DraftsApi {
   loadError: string | null;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<Draft>;
-  edit: (id: number, change: DraftTextEdit) => Promise<void>;
+  acceptEdit: (id: number, change: DraftTextEdit) => Promise<void>;
   setState: (id: number, state: Draft['state']) => Promise<void>; // `suggested` undoes a decision (#41)
   remove: (id: number) => Promise<void>;
 }
+
+export type DraftDecisionApi = Pick<DraftsApi, 'setState' | 'acceptEdit'>;
 
 export function useDrafts(sessionId: number): DraftsApi {
   const [all, setDrafts] = useState<Draft[]>([]);
@@ -54,7 +56,7 @@ export function useDrafts(sessionId: number): DraftsApi {
   useEffect(() => onRun((run) => run.status === 'done' && reload()), [onRun, reload]);
 
   const patch = useCallback(
-    async (id: number, change: DraftTextEdit | { state: Draft['state'] }) => {
+    async (id: number, change: Partial<DraftTextEdit> & { state: Draft['state'] }) => {
       const d = await patchJson<Draft>(`${base}/${id}`, change);
       setDrafts((ds) => ds.map((x) => (x.id === id ? d : x)));
     },
@@ -63,6 +65,11 @@ export function useDrafts(sessionId: number): DraftsApi {
   // Stable, so the review focus (reviewFocus.tsx) built on it is too.
   const setState = useCallback(
     (id: number, state: Draft['state']) => patch(id, { state }),
+    [patch],
+  );
+
+  const acceptEdit = useCallback(
+    (id: number, change: DraftTextEdit) => patch(id, { ...change, state: 'accepted' }),
     [patch],
   );
 
@@ -78,7 +85,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       setDrafts((ds) => [...ds, d]);
       return d;
     },
-    edit: patch,
+    acceptEdit,
     // `suggested` undoes a decision (#41).
     setState,
     async remove(id: number) {

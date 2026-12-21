@@ -5,6 +5,7 @@ import '../styles/themes.css';
 
 import { createRoot } from 'react-dom/client';
 
+import { NOTHING_TO_POST } from '../../shared/review';
 import type { Draft } from '../api';
 import { PostReview } from '../posting/PostReview';
 import { SessionProviders } from '../testing/sessionProviders';
@@ -22,4 +23,4 @@ const showPostReview = (headSha: string, drafts: Draft[]) =>
     </SessionProviders>,
   );
 showPostReview('h', []);
-Object.assign(window, { showPostReview });
+Object.assign(window, { showPostReview, NOTHING_TO_POST });

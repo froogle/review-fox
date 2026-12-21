@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
+import { DRAFTS_CHANGED_SINCE_PREVIEW, NOTHING_TO_POST } from '../../shared/review';
 import { type Draft, parseApiJson, type PostedReview } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
@@ -380,6 +380,35 @@ describe('the kept review preview (#15)', () => {
 
       expect(changedNotice()).toBeTruthy();
       expect(postButton().disabled).toBe(false);
+    });
+
+    it('a draft accepted after an empty preview: the rebuild notice, not the empty line', async () => {
+      stubApi({
+        drafts: [suggestion],
+        consolidate: (n) =>
+          n === 1 ? Promise.resolve(Response.json(previewOf([], ''))) : undefined,
+      });
+      const user = userEvent.setup();
+      renderSession();
+      const nothingToPost = () => within(dialog()).queryByText(NOTHING_TO_POST);
+      await buildThenClose(user);
+
+      await openPreview(user);
+      expect(postButton().disabled).toBe(true);
+      expect(nothingToPost()).toBeTruthy();
+      await user.keyboard('{Escape}');
+
+      await user.click(await screen.findByRole('button', { name: 'Accept' }));
+      await openPreview(user);
+      expect(changedNotice()).toBeTruthy();
+      expect(nothingToPost()).toBeNull();
+
+      await rebuild(user);
+      expect(
+        within(dialog()).getByRole('article', { name: 'Comment on src/app.ts:2' }),
+      ).toBeTruthy();
+      expect(postButton().disabled).toBe(false);
+      expect(nothingToPost()).toBeNull();
     });
 
     it('Polish mine too ticked after a consolidated build', async () => {

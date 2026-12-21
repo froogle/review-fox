@@ -24,11 +24,13 @@ import {
   layoutProblems,
   pageProblems,
   press,
+  waitForFinished,
   waitForSession,
 } from './measureLayout';
 
 const query = new URLSearchParams(location.search);
 const reviewing = query.has('reviewing');
+const finished = query.has('finished');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -64,13 +66,22 @@ const session = aSession({
   prUrl: 'https://github.com/example/example-shop/pull/128',
 });
 
-const files = FILES.map((path) =>
+const files = [
+  ...FILES.map((path) =>
+    aChangedFile({
+      path,
+      additions: 4,
+      hunks: [{ oldStart: AFTER + 1, oldLines: 7, newStart: AFTER + 1, newLines: 11 }],
+    }),
+  ),
   aChangedFile({
-    path,
-    additions: 4,
-    hunks: [{ oldStart: AFTER + 1, oldLines: 7, newStart: AFTER + 1, newLines: 11 }],
+    path: 'packages/storefront/app/components/checkout/delivery_estimate.ts',
+    oldPath: 'packages/storefront/app/helpers/delivery_estimate.ts',
+    status: 'renamed',
+    additions: 0,
+    deletions: 0,
   }),
-);
+];
 
 const draft = (id: number, title: string, body: string, lines = 2): Draft =>
   aDraft({
@@ -392,10 +403,16 @@ class FinishedRuns extends EventTarget {
         { ...run(4, 'style', 'Style'), status: 'error', error: 'The agent exited early' },
         { ...run(5, 'domain', 'Domain Rules'), status: 'queued', finishedAt: null },
       );
-    setTimeout(
-      () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(runs) })),
-      0,
-    );
+    const send = (sent: AgentRun[], ms = 0) =>
+      setTimeout(
+        () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(sent) })),
+        ms,
+      );
+    const tests = run(3, 'tests', 'Tests');
+    if (finished) {
+      send([...runs, { ...tests, status: 'working', finishedAt: null }]);
+      send([...runs, tests], 300);
+    } else send(runs);
   }
   close() {
     // nothing to close
@@ -411,11 +428,11 @@ declare global {
 
 Object.assign(window, {
   EventSource: FinishedRuns,
-  // Presses the named controls in turn, then measures.
   smokeLayout: async (clicks: string[], expected: Expected) => {
     try {
       await waitForSession();
       for (const name of clicks) await press(name);
+      if (expected.finished === true) await waitForFinished();
       return layoutProblems(expected);
     } catch (e) {
       return [String(e)];

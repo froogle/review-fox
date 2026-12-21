@@ -1588,6 +1588,7 @@ describe('suppressing duplicate findings (#22)', () => {
       { body: 'Edited.' },
       { body: 'Edited.', state: 'suggested' },
       { suggestedFix: 'x', state: 'suggested' },
+      { body: 'Edited.', suggestedFix: 'x', state: 'accepted' },
     ])('refuses %o on a suppressed draft, changing nothing', async (payload) => {
       const { app, session, d } = await suppressed();
       const res = await setState(app, session.id, d.id, payload);

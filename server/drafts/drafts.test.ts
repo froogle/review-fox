@@ -139,13 +139,13 @@ describe('drafts', () => {
     await app.close();
   });
 
-  it('changes the suggested fix with the body, and reads it back', async () => {
+  it('changes the suggested fix with the body and state in one request, and reads it back', async () => {
     const { app, addDraft, editDraft, listDrafts } = await openSession();
     const draft = (
       await addDraft({ file: 'src/long.txt', line: 3, body: 'first' })
     ).json<DraftView>();
 
-    const res = await editDraft(draft.id, { body: 'b', suggestedFix: 'new' });
+    const res = await editDraft(draft.id, { body: 'b', suggestedFix: 'new', state: 'accepted' });
 
     const changed = { ...draft, body: 'b', suggestedFix: 'new' };
     expect(res.json()).toEqual(changed);

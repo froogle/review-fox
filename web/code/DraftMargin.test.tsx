@@ -24,7 +24,7 @@ const api: DraftsApi = {
   loadError: null,
   reload: () => {},
   add: () => Promise.resolve(aDraft()),
-  edit: () => Promise.resolve(),
+  acceptEdit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),
 };

@@ -122,6 +122,9 @@ export const aChangedFile = (over: Partial<ChangedFile> = {}): ChangedFile => ({
   ...over,
 });
 
+export const aChangedFileAt = (path: string, line: number): ChangedFile =>
+  aChangedFile({ path, hunks: [{ oldStart: line, oldLines: 2, newStart: line, newLines: 3 }] });
+
 // An unresolved thread on a line of the PR's version of the file.
 export const aThread = (over: Partial<ReviewThread> = {}): ReviewThread => ({
   id: '1',
@@ -153,7 +156,7 @@ export const aDraftsApi = (): DraftsApi => ({
   loadError: null,
   reload: () => {},
   add: () => Promise.resolve(aDraft()),
-  edit: () => Promise.resolve(),
+  acceptEdit: () => Promise.resolve(),
   setState: () => Promise.resolve(),
   remove: () => Promise.resolve(),
 });
@@ -191,6 +194,7 @@ export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   next: () => {},
   prev: () => {},
   decide: async () => {},
+  saveAndAccept: async () => {},
   open: () => {},
   toggleFull: () => {},
   ...over,
