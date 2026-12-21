@@ -982,7 +982,9 @@ describe('URLs', () => {
     );
     await screen.findByRole('heading', { name: 'Local changes on main against origin/main' });
 
-    expect(document.title).toBe('Local changes on main against origin/main · other');
+    await waitFor(() =>
+      expect(document.title).toBe('Local changes on main against origin/main · other'),
+    );
   });
 
   it('a local review against the branch it is on leaves the base out of its title', async () => {
@@ -1002,7 +1004,7 @@ describe('URLs', () => {
     );
     await screen.findByRole('heading', { name: 'Local changes on master' });
 
-    expect(document.title).toBe('Local changes on master · other');
+    await waitFor(() => expect(document.title).toBe('Local changes on master · other'));
   });
 
   it("the tab title on a repo's page is the repo's folder name, not its path", async () => {
@@ -1011,7 +1013,7 @@ describe('URLs', () => {
     await pickRepo();
     await screen.findByRole('heading', { name: 'other' });
 
-    expect(document.title).toBe('other');
+    await waitFor(() => expect(document.title).toBe('other'));
   });
 
   it("the tab title in a PR session is the PR's number and title, then the repo's folder name", async () => {
@@ -1020,7 +1022,7 @@ describe('URLs', () => {
     await resume(/^PR #7 Add feature/);
     await screen.findByRole('heading', { name: '#7 Add feature' });
 
-    expect(document.title).toBe('#7 Add feature · other');
+    await waitFor(() => expect(document.title).toBe('#7 Add feature · other'));
   });
 
   it("the tab title in a local session is its title, then the repo's folder name", async () => {
@@ -1030,7 +1032,7 @@ describe('URLs', () => {
     render(<App />);
     await screen.findByRole('heading', { name: 'Local changes' });
 
-    expect(document.title).toBe('Local changes · other');
+    await waitFor(() => expect(document.title).toBe('Local changes · other'));
   });
 
   it('the tab title at home is review-fox', async () => {
@@ -1089,7 +1091,7 @@ describe('URLs', () => {
     await browserBack();
     await screen.findByRole('heading', { name: 'Pick a repo' });
 
-    expect(document.title).toBe('review-fox');
+    await waitFor(() => expect(document.title).toBe('review-fox'));
   });
 
   it('a session has a URL: a reload, or opening it directly, opens that session', async () => {
@@ -1553,7 +1555,7 @@ describe('URLs', () => {
 
       await userEvent.click(codeView());
       await editor();
-      expect(document.title).toBe('app.ts · #7 Add feature · other');
+      await waitFor(() => expect(document.title).toBe('app.ts · #7 Add feature · other'));
 
       await browserBack();
       await waitFor(() => expect(document.title).toBe('#7 Add feature · other'));
