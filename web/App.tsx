@@ -15,6 +15,7 @@ import { baseName } from './ui/baseName';
 import { ErrorState } from './ui/ErrorState';
 import { currentRoute, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
+import { confirmLeave } from './ui/useBlockUnload';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
 
@@ -69,6 +70,7 @@ export function App(): JSX.Element {
   }
 
   function leave(s: Session) {
+    if (!confirmLeave()) return;
     if (showing(s.id)) go({ screen: 'repo', path: s.repo });
     home.reload();
   }

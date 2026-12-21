@@ -831,8 +831,9 @@ describe('Reply boxes are kept for the session (#7)', () => {
 
   it.each([
     ['switching to the diagram and back', 'Diagram', /^Drafts/],
-    ['opening and leaving the full-screen code view', 'Code view', 'Code view'],
+    ['opening and leaving the full-screen code view', 'Code view', /Back to drafts/],
   ])('keeps the text after %s', async (_, away, back) => {
+    vi.stubGlobal('confirm', () => true);
     await openSession();
     await userEvent.type(box(A), 'Half a');
 
