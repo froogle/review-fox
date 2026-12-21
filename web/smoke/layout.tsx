@@ -23,11 +23,13 @@ import {
   layoutProblems,
   pageProblems,
   press,
+  waitForFinished,
   waitForSession,
 } from './measureLayout';
 
 const query = new URLSearchParams(location.search);
 const reviewing = query.has('reviewing');
+const finished = query.has('finished');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -363,10 +365,16 @@ class FinishedRuns extends EventTarget {
         { ...run(4, 'style', 'Style'), status: 'error', error: 'The agent exited early' },
         { ...run(5, 'domain', 'Domain Rules'), status: 'queued', finishedAt: null },
       );
-    setTimeout(
-      () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(runs) })),
-      0,
-    );
+    const send = (sent: AgentRun[], ms = 0) =>
+      setTimeout(
+        () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(sent) })),
+        ms,
+      );
+    const tests = run(3, 'tests', 'Tests');
+    if (finished) {
+      send([...runs, { ...tests, status: 'working', finishedAt: null }]);
+      send([...runs, tests], 300);
+    } else send(runs);
   }
   close() {
     // nothing to close
@@ -382,11 +390,11 @@ declare global {
 
 Object.assign(window, {
   EventSource: FinishedRuns,
-  // Presses the named controls in turn, then measures.
   smokeLayout: async (clicks: string[], expected: Expected) => {
     try {
       await waitForSession();
       for (const name of clicks) await press(name);
+      if (expected.finished === true) await waitForFinished();
       return layoutProblems(expected);
     } catch (e) {
       return [String(e)];
