@@ -31,7 +31,11 @@ function parseRoute(hash: string): Route {
   if (repo !== undefined) {
     try {
       const q = new URLSearchParams(query).get('q') ?? '';
-      return { screen: 'repo', path: decodeURIComponent(repo), ...(q !== '' && { q }) };
+      return {
+        screen: 'repo',
+        path: decodeURIComponent(repo).replace(/(?<=.)\/$/, ''),
+        ...(q !== '' && { q }),
+      };
     } catch {
       return { screen: 'home' };
     }
@@ -160,5 +164,8 @@ export function useRoute(): Router {
     window.history.back();
   }, []);
   const route = useMemo(() => parseRoute(hash), [hash]);
+  useEffect(() => {
+    if (hash !== '' && route.screen === 'home') write(route, true, window.history.state);
+  }, [route, hash, write]);
   return { route, go, open, back };
 }

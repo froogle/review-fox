@@ -784,13 +784,49 @@ describe('URLs', () => {
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
-    await expectAlert("That repo isn't under your repo folders.");
+    await expectAlert("That isn't one of the repos in your repo folders.");
     expect(callsTo(fetchMock, '/api/repos/open')).toEqual([]);
 
     await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     expect(window.history).toHaveLength(before);
   });
+
+  it.each([
+    ['a missing folder inside the repo folders', '/dev/nothere'],
+    ['the repo folder itself', '/dev'],
+  ])('a repo address for %s says it is not one of the repos', async (_, path) => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent(path)}`);
+    stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Repo not available' })).toBeTruthy();
+    await expectAlert("That isn't one of the repos in your repo folders.");
+  });
+
+  it('a repo address with a trailing slash opens that repo', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other/')}`);
+    const fetchMock = stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
+  });
+
+  it.each(['#/foo/bar', '#/repo/'])(
+    'an address that does not parse, %s, shows home and is replaced with #/',
+    async (hash) => {
+      window.history.replaceState(null, '', '#/');
+      window.history.pushState(null, '', hash);
+      const before = window.history.length;
+      stubApi();
+      render(<App />);
+
+      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+      expect(window.location.hash).toBe('#/');
+      expect(window.history).toHaveLength(before);
+    },
+  );
 
   it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
     const address = `#/repo/${encodeURIComponent('/dev/other')}`;
@@ -1159,7 +1195,7 @@ describe('URLs', () => {
     await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     await screen.findByRole('heading', { name: 'Repo not available' });
     expect(screen.getByRole('alert')).toBe(live);
-    await expectAlert("That repo isn't under your repo folders.");
+    await expectAlert("That isn't one of the repos in your repo folders.");
   });
 
   it.each([
@@ -1167,7 +1203,7 @@ describe('URLs', () => {
     [
       'a repo not under the repo folders',
       `#/repo/${encodeURIComponent('/gone')}`,
-      "That repo isn't under your repo folders.",
+      "That isn't one of the repos in your repo folders.",
     ],
   ])(
     'the reason %s is dead arrives in a live region already on the page',

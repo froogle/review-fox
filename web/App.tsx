@@ -107,7 +107,7 @@ export function App(): JSX.Element {
         return (
           <Placeholder
             noun="Repo"
-            says="That repo isn't under your repo folders."
+            says="That isn't one of the repos in your repo folders."
             onHome={() => go(HOME, true)}
           />
         );
