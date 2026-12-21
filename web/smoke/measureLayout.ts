@@ -631,8 +631,7 @@ function progressProblems({ progress = false }: Expected): string[] {
   const status = find(`${PROGRESS} > [role=status]`);
   if (!shown(status)) return progress ? ['the status line is missing'] : [];
   if (!progress) return ['the status line is shown'];
-  const fox = need(`${PROGRESS} svg`);
-  const { height } = fox.getBoundingClientRect();
+  const { height } = need(`${PROGRESS} svg`).getBoundingClientRect();
   return [
     ...(height < PROGRESS_FOX ? [`the progress fox is ${px(height)} tall`] : []),
     ...edgeProblems(
