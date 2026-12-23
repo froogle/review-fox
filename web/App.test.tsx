@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -2768,6 +2768,63 @@ describe("a draft's diagram (#81)", () => {
     );
     const full = await screen.findByRole('region', { name: 'System diagram' });
     expect(await within(full).findByText('Nowhere helper', {}, { timeout: 5000 })).toBeTruthy();
+  });
+
+  const openBox = async (label: string) => {
+    const fetchMock = withDrafts();
+    await open();
+    cartographer('done');
+    await diagramOf('Badge');
+    const map = within(card('Badge'));
+    fireEvent.click(await map.findByRole('button', { name: `Open ${label}` }, { timeout: 5000 }));
+    const pane = await screen.findByRole('region', { name: `Code of ${label}` });
+    return { pane, fetchMock };
+  };
+  const inFullScreen = () =>
+    expect(screen.getByRole('button', { name: 'Code view' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  const fetched = (fetchMock: ReturnType<typeof withDrafts>, what: 'diff' | 'file', path: string) =>
+    callsTo(fetchMock, `/api/sessions/1/${what}?path=${encodeURIComponent(path)}`, 'GET');
+
+  it("a changed box in a draft's diagram opens its changed files as diffs, full-screen", async () => {
+    const { fetchMock } = await openBox('ParcelStatusBadge');
+
+    await waitFor(() => expect(fetched(fetchMock, 'diff', badge)).toHaveLength(1));
+    expect(fetched(fetchMock, 'file', badge)).toEqual([]);
+    inFullScreen();
+    expect(screen.queryByRole('list', { name: 'Draft queue' })).toBeNull();
+  });
+
+  it("an unchanged box in a draft's diagram opens its files read-only, full-screen", async () => {
+    const { pane, fetchMock } = await openBox('Carrier Parcel & Submissions');
+
+    expect(
+      within(pane)
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual(['app/models/carrier_parcel.rb', 'app/models/carrier_parcel_submission.rb']);
+    await waitFor(() =>
+      expect(fetched(fetchMock, 'file', 'app/models/carrier_parcel.rb')).toHaveLength(1),
+    );
+    inFullScreen();
+  });
+
+  it("a box with no files in a draft's diagram says so", async () => {
+    const { pane } = await openBox('WUI Component Library');
+
+    expect(within(pane).getByText('No files')).toBeTruthy();
+  });
+
+  it("Back from a box opened in a draft's diagram returns to the draft and its diagram", async () => {
+    await openBox('ParcelStatusBadge');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await screen.findByRole('list', { name: 'Draft queue' });
+    expect(screen.queryByRole('region', { name: /^Code of / })).toBeNull();
+    expect(
+      await within(card('Badge')).findByRole('region', { name: `Map around ${badge}` }),
+    ).toBeTruthy();
   });
 
   it('says the map could not be loaded, with no empty brackets when there is no reason', async () => {

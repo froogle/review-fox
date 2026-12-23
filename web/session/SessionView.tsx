@@ -30,7 +30,6 @@ import { KeptPreviewProvider } from '../sessionState/keptPreview';
 import { useRebase } from '../sessionState/rebase';
 import { ReplyBoxesProvider } from '../sessionState/replyBoxes';
 import {
-  type CodeTab,
   type ReviewFocus,
   ReviewFocusProvider,
   useReviewFocusState,
@@ -42,6 +41,7 @@ import { useCodeViewUrl } from './codeViewUrl';
 import { DraftsList } from './DraftsList';
 import { ExpandedDraft } from './ExpandedDraft';
 import { NewCommitsBanner } from './NewCommitsBanner';
+import { nodeTarget } from './openNode';
 import { RebaseStatus } from './RebaseStatus';
 import { SessionHeader } from './SessionHeader';
 import { PanelTab, useSessionPanels } from './sessionPanels';
@@ -214,14 +214,7 @@ function SessionMain({
   // don't match the diff) -> its files read-only. From its 💬, on the Chat tab (#42).
   const openNode = useCallback(
     (node: DiagramNode, chat = false) => {
-      const inPr = new Map((files ?? []).map((f) => [f.path, f]));
-      const tabOf = (path: string): CodeTab => {
-        const diff = inPr.get(path);
-        return diff ? { path, diff } : { path };
-      };
-      const changedTabs = node.files.filter((p) => inPr.has(p)).map(tabOf);
-      const tabs = node.changed && changedTabs.length > 0 ? changedTabs : node.files.map(tabOf);
-      const target = { title: node.label, tabs, active: tabs[0]?.path ?? '', nodeId: node.id };
+      const target = nodeTarget(node, files);
       open(chat ? { ...target, chat: 'selected' } : target);
     },
     [files, open],

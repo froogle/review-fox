@@ -196,6 +196,7 @@ export const aReviewFocus = (over: Partial<ReviewFocus> = {}): ReviewFocus => ({
   decide: async () => {},
   saveAndAccept: async () => {},
   open: () => {},
+  openFull: () => {},
   toggleFull: () => {},
   ...over,
 });

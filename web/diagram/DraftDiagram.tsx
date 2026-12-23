@@ -4,6 +4,7 @@ import { mapAroundFile, nodeFindings } from '../../shared/nodeFindings';
 import {
   type Diagram,
   type DiagramLayout,
+  type DiagramNode,
   type Draft,
   postJson,
   type SessionDiagram,
@@ -19,7 +20,15 @@ const DiagramCanvas = lazy(() =>
 
 const EMPTY_LAYOUT: DiagramLayout = { positions: {}, layers: {}, groups: {} };
 
-export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] }): JSX.Element {
+export function DraftDiagram({
+  draft,
+  drafts,
+  onOpen,
+}: {
+  draft: Draft;
+  drafts: Draft[];
+  onOpen: (node: DiagramNode) => void;
+}): JSX.Element {
   const { sessionId, file } = draft;
   const map = useSessionMap();
   const { runs, diagram, showGraph, expansion } = map;
@@ -47,7 +56,7 @@ export function DraftDiagram({ draft, drafts }: { draft: Draft; drafts: Draft[] 
               refitKey={0}
               findings={findings}
               openNodeId={null}
-              onOpen={undefined}
+              onOpen={onOpen}
               onExpand={expansion.start}
               onChat={undefined}
               chatNodeIds={undefined}

@@ -102,6 +102,7 @@ export interface ReviewFocus {
   decide: (id: number, state: Draft['state']) => Promise<void>;
   saveAndAccept: (id: number, change: DraftTextEdit) => Promise<void>;
   open: (code: CodeTarget | null) => void;
+  openFull: (code: CodeTarget) => void;
   toggleFull: () => void;
 }
 
@@ -266,6 +267,10 @@ export function useReviewFocusState(
       prev: () => step(-1),
       ...buildDecisionActions(queueOrder(drafts).undecided, { setState, acceptEdit }, moveTo),
       open,
+      openFull(to) {
+        open(to);
+        setFull(true);
+      },
       toggleFull() {
         if (full) {
           if (split) setFull(false);
