@@ -371,6 +371,7 @@ describe('Cartographer', () => {
       expansion: FakeScript,
       baseMap: JsonObject[] = cartographerSample,
       onExpand = () => undefined,
+      exec: Exec = realExec,
     ) {
       const carto = fakeClaude({ events: cartographerSample }, expansion);
       const security = fakeClaude({ events: securitySample });
@@ -386,6 +387,7 @@ describe('Cartographer', () => {
           roots: [root],
           github: prGitHub(),
           runner: createCliRunner({ spawn, userHome: '/home/user' }),
+          exec,
         },
         repoPath,
         8,
@@ -594,6 +596,33 @@ describe('Cartographer', () => {
           to: 'repos',
           label: 'openRepo',
           sites: [unchanged],
+        });
+        await app.close();
+      });
+
+      it("keeps none when the session's head moves while Expand checks them", async () => {
+        let onGrep = () => undefined;
+        const exec: Exec = (cmd, args, opts) => {
+          if (args.includes('grep')) onGrep();
+          return realExec(cmd, args, opts);
+        };
+        const { app, session } = await withDiagram(
+          { events: cartographerSample },
+          baseMapWithRepos([unchanged]),
+          undefined,
+          exec,
+        );
+        onGrep = () => {
+          openDb(home).prepare(`UPDATE sessions SET head_sha = 'rebased'`).run();
+          onGrep = () => undefined;
+        };
+
+        const res = await expand(app, session.id, 'sessions');
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+          from: 'sessions',
+          to: 'repos',
+          label: 'openRepo',
         });
         await app.close();
       });

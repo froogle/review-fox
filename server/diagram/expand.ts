@@ -43,10 +43,15 @@ export async function expandNode(
     const atHead = baseSitesAtHead(base, session.baseSha, new Set(files.flatMap(bothPaths)));
     const known =
       typeof about === 'string' ? mapAroundFile(atHead, about) : neighbourhood(atHead, about.id);
-    const merged = mergeExpansion(graph, await checkCallSites(range, known), changed);
-    if (merged.nodes.length > graph.nodes.length || merged.edges.length > graph.edges.length) {
+    const latest = mergeIntoLatest(db, session, await checkCallSites(range, known), changed);
+    if (!latest) return undefined;
+    const { current, merged } = latest;
+    if (
+      merged.nodes.length > current.graph.nodes.length ||
+      merged.edges.length > current.graph.edges.length
+    ) {
       replaceSessionGraph(db, session.id, merged);
-      return { ...diagram, graph: merged };
+      return { ...current, graph: merged };
     }
   }
 
@@ -57,7 +62,13 @@ export async function expandNode(
     await runOnce(runner, expandSpec(), agentInput(session, prompt), { signal }),
   );
 
-  // Merge into the diagram as it is now: a Cartographer re-run may have replaced it meanwhile.
+  const latest = mergeIntoLatest(db, session, output, changed);
+  if (!latest) return undefined;
+  replaceSessionGraph(db, session.id, latest.merged);
+  return { ...latest.current, graph: latest.merged };
+}
+
+function mergeIntoLatest(db: Db, session: Session, output: Diagram, changed: Set<string>) {
   const current = getSessionDiagram(db, session.id);
   if (!current) return undefined;
   const rebased = headSha(db, session.id) !== session.headSha;
@@ -66,8 +77,7 @@ export async function expandNode(
     rebased ? withoutCallSites(output) : output,
     changed,
   );
-  replaceSessionGraph(db, session.id, merged);
-  return { ...current, graph: merged };
+  return { current, merged };
 }
 
 const headSha = (db: Db, id: number) =>
