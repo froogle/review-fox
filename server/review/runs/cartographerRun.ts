@@ -42,18 +42,19 @@ export async function runCartographer(
   );
   if (!r) return;
   const { db, exec, now } = run.deps;
-  let graph: Diagram;
-  try {
-    graph = await checkCallSites(sessionRange(exec, run.session), r.output);
-  } catch (e) {
-    run.fail(`Could not check the map's call sites: ${errorMessage(e)}`);
-    return;
-  }
+  const graph = await checkCallSites(sessionRange(exec, run.session), r.output).catch(() =>
+    withoutCallSites(r.output),
+  );
   run.finishWith(r, () => {
     saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
   });
 }
+
+const withoutCallSites = (graph: Diagram): Diagram => ({
+  ...graph,
+  edges: graph.edges.map(({ sites: _sites, ...edge }) => edge),
+});
 
 // The base map to draw the slice on, with what building it cost (nothing when cached).
 // undefined = the run is over or the server is stopping.

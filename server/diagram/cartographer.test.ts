@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
 import { openDb } from '../infra/db';
+import { type Exec, exec as realExec } from '../infra/exec';
 import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
 import type { AgentRun } from '../review/runs/storedRuns';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
@@ -61,7 +62,11 @@ const byPrompt =
     return (isCartographer(args) ? carto : reviewer)(cmd, args, opts);
   };
 
-async function openSession(...cartographerScripts: FakeScript[]) {
+function openSession(...cartographerScripts: FakeScript[]) {
+  return openSessionWithExec(realExec, cartographerScripts);
+}
+
+async function openSessionWithExec(exec: Exec, cartographerScripts: FakeScript[]) {
   const carto = fakeClaude(
     ...(cartographerScripts.length > 0 ? cartographerScripts : [{ events: cartographerSample }]),
   );
@@ -76,6 +81,7 @@ async function openSession(...cartographerScripts: FakeScript[]) {
       github: prGitHub(),
       runner: createCliRunner({ spawn, userHome: '/home/user' }),
       now: () => new Date('2026-11-28T12:00:00.000Z'),
+      exec,
     },
     repoPath,
     8,
@@ -802,6 +808,23 @@ describe('Cartographer', () => {
       { from: 'a', to: 'b', sites: [good] },
       { from: 'b', to: 'c' },
     ]);
+    await app.close();
+  });
+
+  it('stores the map without call sites when checking them fails (#68)', async () => {
+    const withSites = map(
+      [node('a'), node('b')],
+      [{ from: 'a', to: 'b', sites: [{ file: 'README.md', line: 1 }] }],
+    );
+    const exec: Exec = (cmd, args, opts) =>
+      args.includes('grep') ? Promise.reject(new Error('git died')) : realExec(cmd, args, opts);
+    const { app, session } = await openSessionWithExec(exec, [
+      { events: withResult(cartographerSample, { structured_output: withSites }) },
+    ]);
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b' }]);
     await app.close();
   });
 
