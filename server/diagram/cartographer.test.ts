@@ -13,6 +13,8 @@ import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../test
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
+import { baseSitesAtHead } from './callSites';
+import type { Diagram } from './diagram';
 import { mergeExpansion } from './expand';
 import type { SessionDiagram } from './sessionDiagram';
 
@@ -386,7 +388,7 @@ describe('Cartographer', () => {
       return { app, carto, session, before };
     }
 
-    function baseMapWithRepos() {
+    function baseMapWithRepos(sites?: { file: string; line: number }[]) {
       const sampleMap = cartographerSample.find((e) => e['type'] === 'result')?.[
         'structured_output'
       ];
@@ -412,7 +414,7 @@ describe('Cartographer', () => {
           ],
           edges: [
             ...edges,
-            { from: 'sessions', to: 'repos', label: 'openRepo' },
+            { from: 'sessions', to: 'repos', label: 'openRepo', ...(sites && { sites }) },
             { from: 'app-shell', to: 'repos' },
           ],
         },
@@ -534,6 +536,47 @@ describe('Cartographer', () => {
       ]);
       expect(carto.calls).toHaveLength(1); // just the Cartographer's own run
       await app.close();
+    });
+
+    describe('call sites from the base map, built at the base commit (#68)', () => {
+      const unchanged = { file: 'README.md', line: 1 };
+      const changedByPr = { file: 'feature.ts', line: 1 };
+
+      it('keeps only those in files the PR leaves alone, in the slice prompt and on Expand', async () => {
+        const { app, carto, session } = await withDiagram(
+          { events: cartographerSample },
+          baseMapWithRepos([changedByPr, unchanged]),
+        );
+
+        const slicePrompt = carto.calls[0]?.stdin ?? '';
+        expect(slicePrompt).toContain(JSON.stringify(unchanged));
+        expect(slicePrompt).not.toContain(JSON.stringify(changedByPr));
+
+        const res = await expand(app, session.id, 'sessions');
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+          from: 'sessions',
+          to: 'repos',
+          label: 'openRepo',
+          sites: [unchanged],
+        });
+        await app.close();
+      });
+
+      it('keeps none from a base map built at an ancestor, and none in a renamed file', () => {
+        const graph: Diagram = {
+          layers: [],
+          groups: [],
+          nodes: [],
+          edges: [{ from: 'a', to: 'b', sites: [unchanged, { file: 'old.ts', line: 3 }] }],
+        };
+        const base = { baseSha: 'base', createdAt: '', graph };
+
+        expect(baseSitesAtHead(base, 'later', new Set()).edges).toEqual([{ from: 'a', to: 'b' }]);
+        expect(baseSitesAtHead(base, 'base', new Set(['new.ts', 'old.ts'])).edges).toEqual([
+          { from: 'a', to: 'b', sites: [unchanged] },
+        ]);
+      });
     });
 
     it("moves a neighbour into its group's layer when the agent put it in another one", async () => {

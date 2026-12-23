@@ -2,13 +2,13 @@ import { mapAroundFile } from '../../shared/nodeFindings';
 import { fenced } from '../agents/fence';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { runOnce } from '../agents/runOnce';
-import { listChangedFiles } from '../git/diff';
+import { bothPaths, listChangedFiles } from '../git/diff';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { agentInput } from '../sessions/runNames';
 import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
-import { checkCallSites } from './callSites';
+import { baseSitesAtHead, checkCallSites } from './callSites';
 import {
   type Diagram,
   type DiagramEdge,
@@ -40,10 +40,9 @@ export async function expandNode(
   const { graph } = diagram;
 
   if (base) {
+    const atHead = baseSitesAtHead(base, session.baseSha, new Set(files.flatMap(bothPaths)));
     const known =
-      typeof about === 'string'
-        ? mapAroundFile(base.graph, about)
-        : neighbourhood(base.graph, about.id);
+      typeof about === 'string' ? mapAroundFile(atHead, about) : neighbourhood(atHead, about.id);
     const merged = mergeExpansion(graph, await checkCallSites(range, known), changed);
     if (merged.nodes.length > graph.nodes.length || merged.edges.length > graph.edges.length) {
       replaceSessionGraph(db, session.id, merged);

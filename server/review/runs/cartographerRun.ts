@@ -13,7 +13,7 @@ import { checkCallSites } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
 import type { Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
-import { listChangedFiles } from '../../git/diff';
+import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
 import { applyAgentConfig } from '../config';
 import type { CartographerBrief } from '../plan';
@@ -27,15 +27,19 @@ export async function runCartographer(
   brief: CartographerBrief,
   regenerateBaseMap: boolean,
 ): Promise<void> {
+  const changed = await changedFiles(run);
+  if (!changed) return;
   const found = await baseMap(
     run,
     applyAgentConfig(baseMapSpec(agent), brief.config),
     regenerateBaseMap,
+    changed,
   );
   if (!found) return;
   run.update(`step = 'slice'`);
+  const baseMapText = renderBaseMap(found.base, run.session, new Set(changed.flatMap(bothPaths)));
   const r = run.orFail(
-    await run.runAgent(brief.spec, `${brief.prompt}\n\n${renderBaseMap(found.base, run.session)}`, {
+    await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
       prior: found.usage,
       diff: brief.diff,
     }),
@@ -56,12 +60,22 @@ const withoutCallSites = (graph: Diagram): Diagram => ({
   edges: graph.edges.map(({ sites: _sites, ...edge }) => edge),
 });
 
+async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
+  try {
+    return await listChangedFiles(sessionRange(run.deps.exec, run.session));
+  } catch (e) {
+    run.fail(`Could not list the PR's files: ${errorMessage(e)}`);
+    return undefined;
+  }
+}
+
 // The base map to draw the slice on, with what building it cost (nothing when cached).
 // undefined = the run is over or the server is stopping.
 async function baseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
   regenerate: boolean,
+  changed: ChangedFile[],
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   let base: BaseMap | undefined;
   try {
@@ -71,29 +85,22 @@ async function baseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec);
+  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec, changed);
 }
 
 // Runs the base-map agent in a temporary checkout of the base commit and caches its map.
 async function buildBaseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
+  changed: ChangedFile[],
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   const { db, exec, home, now } = run.deps;
   const { session } = run;
   run.update(`step = 'base-map'`);
-  let prompt: string;
-  try {
-    const changed = await listChangedFiles(sessionRange(exec, session));
-    prompt = baseMapPrompt(
-      session,
-      changed.map((f) => f.path),
-    );
-  } catch (e) {
-    run.fail(`Could not list the PR's files: ${errorMessage(e)}`);
-    return undefined;
-  }
-  if (run.isOver()) return undefined;
+  const prompt = baseMapPrompt(
+    session,
+    changed.map((f) => f.path),
+  );
   let outcome;
   try {
     outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
