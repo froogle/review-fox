@@ -367,11 +367,19 @@ describe('Cartographer', () => {
     };
 
     // `baseMap` is the cached base architecture map (#20) the session's map was drawn on.
-    async function withDiagram(expansion: FakeScript, baseMap: JsonObject[] = cartographerSample) {
+    async function withDiagram(
+      expansion: FakeScript,
+      baseMap: JsonObject[] = cartographerSample,
+      onExpand = () => undefined,
+    ) {
       const carto = fakeClaude({ events: cartographerSample }, expansion);
       const security = fakeClaude({ events: securitySample });
       const base = fakeClaude({ events: baseMap });
-      const spawn = byPrompt(base, carto, security);
+      const expanding: SpawnAgent = (cmd, args, opts) => {
+        if (flag(args, '--model') === 'haiku') onExpand();
+        return carto(cmd, args, opts);
+      };
+      const spawn = byPrompt(base, expanding, security);
       const { app, session } = await openTestSession(
         {
           home,
@@ -504,6 +512,33 @@ describe('Cartographer', () => {
       const { edges } = res.json<SessionDiagram>().graph;
       expect(edges).toContainEqual({ from: 'sessions', to: 'feature', sites: [good] });
       expect(edges).toContainEqual({ from: 'feature', to: 'db' });
+      await app.close();
+    });
+
+    it("merges an expansion without call sites when the session's head moved while it ran (#68)", async () => {
+      const { app, session } = await withDiagram(
+        {
+          events: withResult(cartographerSample, {
+            structured_output: {
+              ...neighbours,
+              edges: [
+                { from: 'sessions', to: 'feature', sites: [{ file: 'feature.ts', line: 1 }] },
+              ],
+            },
+          }),
+        },
+        cartographerSample,
+        () => {
+          openDb(home).prepare(`UPDATE sessions SET head_sha = 'rebased'`).run();
+        },
+      );
+
+      const res = await expand(app, session.id, 'sessions');
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+        from: 'sessions',
+        to: 'feature',
+      });
       await app.close();
     });
 

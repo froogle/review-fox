@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
+import { getSessionDiagram, saveSessionDiagram } from '../diagram/sessionDiagram';
 import { addDraft as storeDraft, type DraftView } from '../drafts/drafts';
 import type { ReviewPreview } from '../drafts/posting';
 import type { ChangedFile } from '../git/diff';
@@ -303,6 +304,59 @@ describe('POST /api/sessions/:id/rebase', () => {
       stale: false,
     });
     await app.close();
+  });
+
+  describe('call sites in the stored map', () => {
+    const link = (from: string, file: string) => ({
+      from,
+      to: 'app',
+      label: 'calls',
+      sites: [{ file, line: 2 }],
+    });
+    const storeMap = (sessionId: number, edges: ReturnType<typeof link>[]) => {
+      const db = openDb(home);
+      const { lastInsertRowid } = db
+        .prepare(
+          `INSERT INTO agent_runs (session_id, agent_key, model, status, started_at) VALUES (?, 'cartographer', 'sonnet', 'done', '')`,
+        )
+        .run(sessionId);
+      const nodes = ['app', 'a', 'b'].map((id) => ({
+        id,
+        label: id,
+        kind: 'service' as const,
+        layer: 'app',
+        files: [],
+        changed: false,
+      }));
+      const graph = { layers: [{ id: 'app', label: 'App' }], groups: [], nodes, edges };
+      saveSessionDiagram(db, sessionId, Number(lastInsertRowid), graph, '');
+      return () => getSessionDiagram(db, sessionId)?.graph.edges.map((e) => e.sites ?? []);
+    };
+
+    it('drops the sites in files the new commits change and keeps the rest', async () => {
+      const { app, session } = await openSession();
+      const sites = storeMap(session.id, [link('a', 'feature.ts'), link('b', 'other.ts')]);
+      await pushToPr({ 'feature.ts': 'changed\n' + v1 });
+
+      await rebaseAndWait(app, session.id);
+
+      expect(sites()).toEqual([[], [{ file: 'other.ts', line: 2 }]]);
+      await app.close();
+    });
+
+    it("drops the sites in a renamed file's old path", async () => {
+      const { app, session } = await openSession();
+      const sites = storeMap(session.id, [link('a', 'feature.ts')]);
+      await runGit(seed, 'checkout', 'feature');
+      await runGit(seed, 'mv', 'feature.ts', 'renamed.ts');
+      await runGit(seed, 'commit', '-m', 'rename');
+      await runGit(seed, 'push', '--force', join(tmp, 'origin.git'), 'feature:refs/pull/7/head');
+
+      await rebaseAndWait(app, session.id);
+
+      expect(sites()).toEqual([[]]);
+      await app.close();
+    });
   });
 
   it('can be dismissed once finished', async () => {

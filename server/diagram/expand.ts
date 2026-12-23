@@ -8,7 +8,7 @@ import type { Exec } from '../infra/exec';
 import { agentInput } from '../sessions/runNames';
 import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
-import { baseSitesAtHead, checkCallSites } from './callSites';
+import { baseSitesAtHead, checkCallSites, withoutCallSites } from './callSites';
 import {
   type Diagram,
   type DiagramEdge,
@@ -60,10 +60,20 @@ export async function expandNode(
   // Merge into the diagram as it is now: a Cartographer re-run may have replaced it meanwhile.
   const current = getSessionDiagram(db, session.id);
   if (!current) return undefined;
-  const merged = mergeExpansion(current.graph, output, changed);
+  const rebased = headSha(db, session.id) !== session.headSha;
+  const merged = mergeExpansion(
+    current.graph,
+    rebased ? withoutCallSites(output) : output,
+    changed,
+  );
   replaceSessionGraph(db, session.id, merged);
   return { ...current, graph: merged };
 }
+
+const headSha = (db: Db, id: number) =>
+  db
+    .prepare<[number], { headSha: string }>('SELECT head_sha AS headSha FROM sessions WHERE id = ?')
+    .get(id)?.headSha;
 
 // The expand agent: a small agent run scoped to one node. It only looks for that node's direct
 // neighbours, so Haiku is enough and it costs a fraction of a full map. Not recorded in

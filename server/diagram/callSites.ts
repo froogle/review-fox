@@ -22,6 +22,14 @@ export function baseSitesAtHead(
   return keepSites(base.graph, (s) => base.baseSha === baseSha && !changedPaths.has(s.file));
 }
 
+export function withoutCallSites(graph: Diagram): Diagram {
+  return keepSites(graph, () => false);
+}
+
+export function dropCallSitesIn(graph: Diagram, paths: Set<string>): Diagram {
+  return keepSites(graph, (s) => !paths.has(s.file));
+}
+
 function keepSites(graph: Diagram, keep: (site: CallSite) => boolean): Diagram {
   const edges = graph.edges.map(({ sites, ...edge }) => {
     const left = sites?.filter(keep) ?? [];
