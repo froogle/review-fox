@@ -8,6 +8,7 @@ import type { Exec } from '../infra/exec';
 import { agentInput } from '../sessions/runNames';
 import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
+import { checkCallSites } from './callSites';
 import {
   type Diagram,
   type DiagramEdge,
@@ -26,7 +27,8 @@ export async function expandNode(
   signal: AbortSignal,
 ): Promise<SessionDiagram | undefined> {
   const { db, exec, runner } = deps;
-  const files = await listChangedFiles(sessionRange(exec, session));
+  const range = sessionRange(exec, session);
+  const files = await listChangedFiles(range);
   const changed = new Set(files.map((f) => f.path));
   const base = await findBaseMap(deps, session);
 
@@ -42,7 +44,7 @@ export async function expandNode(
       typeof about === 'string'
         ? mapAroundFile(base.graph, about)
         : neighbourhood(base.graph, about.id);
-    const merged = mergeExpansion(graph, known, changed);
+    const merged = mergeExpansion(graph, await checkCallSites(range, known), changed);
     if (merged.nodes.length > graph.nodes.length || merged.edges.length > graph.edges.length) {
       replaceSessionGraph(db, session.id, merged);
       return { ...diagram, graph: merged };
@@ -51,7 +53,10 @@ export async function expandNode(
 
   const prompt =
     typeof about === 'string' ? fileExpandPrompt(graph, about) : expandPrompt(graph, about);
-  const output = await runOnce(runner, expandSpec(), agentInput(session, prompt), { signal });
+  const output = await checkCallSites(
+    range,
+    await runOnce(runner, expandSpec(), agentInput(session, prompt), { signal }),
+  );
 
   // Merge into the diagram as it is now: a Cartographer re-run may have replaced it meanwhile.
   const current = getSessionDiagram(db, session.id);

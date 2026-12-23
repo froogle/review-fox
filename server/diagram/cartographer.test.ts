@@ -473,6 +473,32 @@ describe('Cartographer', () => {
       await app.close();
     });
 
+    it("drops an expansion's call sites that are not a line of a file at the PR head (#68)", async () => {
+      const good = { file: 'feature.ts', line: 1 };
+      const { app, session } = await withDiagram({
+        events: withResult(cartographerSample, {
+          structured_output: {
+            ...neighbours,
+            edges: [
+              {
+                from: 'sessions',
+                to: 'feature',
+                sites: [good, { file: 'feature.ts', line: 2 }, { file: 'nope.ts', line: 1 }],
+              },
+              { from: 'feature', to: 'db', sites: [{ file: '/etc/passwd', line: 1 }] },
+            ],
+          },
+        }),
+      });
+
+      const res = await expand(app, session.id, 'sessions');
+      expect(res.statusCode, res.body).toBe(200);
+      const { edges } = res.json<SessionDiagram>().graph;
+      expect(edges).toContainEqual({ from: 'sessions', to: 'feature', sites: [good] });
+      expect(edges).toContainEqual({ from: 'feature', to: 'db' });
+      await app.close();
+    });
+
     it('takes neighbours the cached base map already knows without running an agent', async () => {
       const baseMap = baseMapWithRepos();
       const { app, carto, session, before } = await withDiagram(
@@ -753,6 +779,29 @@ describe('Cartographer', () => {
     const stored = (await diagram(app, session.id)).json<SessionDiagram>();
     expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b', sites }]);
     expect(stored.stale).toBe(false);
+    await app.close();
+  });
+
+  it('drops call sites that are not a line of a file at the PR head (#68)', async () => {
+    const good = { file: 'README.md', line: 1 };
+    const sites = [good, { file: 'feature.ts', line: 2 }, { file: '../feature.ts', line: 1 }];
+    const withSites = map(
+      [node('a'), node('b'), node('c')],
+      [
+        { from: 'a', to: 'b', sites },
+        { from: 'b', to: 'c', sites: [{ file: 'missing.ts', line: 1 }] },
+      ],
+    );
+    const { app, session } = await openSession({
+      events: withResult(cartographerSample, { structured_output: withSites }),
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([
+      { from: 'a', to: 'b', sites: [good] },
+      { from: 'b', to: 'c' },
+    ]);
     await app.close();
   });
 

@@ -9,6 +9,7 @@ import {
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
+import { checkCallSites } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
 import type { Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
@@ -40,9 +41,16 @@ export async function runCartographer(
     }),
   );
   if (!r) return;
-  const { db, now } = run.deps;
+  const { db, exec, now } = run.deps;
+  let graph: Diagram;
+  try {
+    graph = await checkCallSites(sessionRange(exec, run.session), r.output);
+  } catch (e) {
+    run.fail(`Could not check the map's call sites: ${errorMessage(e)}`);
+    return;
+  }
   run.finishWith(r, () => {
-    saveSessionDiagram(db, run.session.id, run.id, r.output, now().toISOString());
+    saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
   });
 }
