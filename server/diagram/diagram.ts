@@ -3,6 +3,7 @@ import type { AgentSpec } from '../agents/runner';
 import {
   isArrayOf,
   isBoolean,
+  isInteger,
   isNumber,
   isObjectOf,
   isOneOf,
@@ -42,19 +43,25 @@ export interface DiagramGroup {
   parent?: string;
 }
 
+export interface CallSite {
+  file: string;
+  line: number;
+}
+
 export interface DiagramEdge {
   from: string;
   to: string;
   label?: string;
   why?: string; // one short sentence: why the caller depends on the callee (#28)
+  sites?: CallSite[];
 }
 
 // The map contract's version, stamped on every stored map (session diagrams and cached base
 // maps). 2 = #28: config/i18n layer, page/feature groups and a `why` per edge. 3 = #35: nested
-// groups (high-level screens and services with finer sub-groups). A stored map with an older
-// version is stale: a cached base map is rebuilt on the next run and an old session diagram
-// offers Regenerate. One stored without layers and groups is not read at all (isDiagram).
-export const MAP_VERSION = 3;
+// groups (high-level screens and services with finer sub-groups). 4 = #68: call sites on links.
+// A stored map with an older version is stale: a cached base map is rebuilt on the next run and
+// an old session diagram offers Regenerate. One stored without layers and groups is not read at all (isDiagram).
+export const MAP_VERSION = 4;
 
 export const mapIsStale = (graph: Diagram): boolean => (graph.version ?? 1) < MAP_VERSION;
 
@@ -128,6 +135,19 @@ export const diagramSchema = {
           to: { type: 'string' },
           label: { type: 'string' },
           why: { type: 'string', maxLength: 240 },
+          sites: {
+            type: 'array',
+            maxItems: 3,
+            items: {
+              type: 'object',
+              additionalProperties: false,
+              required: ['file', 'line'],
+              properties: {
+                file: { type: 'string', minLength: 1 },
+                line: { type: 'integer', minimum: 1 },
+              },
+            },
+          },
         },
       },
     },
@@ -151,11 +171,13 @@ const isNode = isObjectOf<DiagramNode>({
   files: isArrayOf(isString),
   changed: isBoolean,
 });
+const isCallSite = isObjectOf<CallSite>({ file: isString, line: isInteger });
 const isEdge = isObjectOf<DiagramEdge>({
   from: isString,
   to: isString,
   label: isOptional(isString),
   why: isOptional(isString),
+  sites: isOptional(isArrayOf(isCallSite)),
 });
 // Also reads a stored map: one stored before layers and groups existed fails it.
 export const isDiagram = isObjectOf<Diagram>({

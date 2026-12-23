@@ -241,9 +241,19 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
       "changed": true
     }
   ],
-  "edges": [{ "from": "id", "to": "id", "label": "string", "why": "one short sentence (optional)" }]
+  "edges": [
+    {
+      "from": "id",
+      "to": "id",
+      "label": "string",
+      "why": "one short sentence (optional)",
+      "sites": [{ "file": "path from the repo root", "line": 1 }]
+    }
+  ]
 }
 ```
+
+`sites` (optional, at most 3) are the call sites behind a link: the file and line, at the PR head, where the caller calls or uses the callee.
 
 Rendered with React Flow + ELK layout, left to right.
 
@@ -265,7 +275,7 @@ Rendered with React Flow + ELK layout, left to right.
 - A base architecture map is cached per repo in SQLite, keyed by base SHA and refreshed when stale. It is built in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
 - Later PRs only compute the change-centric slice and highlights on top of it.
 - A "Regenerate map" button forces a refresh.
-- Stored maps carry the map contract `version` (3 = nested groups). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
+- Stored maps carry the map contract `version` (4 = call sites on links). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
 
 ---
 

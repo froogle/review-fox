@@ -259,6 +259,17 @@ describe('Cartographer', () => {
         ],
       },
     ],
+    [
+      'must be >= 1',
+      map([node('a'), node('b')], [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 0 }] }]),
+    ],
+    [
+      'must NOT have additional properties',
+      map(
+        [node('a'), node('b')],
+        [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 1, column: 4 }] }],
+      ),
+    ],
   ])(
     'treats a malformed map (%s) as an error and stores nothing; Retry runs it again',
     async (message, output) => {
@@ -680,6 +691,10 @@ describe('Cartographer', () => {
       JSON.stringify({ ...fresh.graph, version: 2 }),
     );
     expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
+    db.prepare('UPDATE session_diagrams SET graph_json = ?').run(
+      JSON.stringify({ ...fresh.graph, version: 3 }),
+    );
+    expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
     db.close();
     await app.close();
   });
@@ -720,6 +735,20 @@ describe('Cartographer', () => {
     expect(merged.edges).toEqual([
       { from: 'a', to: 'b', label: 'renders', why: 'A renders B per row.' },
     ]);
+  });
+
+  it('stores the call sites an agent gives a link (#68)', async () => {
+    const sites = [{ file: 'feature.ts', line: 1 }];
+    const withSites = map([node('a'), node('b')], [{ from: 'a', to: 'b', sites }]);
+    const { app, session } = await openSession({
+      events: withResult(cartographerSample, { structured_output: withSites }),
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b', sites }]);
+    expect(stored.stale).toBe(false);
+    await app.close();
   });
 
   it("moves a node into its group's layer when the agent put it in another one", async () => {
