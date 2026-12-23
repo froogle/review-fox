@@ -183,6 +183,7 @@ describe('Cartographer', () => {
     expect(system).toMatch(/1–2 hops/);
     expect(system).toMatch(/layers/);
     expect(system).toMatch(/groups/);
+    expect(system).toMatch(/up to 3 `sites`/);
     const schema = parseJson(flag(args, '--json-schema'));
     expect(isJsonObject(schema) && schema['required']).toEqual([
       'layers',
@@ -468,6 +469,7 @@ describe('Cartographer', () => {
       expect(prompt).toContain('git-worktree');
       expect(prompt).toContain('session-shell'); // the map's groups, to reuse
       expect(prompt).toContain('"Services"'); // and its layers
+      expect(flag(args, '--append-system-prompt')).toMatch(/up to 3 `sites`/);
       await app.close();
     });
 

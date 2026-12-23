@@ -177,6 +177,7 @@ describe('base architecture map cache', () => {
     // The base map is asked for the project's own layers and feature groups (#23).
     expect(system(baseCall.args)).toMatch(/ordered from the user-facing side/);
     expect(system(baseCall.args)).toMatch(/feature groups/);
+    expect(system(baseCall.args)).toMatch(/up to 3 `sites`/);
     // Both runs' cost is the Cartographer run's cost.
     expect(first.run.costUsd).toBeCloseTo(2 * 0.00547089, 8);
     // The session diagram is the slice, not the base map.
