@@ -184,12 +184,9 @@ The security model is in the README. In code:
 ## Linting and formatting
 
 - Prettier formats everything (`npm run format`); ESLint does not check formatting.
-- `npm run lint:changed` (`-- <base>` to pick the base commit; default the merge-base with `main`)
-  runs Prettier, ESLint and the checks in `scripts/lintChecks/` on the files changed since the
-  base. Exit 0 is clean, 2 is findings (each with how to fix it), anything else means it broke.
 - No comments in code. New and changed code carries none (tool directives such as
   `eslint-disable … -- reason` excepted): if code needs one, rename or extract until it doesn't.
-  `lint:changed` enforces this on changed lines; older comments stay until their code changes.
+  Older comments stay until their code changes.
 - `npm run lint` is the mandatory gate and allows no warnings. Its rules are in `eslint.config.js`;
   every rule turned off there carries the reason next to it.
 - `npm run lint:advisory` adds maintainability metrics (cognitive complexity 15, cyclomatic
