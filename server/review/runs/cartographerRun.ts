@@ -1,7 +1,6 @@
 import { errorMessage } from '../../../shared/errors';
 import type { AgentSpec, Usage } from '../../agents/runner';
 import {
-  type BaseMap,
   baseMapPrompt,
   baseMapSpec,
   findBaseMap,
@@ -11,7 +10,7 @@ import {
 } from '../../diagram/architectureMap';
 import { checkCallSites } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
-import type { Diagram } from '../../diagram/diagram';
+import type { BaseMap, Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';

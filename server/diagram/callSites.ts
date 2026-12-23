@@ -1,7 +1,6 @@
 import type { DiffRange } from '../git/diff';
 import { keepHeadLines } from '../git/headLines';
-import type { BaseMap } from './architectureMap';
-import type { CallSite, Diagram } from './diagram';
+import type { BaseMap, CallSite, Diagram } from './diagram';
 
 export async function checkCallSites(range: DiffRange, graph: Diagram): Promise<Diagram> {
   const kept = new Set(

@@ -11,7 +11,14 @@ import { readStoredJson } from '../infra/json';
 import type { Session } from '../sessions/session';
 import { baseSitesAtHead } from './callSites';
 import { type Cartographer, LAYERS_AND_GROUPS } from './cartographer';
-import { type Diagram, diagramSchema, MAP_VERSION, mapIsStale, readDiagram } from './diagram';
+import {
+  type BaseMap,
+  type Diagram,
+  diagramSchema,
+  MAP_VERSION,
+  mapIsStale,
+  readDiagram,
+} from './diagram';
 
 // Spec §7 Caching: a whole-repo architecture map, built once per repo + base SHA and reused by
 // later sessions, whose Cartographer then only computes the change-centric slice on top of it.
@@ -22,12 +29,6 @@ import { type Diagram, diagramSchema, MAP_VERSION, mapIsStale, readDiagram } fro
 // map that predates the current map contract (mapIsStale: an older version, or none at all).
 const MAX_COMMITS_BEHIND = 50;
 const MAX_AGE_DAYS = 14;
-
-export interface BaseMap {
-  baseSha: string;
-  createdAt: string;
-  graph: Diagram;
-}
 
 export async function findBaseMap(
   deps: { db: Db; exec: Exec; now: () => Date },

@@ -68,6 +68,12 @@ export interface Diagram {
   edges: DiagramEdge[];
 }
 
+export interface BaseMap {
+  baseSha: string;
+  createdAt: string;
+  graph: Diagram;
+}
+
 export const diagramSchema = {
   type: 'object',
   additionalProperties: false,
