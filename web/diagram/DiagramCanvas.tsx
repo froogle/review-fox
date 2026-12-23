@@ -11,7 +11,8 @@ import { type JSX, useCallback, useEffect, useMemo, useReducer, useRef, useState
 
 import { errorMessage } from '../../shared/errors';
 import type { NodeFindings } from '../../shared/nodeFindings';
-import type { Diagram, DiagramLayout, DiagramNode, Finding } from '../api';
+import type { CallSite, Diagram, DiagramLayout, DiagramNode, Finding } from '../api';
+import { useReviewFocus } from '../sessionState/reviewFocus';
 import { CanvasProvider } from './canvasContext';
 import { DetailControls, ZoomWatch } from './DetailControls';
 import { useFit } from './diagramFit';
@@ -91,6 +92,7 @@ export function DiagramCanvas({
     showTip,
     leaveEdge,
   } = usePopovers(openNodeId, box);
+  const { jumpTo } = useReviewFocus();
   // Hovering a card (or a collapsed group) focuses it (#28); otherwise the open node is the focus.
   const [hovered, setHovered] = useState<string | null>(null);
   // Level of detail (#35, mapView.ts).
@@ -284,6 +286,10 @@ export function DiagramCanvas({
     return <p role="alert">Could not lay out the diagram: {error}</p>;
   if (!placed) return <DiagramSteps active={3} />;
   const tipEdge = edgeTip ? visible?.edges[edgeTip.index] : undefined;
+  const openSite = (site: CallSite) => {
+    jumpTo(site.file, site.line);
+    closePopovers();
+  };
   return (
     <div className="diagram-canvas">
       <div
@@ -333,6 +339,7 @@ export function DiagramCanvas({
             edge={tipEdge}
             x={edgeTip.x}
             y={edgeTip.y}
+            onOpenSite={edgeTip.pinned ? openSite : undefined}
           />
         )}
       </div>
