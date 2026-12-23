@@ -261,7 +261,10 @@ describe('Cartographer', () => {
     ],
     [
       'must be >= 1',
-      map([node('a'), node('b')], [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 0 }] }]),
+      map(
+        [node('a'), node('b')],
+        [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 0 }] }],
+      ),
     ],
     [
       'must NOT have additional properties',

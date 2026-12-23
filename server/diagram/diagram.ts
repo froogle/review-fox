@@ -56,11 +56,6 @@ export interface DiagramEdge {
   sites?: CallSite[];
 }
 
-// The map contract's version, stamped on every stored map (session diagrams and cached base
-// maps). 2 = #28: config/i18n layer, page/feature groups and a `why` per edge. 3 = #35: nested
-// groups (high-level screens and services with finer sub-groups). 4 = #68: call sites on links.
-// A stored map with an older version is stale: a cached base map is rebuilt on the next run and
-// an old session diagram offers Regenerate. One stored without layers and groups is not read at all (isDiagram).
 export const MAP_VERSION = 4;
 
 export const mapIsStale = (graph: Diagram): boolean => (graph.version ?? 1) < MAP_VERSION;
