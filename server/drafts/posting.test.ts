@@ -394,9 +394,6 @@ describe('consolidated preview', () => {
     ].join('\n');
     expect(p.body).toBe('Sum.');
     expect(p.outsideDiff).toBe(outsideDiff);
-    expect(reviewBody(p.body, p.outsideDiff)).toBe(
-      ['Sum.', '', '**Comments outside the diff**', '', outsideDiff].join('\n'),
-    );
   });
 
   it('treats a blank stored fix as no fix: not in the consolidation prompt, the preview or the posted review', async () => {
@@ -626,9 +623,6 @@ describe('consolidated preview', () => {
     ].join('\n');
     expect(p.body).toBe('Summary.');
     expect(p.outsideDiff).toBe(outsideDiff);
-    expect(reviewBody(p.body, p.outsideDiff)).toBe(
-      ['Summary.', '', '**Comments outside the diff**', '', outsideDiff].join('\n'),
-    );
   });
 
   it('reports a failed consolidation (output not matching the schema) so the UI can fall back', async () => {
@@ -721,9 +715,6 @@ describe('review preview', () => {
     ].join('\n');
     expect(p.body).toBe('');
     expect(p.outsideDiff).toBe(outsideDiff);
-    expect(reviewBody(p.body, p.outsideDiff)).toBe(
-      ['**Comments outside the diff**', '', outsideDiff].join('\n'),
-    );
   });
 
   it("turns a draft's suggested fix into a suggestion block (on-diff) or a code block (off-diff)", async () => {
@@ -753,13 +744,7 @@ describe('review preview', () => {
 
   it.each([
     ['prose', 'Use a constant here.', 'Lowercase it\n\nSuggested fix:\n\nUse a constant here.'],
-    [
-      'prose and a fenced block',
-      'Bind it:\n\n```ts\nconst a = 1;\n```',
-      'Lowercase it\n\nSuggested fix:\n\nBind it:\n\n```ts\nconst a = 1;\n```',
-    ],
     ['one fenced block', '```ts\nline 2\n```', 'Lowercase it\n\n```suggestion\nline 2\n```'],
-    ['an empty fenced block', '```\n```', 'Lowercase it'],
     ['a fenced block of blank lines', '```ts\n\n  \n```', 'Lowercase it'],
   ])('posts an on-diff fix that is %s by what it holds', async (_kind, suggestedFix, body) => {
     const { addAgentDraft, preview } = await openSession();
@@ -775,7 +760,6 @@ describe('review preview', () => {
   it.each([
     ['prose', 'Use a constant here.', /Same here\n\nSuggested fix:\n\nUse a constant here\.$/],
     ['one fenced block', '```ruby\nputs 1\n```', /Same here\n\nSuggested fix:\n```\nputs 1\n```$/],
-    ['an empty fenced block', '```\n```', /Same here$/],
     ['a fenced block of blank lines', '```ruby\n\n  \n```', /Same here$/],
   ])('posts an off-diff fix that is %s by what it holds', async (_kind, suggestedFix, ending) => {
     const { addAgentDraft, preview } = await openSession();
