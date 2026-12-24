@@ -20,7 +20,7 @@ export const isEmptyReview = (review: {
 export const reviewBody = (summary: string, outsideDiff: string): string =>
   [
     summary.trim() === '' ? '' : summary,
-    outsideDiff && `**Comments outside the diff**\n\n${outsideDiff}`,
+    outsideDiff.trim() === '' ? '' : `**Comments outside the diff**\n\n${outsideDiff}`,
   ]
     .filter(Boolean)
     .join('\n\n');

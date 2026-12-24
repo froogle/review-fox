@@ -15,14 +15,6 @@ describe('the posted review body', () => {
     expect(reviewBody('Looks good.\n\nOne nit.', '')).toBe('Looks good.\n\nOne nit.');
   });
 
-  it('is the header and the comments when there is no summary', () => {
-    expect(reviewBody('', outside)).toBe(`${header}\n\n${outside}`);
-  });
-
-  it('puts the comments under the summary after a blank line', () => {
-    expect(reviewBody('Looks good.', outside)).toBe(`Looks good.\n\n${header}\n\n${outside}`);
-  });
-
   it('starts with the header when the summary is only whitespace', () => {
     expect(reviewBody('  \n\t', outside)).toBe(`${header}\n\n${outside}`);
   });

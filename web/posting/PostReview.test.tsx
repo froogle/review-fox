@@ -411,6 +411,7 @@ describe('PostReview', () => {
         Response.json({
           comments: [],
           body: '',
+          outsideDiff: '',
           summaryDraftIds: [],
           followUps: [followUp(7)],
           ownPr: false,
