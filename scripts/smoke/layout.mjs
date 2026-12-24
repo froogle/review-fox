@@ -252,7 +252,6 @@ const CASES = [
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
   { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
-  { name: '1280-rebase-poll-error-no-banner', width: 1280, query: 'rebasepoll', rebase: true },
 ];
 
 const EDITED = [

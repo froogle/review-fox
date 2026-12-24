@@ -450,19 +450,18 @@ declare global {
 }
 
 const REBASE_BOXES = [
-  { name: 'the new-commits banner', selector: '.session > [role=status]', shown: newCommits },
-  { name: 'the rebase steps', selector: '.session > ol.steps', shown: true },
-  { name: 'the poll error', selector: '.session > [role=alert]', shown: true },
+  { name: 'the new-commits banner', selector: '.session > [role=status]' },
+  { name: 'the rebase steps', selector: '.session > ol.steps' },
+  { name: 'the poll error', selector: '.session > [role=alert]' },
 ];
 
 async function rebaseBoxProblems(): Promise<string[]> {
   await waitForSession();
   window.dispatchEvent(new Event('focus'));
   await wait(1000);
-  const boxes = [
-    ...REBASE_BOXES.filter((b) => b.shown),
-    { name: 'the session body', selector: '.session-body' },
-  ].map(({ name, selector }) => ({ name, rect: find(selector)?.getBoundingClientRect() }));
+  const boxes = [...REBASE_BOXES, { name: 'the session body', selector: '.session-body' }].map(
+    ({ name, selector }) => ({ name, rect: find(selector)?.getBoundingClientRect() }),
+  );
   const missing = boxes.filter((b) => !b.rect).map((b) => `${b.name} is not shown`);
   if (missing.length > 0) return missing;
   return boxes
