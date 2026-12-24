@@ -167,7 +167,7 @@ Strict JSON, which is the contract between server and agents:
       "endLine": 48,
       "title": "string",
       "body": "markdown",
-      "suggestedFix": "optional replacement code"
+      "suggestedFix": "optional bare replacement code"
     }
   ],
   "rulesUsed": [{ "name": "string", "source": "project | default" }]
@@ -176,6 +176,7 @@ Strict JSON, which is the contract between server and agents:
 
 - **Verdict:** any `blocker` → red; otherwise green.
 - Each finding becomes a _suggested_ draft in the draft queue (§9).
+- **`suggestedFix`:** only the code that replaces lines `line`..`endLine`, as is: no fences, no prose. Advice goes in `body`. Fixes stored in an older shape are read by one rule (`shared/fix.ts`) wherever they are posted, exported or shown: a fix that is exactly one fenced block is that block's code; any other fence, or a fix that starts like a sentence, is text; anything else is code. Text is posted as "Suggested fix:" plus its Markdown, never as a suggestion block.
 
 ### 6.5 Large PRs
 
@@ -298,7 +299,7 @@ A single unified queue holds:
 Each draft has: file, line/range, body, optional suggested fix, origin (you / agent name), state, head SHA it's anchored to, and an **on-diff / off-diff** flag.
 
 - **On-diff:** the line is within the PR's diff hunks, so it can become a GitHub inline comment.
-- **Off-diff:** an unchanged line or an untouched file. Allowed, and marked in the queue. At post time it goes into the review summary body as a `path:line` link plus code excerpt — never silently dropped.
+- **Off-diff:** an unchanged line or an untouched file. Allowed, and marked in the queue. At post time it goes into the review body, under your summary, as a `path:line` link plus code excerpt — never silently dropped. The preview lists these apart from the summary, read-only.
 
 Only `accepted` drafts are posted.
 
@@ -311,10 +312,10 @@ Enabled when all agents have finished (or errored) and you choose to post.
 1. **Consolidate (Claude, Sonnet):**
    - De-duplicate overlapping drafts (e.g. security and quality both flagging the same line).
    - Normalise the tone of agent-generated comments.
-   - Convert concrete fixes into GitHub ` ```suggestion ` blocks.
-   - Write a review summary (including off-diff comments, §9).
+   - Turn code fixes into GitHub ` ```suggestion ` blocks; a fix that is advice, not code, stays text.
+   - Write a review summary. Off-diff comments (§9) are not part of it: they are added under it.
    - **Your hand-written comments are only typo-fixed**, unless you tick "Polish mine too".
-2. **Preview screen** — edit any comment or the summary; choose **Comment / Request changes / Approve**. Accepted follow-ups are listed apart, each under the thread it replies in; consolidation never changes them and the summary doesn't mention them.
+2. **Preview screen** — the summary box holds only your own words: empty in the plain preview, Claude's summary as a starting point in the consolidated one. Off-diff comments are listed apart, read-only, and posted under the summary. Edit any inline comment or the summary; choose **Comment / Request changes / Approve**. When the drafts change or move after the preview is built, Post is disabled until you **Rebuild preview**; a rebuild brings the comments up to date, keeps your edited summary, and asks first only when you edited an inline comment. If Claude can't tidy the review, the preview says so plainly and offers to continue without Claude. Accepted follow-ups are listed apart, each under the thread it replies in; consolidation never changes them and the summary doesn't mention them.
 3. **Confirm → post** as **one** GitHub review with inline comments via `gh api graphql`, as your `gh` user: a pending review, one thread per inline comment, one reply per accepted follow-up in its existing thread, then the submit; a failure part-way deletes the pending review ([ADR 0003](adr/0003-graphql-posting.md)). Two accepted follow-ups on one thread aren't posted: discard one first. Threads are never resolved.
 
 Nothing is posted without the preview confirmation.
