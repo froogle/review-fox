@@ -4,7 +4,7 @@ import type { Session } from '../api';
 
 type SessionWords = Record<
   | 'published'
-  | 'countEnd'
+  | 'draftsGo'
   | 'change'
   | 'touch'
   | 'changedFiles'
@@ -19,7 +19,7 @@ function sessionWords(kind: Session['kind']): SessionWords {
   return kind === 'local'
     ? {
         published: 'exported',
-        countEnd: 'will go in the exported review. Nobody sees them until you share it.',
+        draftsGo: 'will go in the exported review. Nobody sees them until you share it.',
         change: 'these changes',
         touch: 'these changes touch',
         changedFiles: 'the changed files',
@@ -30,7 +30,7 @@ function sessionWords(kind: Session['kind']): SessionWords {
       }
     : {
         published: 'posted',
-        countEnd: 'will be posted',
+        draftsGo: 'will be posted',
         change: 'this PR',
         touch: 'this PR touches',
         changedFiles: 'this PR’s changed files',

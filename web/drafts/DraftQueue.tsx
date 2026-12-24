@@ -110,7 +110,7 @@ export function PublishCount({ drafts }: { drafts: DraftsApi }): JSX.Element {
   return (
     <p className="muted">
       {postableCount(counted)} of {counted.filter((d) => d.state !== 'posted').length} drafts{' '}
-      {words.countEnd}
+      {words.draftsGo}
     </p>
   );
 }
