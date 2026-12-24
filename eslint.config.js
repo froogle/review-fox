@@ -326,6 +326,15 @@ export default defineConfig(
       '@typescript-eslint/no-empty-function': 'off',
       // Test files export nothing; test helpers are typed by their callers.
       '@typescript-eslint/explicit-module-boundary-types': 'off',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector:
+            'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
+          message:
+            'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
+        },
+      ],
     },
   },
 

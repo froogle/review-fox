@@ -972,9 +972,11 @@ describe('URLs', () => {
     render(<App />);
 
     const open = await screen.findByRole('list', { name: 'Open sessions' });
-    within(open).getByRole('button', {
-      name: 'Local Local changes on main against release other',
-    });
+    expect(
+      within(open).getByRole('button', {
+        name: 'Local Local changes on main against release other',
+      }),
+    ).toBeTruthy();
     await userEvent.click(
       within(open).getByRole('button', {
         name: 'Local Local changes on main against origin/main other',
