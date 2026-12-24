@@ -12,15 +12,13 @@ import { useAction } from '../ui/useAction';
 export function RebaseStatus({ session, rebase }: { session: Session; rebase: Rebase }): ReactNode {
   const state = session.rebase;
   const local = session.kind === 'local';
-  if (!state && rebase.error !== null) {
-    return (
-      <ErrorState
-        title={local ? 'Could not refresh the snapshot' : 'Could not start the rebase'}
-        error={rebase.error}
-      />
-    );
-  }
-  if (!state) return null;
+  const startError = rebase.error !== null && (
+    <ErrorState
+      title={local ? 'Could not refresh the snapshot' : 'Could not start the rebase'}
+      error={rebase.error}
+    />
+  );
+  if (!state) return startError;
   if (state.status === 'running') {
     return (
       <>
@@ -42,9 +40,16 @@ export function RebaseStatus({ session, rebase }: { session: Session; rebase: Re
       </>
     );
   }
-  if (state.status === 'failed')
-    return <RebaseFailed state={state} local={local} rebase={rebase} />;
-  return <RebaseOutcome state={state} session={session} rebase={rebase} />;
+  return (
+    <>
+      {state.status === 'failed' ? (
+        <RebaseFailed state={state} local={local} rebase={rebase} />
+      ) : (
+        <RebaseOutcome state={state} session={session} rebase={rebase} />
+      )}
+      {startError}
+    </>
+  );
 }
 
 // The step it failed at; the session stays where it was. Retry or dismiss.

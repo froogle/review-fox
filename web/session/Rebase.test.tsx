@@ -214,6 +214,37 @@ describe('rebasing the session from the new-commits banner', () => {
     expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
   });
 
+  it('a failed Retry says why and keeps the failed rebase with Retry enabled', async () => {
+    const failed: Session = {
+      ...session,
+      rebase: {
+        status: 'failed',
+        fromHead: OLD,
+        steps: steps(1, 'failed'),
+        error: 'fatal: could not fetch',
+        result: null,
+      },
+    };
+    const fetchMock = stubApi(failed);
+    renderSession();
+    await clickRebase();
+    await screen.findByText(/Rebase failed at/);
+    const answer = fetchMock.getMockImplementation();
+    if (!answer) throw new Error('expected a stubbed fetch');
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/rebase' && init?.method === 'POST'
+        ? Response.json({ error: 'disk full' }, { status: 500 })
+        : answer(url, init),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const startError = await screen.findByText(/Could not start the rebase/);
+    expect(startError.closest('[role="alert"]')?.textContent).toContain('disk full');
+    expect(screen.getByText(/Rebase failed at “Fetching PR head”/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' }).hasAttribute('disabled')).toBe(false);
+  });
+
   it('flags drafts whose lines no longer match in the queue, and does not count them as posted', async () => {
     stubApi(session, [
       draft({ id: 1, stale: true, body: 'about a8' }),
