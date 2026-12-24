@@ -274,6 +274,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
           comments: preview.comments,
           event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
           another: old?.another ?? false,
+          summaryKept: summaryEdited && preview.body.trim() !== '' && preview.body !== old.body,
           ...built,
         },
       };

@@ -43,7 +43,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 export function ReviewPreviewForm({
   sessionId,
-  kept: { preview, previous, body, comments, event, another },
+  kept: { preview, previous, body, comments, event, another, summaryKept },
   staleness,
   onRebuild,
   onChange,
@@ -109,8 +109,11 @@ export function ReviewPreviewForm({
         label="Review summary"
         value={body}
         disabled={posting}
-        onChange={(b) => onChange({ body: b })}
+        onChange={(b) => onChange({ body: b, summaryKept: false })}
       />
+      {summaryKept && (
+        <p className="muted">Your summary was kept. Claude's new summary was not used.</p>
+      )}
       <OutsideDiff entries={preview.outsideDiff} />
       <InlineComments
         comments={labelled}

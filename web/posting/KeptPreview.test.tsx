@@ -720,6 +720,124 @@ describe('the kept review preview (#15)', () => {
       expect(confirmSpy).not.toHaveBeenCalled();
     });
 
+    describe("says when it kept your summary over Claude's new one", () => {
+      const KEPT = "Your summary was kept. Claude's new summary was not used.";
+      const keptNote = () => within(dialog()).queryByText(KEPT);
+      async function keepSummaryOverClaudes(user: User) {
+        await openPreview(user);
+        await user.type(await summary(), ' mine');
+        await reloadDrafts(reworded);
+        await rebuild(user);
+      }
+
+      it('after a rebuild that kept your edited summary', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+
+        await keepSummaryOverClaudes(user);
+
+        expect(keptNote()).toBeTruthy();
+        expect((await summary()).value).toBe('S mine');
+      });
+
+      it('not when the summary was not edited and Claude’s new one is used', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await openPreview(user);
+        await reloadDrafts(reworded);
+
+        await rebuild(user);
+
+        expect((await summary()).value).toBe('S2');
+        expect(keptNote()).toBeNull();
+      });
+
+      it('not before any rebuild', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await openPreview(user);
+
+        await user.type(await summary(), ' mine');
+
+        expect(keptNote()).toBeNull();
+      });
+
+      it('not when Claude’s new summary is exactly yours', async () => {
+        stubApi({ consolidate: answersSecond(Response.json(previewOf(reworded, 'S mine'))) });
+        const user = userEvent.setup();
+        renderSession();
+
+        await keepSummaryOverClaudes(user);
+
+        expect((await summary()).value).toBe('S mine');
+        expect(keptNote()).toBeNull();
+      });
+
+      it('not for a plain preview, where Claude wrote no summary', async () => {
+        stubApi({
+          consolidate: hangsFirst,
+          plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await openDialog(user);
+        await user.click(await screen.findByRole('button', { name: /Skip/ }));
+        await user.type(await summary(), 'mine');
+
+        await rebuild(user);
+
+        expect((await summary()).value).toBe('mine');
+        expect(keptNote()).toBeNull();
+      });
+
+      it('still after the dialog is closed and opened again', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+
+        await user.keyboard('{Escape}');
+        await openPreview(user);
+
+        expect(keptNote()).toBeTruthy();
+      });
+
+      it('until you type in the summary', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+
+        await user.type(await summary(), '!');
+
+        expect(keptNote()).toBeNull();
+      });
+
+      it('until a later build drops no summary of Claude’s', async () => {
+        stubApi({
+          consolidate: (n) =>
+            n === 3
+              ? Promise.resolve(Response.json({ error: 'Claude failed' }, { status: 502 }))
+              : undefined,
+          plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+        expect(keptNote()).toBeTruthy();
+
+        await user.click(rebuildButton());
+        const failure = await within(dialog()).findByRole('alert');
+        await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+        await waitFor(async () => expect((await summary()).value).toBe('S mine'));
+        expect(keptNote()).toBeNull();
+      });
+    });
+
     it('asks in the page before replacing an edited comment, and keeps your summary either way', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
