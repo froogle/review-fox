@@ -629,7 +629,6 @@ describe('how a draft reads in the queue', () => {
     renderSession();
     const item = await queueItem('auth.js:2');
     await press(item, 'Edit');
-    expect(within(item).getByText(hint)).toBeTruthy();
     expect(
       within(item).getByRole('textbox', { name: 'Edit suggested fix', description: hint }),
     ).toBe(fixBox(item));

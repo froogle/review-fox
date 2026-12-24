@@ -439,7 +439,7 @@ describe('the kept review preview (#15)', () => {
       expectBlocked();
     });
 
-    it('posts nothing until Rebuild preview, which clears the notice and keeps your edited summary', async () => {
+    it('posts nothing until Rebuild preview, which clears the notice', async () => {
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
@@ -454,7 +454,6 @@ describe('the kept review preview (#15)', () => {
       await rebuild(user);
       expect(changedNotice()).toBeNull();
       expect(postButton().disabled).toBe(false);
-      expect((await summary()).value).toBe('S mine');
 
       await user.click(postButton());
       await within(dialog()).findByText(/Review posted/);

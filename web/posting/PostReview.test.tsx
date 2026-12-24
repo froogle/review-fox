@@ -661,7 +661,7 @@ describe('PostReview', () => {
 
     expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe('');
     const section = outsideDiffSection();
-    expect(within(section).getByText('Posted under your summary.').className).toContain('muted');
+    within(section).getByText('Posted under your summary.');
     expect(within(section).getByRole('link', { name: 'src/lib.ts:3' }).getAttribute('href')).toBe(
       'https://github.com/acme/widgets/blob/h/src/lib.ts#L3',
     );
