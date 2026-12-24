@@ -9,7 +9,7 @@ import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
 import { openDb } from '../infra/db';
 import { type JsonObject, parseJson, readStoredJson } from '../infra/json';
-import { fakeClaude, loadTranscript, withResult } from '../testing/fakeClaude';
+import { fakeClaude, loadTranscript, withResult, withSitesOn } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
@@ -260,6 +260,32 @@ describe('base architecture map cache', () => {
     await app.inject({ method: 'POST', url: `/api/sessions/${nine.session.id}/close` });
     await mapSession(app, 9);
     expect(base.calls).toHaveLength(2);
+    await app.close();
+  });
+
+  it('gives a slice link no call sites from a map built for an ancestor of the base (#68)', async () => {
+    const readme = { file: 'README.md', line: 1 };
+    const { app } = setup(withSitesOn(cartographerSample, 'http-app', 'sessions', [readme]));
+    const link = async (sessionId: number) =>
+      (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` }))
+        .json<SessionDiagram>()
+        .graph.edges.find((e) => e.from === 'http-app' && e.to === 'sessions');
+    const eight = await mapSession(app);
+
+    const seed = join(tmp, 'seed');
+    await runGit(seed, 'checkout', '-b', 'feature-9', 'main');
+    writeFileSync(join(seed, 'nine.ts'), 'export const nine = 9;\n');
+    await runGit(seed, 'add', '.');
+    await runGit(seed, 'commit', '-m', 'nine');
+    await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature-9:refs/pull/9/head');
+    const nine = await mapSession(app, 9);
+
+    expect(await link(eight.session.id)).toMatchObject({ sites: [readme] });
+    expect(await link(nine.session.id)).toEqual({
+      from: 'http-app',
+      to: 'sessions',
+      label: 'getSession',
+    });
     await app.close();
   });
 

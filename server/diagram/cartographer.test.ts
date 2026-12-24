@@ -9,7 +9,13 @@ import { openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
 import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
 import type { AgentRun } from '../review/runs/storedRuns';
-import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
+import {
+  fakeClaude,
+  type FakeScript,
+  loadTranscript,
+  withResult,
+  withSitesOn,
+} from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
@@ -68,13 +74,17 @@ function openSession(...cartographerScripts: FakeScript[]) {
   return openSessionWithExec(realExec, cartographerScripts);
 }
 
-async function openSessionWithExec(exec: Exec, cartographerScripts: FakeScript[]) {
+async function openSessionWithExec(
+  exec: Exec,
+  cartographerScripts: FakeScript[],
+  baseEvents = cartographerSample,
+) {
   const carto = fakeClaude(
     ...(cartographerScripts.length > 0 ? cartographerScripts : [{ events: cartographerSample }]),
   );
   const security = fakeClaude({ events: securitySample });
   // The base architecture map (#20) has its own fake; server/architectureMap.test.ts covers it.
-  const base = fakeClaude({ events: cartographerSample });
+  const base = fakeClaude({ events: baseEvents });
   const spawn = byPrompt(base, carto, security);
   const { app, session } = await openTestSession(
     {
@@ -933,6 +943,36 @@ describe('Cartographer', () => {
     const stored = (await diagram(app, session.id)).json<SessionDiagram>();
     expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b' }]);
     await app.close();
+  });
+
+  describe('a link the slice repeats from the base map (#68)', () => {
+    const readme = { file: 'README.md', line: 1 };
+    const reused = { from: 'http-app', to: 'sessions', label: 'getSession' };
+
+    async function storedLink(slice: JsonObject[], baseSites: JsonObject[]) {
+      const base = withSitesOn(cartographerSample, reused.from, reused.to, baseSites);
+      const { app, session } = await openSessionWithExec(realExec, [{ events: slice }], base);
+      await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+      await cartographerRun(app, session.id, 'done');
+      const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+      await app.close();
+      return stored.graph.edges.find((e) => e.from === reused.from && e.to === reused.to);
+    }
+
+    it("takes the base map's sites in files the PR leaves alone that are still a line at the head", async () => {
+      const link = await storedLink(cartographerSample, [
+        readme,
+        { file: 'feature.ts', line: 1 },
+        { file: 'README.md', line: 5 },
+      ]);
+      expect(link).toEqual({ ...reused, sites: [readme] });
+    });
+
+    it("keeps its own sites over the base map's", async () => {
+      const own = { file: 'feature.ts', line: 1 };
+      const slice = withSitesOn(cartographerSample, reused.from, reused.to, [own]);
+      expect(await storedLink(slice, [readme])).toEqual({ ...reused, sites: [own] });
+    });
   });
 
   it("moves a node into its group's layer when the agent put it in another one", async () => {

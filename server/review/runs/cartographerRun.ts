@@ -8,7 +8,7 @@ import {
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
-import { checkCallSites } from '../../diagram/callSites';
+import { baseSitesAtHead, checkCallSites, withBaseSites } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
 import type { BaseMap, Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
@@ -36,7 +36,12 @@ export async function runCartographer(
   );
   if (!found) return;
   run.update(`step = 'slice'`);
-  const baseMapText = renderBaseMap(found.base, run.session, new Set(changed.flatMap(bothPaths)));
+  const atHead = baseSitesAtHead(
+    found.base,
+    run.session.baseSha,
+    new Set(changed.flatMap(bothPaths)),
+  );
+  const baseMapText = renderBaseMap(found.base, run.session, atHead);
   const r = run.orFail(
     await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
       prior: found.usage,
@@ -45,9 +50,10 @@ export async function runCartographer(
   );
   if (!r) return;
   const { db, exec, now } = run.deps;
-  const graph = await checkCallSites(sessionRange(exec, run.session), r.output).catch(() =>
-    withoutCallSites(r.output),
-  );
+  const graph = await checkCallSites(
+    sessionRange(exec, run.session),
+    withBaseSites(r.output, atHead),
+  ).catch(() => withoutCallSites(r.output));
   run.finishWith(r, () => {
     saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
