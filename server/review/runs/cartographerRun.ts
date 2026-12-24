@@ -8,7 +8,12 @@ import {
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
-import { baseSitesAtHead, checkCallSites, withBaseSites } from '../../diagram/callSites';
+import {
+  baseSitesAtHead,
+  checkCallSites,
+  withBaseSites,
+  withoutCallSites,
+} from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
 import type { BaseMap, Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
@@ -59,11 +64,6 @@ export async function runCartographer(
     return null;
   });
 }
-
-const withoutCallSites = (graph: Diagram): Diagram => ({
-  ...graph,
-  edges: graph.edges.map(({ sites: _sites, ...edge }) => edge),
-});
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
   try {
