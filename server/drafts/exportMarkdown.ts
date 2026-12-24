@@ -1,7 +1,22 @@
-import { hasFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import type { Session } from '../sessions/session';
 import { type Draft, isPostable, span } from './drafts';
 import { codeBlock } from './posting';
+
+function fixText(suggestedFix: string | null): string {
+  const fix = readFix(suggestedFix);
+  switch (fix.kind) {
+    case 'none': {
+      return '';
+    }
+    case 'text': {
+      return `\n\nSuggested fix:\n\n${fix.text}`;
+    }
+    case 'code': {
+      return `\n\nSuggested fix:\n\n${codeBlock(fix.code)}`;
+    }
+  }
+}
 
 export function exportMarkdown(
   session: Session,
@@ -10,8 +25,7 @@ export function exportMarkdown(
   const kept = drafts.filter(isPostable);
   const comments = kept.map((d) => {
     const where = span(d.file, d.line, d.endLine);
-    const fix = hasFix(d.suggestedFix) ? `\n\nSuggested fix:\n\n${codeBlock(d.suggestedFix)}` : '';
-    return `### \`${where}\`\n\n${d.body}${fix}\n`;
+    return `### \`${where}\`\n\n${d.body}${fixText(d.suggestedFix)}\n`;
   });
   const markdown = `# Review: ${session.title}
 

@@ -18,6 +18,7 @@ const preview = {
     { path: 'src/app.ts', line: 4, endLine: 6, body: 'Extract this', draftIds: [2] },
   ],
   body: '**Comments outside the diff**',
+  outsideDiff: '',
   summaryDraftIds: [3],
   followUps: [],
   ownPr: false,
@@ -27,6 +28,7 @@ const preview = {
 const plain = {
   comments: [{ path: 'src/app.ts', line: 2, endLine: 2, body: 'why uppercse', draftIds: [1] }],
   body: '',
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
@@ -171,6 +173,14 @@ async function openEmpty({ over = {}, previous }: { over?: object; previous?: ob
   return { fetchMock, user };
 }
 
+const OUTSIDE_DIFF = [
+  '[src/lib.ts:3](https://github.com/acme/widgets/blob/h/src/lib.ts#L3)',
+  '```ts\nconst x = 1;\n```',
+  'Rename `x`.',
+].join('\n\n');
+
+const outsideDiffSection = () => screen.getByRole('region', { name: 'Comments outside the diff' });
+
 const pinnedFooter = () =>
   [...screen.getByRole('form', { name: 'Review preview' }).children].find(
     (el) => getComputedStyle(el).position === 'sticky',
@@ -308,7 +318,7 @@ describe('PostReview', () => {
 
     const ask = screen.getByRole('group', { name: 'Rebuild and replace your edits?' });
     expect(ask.textContent).toContain(
-      'Rebuilding updates the comments and replaces your edits to the summary and comments.',
+      'Rebuilding updates the comments and replaces your edits to them. Your summary stays.',
     );
     await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
     expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
@@ -401,6 +411,7 @@ describe('PostReview', () => {
         Response.json({
           comments: [],
           body: '',
+          outsideDiff: '',
           summaryDraftIds: [],
           followUps: [followUp(7)],
           ownPr: false,
@@ -626,20 +637,66 @@ describe('PostReview', () => {
     expectPostable(false);
   });
 
-  it('lets you post comments outside the diff, until you clear the summary', async () => {
-    const { user } = await openEmpty({
-      over: { body: '**Comments outside the diff**\n\nx', summaryDraftIds: [3] },
+  it('lets you post comments outside the diff with a blank summary', async () => {
+    const { fetchMock, user } = await openEmpty({
+      over: { outsideDiff: 'x', summaryDraftIds: [3] },
     });
 
     expectPostable(true);
-    await user.clear(screen.getByLabelText('Review summary'));
-    expectPostable(false);
+    const summary = screen.getByLabelText('Review summary');
+    await user.type(summary, 'Gone soon');
+    await user.clear(summary);
+    expectPostable(true);
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      body: '**Comments outside the diff**\n\nx',
+      summaryDraftIds: [3],
+    });
+  });
+
+  it('shows comments outside the diff apart from an empty summary, rendered and read-only', async () => {
+    await openEmpty({ over: { outsideDiff: OUTSIDE_DIFF, summaryDraftIds: [3] } });
+
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe('');
+    const section = outsideDiffSection();
+    expect(within(section).getByText('Posted under your summary.')).toBeTruthy();
+    expect(within(section).getByRole('link', { name: 'src/lib.ts:3' }).getAttribute('href')).toBe(
+      'https://github.com/acme/widgets/blob/h/src/lib.ts#L3',
+    );
+    expect(section.querySelector(':scope pre code')?.textContent).toContain('const x = 1;');
+    expect(within(section).getByText('x').tagName).toBe('CODE');
+    expect(section.textContent).not.toContain('```');
+    expect(within(section).queryByRole('textbox')).toBeNull();
+  });
+
+  it('posts your summary with the comments outside the diff under it', async () => {
+    const { fetchMock, user } = await openEmpty({
+      over: { outsideDiff: OUTSIDE_DIFF, summaryDraftIds: [3] },
+    });
+
+    await user.type(screen.getByLabelText('Review summary'), 'Looks good');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      body: `Looks good\n\n**Comments outside the diff**\n\n${OUTSIDE_DIFF}`,
+      summaryDraftIds: [3],
+    });
+  });
+
+  it('shows no comments outside the diff section when there are none', async () => {
+    await openEmpty();
+
+    expect(screen.queryByRole('region', { name: 'Comments outside the diff' })).toBeNull();
+    expect(screen.queryByText('Posted under your summary.')).toBeNull();
   });
 
   it.each([
     ['Skip: use unconsolidated preview', () => new Promise<Response>(() => {})],
     [
-      'Use unconsolidated preview',
+      'Continue without Claude',
       async () => Response.json({ error: 'Consolidation failed' }, { status: 502 }),
     ],
   ])('will not post an empty review from "%s"', async (button, consolidate) => {
@@ -888,13 +945,13 @@ describe('PostReview', () => {
     expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toEqual([]);
   });
 
-  it('says which step failed when consolidation fails, and offers the unconsolidated preview', async () => {
+  it("says plainly that Claude couldn't tidy the review, with the raw error folded away", async () => {
     let attempts = 0;
     const fetchMock = stubApi({
       consolidate: async () => {
         attempts++;
         return Response.json(
-          { error: 'Consolidation failed: Timed out after 15 min' },
+          { error: 'Consolidation failed: claude exited with code 1' },
           { status: 502 },
         );
       },
@@ -903,14 +960,24 @@ describe('PostReview', () => {
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(
-      /Consolidation failed: Timed out after 15 min/,
+    const failure = await screen.findByRole('alert');
+    const details = failure.querySelector('details');
+    if (!details) throw new Error('expected the raw error in a details element');
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')?.textContent).toBe('Details');
+    expect(details.textContent).toContain('Consolidation failed: claude exited with code 1');
+    const visible = failure.textContent.replace(details.textContent, '');
+    expect(visible).toContain(
+      "Claude couldn't tidy the review. You can post your comments as written.",
     );
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(visible).not.toMatch(/Consolidation failed|exited/);
+    expect(within(failure).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    await user.click(within(failure).getByRole('button', { name: 'Try again' }));
     await screen.findByRole('alert');
     expect(attempts).toBe(2);
 
-    await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
+    await user.click(screen.getByRole('button', { name: 'Continue without Claude' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
     await user.type(commentBox('src/app.ts:2'), ' Edited');
     await user.click(postButton());
@@ -1003,6 +1070,33 @@ describe('PostReview', () => {
     expect(screen.queryByText(/won't be posted/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByLabelText('Review summary')).toBeTruthy();
+  });
+
+  it('leaves the left-out line alone when a reviewer run finishes while the review is posting', async () => {
+    let fail!: () => void;
+    const fetchMock = stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+      postPreview: fourUndecidedPreview,
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(await screen.findByRole('button', { name: 'Post review' }));
+    await screen.findByText('Posting review to GitHub');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+    fail();
+
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Review summary')).toBeTruthy();
+    expect(screen.getByText(/won't be posted/).textContent).toBe(twoUndecidedLine);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(0);
   });
 
   it('brings the left-out line up to date when the kept preview is opened again', async () => {

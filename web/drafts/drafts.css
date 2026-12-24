@@ -318,11 +318,17 @@ button.location[aria-expanded="true"] {
   background: var(--surface);
   color: var(--text-strong);
 }
+.draft-editor {
+  --fix-hint-h: calc(2 * var(--fs) * var(--lh) + var(--sp-2));
+}
 .draft-editor > input {
   width: 100%;
 }
 .draft-editor textarea.autogrow {
   max-height: var(--autogrow-in-card-max);
+}
+.draft-editor .draft-editor-fix-hint + textarea.autogrow {
+  max-height: calc(var(--autogrow-in-card-max) - var(--fix-hint-h));
 }
 .draft-editor-fix-label {
   font-size: var(--fs-sm);

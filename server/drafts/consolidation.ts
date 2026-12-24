@@ -1,4 +1,4 @@
-import { hasFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import { outputReader } from '../agents/agentOutput';
 import { fenced } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
@@ -84,6 +84,21 @@ export const consolidationSpec = (): AgentSpec<ConsolidationResult> => ({
   readOutput: outputReader(isConsolidationResult),
 });
 
+const fixLines = (fix: string | null): string[] => {
+  const read = readFix(fix);
+  switch (read.kind) {
+    case 'none': {
+      return [];
+    }
+    case 'text': {
+      return ['Suggested fix (advice, not code):', read.text];
+    }
+    case 'code': {
+      return ['Suggested fix:', '```', read.code, '```'];
+    }
+  }
+};
+
 export function buildConsolidationPrompt(
   drafts: Draft[],
   polishMine: boolean,
@@ -94,11 +109,9 @@ export function buildConsolidationPrompt(
   const toConsolidate = drafts.filter((d) => !isPostedAsWritten(d, polishMine));
   const asWritten = drafts.filter((d) => isPostedAsWritten(d, polishMine));
   const entries = toConsolidate.map((d) =>
-    [
-      `### Draft ${d.id} (${author(d)}, ${where(d)})`,
-      d.body,
-      ...(hasFix(d.suggestedFix) ? ['Suggested fix:', '```', d.suggestedFix, '```'] : []),
-    ].join('\n'),
+    [`### Draft ${d.id} (${author(d)}, ${where(d)})`, d.body, ...fixLines(d.suggestedFix)].join(
+      '\n',
+    ),
   );
   const summaryOnly =
     asWritten.length === 0

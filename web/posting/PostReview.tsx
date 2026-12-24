@@ -107,15 +107,15 @@ function PostReviewDialog({
     } else void consolidate();
   });
   useEffect(() => onOpened(), []);
+  const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');
   const onRunsFinished = useEffectEvent(() => {
-    if (phase.kind === 'editing') void refreshLeftOut();
+    if (phase.kind === 'editing' && !posting()) void refreshLeftOut();
   });
   useEffect(() => {
     if (!agentsRunning) onRunsFinished();
   }, [agentsRunning]);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
-  const posting = () => !!ref.current?.querySelector('form[aria-busy="true"]');
 
   return (
     <dialog
@@ -181,9 +181,14 @@ function PhaseView({
   if (phase.kind === 'consolidateFailed') {
     return (
       <div role="alert">
-        {phase.error} <button onClick={() => void consolidate()}>Retry</button>{' '}
-        <button onClick={() => void openPlain()}>Use unconsolidated preview</button>{' '}
+        <p>Claude couldn't tidy the review. You can post your comments as written.</p>
+        <button onClick={() => void openPlain()}>Continue without Claude</button>{' '}
+        <button onClick={() => void consolidate()}>Try again</button>{' '}
         <button onClick={onClose}>Cancel</button>
+        <details>
+          <summary>Details</summary>
+          {phase.error}
+        </details>
       </div>
     );
   }
@@ -259,17 +264,21 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     [preview, previous]: [ReviewPreview, PostedReview[]],
     built: Pick<KeptPreview, 'plain' | 'basis'>,
   ) => {
-    update(({ kept: old }) => ({
-      kept: {
-        preview,
-        previous,
-        body: preview.body,
-        comments: preview.comments,
-        event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
-        another: old?.another ?? false,
-        ...built,
-      },
-    }));
+    update(({ kept: old }) => {
+      const summaryEdited = old !== null && old.body !== old.preview.body;
+      return {
+        kept: {
+          preview,
+          previous,
+          body: summaryEdited ? old.body : preview.body,
+          comments: preview.comments,
+          event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
+          another: old?.another ?? false,
+          summaryKept: summaryEdited && preview.body.trim() !== '' && preview.body !== old.body,
+          ...built,
+        },
+      };
+    });
     setPhase({ kind: 'editing' });
   };
 

@@ -47,6 +47,7 @@ const previewOf = (drafts: Draft[], body: string) => ({
       draftIds: [d.id],
     })),
   body,
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
@@ -151,10 +152,13 @@ async function reloadDrafts(drafts: Draft[]) {
   await act(async () => {});
 }
 
-const CHANGED =
-  'The drafts changed since this preview was built. Rebuild preview to include the changes.';
+const CHANGED = 'The drafts changed since this preview was built. Rebuild preview before posting.';
 const MOVED =
   'The session moved to new commits since this preview was built. Rebuild preview before posting.';
+const expectBlocked = () => {
+  expect(changedNotice()).toBeTruthy();
+  expect(postButton().disabled).toBe(true);
+};
 const movedNotice = () => within(dialog()).queryByText(MOVED);
 const changedNotice = () => within(dialog()).queryByText(CHANGED);
 const postButton = () =>
@@ -192,7 +196,6 @@ const replaceButton = () =>
 async function editThenRebuild(user: User) {
   await user.type(await summary(), ' mine');
   await user.click(rebuildButton());
-  await user.click(replaceButton());
 }
 const confirmRebuild = () =>
   within(dialog()).queryByRole('group', { name: 'Rebuild and replace your edits?' });
@@ -290,7 +293,7 @@ describe('the kept review preview (#15)', () => {
     renderSession();
 
     await openDialog(user);
-    await user.click(await screen.findByRole('button', { name: 'Use unconsolidated preview' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue without Claude' }));
     await user.type(await summary(), ' extra');
     await user.keyboard('{Escape}');
     await openDialog(user);
@@ -320,7 +323,7 @@ describe('the kept review preview (#15)', () => {
     expect(consolidations(fetchMock)).toHaveLength(2);
   });
 
-  describe('says when the drafts changed since the preview was built, and still lets you post', () => {
+  describe("says when the drafts changed since the preview was built, and won't post until it is rebuilt", () => {
     const suggestion = acceptedUserDraft({
       id: 8,
       origin: 'agent',
@@ -365,8 +368,7 @@ describe('the kept review preview (#15)', () => {
       await reloadDrafts(change(drafts));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
-      expect(postButton().disabled).toBe(false);
+      expectBlocked();
     });
 
     it('a draft accepted in the panel', async () => {
@@ -378,8 +380,7 @@ describe('the kept review preview (#15)', () => {
       await user.click(await screen.findByRole('button', { name: 'Accept' }));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
-      expect(postButton().disabled).toBe(false);
+      expectBlocked();
     });
 
     it('a draft accepted after an empty preview: the rebuild notice, not the empty line', async () => {
@@ -420,7 +421,7 @@ describe('the kept review preview (#15)', () => {
       await user.click(screen.getByLabelText('Polish mine too'));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
+      expectBlocked();
     });
 
     it('a draft accepted while the preview was being built', async () => {
@@ -435,7 +436,28 @@ describe('the kept review preview (#15)', () => {
       resolve(Response.json(previewOf(DRAFTS, 'S')));
       await summary();
 
-      expect(changedNotice()).toBeTruthy();
+      expectBlocked();
+    });
+
+    it('posts nothing until Rebuild preview, which clears the notice', async () => {
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' })));
+
+      expectBlocked();
+      await tryToPost(user);
+      expect(posts(fetchMock)).toHaveLength(0);
+
+      await rebuild(user);
+      expect(changedNotice()).toBeNull();
+      expect(postButton().disabled).toBe(false);
+
+      await user.click(postButton());
+      await within(dialog()).findByText(/Review posted/);
+      expect(sentJson(posts(fetchMock)[0])).toMatchObject({ body: 'S mine' });
     });
   });
 
@@ -450,6 +472,7 @@ describe('the kept review preview (#15)', () => {
     await openPreview(user);
 
     expect(changedNotice()).toBeNull();
+    expect(postButton().disabled).toBe(false);
   });
 
   it('shows no notice on a plain preview when Polish mine too is ticked after it was built', async () => {
@@ -465,6 +488,7 @@ describe('the kept review preview (#15)', () => {
     await openPreview(user);
 
     expect(changedNotice()).toBeNull();
+    expect(postButton().disabled).toBe(false);
   });
 
   describe('refuses to post a preview whose comments would land on the wrong lines', () => {
@@ -512,6 +536,9 @@ describe('the kept review preview (#15)', () => {
   });
 
   describe('Rebuild preview', () => {
+    const KEPT = "Your summary was kept. Claude's new summary was not used.";
+    const keptNote = () => within(dialog()).queryByText(KEPT);
+
     it('rebuilds at once when the summary was not edited, and clears the notice', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
@@ -524,6 +551,7 @@ describe('the kept review preview (#15)', () => {
 
       await rebuild(user);
       expect((await summary()).value).toBe('S2');
+      expect(keptNote()).toBeNull();
       expect(changedNotice()).toBeNull();
       expect(sentJson(consolidations(fetchMock)[1])).toEqual({ polishMine: true });
 
@@ -672,30 +700,155 @@ describe('the kept review preview (#15)', () => {
       expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
     });
 
-    it('asks in the page before replacing an edited summary, and keeps the review type', async () => {
+    const ASK =
+      'Rebuilding updates the comments and replaces your edits to them. Your summary stays.';
+    const reworded = DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' }));
+
+    it('keeps your edited summary and the review type when it rebuilds, without asking', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
-      await openDialog(user);
+      await openPreview(user);
       await user.type(await summary(), ' mine');
       await user.click(screen.getByLabelText('Request changes'));
+      await reloadDrafts(reworded);
+      expect(keptNote()).toBeNull();
+
+      await rebuild(user);
+
+      expect(keptNote()).toBeTruthy();
+      expect(confirmRebuild()).toBeNull();
+      expect(consolidations(fetchMock)).toHaveLength(2);
+      expect(commentBox().value).toBe('Why not lowercase?');
+      expect((await summary()).value).toBe('S mine');
+      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    describe("says when it kept your summary over Claude's new one", () => {
+      async function keepSummaryOverClaudes(user: User) {
+        await openPreview(user);
+        await user.type(await summary(), ' mine');
+        await reloadDrafts(reworded);
+        await rebuild(user);
+      }
+
+      it('not when Claude’s new summary is exactly yours', async () => {
+        stubApi({ consolidate: answersSecond(Response.json(previewOf(reworded, 'S mine'))) });
+        const user = userEvent.setup();
+        renderSession();
+
+        await keepSummaryOverClaudes(user);
+
+        expect(keptNote()).toBeNull();
+      });
+
+      it('not for a plain preview, where Claude wrote no summary', async () => {
+        stubApi({
+          consolidate: hangsFirst,
+          plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await openDialog(user);
+        await user.click(await screen.findByRole('button', { name: /Skip/ }));
+        await user.type(await summary(), 'mine');
+
+        await rebuild(user);
+
+        expect(keptNote()).toBeNull();
+      });
+
+      it('still after the dialog is closed and opened again', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+
+        await user.keyboard('{Escape}');
+        await openPreview(user);
+
+        expect(keptNote()).toBeTruthy();
+      });
+
+      it('until you type in the summary', async () => {
+        stubApi();
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+
+        await user.type(await summary(), '!');
+
+        expect(keptNote()).toBeNull();
+      });
+
+      it('until a later build drops no summary of Claude’s', async () => {
+        stubApi({
+          consolidate: (n) =>
+            n === 3
+              ? Promise.resolve(Response.json({ error: 'Claude failed' }, { status: 502 }))
+              : undefined,
+          plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+        });
+        const user = userEvent.setup();
+        renderSession();
+        await keepSummaryOverClaudes(user);
+        expect(keptNote()).toBeTruthy();
+
+        await user.click(rebuildButton());
+        const failure = await within(dialog()).findByRole('alert');
+        await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+        await waitFor(() => expect(keptNote()).toBeNull());
+      });
+    });
+
+    it('asks in the page before replacing an edited comment, and keeps your summary either way', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.type(commentBox(), '!');
+      await reloadDrafts(reworded);
 
       await user.click(rebuildButton());
       const ask = confirmRebuild();
       if (!ask) throw new Error('expected the rebuild to ask first');
-      expect(ask.textContent).toContain(
-        'Rebuilding updates the comments and replaces your edits to the summary and comments.',
-      );
+      expect(ask.textContent).toContain(ASK);
       await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
       expect(consolidations(fetchMock)).toHaveLength(1);
+      expect(commentBox().value).toBe('Why uppercase?!');
       expect((await summary()).value).toBe('S mine');
 
       await user.click(rebuildButton());
       await user.click(replaceButton());
-      await waitFor(async () => expect((await summary()).value).toBe('S2'));
-      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('S mine');
       expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it('shows the rebuilt comments outside the diff under your kept summary', async () => {
+      stubApi({
+        consolidate: (n) =>
+          Promise.resolve(
+            Response.json({ ...previewOf(serverDrafts, `S${n}`), outsideDiff: `Far note ${n}` }),
+          ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(reworded);
+
+      await rebuild(user);
+
+      const outside = within(dialog()).getByRole('region', { name: 'Comments outside the diff' });
+      await waitFor(() => expect(outside.textContent).toContain('Far note 2'));
+      expect(outside.textContent).not.toContain('Far note 1');
+      expect((await summary()).value).toBe('S1 mine');
     });
 
     it('goes back to Comment when the rebuilt preview says the PR is your own', async () => {
@@ -728,14 +881,52 @@ describe('the kept review preview (#15)', () => {
       await editThenRebuild(user);
 
       const failure = await within(dialog()).findByRole('alert');
-      expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
-      expect(
-        within(failure).getByRole('button', { name: 'Use unconsolidated preview' }),
-      ).toBeTruthy();
+      expect(within(failure).getByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(within(failure).getByRole('button', { name: 'Continue without Claude' })).toBeTruthy();
       await user.click(within(failure).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
       await openPreview(user);
       expect((await summary()).value).toBe('S mine');
+    });
+
+    const TIDY_FAILED = "Claude couldn't tidy the review. You can post your comments as written.";
+    const failsThenPlain = () =>
+      stubApi({
+        consolidate: answersSecond(Response.json({ error: 'Claude failed' }, { status: 502 })),
+        plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+      });
+
+    it('carries your edited summary and the changed comments on without Claude when a rebuild fails (#89)', async () => {
+      failsThenPlain();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(reworded);
+
+      await user.click(rebuildButton());
+      const failure = await within(dialog()).findByRole('alert');
+      expect(failure.textContent).toContain(TIDY_FAILED);
+      await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('S mine');
+    });
+
+    it("leaves the summary empty without Claude when a rebuild fails and you hadn't edited it (#89)", async () => {
+      failsThenPlain();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await reloadDrafts(reworded);
+
+      await user.click(rebuildButton());
+      const failure = await within(dialog()).findByRole('alert');
+      expect(failure.textContent).toContain(TIDY_FAILED);
+      await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('');
     });
 
     it("shows the plain preview's failure view when its rebuild fails, and the kept preview after its Cancel", async () => {
@@ -814,7 +1005,7 @@ describe('the kept review preview (#15)', () => {
       const user = userEvent.setup();
       renderSession();
       await openPreview(user);
-      await user.type(await summary(), ' mine');
+      await user.type(commentBox(), '!');
       await user.click(rebuildButton());
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));

@@ -147,6 +147,19 @@ describe('reviewPlan', () => {
     ]);
   });
 
+  it('tells a built-in reviewer that suggestedFix is bare replacement code, not Markdown (#96)', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session);
+    const [security] = plan.agents;
+    if (!security) throw new Error('no agents');
+    const { systemPrompt } = (await plan.brief(security)).spec;
+    expect(systemPrompt).toMatch(
+      /`suggestedFix`[^\n]*the exact replacement for lines `line`\.\.`endLine`, as bare code: no fences, no prose/,
+    );
+    expect(systemPrompt).toMatch(/advice goes in `body`/);
+    expect(systemPrompt).not.toMatch(/`suggestedFix` in GitHub Markdown/);
+  });
+
   it('fails every brief with an invalid config, before asking GitHub', async () => {
     const { db, github, exec, session } = await openSession({ '.pr-review/config.json': '{ nope' });
     const before = github.calls.length;

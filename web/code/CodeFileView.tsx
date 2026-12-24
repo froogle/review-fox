@@ -192,7 +192,7 @@ function FileNote({ diff }: { diff: CodeTab['diff'] }) {
     )
   ) : (
     <p className="code-pane-note faint">
-      {words.unchanged}. Comments here go in the review summary as off-diff.
+      {words.unchanged}. Comments here are posted under the review summary, as off-diff.
     </p>
   );
 }

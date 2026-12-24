@@ -17,6 +17,7 @@ export interface KeptPreview {
   another: boolean;
   plain: boolean;
   basis: PreviewBasis;
+  summaryKept: boolean;
 }
 
 interface PreviewState {
