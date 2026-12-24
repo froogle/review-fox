@@ -1,6 +1,6 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
-import { hasFix, type ReadFix, readFix } from '../../shared/fix';
+import { type ReadFix, readFix } from '../../shared/fix';
 import type { Draft, LineRange } from '../api';
 import { type DraftRef, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
@@ -188,9 +188,17 @@ export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.
 }
 
 function fixMarkdown(read: ReadFix): string | null {
-  if (read.kind === 'text') return read.text;
-  if (!hasFix(read.code)) return null;
-  const longest = Math.max(2, ...(read.code.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${read.code}\n${fence}`;
+  switch (read.kind) {
+    case 'none': {
+      return null;
+    }
+    case 'text': {
+      return read.text;
+    }
+    case 'code': {
+      const longest = Math.max(2, ...(read.code.match(/`+/g) ?? []).map((run) => run.length));
+      const fence = '`'.repeat(longest + 1);
+      return `${fence}\n${read.code}\n${fence}`;
+    }
+  }
 }

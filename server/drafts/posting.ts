@@ -1,4 +1,4 @@
-import { hasFix, readFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
@@ -102,13 +102,20 @@ export const draftItem = (d: Draft): PreviewItem => ({
 });
 
 function fixText(suggestion: string | null, onDiff: boolean): string {
-  if (suggestion === null) return '';
   const fix = readFix(suggestion);
-  if (fix.kind === 'text') return `\n\nSuggested fix:\n\n${fix.text}`;
-  if (!hasFix(fix.code)) return '';
-  return onDiff
-    ? `\n\n${codeBlock(fix.code, 'suggestion')}`
-    : `\n\nSuggested fix:\n${codeBlock(fix.code)}`;
+  switch (fix.kind) {
+    case 'none': {
+      return '';
+    }
+    case 'text': {
+      return `\n\nSuggested fix:\n\n${fix.text}`;
+    }
+    case 'code': {
+      return onDiff
+        ? `\n\n${codeBlock(fix.code, 'suggestion')}`
+        : `\n\nSuggested fix:\n${codeBlock(fix.code)}`;
+    }
+  }
 }
 
 export async function renderPreview(

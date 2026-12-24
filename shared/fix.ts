@@ -1,13 +1,16 @@
 export const hasFix = (fix: string | null): fix is string => fix !== null && fix.trim() !== '';
 
-export type ReadFix = { kind: 'code'; code: string } | { kind: 'text'; text: string };
+export type ReadFix =
+  { kind: 'none' } | { kind: 'code'; code: string } | { kind: 'text'; text: string };
 
-const FENCE_LINE = /^ {0,3}(?:```|~~~)/m;
+const FENCE_OPEN = /^ {0,3}(`{3,}|~{3,})/;
 const PROSE_START = /^[A-Z][a-z]*[ ,]/;
+
+const opensFence = (fix: string): boolean => fix.split('\n').some((line) => FENCE_OPEN.test(line));
 
 const onlyFencedCode = (fix: string): string | null => {
   const trimmed = fix.trim();
-  const fence = /^(`{3,}|~{3,})/.exec(trimmed)?.[1];
+  const fence = FENCE_OPEN.exec(trimmed)?.[1];
   const rest = trimmed.split('\n').slice(1);
   const last = rest.pop();
   if (fence === undefined || last === undefined) return null;
@@ -19,9 +22,10 @@ const onlyFencedCode = (fix: string): string | null => {
   return rest.join('\n');
 };
 
-export const readFix = (fix: string): ReadFix => {
+export const readFix = (fix: string | null): ReadFix => {
+  if (!hasFix(fix)) return { kind: 'none' };
   const code = onlyFencedCode(fix);
-  if (code !== null) return { kind: 'code', code };
-  if (FENCE_LINE.test(fix) || PROSE_START.test(fix)) return { kind: 'text', text: fix };
+  if (code !== null) return hasFix(code) ? { kind: 'code', code } : { kind: 'none' };
+  if (opensFence(fix) || PROSE_START.test(fix)) return { kind: 'text', text: fix };
   return { kind: 'code', code: fix };
 };

@@ -1,4 +1,4 @@
-import { hasFix, readFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import { outputReader } from '../agents/agentOutput';
 import { fenced } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
@@ -85,10 +85,18 @@ export const consolidationSpec = (): AgentSpec<ConsolidationResult> => ({
 });
 
 const fixLines = (fix: string | null): string[] => {
-  if (!hasFix(fix)) return [];
   const read = readFix(fix);
-  if (read.kind === 'text') return ['Suggested fix (advice, not code):', read.text];
-  return hasFix(read.code) ? ['Suggested fix:', '```', read.code, '```'] : [];
+  switch (read.kind) {
+    case 'none': {
+      return [];
+    }
+    case 'text': {
+      return ['Suggested fix (advice, not code):', read.text];
+    }
+    case 'code': {
+      return ['Suggested fix:', '```', read.code, '```'];
+    }
+  }
 };
 
 export function buildConsolidationPrompt(

@@ -1,13 +1,21 @@
-import { hasFix, readFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import type { Session } from '../sessions/session';
 import { type Draft, isPostable, span } from './drafts';
 import { codeBlock } from './posting';
 
 function fixText(suggestedFix: string | null): string {
-  if (suggestedFix === null) return '';
   const fix = readFix(suggestedFix);
-  if (fix.kind === 'text') return `\n\nSuggested fix:\n\n${fix.text}`;
-  return hasFix(fix.code) ? `\n\nSuggested fix:\n\n${codeBlock(fix.code)}` : '';
+  switch (fix.kind) {
+    case 'none': {
+      return '';
+    }
+    case 'text': {
+      return `\n\nSuggested fix:\n\n${fix.text}`;
+    }
+    case 'code': {
+      return `\n\nSuggested fix:\n\n${codeBlock(fix.code)}`;
+    }
+  }
 }
 
 export function exportMarkdown(

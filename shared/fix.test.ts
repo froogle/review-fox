@@ -3,6 +3,16 @@ import { describe, expect, it } from 'vitest';
 import { readFix } from './fix';
 
 describe('reading a stored fix', () => {
+  it.each([
+    ['no fix', null],
+    ['an empty fix', ''],
+    ['a blank fix', '  \n'],
+    ['an empty fenced block', '```\n```'],
+    ['a fenced block of blank lines', '```ts\n  \n\n```'],
+  ])('reads %s as none', (_name, fix) => {
+    expect(readFix(fix)).toEqual({ kind: 'none' });
+  });
+
   it('takes bare code as it is, indentation and trailing spaces included', () => {
     const fix = '  if (ready) {  \n    start();\n  }';
     expect(readFix(fix)).toEqual({ kind: 'code', code: fix });
