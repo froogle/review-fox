@@ -28,6 +28,7 @@ function inView(editor: SelectionInViewEditor, start: number, end: number): bool
 export function useSelectionInView(
   editor: SelectionInViewEditor | null,
   commenting: LineRange | null,
+  fitted: boolean,
 ): void {
   const line = commenting?.line;
   const endLine = commenting?.endLine;
@@ -35,7 +36,7 @@ export function useSelectionInView(
   useEffect(() => {
     const opening = !wasOpen.current;
     wasOpen.current = line !== undefined;
-    if (!editor || line === undefined || endLine === undefined) return;
+    if (fitted || !editor || line === undefined || endLine === undefined) return;
     if (!opening) {
       bringIntoView(editor, line, endLine);
       return;
@@ -45,5 +46,5 @@ export function useSelectionInView(
       bringIntoView(editor, line, endLine);
     });
     return () => sub.dispose();
-  }, [editor, line, endLine]);
+  }, [editor, line, endLine, fitted]);
 }

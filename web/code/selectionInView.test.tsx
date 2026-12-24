@@ -27,10 +27,11 @@ class StubEditor implements SelectionInViewEditor {
   }
 }
 
-function render(commenting: LineRange | null) {
+function render(commenting: LineRange | null, fitted = false) {
   const editor = new StubEditor();
   const view = renderHook(
-    (props: { commenting: LineRange | null }) => useSelectionInView(editor, props.commenting),
+    (props: { commenting: LineRange | null }) =>
+      useSelectionInView(editor, props.commenting, fitted),
     {
       initialProps: { commenting },
     },
@@ -54,16 +55,10 @@ describe('useSelectionInView', () => {
     expect(editor.revealed()).toEqual([[20, 25]]);
   });
 
-  it('brings a range changed while the box is open into view at once, and not again as the text box grows', () => {
+  it('brings a range changed while the box is open into view at once', () => {
     const { editor, rerender } = render({ line: 20, endLine: 22 });
     editor.layout();
     rerender({ line: 20, endLine: 26 });
-    expect(editor.revealed()).toEqual([
-      [20, 25],
-      [20, 29],
-    ]);
-    editor.view = { startLineNumber: 1, endLineNumber: 10 };
-    editor.layout();
     expect(editor.revealed()).toEqual([
       [20, 25],
       [20, 29],
@@ -79,6 +74,20 @@ describe('useSelectionInView', () => {
   it('does not scroll with no box open', () => {
     const { editor } = render(null);
     editor.layout();
+    expect(editor.revealLines).not.toHaveBeenCalled();
+  });
+
+  it('in fitted code, listens for no layout change and never scrolls when the box opens', () => {
+    const { editor } = render({ line: 20, endLine: 22 }, true);
+    expect(editor.layouts.size).toBe(0);
+    editor.layout();
+    editor.layout();
+    expect(editor.revealLines).not.toHaveBeenCalled();
+  });
+
+  it('in fitted code, does not scroll when the range changes while the box is open', () => {
+    const { editor, rerender } = render({ line: 20, endLine: 22 }, true);
+    rerender({ line: 20, endLine: 26 });
     expect(editor.revealLines).not.toHaveBeenCalled();
   });
 

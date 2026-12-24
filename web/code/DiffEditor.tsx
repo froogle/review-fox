@@ -157,7 +157,7 @@ function useHeadEditor(
   useReveal(editor, props.reveal, diff);
   useFitLines(editor, props.fit, props.onFitHeight, diff);
   useGeometry(editor, props.onGeometry);
-  useSelectionInView(editor, props.commenting);
+  useSelectionInView(editor, props.commenting, props.fit !== null);
   return useExplainWidget(editor, props.sessionId, path, onSelectLines, props.commenting, diff);
 }
 
