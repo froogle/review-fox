@@ -318,7 +318,7 @@ describe('PostReview', () => {
 
     const ask = screen.getByRole('group', { name: 'Rebuild and replace your edits?' });
     expect(ask.textContent).toContain(
-      'Rebuilding updates the comments and replaces your edits to the summary and comments.',
+      'Rebuilding updates the comments and replaces your edits to them. Your summary stays.',
     );
     await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
     expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);

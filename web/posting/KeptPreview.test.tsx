@@ -193,7 +193,6 @@ const replaceButton = () =>
 async function editThenRebuild(user: User) {
   await user.type(await summary(), ' mine');
   await user.click(rebuildButton());
-  await user.click(replaceButton());
 }
 const confirmRebuild = () =>
   within(dialog()).queryByRole('group', { name: 'Rebuild and replace your edits?' });
@@ -673,30 +672,75 @@ describe('the kept review preview (#15)', () => {
       expect(within(dialog()).getByText(/won't be posted/).textContent).toBe(line);
     });
 
-    it('asks in the page before replacing an edited summary, and keeps the review type', async () => {
+    const ASK =
+      'Rebuilding updates the comments and replaces your edits to them. Your summary stays.';
+    const reworded = DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' }));
+
+    it('keeps your edited summary and the review type when it rebuilds, without asking', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
-      await openDialog(user);
+      await openPreview(user);
       await user.type(await summary(), ' mine');
       await user.click(screen.getByLabelText('Request changes'));
+      await reloadDrafts(reworded);
+
+      await rebuild(user);
+
+      expect(confirmRebuild()).toBeNull();
+      expect(consolidations(fetchMock)).toHaveLength(2);
+      expect(commentBox().value).toBe('Why not lowercase?');
+      expect((await summary()).value).toBe('S mine');
+      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it('asks in the page before replacing an edited comment, and keeps your summary either way', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm');
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.type(commentBox(), '!');
+      await reloadDrafts(reworded);
 
       await user.click(rebuildButton());
       const ask = confirmRebuild();
       if (!ask) throw new Error('expected the rebuild to ask first');
-      expect(ask.textContent).toContain(
-        'Rebuilding updates the comments and replaces your edits to the summary and comments.',
-      );
+      expect(ask.textContent).toContain(ASK);
       await user.click(within(ask).getByRole('button', { name: 'Don’t rebuild' }));
       expect(consolidations(fetchMock)).toHaveLength(1);
+      expect(commentBox().value).toBe('Why uppercase?!');
       expect((await summary()).value).toBe('S mine');
 
       await user.click(rebuildButton());
       await user.click(replaceButton());
-      await waitFor(async () => expect((await summary()).value).toBe('S2'));
-      expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('S mine');
       expect(confirmSpy).not.toHaveBeenCalled();
+    });
+
+    it('shows the rebuilt comments outside the diff under your kept summary', async () => {
+      stubApi({
+        consolidate: (n) =>
+          Promise.resolve(
+            Response.json({ ...previewOf(serverDrafts, `S${n}`), outsideDiff: `Far note ${n}` }),
+          ),
+      });
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(reworded);
+
+      await rebuild(user);
+
+      const outside = within(dialog()).getByRole('region', { name: 'Comments outside the diff' });
+      await waitFor(() => expect(outside.textContent).toContain('Far note 2'));
+      expect(outside.textContent).not.toContain('Far note 1');
+      expect((await summary()).value).toBe('S1 mine');
     });
 
     it('goes back to Comment when the rebuilt preview says the PR is your own', async () => {
@@ -815,7 +859,7 @@ describe('the kept review preview (#15)', () => {
       const user = userEvent.setup();
       renderSession();
       await openPreview(user);
-      await user.type(await summary(), ' mine');
+      await user.type(commentBox(), '!');
       await user.click(rebuildButton());
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));

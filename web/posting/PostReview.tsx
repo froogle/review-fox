@@ -263,7 +263,7 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
       kept: {
         preview,
         previous,
-        body: preview.body,
+        body: old && old.body !== old.preview.body ? old.body : preview.body,
         comments: preview.comments,
         event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
         another: old?.another ?? false,

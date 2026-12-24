@@ -141,9 +141,7 @@ export function ReviewPreviewForm({
           staleness !== 'moved'
         }
         canRebuild={!agentsRunning}
-        edited={
-          body !== preview.body || comments.some((c, i) => c.body !== preview.comments[i]?.body)
-        }
+        edited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
         onRebuild={onRebuild}
         onCancel={onCancel}
       />
@@ -260,7 +258,7 @@ function PostActions({
       {asking && (
         <div role="group" aria-label="Rebuild and replace your edits?" className="row">
           <span>
-            Rebuilding updates the comments and replaces your edits to the summary and comments.
+            Rebuilding updates the comments and replaces your edits to them. Your summary stays.
           </span>
           <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
             Replace edits
