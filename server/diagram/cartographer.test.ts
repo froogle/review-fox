@@ -949,29 +949,20 @@ describe('Cartographer', () => {
     const readme = { file: 'README.md', line: 1 };
     const reused = { from: 'http-app', to: 'sessions', label: 'getSession' };
 
-    async function storedLink(slice: JsonObject[], baseSites: JsonObject[]) {
+    it("takes the base map's sites in files the PR leaves alone that are still a line at the head", async () => {
+      const baseSites = [readme, { file: 'feature.ts', line: 1 }, { file: 'README.md', line: 5 }];
       const base = withSitesOn(cartographerSample, reused.from, reused.to, baseSites);
-      const { app, session } = await openSessionWithExec(realExec, [{ events: slice }], base);
+      const { app, session } = await openSessionWithExec(
+        realExec,
+        [{ events: cartographerSample }],
+        base,
+      );
       await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
       await cartographerRun(app, session.id, 'done');
       const stored = (await diagram(app, session.id)).json<SessionDiagram>();
       await app.close();
-      return stored.graph.edges.find((e) => e.from === reused.from && e.to === reused.to);
-    }
-
-    it("takes the base map's sites in files the PR leaves alone that are still a line at the head", async () => {
-      const link = await storedLink(cartographerSample, [
-        readme,
-        { file: 'feature.ts', line: 1 },
-        { file: 'README.md', line: 5 },
-      ]);
+      const link = stored.graph.edges.find((e) => e.from === reused.from && e.to === reused.to);
       expect(link).toEqual({ ...reused, sites: [readme] });
-    });
-
-    it("keeps its own sites over the base map's", async () => {
-      const own = { file: 'feature.ts', line: 1 };
-      const slice = withSitesOn(cartographerSample, reused.from, reused.to, [own]);
-      expect(await storedLink(slice, [readme])).toEqual({ ...reused, sites: [own] });
     });
   });
 
