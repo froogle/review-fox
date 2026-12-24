@@ -3,7 +3,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 
-import { NOTHING_TO_POST, OWN_PR_REFUSED } from '../../shared/review';
+import { NOTHING_TO_POST, OWN_PR_REFUSED, reviewBody } from '../../shared/review';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentInput, AgentRunner } from '../agents/runner';
 import { openDb } from '../infra/db';
@@ -144,7 +144,7 @@ async function openSession(...scripts: FakeScript[]) {
   const postPreview = (p: ReviewPreview, more: object = {}) =>
     post({
       event: 'COMMENT',
-      body: p.body,
+      body: reviewBody(p.body, p.outsideDiff),
       comments: p.comments,
       summaryDraftIds: p.summaryDraftIds,
       ...more,
@@ -258,6 +258,7 @@ describe('consolidated preview', () => {
         { path: 'src/long.txt', line: 2, endLine: 2, body: 'why uppercse?', draftIds: [1] },
       ],
       body: 'One naming issue.',
+      outsideDiff: '',
       summaryDraftIds: [],
       followUps: [],
       ownPr: false,
@@ -379,23 +380,22 @@ describe('consolidated preview', () => {
       },
     ]);
     expect(p.summaryDraftIds).toEqual([offDiff]);
-    expect(p.body).toBe(
-      [
-        'Sum.',
-        '',
-        '**Comments outside the diff**',
-        '',
-        `[\`src/long.txt:9\`](https://github.com/acme/widgets/blob/${session.headSha}/src/long.txt#L9)`,
-        '```',
-        'line 9',
-        '```',
-        'Mine off',
-        '',
-        'Suggested fix:',
-        '```',
-        'fixed 9',
-        '```',
-      ].join('\n'),
+    const outsideDiff = [
+      `[\`src/long.txt:9\`](https://github.com/acme/widgets/blob/${session.headSha}/src/long.txt#L9)`,
+      '```',
+      'line 9',
+      '```',
+      'Mine off',
+      '',
+      'Suggested fix:',
+      '```',
+      'fixed 9',
+      '```',
+    ].join('\n');
+    expect(p.body).toBe('Sum.');
+    expect(p.outsideDiff).toBe(outsideDiff);
+    expect(reviewBody(p.body, p.outsideDiff)).toBe(
+      ['Sum.', '', '**Comments outside the diff**', '', outsideDiff].join('\n'),
     );
   });
 
@@ -411,7 +411,7 @@ describe('consolidated preview', () => {
 
     expect(spawned().prompt).not.toMatch(/Suggested fix:/);
     expect(p.comments.map((c) => c.body)).toEqual([FINDING_BODY]);
-    expect(p.body).not.toMatch(/Suggested fix:/);
+    expect(p.outsideDiff).not.toMatch(/Suggested fix:/);
     expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([FINDING_BODY]);
   });
 
@@ -455,7 +455,7 @@ describe('consolidated preview', () => {
 
     const withMine = `${FINDING_BODY}\n\n\`\`\`suggestion\nmine\n\`\`\``;
     expect(p.comments.map((c) => c.body)).toEqual([withMine, FINDING_BODY]);
-    expect(p.body).toMatch(/Suggested fix:\n```\nmine\n```$/);
+    expect(p.outsideDiff).toMatch(/Suggested fix:\n```\nmine\n```$/);
     expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([withMine, FINDING_BODY]);
   });
 
@@ -617,18 +617,17 @@ describe('consolidated preview', () => {
       { path: 'src/long.txt', line: 2, endLine: 2, body: 'Inline one', draftIds: [1] },
     ]);
     expect(p.summaryDraftIds).toEqual([2]);
-    expect(p.body).toBe(
-      [
-        'Summary.',
-        '',
-        '**Comments outside the diff**',
-        '',
-        `[\`src/long.txt:9\`](https://github.com/acme/widgets/blob/${session.headSha}/src/long.txt#L9)`,
-        '```',
-        'line 9',
-        '```',
-        'Polished off-diff note',
-      ].join('\n'),
+    const outsideDiff = [
+      `[\`src/long.txt:9\`](https://github.com/acme/widgets/blob/${session.headSha}/src/long.txt#L9)`,
+      '```',
+      'line 9',
+      '```',
+      'Polished off-diff note',
+    ].join('\n');
+    expect(p.body).toBe('Summary.');
+    expect(p.outsideDiff).toBe(outsideDiff);
+    expect(reviewBody(p.body, p.outsideDiff)).toBe(
+      ['Summary.', '', '**Comments outside the diff**', '', outsideDiff].join('\n'),
     );
   });
 
@@ -672,6 +671,7 @@ describe('consolidated preview', () => {
     expect(res.json()).toEqual({
       comments: [],
       body: '',
+      outsideDiff: '',
       summaryDraftIds: [],
       followUps: [],
       ownPr: false,
@@ -705,23 +705,24 @@ describe('review preview', () => {
 
     expect(p.comments).toEqual([]);
     const blob = `https://github.com/acme/widgets/blob/${session.headSha}`;
-    expect(p.body).toBe(
-      [
-        '**Comments outside the diff**',
-        '',
-        `[\`README.md:1\`](${blob}/README.md#L1)`,
-        '```',
-        'readme',
-        '```',
-        'Mention the feature',
-        '',
-        `[\`src/long.txt:9-10\`](${blob}/src/long.txt#L9-L10)`,
-        '```',
-        'line 9',
-        'line 10',
-        '```',
-        'Same bug here',
-      ].join('\n'),
+    const outsideDiff = [
+      `[\`README.md:1\`](${blob}/README.md#L1)`,
+      '```',
+      'readme',
+      '```',
+      'Mention the feature',
+      '',
+      `[\`src/long.txt:9-10\`](${blob}/src/long.txt#L9-L10)`,
+      '```',
+      'line 9',
+      'line 10',
+      '```',
+      'Same bug here',
+    ].join('\n');
+    expect(p.body).toBe('');
+    expect(p.outsideDiff).toBe(outsideDiff);
+    expect(reviewBody(p.body, p.outsideDiff)).toBe(
+      ['**Comments outside the diff**', '', outsideDiff].join('\n'),
     );
   });
 
@@ -747,7 +748,7 @@ describe('review preview', () => {
         draftIds: [1],
       },
     ]);
-    expect(p.body).toMatch(/Same here\n\nSuggested fix:\n````\nline ```9```\n````$/);
+    expect(p.outsideDiff).toMatch(/Same here\n\nSuggested fix:\n````\nline ```9```\n````$/);
   });
 
   it.each([
@@ -788,8 +789,8 @@ describe('review preview', () => {
 
     const p = await preview();
 
-    expect(p.body).toMatch(ending);
-    expect(p.body).not.toContain('```ruby');
+    expect(p.outsideDiff).toMatch(ending);
+    expect(p.outsideDiff).not.toContain('```ruby');
   });
 
   it("posts consolidation's prose suggestion as text, not a suggestion block", async () => {
@@ -1114,8 +1115,8 @@ describe('posting a review', () => {
       'comments outside the diff only',
       async ({ addDraft, preview }) => {
         await addDraft({ file: 'src/long.txt', line: 9, body: 'Same bug here' });
-        const { body, summaryDraftIds } = await preview();
-        return { ...EMPTY, body, summaryDraftIds };
+        const { body, outsideDiff, summaryDraftIds } = await preview();
+        return { ...EMPTY, body: reviewBody(body, outsideDiff), summaryDraftIds };
       },
     ],
   ])('still posts %s', async (_, payload) => {

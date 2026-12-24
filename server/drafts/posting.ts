@@ -43,6 +43,7 @@ export interface PreviewFollowUp {
 export interface ReviewPreview {
   comments: PreviewComment[];
   body: string;
+  outsideDiff: string;
   summaryDraftIds: number[];
   followUps: PreviewFollowUp[];
   ownPr: boolean;
@@ -143,11 +144,10 @@ export async function renderPreview(
     entry.push(d.body + fixText(d.suggestion, false));
     offDiff.push(entry.join('\n'));
   }
-  const offDiffSection =
-    offDiff.length > 0 ? ['**Comments outside the diff**', ...offDiff].join('\n\n') : '';
   return {
     comments,
-    body: [summary, offDiffSection].filter(Boolean).join('\n\n'),
+    body: summary,
+    outsideDiff: offDiff.join('\n\n'),
     summaryDraftIds: items.filter((d) => !d.onDiff).flatMap((d) => d.draftIds),
     followUps: ctx.followUps,
     ownPr: ctx.ownPr,
