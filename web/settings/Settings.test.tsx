@@ -266,6 +266,33 @@ describe('settings', () => {
 
     expect(api.settingsGets()).toBe(1);
   });
+
+  it('shows a failed load with Retry, which loads the settings once the server answers (#55)', async () => {
+    stubApi({ theme: 'paper' });
+    const answering = vi.mocked(fetch);
+    let failed = false;
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
+      if (!failed && url === '/api/settings' && init?.method === undefined) {
+        failed = true;
+        return Promise.resolve(Response.json({ error: 'settings file corrupt' }, { status: 500 }));
+      }
+      return answering(url, init);
+    });
+    render(<App />);
+    await waitFor(() => expect(failed).toBe(true));
+
+    const dialog = await openSettings();
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toContain('Could not load settings');
+    expect(alert.textContent).toContain('settings file corrupt');
+    expect(within(dialog).queryByText(/Loading settings/)).toBeNull();
+
+    await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    expect(await within(dialog).findByText('review-fox v1.2.3')).toBeTruthy();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(html.dataset['theme']).toBe('paper');
+  });
 });
 
 // The picker says which folders its list came from, and changes them in place (#36).
