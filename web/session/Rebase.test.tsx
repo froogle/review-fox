@@ -70,8 +70,9 @@ const draft = (over: Partial<Draft>): Draft =>
   });
 
 // `afterRebase` is what GET /api/sessions/1 answers once the rebase POST has been made.
-function stubApi(afterRebase: Session, drafts: Draft[] = []) {
+function stubApi(afterRebase: Session, drafts: Draft[] = [], failedPolls = 0) {
   let rebased = false;
+  let failsLeft = failedPolls;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/sessions/1/remote-head')
       return Response.json({ headSha: NEW, changed: !rebased });
@@ -82,6 +83,10 @@ function stubApi(afterRebase: Session, drafts: Draft[] = []) {
     }
     if (url === '/api/sessions/1/rebase' && method === 'DELETE')
       return new Response(null, { status: 204 });
+    if (url === '/api/sessions/1' && rebased && failsLeft > 0) {
+      failsLeft--;
+      return Response.json({ error: 'database locked' }, { status: 500 });
+    }
     if (url === '/api/sessions/1') return Response.json(rebased ? afterRebase : session);
     if (url === '/api/sessions/1/agents/security/run' && method === 'POST')
       return Response.json({ id: 9 });
@@ -158,6 +163,34 @@ describe('rebasing the session from the new-commits banner', () => {
     expect(await within(outcome).findByText(/Security started/)).toBeTruthy();
   });
 
+  it('a failed progress check shows its error and keeps checking until the rebase finishes', async () => {
+    const done: Session = {
+      ...session,
+      headSha: NEW,
+      rebase: {
+        status: 'done',
+        fromHead: OLD,
+        steps: steps(6, 'done'),
+        error: null,
+        result: { toHead: NEW, reanchored: 0, flagged: 0, changedFiles: [], rerun: [] },
+      },
+    };
+    stubApi(done, [], 1);
+    renderSession();
+
+    await clickRebase();
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
+    expect(alert.textContent).toContain('Could not check the rebase, still trying');
+    expect(alert.textContent).toContain('database locked');
+    expect(screen.getByRole('list', { name: 'Rebasing session' })).toBeTruthy();
+
+    expect(
+      await screen.findByRole('region', { name: 'Rebase result' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Could not check the rebase, still trying')).toBeNull();
+  });
+
   it('says which step failed and that the session is still at its old head', async () => {
     const failed: Session = {
       ...session,
@@ -179,6 +212,37 @@ describe('rebasing the session from the new-commits banner', () => {
     expect(alert.textContent).toContain('fatal: could not fetch');
     expect(alert.textContent).toContain('still at aaaaaaa');
     expect(within(alert).getByRole('button', { name: 'Retry' })).toBeTruthy();
+  });
+
+  it('a failed Retry says why and keeps the failed rebase with Retry enabled', async () => {
+    const failed: Session = {
+      ...session,
+      rebase: {
+        status: 'failed',
+        fromHead: OLD,
+        steps: steps(1, 'failed'),
+        error: 'fatal: could not fetch',
+        result: null,
+      },
+    };
+    const fetchMock = stubApi(failed);
+    renderSession();
+    await clickRebase();
+    await screen.findByText(/Rebase failed at/);
+    const answer = fetchMock.getMockImplementation();
+    if (!answer) throw new Error('expected a stubbed fetch');
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) =>
+      url === '/api/sessions/1/rebase' && init?.method === 'POST'
+        ? Response.json({ error: 'disk full' }, { status: 500 })
+        : answer(url, init),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+
+    const startError = await screen.findByText(/Could not start the rebase/);
+    expect(startError.closest('[role="alert"]')?.textContent).toContain('disk full');
+    expect(screen.getByText(/Rebase failed at “Fetching PR head”/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Retry' }).hasAttribute('disabled')).toBe(false);
   });
 
   it('flags drafts whose lines no longer match in the queue, and does not count them as posted', async () => {

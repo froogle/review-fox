@@ -59,9 +59,14 @@ let fetchMock: Mock<(url: string, init?: RequestInit) => Promise<Response>>;
 interface Api {
   moved?: boolean;
   rebaseEnds?: RebaseState['status'];
+  pollsFailingAfterRebaseStart?: number;
 }
-function stubApi(session: Session, { moved = false, rebaseEnds = 'done' }: Api = {}) {
+function stubApi(
+  session: Session,
+  { moved = false, rebaseEnds = 'done', pollsFailingAfterRebaseStart = 0 }: Api = {},
+) {
   let rebased = false;
+  let failsLeft = pollsFailingAfterRebaseStart;
   fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
     if (route === 'GET /api/sessions/1/remote-head')
@@ -74,6 +79,10 @@ function stubApi(session: Session, { moved = false, rebaseEnds = 'done' }: Api =
       return Response.json({ ...session, rebase: rebaseState('running') });
     }
     if (route === 'GET /api/sessions/1') {
+      if (rebased && failsLeft > 0) {
+        failsLeft -= 1;
+        return Response.json({ error: 'server restarting' }, { status: 500 });
+      }
       const end = rebaseState(
         rebaseEnds,
         rebaseEnds === 'failed' ? 'fatal: could not fetch' : null,
@@ -225,6 +234,25 @@ describe('Re-run everything', () => {
     await within(progress).findByText(/Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/);
     expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
     expect(calls('DELETE /api/sessions/1/rebase')).toHaveLength(1); // its per-agent re-run offer is covered by this
+  });
+
+  it('carries on to re-run the agents after a failed poll during the rebase (#51)', async () => {
+    stubApi(pr, { moved: true, pollsFailingAfterRebaseStart: 1 });
+    open(pr);
+
+    const dialog = await confirmDialog();
+    await within(dialog).findByRole('checkbox', { name: /Rebase onto the new commits/ });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
+
+    const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await within(progress).findByText(
+      /Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/,
+      {},
+      { timeout: 3000 },
+    );
+    expect(calls('GET /api/sessions/1').length).toBeGreaterThanOrEqual(2);
+    expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
+    expect(within(progress).queryByText(/Rebasing onto the new commits failed/)).toBeNull();
   });
 
   it('skips the rebase when unticked', async () => {

@@ -1,6 +1,7 @@
 import { type JSX, useEffect, useEffectEvent, useId, useRef, useState } from 'react';
 
 import type { Repo, Settings } from '../api';
+import { ErrorState } from '../ui/ErrorState';
 import { Spinner } from '../ui/Spinner';
 import { TextSize, ThemeGrid } from './Appearance';
 import { RepoFolders } from './RepoFolders';
@@ -14,6 +15,8 @@ export function SettingsButton({
   settings,
   setSettings,
   error,
+  loadError,
+  reload,
   change,
   onRepos,
 }: SettingsState & { onRepos: (repos: Repo[]) => void }): JSX.Element {
@@ -36,6 +39,24 @@ export function SettingsButton({
     if (settings) applyAppearance(settings.theme, settings.fontScale); // drop any hover preview
     if (refocus) gear.current?.focus();
   }
+
+  let body: JSX.Element;
+  if (settings !== null)
+    body = (
+      <SettingsSections
+        settings={settings}
+        onChange={change}
+        onSaved={setSettings}
+        onRepos={onRepos}
+      />
+    );
+  else if (loadError === null)
+    body = (
+      <p className="muted">
+        <Spinner /> Loading settings…
+      </p>
+    );
+  else body = <ErrorState title="Could not load settings" error={loadError} onRetry={reload} />;
 
   return (
     <div className="settings-dock" ref={dock}>
@@ -64,18 +85,7 @@ export function SettingsButton({
             </button>
           </div>
           {error !== null && <p role="alert">{error}</p>}
-          {settings === null ? (
-            <p className="muted">
-              <Spinner /> Loading settings…
-            </p>
-          ) : (
-            <SettingsSections
-              settings={settings}
-              onChange={change}
-              onSaved={setSettings}
-              onRepos={onRepos}
-            />
-          )}
+          {body}
         </div>
       )}
       <button

@@ -2,13 +2,12 @@ import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { FOX_DIG } from '../../shared/foxSprites';
-import { getJson, postJson, type Session } from '../api';
+import { postJson, type Session } from '../api';
 import { ErrorState } from '../ui/ErrorState';
 import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { Step } from '../ui/Step';
-
-const POLL_MS = 300;
+import { usePoll } from '../ui/usePoll';
 
 export interface SessionCreation {
   session: Session | null;
@@ -28,6 +27,10 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
   const [posting, setPosting] = useState(false);
   const last = useRef<{ url: string; body: object } | null>(null);
   const onOpened = useEffectEvent(onOpen);
+  const pollError = usePoll<Session>(
+    session?.status === 'creating' ? `/api/sessions/${session.id}` : null,
+    setSession,
+  );
 
   async function post(url: string, body: object) {
     last.current = { url, body };
@@ -45,18 +48,11 @@ export function useSessionCreation(onOpen: (s: Session) => void): SessionCreatio
 
   useEffect(() => {
     if (session?.status === 'open') onOpened(session);
-    if (session?.status !== 'creating') return;
-    const timer = setTimeout(() => {
-      getJson<Session>(`/api/sessions/${session.id}`).then(setSession, (e: unknown) =>
-        setError(errorMessage(e)),
-      );
-    }, POLL_MS);
-    return () => clearTimeout(timer);
   }, [session]);
 
   return {
     session,
-    error,
+    error: error ?? pollError,
     busy: posting || session?.status === 'creating',
     start: (repo: string, pr: number | string) => post('/api/sessions', { repo, pr }),
     startLocal: (repo: string, base: string) => post('/api/local-sessions', { repo, base }),
@@ -84,6 +80,9 @@ export function CreationProgress({ creation }: { creation: SessionCreation }): J
             <Step key={s.label} step={s} />
           ))}
         </ol>
+      )}
+      {error !== null && busy && (
+        <ErrorState title="Could not check progress, still trying" error={error} />
       )}
       {failure !== null && !busy && (
         <ErrorState
