@@ -90,6 +90,7 @@ function stubApi(initial: Draft[] = []) {
       return Response.json({
         comments,
         body: '',
+        outsideDiff: '',
         summaryDraftIds: [],
         followUps: [],
         ownPr: false,

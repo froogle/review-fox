@@ -12,6 +12,10 @@ const preview = {
     draftIds: [i + 1],
   })),
   body: 'The review summary',
+  outsideDiff: [
+    '[src/far.ts:10](https://github.com/o/r/blob/abc/src/far.ts#L10)\n\n```ts\nconst far = 1;\n```\n\nOutside comment one',
+    '[src/away.ts:3](https://github.com/o/r/blob/abc/src/away.ts#L3)\n\n```ts\nconst away = 2;\n```\n\nOutside comment two',
+  ].join('\n\n'),
   summaryDraftIds: [],
   followUps: [],
   ownPr: true,
@@ -21,6 +25,7 @@ const preview = {
 const emptyPreview = {
   comments: [],
   body: '',
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
@@ -146,6 +151,18 @@ const nothingToPost = `(() => {
   ].filter((p) => p !== true);
 })()`;
 
+const outsideDiffShown = `(() => {
+  const section = document.querySelector('dialog section[aria-label="Comments outside the diff"]');
+  if (!section) return ['the comments outside the diff are missing'];
+  const r = section.getBoundingClientRect();
+  return [
+    section.querySelectorAll('a[href^="https://github.com/"]').length === 2 || 'the location links are not rendered',
+    section.querySelectorAll('pre code').length === 2 || 'the code excerpts are not rendered as code',
+    !section.textContent.includes('\`\`\`') || 'raw Markdown fences show',
+    r.right <= section.closest('form').getBoundingClientRect().right + 1 || 'the section is wider than the form',
+  ].filter((p) => p !== true);
+})()`;
+
 const merge = (json) => claude.dispatchEvent(new MessageEvent('merge', { data: json }));
 
 async function openPreview(scale, json) {
@@ -199,7 +216,10 @@ for (const [width, height] of [
     if (!(await page.waitFor(`!!document.querySelector('dialog form')`)))
       throw new Error('the preview did not show');
     await page.report(`${name}-focus`, await page.evaluate(dialogFocus));
-    await page.report(`${name}-before`, await page.evaluate(layout));
+    await page.report(`${name}-before`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(outsideDiffShown)),
+    ]);
 
     await page.evaluate(hideReviewType);
     await press(TAB);
