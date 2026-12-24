@@ -101,6 +101,29 @@ const line62AboveBox = `(() => {
   return number.getBoundingClientRect().bottom <= box.getBoundingClientRect().top;
 })()`;
 
+const BUBBLE_WIDTH_PX = 120;
+const MONACO_ROUNDING_PX = 1;
+const line30EndsAtEdge = `(() => {
+  const number = [...document.querySelectorAll('${HEAD} .line-numbers')]
+    .find((l) => l.textContent.trim() === '30');
+  if (!number) return false;
+  const row = number.getBoundingClientRect();
+  const spans = [...document.querySelectorAll('${HEAD} .view-line span[class*=mtk]')]
+    .map((s) => s.getBoundingClientRect())
+    .filter((r) => r.top < row.bottom && row.top < r.bottom);
+  const end = Math.max(...spans.map((r) => r.right));
+  const edge = document.querySelector('${HEAD} .view-lines').parentElement.getBoundingClientRect().right;
+  return spans.length > 0 && edge - end < ${BUBBLE_WIDTH_PX};
+})()`;
+const bubbleCoversCode = `(() => {
+  const bubble = document.querySelector('.explain-actions')?.getBoundingClientRect();
+  if (!bubble || bubble.width * bubble.height === 0) return null;
+  return [...document.querySelectorAll('${HEAD} .view-line span[class*=mtk]')]
+    .filter((s) => s.textContent.trim())
+    .map((s) => s.getBoundingClientRect())
+    .some((t) => t.left < bubble.right - ${MONACO_ROUNDING_PX} && bubble.left + ${MONACO_ROUNDING_PX} < t.right && t.top < bubble.bottom - ${MONACO_ROUNDING_PX} && bubble.top + ${MONACO_ROUNDING_PX} < t.bottom);
+})()`;
+
 const rowsBelow = (n) =>
   page.evaluate(`(() => {
     const number = [...document.querySelectorAll('${HEAD} .line-numbers')]
@@ -237,6 +260,19 @@ for (const theme of ['navy', 'paper']) {
           `a Shift-click on line 62 after the box opened gives a box named ${JSON.stringify(lowName)}, not "New draft on ${FILE}:60–62"`,
         ]),
     ...(above ? [] : ["line 62's row is not above the box's top edge"]),
+  ]);
+
+  await openFile(theme);
+  const edgeReady = await page.evaluate(line30EndsAtEdge);
+  const besideLong = [...(await click(29)), ...(await click(30, SHIFT))];
+  await page.waitFor(boxName);
+  await sleep(300);
+  const covers = await page.evaluate(bubbleCoversCode);
+  await page.report(`${theme}-bubble-beside-long-line`, [
+    ...besideLong,
+    ...(edgeReady ? [] : ["line 30 does not end within the bubble's width of the editor edge"]),
+    ...(covers === null ? ['the ? / Comment bubble is not shown for lines 29–30'] : []),
+    ...(covers ? ['the ? / Comment bubble covers code text for lines 29–30'] : []),
   ]);
 
   await openFile(theme);

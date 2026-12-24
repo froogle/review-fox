@@ -133,29 +133,25 @@ export function useExplainWidget(
   }, [editor, diff, path, reopen, reopened]);
 
   const showButton = selection !== null && !(open && sameRange(open.range, selection.range));
+  const firstLine = showButton ? selection.range.line : null;
   const lastLine = showButton ? selection.range.endLine : null;
-  const lineEnd =
-    lastLine === null || !editor
-      ? null
-      : { lineNumber: lastLine, column: editor.getModel()?.getLineMaxColumn(lastLine) ?? 1 };
-  const [atLineEnd, setAtLineEnd] = useState(false);
-  const endColumn = lineEnd?.column;
+  const [fittingLine, setFittingLine] = useState<number | null>(null);
   useEffect(() => {
-    if (!editor || lastLine === null || endColumn === undefined) return;
-    const check = () =>
-      setAtLineEnd(fitsAtLineEnd(editor, { lineNumber: lastLine, column: endColumn }));
+    if (!editor || firstLine === null || lastLine === null) return;
+    const check = () => setFittingLine(lineWithRoomAtEnd(editor, firstLine, lastLine));
     check();
     const subs = [editor.onDidLayoutChange(check), editor.onDidScrollChange(check)];
     return () => {
       for (const s of subs) s.dispose();
     };
-  }, [editor, lastLine, endColumn]);
+  }, [editor, firstLine, lastLine]);
+  const buttonLine = lastLine === null ? null : (fittingLine ?? lastLine);
   useContentWidget(
     editor,
     'rb.explain.button',
     buttonNode,
-    lineEnd,
-    atLineEnd ? AT_LINE_END : BELOW_OR_ABOVE,
+    buttonLine === null || !editor ? null : lineEndOf(editor, buttonLine),
+    fittingLine === null ? BELOW_OR_ABOVE : AT_LINE_END,
     true,
   );
   useContentWidget(
@@ -236,6 +232,24 @@ export function useExplainWidget(
     </>
   );
 }
+const lineEndOf = (editor: monaco.editor.ICodeEditor, lineNumber: number): monaco.IPosition => ({
+  lineNumber,
+  column: editor.getModel()?.getLineMaxColumn(lineNumber) ?? 1,
+});
+
+function lineWithRoomAtEnd(
+  editor: monaco.editor.ICodeEditor,
+  firstLine: number,
+  lastLine: number,
+): number | null {
+  const lineCount = editor.getModel()?.getLineCount() ?? lastLine;
+  const selected = Array.from({ length: lastLine - firstLine + 1 }, (_, i) => lastLine - i);
+  const candidates = [...selected, firstLine - 1, lastLine + 1].filter(
+    (line) => line >= 1 && line <= lineCount,
+  );
+  return candidates.find((line) => fitsAtLineEnd(editor, lineEndOf(editor, line))) ?? null;
+}
+
 function fitsAtLineEnd(editor: monaco.editor.ICodeEditor, lineEnd: monaco.IPosition): boolean {
   const at = editor.getScrolledVisiblePosition(lineEnd);
   const { contentLeft, contentWidth } = editor.getLayoutInfo();

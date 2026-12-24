@@ -11,11 +11,18 @@ const FILE = 'src/checkout/summary.ts';
 const LINES = 80;
 const LONG_LINE = 31;
 const WRAPPED_ROW = 83;
-const LONG_TEXT = 'x'.repeat(3 * WRAPPED_ROW - "'';".length);
-const lineText = (name: string, n: number) =>
-  n === LONG_LINE
-    ? `export const ${name}${n} = '${LONG_TEXT}';`
-    : `export const ${name}${n} = ${n};`;
+const LONG_TEXT = 'xxxxxxx '.repeat(WRAPPED_ROW).slice(0, 3 * WRAPPED_ROW - "'';".length);
+const EDGE_LINE = 30;
+const EDGE_ROOM = 2;
+const longText = (name: string, n: number, length: number) => {
+  const start = `export const ${name}${n} = '`;
+  return `${start}${'y'.repeat(length - start.length - "';".length)}';`;
+};
+const lineText = (name: string, n: number) => {
+  if (n === LONG_LINE) return `export const ${name}${n} = '${LONG_TEXT}';`;
+  if (n === EDGE_LINE) return longText(name, n, WRAPPED_ROW - EDGE_ROOM);
+  return `export const ${name}${n} = ${n};`;
+};
 const CHANGED = { first: 18, last: 30 };
 const text = (changedName: string) =>
   Array.from({ length: LINES }, (_, i) =>
