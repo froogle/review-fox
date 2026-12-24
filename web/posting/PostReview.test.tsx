@@ -1005,6 +1005,33 @@ describe('PostReview', () => {
     expect(screen.getByLabelText('Review summary')).toBeTruthy();
   });
 
+  it('leaves the left-out line alone when a reviewer run finishes while the review is posting', async () => {
+    let fail!: () => void;
+    const fetchMock = stubApi({
+      consolidate: async () => Response.json({ ...preview, leftOut: twoUndecided }),
+      postPreview: fourUndecidedPreview,
+      post: () =>
+        new Promise((resolve) => {
+          fail = () => resolve(Response.json({ error: 'Bad gateway' }, { status: 502 }));
+        }),
+    });
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await user.click(await screen.findByRole('button', { name: 'Post review' }));
+    await screen.findByText('Posting review to GitHub');
+
+    emit('run', run('working'));
+    emit('run', run('done'));
+    fail();
+
+    await screen.findByRole('alert');
+    expect(screen.getByLabelText('Review summary')).toBeTruthy();
+    expect(screen.getByText(/won't be posted/).textContent).toBe(twoUndecidedLine);
+    expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toHaveLength(0);
+  });
+
   it('brings the left-out line up to date when the kept preview is opened again', async () => {
     const fetchMock = stubApi({
       postPreview: fourUndecidedPreview,
