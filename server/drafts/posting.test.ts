@@ -415,6 +415,30 @@ describe('consolidated preview', () => {
     expect(github.posted[0]?.review.threads.map((t) => t.body)).toEqual([FINDING_BODY]);
   });
 
+  it('gives the consolidation prompt a prose fix as advice, unfenced', async () => {
+    const { addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    addFindingDraft(2, { suggestedFix: 'Use a constant here.' });
+
+    await consolidate();
+
+    expect(spawned().prompt).toMatch(/Suggested fix \(advice, not code\):\n+Use a constant here\./);
+    expect(spawned().prompt).not.toMatch(/```\n+Use a constant here/);
+  });
+
+  it('gives the consolidation prompt a single-fenced fix as its inner code in one fence', async () => {
+    const { addFindingDraft, consolidate } = await openSession(
+      consolidated({ summary: 'Sum.', comments: [] }),
+    );
+    addFindingDraft(2, { suggestedFix: '```ts\nconst a = 1;\n```' });
+
+    await consolidate();
+
+    expect(spawned().prompt).toContain('Suggested fix:\n```\nconst a = 1;\n```');
+    expect(spawned().prompt).not.toContain('```ts');
+  });
+
   it('posts a changed fix as written, on and off the diff, and a removed fix not at all', async () => {
     const { editDraft, addFindingDraft, consolidate, postPreview } = await openSession(
       consolidated({ summary: 'Sum.', comments: [] }),
