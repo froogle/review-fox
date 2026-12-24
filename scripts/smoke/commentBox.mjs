@@ -6,14 +6,15 @@ const HEAD = `${CODE} .editor.modified`;
 
 const page = await openSmokePage('commentBox');
 
-const lineAt = (n) =>
+const lineAt = (n, where = 'text') =>
   page.evaluate(`(() => {
     const number = [...document.querySelectorAll('${HEAD} .line-numbers')]
       .find((l) => l.textContent.trim() === '${n}');
     if (!number) return null;
     const row = number.getBoundingClientRect();
     const text = document.querySelector('${HEAD} .view-lines').getBoundingClientRect();
-    return { x: text.left + 40, y: row.top + row.height / 2 };
+    const x = '${where}' === 'gutter' ? row.left + row.width / 2 : text.left + 40;
+    return { x, y: row.top + row.height / 2 };
   })()`);
 
 async function click(n, modifiers = 0) {
@@ -32,20 +33,90 @@ async function click(n, modifiers = 0) {
   return [];
 }
 
+const mouse = (type, { x, y }) =>
+  page.send('Input.dispatchMouseEvent', {
+    type,
+    x,
+    y,
+    button: 'left',
+    buttons: type === 'mouseReleased' ? 0 : 1,
+    clickCount: 1,
+  });
+
+const belowEditor = () =>
+  page.evaluate(`(() => {
+    const head = document.querySelector('${HEAD}').getBoundingClientRect();
+    return { x: head.left + 80, y: head.bottom + 30 };
+  })()`);
+
+async function dragFromLine22(to, where = 'text') {
+  const start = await lineAt(22, where);
+  const end = typeof to === 'number' ? await lineAt(to, where) : await to();
+  if (!start || !end) return { problems: [`line 22 or the drag's end is not on screen`] };
+  await mouse('mousePressed', start);
+  const steps = 6;
+  for (let i = 1; i <= steps; i++)
+    await mouse('mouseMoved', {
+      x: start.x + ((end.x - start.x) * i) / steps,
+      y: start.y + ((end.y - start.y) * i) / steps,
+    });
+  await sleep(300);
+  const heldName = await page.evaluate(boxName);
+  await mouse('mouseReleased', end);
+  await sleep(300);
+  return { problems: [], heldName };
+}
+
 const boxName = `document.querySelector('.comment-form-label')?.firstChild?.textContent ?? null`;
 const bubbleShown = `(() => {
   const bubble = document.querySelector('.explain-actions')?.getBoundingClientRect();
   return !!bubble && bubble.width * bubble.height > 0;
 })()`;
 
-for (const theme of ['navy', 'paper']) {
-  page.takeErrors();
-  await page.resize(1280, 800);
+async function openFile(theme) {
   await page.open(`theme=${theme}`);
   await page.waitFor(`!!document.querySelector('ul[aria-label="Changed files"] button')`);
   await page.evaluate(`document.querySelector('ul[aria-label="Changed files"] button').click()`);
   await page.waitFor(`!!document.querySelector('${HEAD} .line-numbers')`);
   await sleep(500);
+}
+
+for (const theme of ['navy', 'paper']) {
+  page.takeErrors();
+  await page.resize(1280, 800);
+
+  for (const where of ['text', 'gutter']) {
+    await openFile(theme);
+    const firstDrag = await dragFromLine22(24, where);
+    await page.waitFor(boxName);
+    const dragged = await page.evaluate(boxName);
+    await page.report(`${theme}-first-drag-in-${where}`, [
+      ...firstDrag.problems,
+      ...(firstDrag.heldName
+        ? [`a box ${JSON.stringify(firstDrag.heldName)} opened while the button was still held`]
+        : []),
+      ...(dragged === `New draft on ${FILE}:22–24`
+        ? []
+        : [
+            `the first drag's box is named ${JSON.stringify(dragged)}, not "New draft on ${FILE}:22–24"`,
+          ]),
+    ]);
+  }
+
+  await openFile(theme);
+  const outDrag = await dragFromLine22(belowEditor);
+  await page.waitFor(boxName);
+  const draggedOut = await page.evaluate(boxName);
+  await page.report(`${theme}-drag-out-of-editor`, [
+    ...outDrag.problems,
+    ...(draggedOut?.startsWith(`New draft on ${FILE}:22–`)
+      ? []
+      : [
+          `a drag from line 22 released below the editor gives a box named ${JSON.stringify(draggedOut)}, not one starting at line 22`,
+        ]),
+  ]);
+
+  await openFile(theme);
   const SHIFT = 8;
   const problems = [...(await click(20)), ...(await click(22, SHIFT))];
   await page.waitFor(boxName);

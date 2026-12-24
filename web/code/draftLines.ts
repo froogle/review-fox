@@ -24,7 +24,27 @@ export function useDraftLines(
   const onSelect = useEffectEvent(onSelectLines);
   useEffect(() => {
     if (!editor) return;
-    const sub = editor.onMouseDown((e) => {
+    let press: AbortController | null = null;
+    let pressSelected = false;
+    const endPress = () => {
+      press?.abort();
+      press = null;
+    };
+    const release = () => {
+      endPress();
+      const sel = editor.getSelection();
+      if (pressSelected && sel && !sel.isEmpty()) onSelect(linesOf(sel));
+    };
+    const startPress = () => {
+      endPress();
+      press = new AbortController();
+      pressSelected = false;
+      window.addEventListener('mouseup', release, { signal: press.signal });
+      window.addEventListener('blur', endPress, { signal: press.signal });
+    };
+    const dom = editor.getDomNode();
+    dom?.addEventListener('mousedown', startPress, { capture: true });
+    const down = editor.onMouseDown((e) => {
       const line = e.target.position?.lineNumber;
       if (line === undefined) return;
       onClickLine(line);
@@ -33,18 +53,22 @@ export function useDraftLines(
         editor.getSelection()?.isEmpty() === true;
       if (pickedEmptyLine) onSelect({ line, endLine: line });
     });
-    return () => sub.dispose();
-  }, [editor]);
-
-  useEffect(() => {
-    if (!editor) return;
-    const sub = editor.onDidChangeCursorSelection((e) => {
+    const selected = editor.onDidChangeCursorSelection((e) => {
       // Only the user's clicks/selections, not cursor resets when the model changes.
       if (e.source !== 'mouse' && e.source !== 'keyboard') return;
+      if (press && e.source === 'mouse') {
+        pressSelected = true;
+        return;
+      }
       if (e.selection.isEmpty()) return;
       onSelect(linesOf(e.selection));
     });
-    return () => sub.dispose();
+    return () => {
+      endPress();
+      dom?.removeEventListener('mousedown', startPress, { capture: true });
+      down.dispose();
+      selected.dispose();
+    };
   }, [editor]);
 
   useEffect(() => {
