@@ -49,10 +49,10 @@ const belowEditor = () =>
     return { x: head.left + 80, y: head.bottom + 30 };
   })()`);
 
-async function dragFromLine22(to, where = 'text') {
-  const start = await lineAt(22, where);
+async function drag(from, to, where = 'text') {
+  const start = await lineAt(from, where);
   const end = typeof to === 'number' ? await lineAt(to, where) : await to();
-  if (!start || !end) return { problems: [`line 22 or the drag's end is not on screen`] };
+  if (!start || !end) return { problems: [`line ${from} or the drag's end is not on screen`] };
   await mouse('mousePressed', start);
   const steps = 6;
   for (let i = 1; i <= steps; i++)
@@ -67,6 +67,26 @@ async function dragFromLine22(to, where = 'text') {
   return { problems: [], heldName };
 }
 
+async function doubleClick(n) {
+  const at = await lineAt(n);
+  if (!at) return [`line ${n} is not on screen`];
+  for (const clickCount of [1, 2])
+    for (const type of ['mousePressed', 'mouseReleased'])
+      await page.send('Input.dispatchMouseEvent', {
+        type,
+        ...at,
+        button: 'left',
+        buttons: type === 'mousePressed' ? 1 : 0,
+        clickCount,
+      });
+  await sleep(300);
+  return [];
+}
+
+const textUnder = ({ x, y }) =>
+  page.evaluate(`!!document.elementFromPoint(${x}, ${y})?.closest('${HEAD} .view-lines')`);
+const draftIsCurrent = `!!document.querySelector('${HEAD} .rb-draft-current')`;
+const wordSelected = `!!document.querySelector('${HEAD} .selected-text')`;
 const boxName = `document.querySelector('.comment-form-label')?.firstChild?.textContent ?? null`;
 const bubbleShown = `(() => {
   const bubble = document.querySelector('.explain-actions')?.getBoundingClientRect();
@@ -87,7 +107,7 @@ for (const theme of ['navy', 'paper']) {
 
   for (const where of ['text', 'gutter']) {
     await openFile(theme);
-    const firstDrag = await dragFromLine22(24, where);
+    const firstDrag = await drag(22, 24, where);
     await page.waitFor(boxName);
     const dragged = await page.evaluate(boxName);
     await page.report(`${theme}-first-drag-in-${where}`, [
@@ -104,7 +124,7 @@ for (const theme of ['navy', 'paper']) {
   }
 
   await openFile(theme);
-  const outDrag = await dragFromLine22(belowEditor);
+  const outDrag = await drag(22, belowEditor);
   await page.waitFor(boxName);
   const draggedOut = await page.evaluate(boxName);
   await page.report(`${theme}-drag-out-of-editor`, [
@@ -116,6 +136,49 @@ for (const theme of ['navy', 'paper']) {
         ]),
   ]);
 
+  await page.resize(1280, 1100);
+  await openFile(theme);
+  const onDraft = await doubleClick(41);
+  await page.waitFor(boxName);
+  const wordName = await page.evaluate(boxName);
+  const wordKept = await page.evaluate(wordSelected);
+  const wordBubble = await page.evaluate(bubbleShown);
+  const wordDraft = await page.evaluate(draftIsCurrent);
+  await page.report(`${theme}-word-on-drafted-line`, [
+    ...onDraft,
+    ...(wordDraft ? [] : ['pressing drafted line 41 no longer makes its draft current']),
+    ...(wordName === `New draft on ${FILE}:41`
+      ? []
+      : [
+          `double-clicking a word on drafted line 41 gives a box named ${JSON.stringify(wordName)}, not "New draft on ${FILE}:41"`,
+        ]),
+    ...(wordKept ? [] : ['the word double-clicked on drafted line 41 is no longer selected']),
+    ...(wordBubble ? [] : ['the ? / Comment bubble is not shown for the word on line 41']),
+  ]);
+
+  await openFile(theme);
+  const picked = await click(41);
+  const at41 = await lineAt(41);
+  const textOnTop = at41 ? await textUnder(at41) : false;
+  const acrossDraft = await drag(40, 41);
+  await page.waitFor(boxName);
+  const acrossName = await page.evaluate(boxName);
+  await page.report(`${theme}-drag-on-drafted-lines`, [
+    ...picked,
+    ...(textOnTop
+      ? []
+      : [
+          "once line 41's draft is current, a point in its text is not the code text (a decoration is on top)",
+        ]),
+    ...acrossDraft.problems,
+    ...(acrossName === `New draft on ${FILE}:40–41`
+      ? []
+      : [
+          `a drag across drafted lines 40–41 gives a box named ${JSON.stringify(acrossName)}, not "New draft on ${FILE}:40–41"`,
+        ]),
+  ]);
+
+  await page.resize(1280, 800);
   await openFile(theme);
   const SHIFT = 8;
   const problems = [...(await click(20)), ...(await click(22, SHIFT))];
