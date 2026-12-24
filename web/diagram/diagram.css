@@ -458,6 +458,36 @@ ul.finding-popover > li > button {
   margin: 0;
   color: var(--text-muted);
 }
+.edge-tip.pinned {
+  pointer-events: auto;
+}
+.edge-tip-sites {
+  margin: var(--sp-1) 0 0;
+  padding: 0;
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+}
+.edge-tip-sites span {
+  color: var(--text-muted);
+}
+.edge-tip-sites button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  cursor: pointer;
+}
+.edge-tip-sites button:hover {
+  text-decoration: underline;
+}
+.edge-tip-none {
+  display: block;
+  margin-top: var(--sp-1);
+  font-size: var(--fs-xs);
+  color: var(--text-faint);
+}
 /* Level of detail (#35, web/diagram/layout/diagramLod.ts). The canvas carries the zoom as --zoom; zoomed out
    (below ~0.7) card labels grow to stay legible, and a collapsed group's label is sized for the
    zoom it is seen at. A collapsed group is a compact solid box (#42) with its label, member

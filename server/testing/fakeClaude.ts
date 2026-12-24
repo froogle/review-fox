@@ -32,6 +32,23 @@ export function withResult(events: JsonObject[], patch: JsonObject): JsonObject[
   return events.map((e) => (e['type'] === 'result' ? { ...e, ...patch } : e));
 }
 
+export function withSitesOn(
+  events: JsonObject[],
+  from: string,
+  to: string,
+  sites: JsonObject[],
+): JsonObject[] {
+  return events.map((e) => {
+    const output = e['structured_output'];
+    if (!isJsonObject(output) || !Array.isArray(output['edges'])) return e;
+    const edges: unknown[] = output['edges'];
+    const withSites = edges.map((edge) =>
+      isJsonObject(edge) && edge['from'] === from && edge['to'] === to ? { ...edge, sites } : edge,
+    );
+    return { ...e, structured_output: { ...output, edges: withSites } };
+  });
+}
+
 // Gives a transcript one API message with `usage`: every assistant event carries its id and usage,
 // and the `result` event the same usage.
 export function withUsage(events: JsonObject[], usage: JsonObject): JsonObject[] {

@@ -1,6 +1,8 @@
 import { join } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
+import { dropCallSitesIn } from '../diagram/callSites';
+import { getSessionDiagram, replaceSessionGraph } from '../diagram/sessionDiagram';
 import { checkout, removeWorktree } from '../git/worktrees';
 import { type GitHub, knownRepo, type RepoRow } from '../github/github';
 import type { Db } from '../infra/db';
@@ -194,6 +196,8 @@ export class SessionStore {
       const result = rebaseResult(plan, headSha, review ? [] : this.deps.agents.latest(session.id));
       db.transaction(() => {
         moveDrafts(db, plan.moves, headSha);
+        const map = getSessionDiagram(db, session.id);
+        if (map) replaceSessionGraph(db, session.id, dropCallSitesIn(map.graph, plan.movedPaths));
         db.prepare('UPDATE sessions SET title = ?, base_sha = ?, head_sha = ? WHERE id = ?').run(
           title,
           baseSha,

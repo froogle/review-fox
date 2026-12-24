@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 
-import type { Diagram } from '../api';
+import type { CallSite, Diagram } from '../api';
 import { type Summary, summaryId, type VisibleEdge } from './layout/diagramLod';
 
 // What a link is and why it exists (#28): its label, the Cartographer's `why`, and the files at
@@ -11,12 +11,14 @@ export function EdgeTip({
   edge,
   x,
   y,
+  onOpenSite,
 }: {
   graph: Diagram;
   summaries: Summary[];
   edge: VisibleEdge;
   x: number;
   y: number;
+  onOpenSite: ((site: CallSite) => void) | undefined;
 }): JSX.Element {
   const nameOf = (id: string) => graph.nodes.find((m) => m.id === id)?.label ?? id;
   const end = (id: string) => {
@@ -33,7 +35,11 @@ export function EdgeTip({
     );
   };
   return (
-    <div role="tooltip" className="edge-tip" style={{ left: x + 12, top: y + 12 }}>
+    <div
+      role="tooltip"
+      className={onOpenSite ? 'edge-tip pinned' : 'edge-tip'}
+      style={{ left: x + 12, top: y + 12 }}
+    >
       {edge.label !== undefined && edge.label !== '' && (
         <div className="edge-tip-label">{edge.label}</div>
       )}
@@ -43,6 +49,7 @@ export function EdgeTip({
         ↓
       </span>
       {end(edge.to)}
+      {edge.links.length === 1 && <Sites sites={edge.links[0]?.sites} onOpen={onOpenSite} />}
       {edge.links.length > 1 && (
         <ul className="edge-tip-links" aria-label="Links">
           {edge.links.map((l) => (
@@ -52,10 +59,46 @@ export function EdgeTip({
                 {l.label !== undefined && l.label !== '' && `: ${l.label}`}
               </span>
               {l.why !== undefined && l.why !== '' && <span className="edge-tip-why">{l.why}</span>}
+              <Sites sites={l.sites} onOpen={onOpenSite} />
             </li>
           ))}
         </ul>
       )}
     </div>
+  );
+}
+
+function Sites({
+  sites,
+  onOpen,
+}: {
+  sites: CallSite[] | undefined;
+  onOpen: ((site: CallSite) => void) | undefined;
+}): JSX.Element {
+  if (sites === undefined || sites.length === 0)
+    return <span className="edge-tip-none">No call site recorded</span>;
+  return (
+    <ul className="edge-tip-sites" aria-label="Call sites">
+      {sites.map((s) => {
+        const at = `${s.file}:${s.line}`;
+        const short = `${s.file.split('/').at(-1) ?? s.file}:${s.line}`;
+        return (
+          <li key={at}>
+            {onOpen ? (
+              <button
+                type="button"
+                title={at}
+                aria-label={`Open ${s.file} at line ${s.line}`}
+                onClick={() => onOpen(s)}
+              >
+                {short}
+              </button>
+            ) : (
+              <span title={at}>{short}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }

@@ -12,6 +12,7 @@ export interface Reanchor {
   moves: Move[];
   flagged: number;
   changedFiles: string[];
+  movedPaths: Set<string>;
   prTouched: boolean;
 }
 
@@ -56,12 +57,12 @@ export async function planReanchor(
 ): Promise<Reanchor> {
   const { changes, place } = relocator(exec, cwd, headSha);
   const prFiles = await listChangedFiles({ exec, cwd, baseSha, headSha });
-  const changedFiles = (await changes(session.headSha)).map((f) => f.path);
+  const sinceOldHead = await changes(session.headSha);
+  const changedFiles = sinceOldHead.map((f) => f.path);
+  const movedPaths = new Set(sinceOldHead.flatMap(bothPaths));
   const oldPrFiles = await listChangedFiles(sessionRange(exec, session));
   const prPaths = new Set([...prFiles, ...oldPrFiles].flatMap(bothPaths));
-  const prTouched = (await changes(session.headSha)).some((f) =>
-    bothPaths(f).some((p) => prPaths.has(p)),
-  );
+  const prTouched = sinceOldHead.some((f) => bothPaths(f).some((p) => prPaths.has(p)));
 
   // A follow-up isn't tied to a diff line (#23): never moved, never flagged.
   const drafts = listDrafts(db, session.id).filter((d) => d.followUp === null);
@@ -72,7 +73,7 @@ export async function planReanchor(
     const hunks = prFiles.find((f) => f.path === move.file)?.hunks ?? [];
     moves.push({ id: d.id, ...move, onDiff: isOnDiff(hunks, move.line, move.endLine) });
   }
-  return { moves, flagged: drafts.length - moves.length, changedFiles, prTouched };
+  return { moves, flagged: drafts.length - moves.length, changedFiles, movedPaths, prTouched };
 }
 
 export function relocator(

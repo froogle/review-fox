@@ -774,7 +774,13 @@ describe('SystemDiagram', () => {
       ],
       edges: [
         { from: 'show', to: 'table', label: 'renders' },
-        { from: 'c1', to: 'show', label: 'renders', why: 'The controller renders the show page.' },
+        {
+          from: 'c1',
+          to: 'show',
+          label: 'renders',
+          why: 'The controller renders the show page.',
+          sites: [{ file: 'app/controllers/fdn.rb', line: 12 }],
+        },
         { from: 'c2', to: 'show', label: 'renders' },
       ],
     };
@@ -815,6 +821,9 @@ describe('SystemDiagram', () => {
       expect(tip.textContent).toMatch(/2 links/);
       expect(within(tip).getByRole('list', { name: 'Links' }).textContent).toMatch(
         /FdnController → FDN show: renders.*The controller renders the show page\..*CustomerFdnController → FDN show/,
+      );
+      expect(tip.textContent).toMatch(
+        /show page\.fdn\.rb:12CustomerFdnController → FDN show: rendersNo call site recorded/,
       );
     });
 

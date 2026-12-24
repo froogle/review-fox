@@ -329,6 +329,63 @@ describe('findings on a node (#22)', () => {
   });
 });
 
+describe('call sites on a link (#68)', () => {
+  const linkEl = () => {
+    const found = document.querySelector('.react-flow__edge');
+    if (!found) throw new Error('no link drawn');
+    return found;
+  };
+  const withSites: Diagram = {
+    ...graph,
+    edges: [
+      {
+        from: 'app',
+        to: 'util',
+        sites: [
+          { file: 'src/routes.ts', line: 7 },
+          { file: 'src/util.ts', line: 3 },
+        ],
+      },
+    ],
+  };
+
+  it('a pinned link lists its call sites; one in the PR opens as a diff at its line', async () => {
+    diagram = withSites;
+    await showDiagram();
+
+    fireEvent.click(linkEl());
+    const sites = within(screen.getByRole('list', { name: 'Call sites' }))
+      .getAllByRole('button')
+      .map((b) => [b.textContent, b.getAttribute('title')]);
+    expect(sites).toEqual([
+      ['routes.ts:7', 'src/routes.ts:7'],
+      ['util.ts:3', 'src/util.ts:3'],
+    ]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Open src/routes.ts at line 7' }));
+    const editor = await within(codePane()).findByTestId('diff-editor');
+    expect(editor.dataset['path']).toBe('src/routes.ts');
+    expect(editor.dataset['revealLine']).toBe('7');
+    expect(screen.queryByRole('tooltip')).toBeNull();
+  });
+
+  it('a call site outside the PR opens its file read-only', async () => {
+    diagram = withSites;
+    await showDiagram();
+
+    fireEvent.click(linkEl());
+    await userEvent.click(screen.getByRole('button', { name: 'Open src/util.ts at line 3' }));
+    const editor = await within(codePane()).findByTestId('code-editor');
+    expect(editor.dataset['path']).toBe('src/util.ts');
+  });
+
+  it('a link without call sites says so', async () => {
+    await showDiagram();
+    fireEvent.click(linkEl());
+    expect(screen.getByRole('tooltip').textContent).toMatch('No call site recorded');
+  });
+});
+
 describe('expanding a node (spec §7)', () => {
   it('shows progress while the neighbours are found, then adds them to the diagram', async () => {
     let resolve!: (r: Response) => void;

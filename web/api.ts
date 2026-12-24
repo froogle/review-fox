@@ -4,6 +4,7 @@ export type { TranscriptEntry } from '../server/agents/runner';
 export type { ExplainAnswer, ExplainSymbol } from '../server/ask/explain';
 export type { ChatTurn } from '../server/ask/nodeChat';
 export type {
+  CallSite,
   Diagram,
   DiagramEdge,
   DiagramGroup,

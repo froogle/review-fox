@@ -241,9 +241,19 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
       "changed": true
     }
   ],
-  "edges": [{ "from": "id", "to": "id", "label": "string", "why": "one short sentence (optional)" }]
+  "edges": [
+    {
+      "from": "id",
+      "to": "id",
+      "label": "string",
+      "why": "one short sentence (optional)",
+      "sites": [{ "file": "path from the repo root", "line": 1 }]
+    }
+  ]
 }
 ```
+
+`sites` (optional, at most 3) are the call sites behind a link: the file and line, at the PR head, where the caller calls or uses the callee.
 
 Rendered with React Flow + ELK layout, left to right.
 
@@ -251,7 +261,7 @@ Rendered with React Flow + ELK layout, left to right.
 
 **Nested groups and level of detail.** A group may name a broader group of the same layer as its `parent` (no cycles), so the map reads from far away: high-level groups for the app's screens or areas and its services or bounded contexts ("Storefront", "Payment services"), sub-groups inside them ("Order show page" > "Line items table"; "Order service"), then the components. Sub-groups are drawn as boxes inside their group. The map shows detail by zoom: zoomed far out (below 0.55) each top-level group is one box with its label, member count, how many members changed and their findings badges; from 0.55 the top level opens and its sub-groups are boxes; each further level opens at 0.7 and 0.85. A collapsed group keeps its place and size, so nothing moves while zooming. Links between collapsed groups (or a group and a component) are joined into one link with a count; its tooltip lists every link with its why. The initial view fits the whole map (down to 0.45 for a map with groups), so a large map starts at its high-level groups. Click a collapsed group to open it (and frame it), the − beside an open group's label collapses it, and the canvas controls have Expand all / Collapse all; these hold until the zoom crosses a level. The groups around the node open in the code pane never collapse. Maps without nesting work as one level.
 
-**Reading the links.** Edges have arrowheads. Edges between nodes in the same lane run as short orthogonal connectors down the lane's left side (one trunk per caller), unlabelled. Hovering a node, or the open node, focuses it: its outgoing and incoming links are highlighted in two colours with their labels, its neighbours stay bright and everything else is dimmed. Hovering or clicking a link shows its label, `why` and the files at both ends.
+**Reading the links.** Edges have arrowheads. Edges between nodes in the same lane run as short orthogonal connectors down the lane's left side (one trunk per caller), unlabelled. Hovering a node, or the open node, focuses it: its outgoing and incoming links are highlighted in two colours with their labels, its neighbours stay bright and everything else is dimmed. Hovering or clicking a link shows its label, `why` and the files at both ends. It also lists the link's call sites (`file:line`, up to 3), or "No call site recorded"; a joined link between collapsed groups lists each underlying link with its own. In a pinned tooltip (a clicked link) each call site is a button that opens that file at that line: as a diff if the PR changes the file, read-only otherwise. This works on the full map and on a draft's diagram.
 
 **Manual layout.** Nodes can be dragged to tidy the map; a drop into another lane or group moves the node there. The layout is kept per session (across re-runs and expansions) until "Reset layout".
 
@@ -265,7 +275,7 @@ Rendered with React Flow + ELK layout, left to right.
 - A base architecture map is cached per repo in SQLite, keyed by base SHA and refreshed when stale. It is built in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
 - Later PRs only compute the change-centric slice and highlights on top of it.
 - A "Regenerate map" button forces a refresh.
-- Stored maps carry the map contract `version` (3 = nested groups). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
+- Stored maps carry the map contract `version` (4 = call sites on links). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
 
 ---
 

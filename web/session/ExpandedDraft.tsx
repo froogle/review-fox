@@ -4,7 +4,8 @@ import type { ChangedFile, Draft, ReviewThread } from '../api';
 import { DraftCode } from '../code/DraftCode';
 import { DraftDiagram } from '../diagram/DraftDiagram';
 import type { DraftsApi } from '../sessionState/draftQueue';
-import type { Expanded } from '../sessionState/reviewFocus';
+import { type Expanded, useReviewFocus } from '../sessionState/reviewFocus';
+import { nodeTarget } from './openNode';
 
 export function ExpandedDraft({
   draft,
@@ -23,7 +24,15 @@ export function ExpandedDraft({
   files: ChangedFile[];
   threads: ReviewThread[];
 }): JSX.Element {
-  if (show === 'diagram') return <DraftDiagram draft={draft} drafts={badgeDrafts} />;
+  const { openFull } = useReviewFocus();
+  if (show === 'diagram')
+    return (
+      <DraftDiagram
+        draft={draft}
+        drafts={badgeDrafts}
+        onOpen={(node) => openFull(nodeTarget(node, files))}
+      />
+    );
   return (
     <DraftCode
       draft={draft}

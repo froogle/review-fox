@@ -6,12 +6,21 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
 import { openDb } from '../infra/db';
+import { type Exec, exec as realExec } from '../infra/exec';
 import { isJsonObject, type JsonObject, parseJson } from '../infra/json';
 import type { AgentRun } from '../review/runs/storedRuns';
-import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
+import {
+  fakeClaude,
+  type FakeScript,
+  loadTranscript,
+  withResult,
+  withSitesOn,
+} from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
+import { baseSitesAtHead } from './callSites';
+import type { Diagram } from './diagram';
 import { mergeExpansion } from './expand';
 import type { SessionDiagram } from './sessionDiagram';
 
@@ -61,13 +70,21 @@ const byPrompt =
     return (isCartographer(args) ? carto : reviewer)(cmd, args, opts);
   };
 
-async function openSession(...cartographerScripts: FakeScript[]) {
+function openSession(...cartographerScripts: FakeScript[]) {
+  return openSessionWithExec(realExec, cartographerScripts);
+}
+
+async function openSessionWithExec(
+  exec: Exec,
+  cartographerScripts: FakeScript[],
+  baseEvents = cartographerSample,
+) {
   const carto = fakeClaude(
     ...(cartographerScripts.length > 0 ? cartographerScripts : [{ events: cartographerSample }]),
   );
   const security = fakeClaude({ events: securitySample });
   // The base architecture map (#20) has its own fake; server/architectureMap.test.ts covers it.
-  const base = fakeClaude({ events: cartographerSample });
+  const base = fakeClaude({ events: baseEvents });
   const spawn = byPrompt(base, carto, security);
   const { app, session } = await openTestSession(
     {
@@ -76,6 +93,7 @@ async function openSession(...cartographerScripts: FakeScript[]) {
       github: prGitHub(),
       runner: createCliRunner({ spawn, userHome: '/home/user' }),
       now: () => new Date('2026-11-28T12:00:00.000Z'),
+      exec,
     },
     repoPath,
     8,
@@ -183,6 +201,7 @@ describe('Cartographer', () => {
     expect(system).toMatch(/1–2 hops/);
     expect(system).toMatch(/layers/);
     expect(system).toMatch(/groups/);
+    expect(system).toMatch(/up to 3 `sites`/);
     const schema = parseJson(flag(args, '--json-schema'));
     expect(isJsonObject(schema) && schema['required']).toEqual([
       'layers',
@@ -258,6 +277,20 @@ describe('Cartographer', () => {
           { id: 'orders', label: 'Orders', layer: 'ui', parent: 'shop' },
         ],
       },
+    ],
+    [
+      'must be >= 1',
+      map(
+        [node('a'), node('b')],
+        [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 0 }] }],
+      ),
+    ],
+    [
+      'must NOT have additional properties',
+      map(
+        [node('a'), node('b')],
+        [{ from: 'a', to: 'b', sites: [{ file: 'feature.ts', line: 1, column: 4 }] }],
+      ),
     ],
   ])(
     'treats a malformed map (%s) as an error and stores nothing; Retry runs it again',
@@ -344,17 +377,27 @@ describe('Cartographer', () => {
     };
 
     // `baseMap` is the cached base architecture map (#20) the session's map was drawn on.
-    async function withDiagram(expansion: FakeScript, baseMap: JsonObject[] = cartographerSample) {
+    async function withDiagram(
+      expansion: FakeScript,
+      baseMap: JsonObject[] = cartographerSample,
+      onExpand = () => undefined,
+      exec: Exec = realExec,
+    ) {
       const carto = fakeClaude({ events: cartographerSample }, expansion);
       const security = fakeClaude({ events: securitySample });
       const base = fakeClaude({ events: baseMap });
-      const spawn = byPrompt(base, carto, security);
+      const expanding: SpawnAgent = (cmd, args, opts) => {
+        if (flag(args, '--model') === 'haiku') onExpand();
+        return carto(cmd, args, opts);
+      };
+      const spawn = byPrompt(base, expanding, security);
       const { app, session } = await openTestSession(
         {
           home,
           roots: [root],
           github: prGitHub(),
           runner: createCliRunner({ spawn, userHome: '/home/user' }),
+          exec,
         },
         repoPath,
         8,
@@ -365,7 +408,7 @@ describe('Cartographer', () => {
       return { app, carto, session, before };
     }
 
-    function baseMapWithRepos() {
+    function baseMapWithRepos(sites?: { file: string; line: number }[]) {
       const sampleMap = cartographerSample.find((e) => e['type'] === 'result')?.[
         'structured_output'
       ];
@@ -391,7 +434,7 @@ describe('Cartographer', () => {
           ],
           edges: [
             ...edges,
-            { from: 'sessions', to: 'repos', label: 'openRepo' },
+            { from: 'sessions', to: 'repos', label: 'openRepo', ...(sites && { sites }) },
             { from: 'app-shell', to: 'repos' },
           ],
         },
@@ -454,6 +497,60 @@ describe('Cartographer', () => {
       expect(prompt).toContain('git-worktree');
       expect(prompt).toContain('session-shell'); // the map's groups, to reuse
       expect(prompt).toContain('"Services"'); // and its layers
+      expect(flag(args, '--append-system-prompt')).toMatch(/up to 3 `sites`/);
+      await app.close();
+    });
+
+    it("drops an expansion's call sites that are not a line of a file at the PR head (#68)", async () => {
+      const good = { file: 'feature.ts', line: 1 };
+      const { app, session } = await withDiagram({
+        events: withResult(cartographerSample, {
+          structured_output: {
+            ...neighbours,
+            edges: [
+              {
+                from: 'sessions',
+                to: 'feature',
+                sites: [good, { file: 'feature.ts', line: 2 }, { file: 'nope.ts', line: 1 }],
+              },
+              { from: 'feature', to: 'db', sites: [{ file: '/etc/passwd', line: 1 }] },
+            ],
+          },
+        }),
+      });
+
+      const res = await expand(app, session.id, 'sessions');
+      expect(res.statusCode, res.body).toBe(200);
+      const { edges } = res.json<SessionDiagram>().graph;
+      expect(edges).toContainEqual({ from: 'sessions', to: 'feature', sites: [good] });
+      expect(edges).toContainEqual({ from: 'feature', to: 'db' });
+      await app.close();
+    });
+
+    it("merges an expansion without call sites when the session's head moved while it ran (#68)", async () => {
+      const { app, session } = await withDiagram(
+        {
+          events: withResult(cartographerSample, {
+            structured_output: {
+              ...neighbours,
+              edges: [
+                { from: 'sessions', to: 'feature', sites: [{ file: 'feature.ts', line: 1 }] },
+              ],
+            },
+          }),
+        },
+        cartographerSample,
+        () => {
+          openDb(home).prepare(`UPDATE sessions SET head_sha = 'rebased'`).run();
+        },
+      );
+
+      const res = await expand(app, session.id, 'sessions');
+      expect(res.statusCode, res.body).toBe(200);
+      expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+        from: 'sessions',
+        to: 'feature',
+      });
       await app.close();
     });
 
@@ -486,6 +583,74 @@ describe('Cartographer', () => {
       ]);
       expect(carto.calls).toHaveLength(1); // just the Cartographer's own run
       await app.close();
+    });
+
+    describe('call sites from the base map, built at the base commit (#68)', () => {
+      const unchanged = { file: 'README.md', line: 1 };
+      const changedByPr = { file: 'feature.ts', line: 1 };
+
+      it('keeps only those in files the PR leaves alone, in the slice prompt and on Expand', async () => {
+        const { app, carto, session } = await withDiagram(
+          { events: cartographerSample },
+          baseMapWithRepos([changedByPr, unchanged]),
+        );
+
+        const slicePrompt = carto.calls[0]?.stdin ?? '';
+        expect(slicePrompt).toContain(JSON.stringify(unchanged));
+        expect(slicePrompt).not.toContain(JSON.stringify(changedByPr));
+
+        const res = await expand(app, session.id, 'sessions');
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+          from: 'sessions',
+          to: 'repos',
+          label: 'openRepo',
+          sites: [unchanged],
+        });
+        await app.close();
+      });
+
+      it("keeps none when the session's head moves while Expand checks them", async () => {
+        let onGrep = () => undefined;
+        const exec: Exec = (cmd, args, opts) => {
+          if (args.includes('grep')) onGrep();
+          return realExec(cmd, args, opts);
+        };
+        const { app, session } = await withDiagram(
+          { events: cartographerSample },
+          baseMapWithRepos([unchanged]),
+          undefined,
+          exec,
+        );
+        onGrep = () => {
+          openDb(home).prepare(`UPDATE sessions SET head_sha = 'rebased'`).run();
+          onGrep = () => undefined;
+        };
+
+        const res = await expand(app, session.id, 'sessions');
+        expect(res.statusCode, res.body).toBe(200);
+        expect(res.json<SessionDiagram>().graph.edges).toContainEqual({
+          from: 'sessions',
+          to: 'repos',
+          label: 'openRepo',
+        });
+        await app.close();
+      });
+
+      it('keeps none from a base map built at an ancestor, and none in a renamed file', () => {
+        const graph: Diagram = {
+          layers: [],
+          groups: [],
+          nodes: [],
+          edges: [{ from: 'a', to: 'b', sites: [unchanged, { file: 'old.ts', line: 3 }] }],
+        };
+        const base = { baseSha: 'base', createdAt: '', graph };
+
+        expect(baseSitesAtHead(base, 'later', new Set()).edges).toEqual([{ from: 'a', to: 'b' }]);
+        expect(baseSitesAtHead(base, 'base', new Set(['new.ts', 'old.ts'])).edges).toEqual([
+          { from: 'a', to: 'b', sites: [unchanged] },
+        ]);
+      });
     });
 
     it("moves a neighbour into its group's layer when the agent put it in another one", async () => {
@@ -680,6 +845,10 @@ describe('Cartographer', () => {
       JSON.stringify({ ...fresh.graph, version: 2 }),
     );
     expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
+    db.prepare('UPDATE session_diagrams SET graph_json = ?').run(
+      JSON.stringify({ ...fresh.graph, version: 3 }),
+    );
+    expect((await diagram(app, session.id)).json<SessionDiagram>().stale).toBe(true);
     db.close();
     await app.close();
   });
@@ -720,6 +889,81 @@ describe('Cartographer', () => {
     expect(merged.edges).toEqual([
       { from: 'a', to: 'b', label: 'renders', why: 'A renders B per row.' },
     ]);
+  });
+
+  it('stores the call sites an agent gives a link (#68)', async () => {
+    const sites = [{ file: 'feature.ts', line: 1 }];
+    const withSites = map([node('a'), node('b')], [{ from: 'a', to: 'b', sites }]);
+    const { app, session } = await openSession({
+      events: withResult(cartographerSample, { structured_output: withSites }),
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b', sites }]);
+    expect(stored.stale).toBe(false);
+    await app.close();
+  });
+
+  it('drops call sites that are not a line of a file at the PR head (#68)', async () => {
+    const good = { file: 'README.md', line: 1 };
+    const sites = [good, { file: 'feature.ts', line: 2 }, { file: '../feature.ts', line: 1 }];
+    const withSites = map(
+      [node('a'), node('b'), node('c')],
+      [
+        { from: 'a', to: 'b', sites },
+        { from: 'b', to: 'c', sites: [{ file: 'missing.ts', line: 1 }] },
+      ],
+    );
+    const { app, session } = await openSession({
+      events: withResult(cartographerSample, { structured_output: withSites }),
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([
+      { from: 'a', to: 'b', sites: [good] },
+      { from: 'b', to: 'c' },
+    ]);
+    await app.close();
+  });
+
+  it('stores the map without call sites when checking them fails (#68)', async () => {
+    const withSites = map(
+      [node('a'), node('b')],
+      [{ from: 'a', to: 'b', sites: [{ file: 'README.md', line: 1 }] }],
+    );
+    const exec: Exec = (cmd, args, opts) =>
+      args.includes('grep') ? Promise.reject(new Error('git died')) : realExec(cmd, args, opts);
+    const { app, session } = await openSessionWithExec(exec, [
+      { events: withResult(cartographerSample, { structured_output: withSites }) },
+    ]);
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await cartographerRun(app, session.id, 'done');
+    const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+    expect(stored.graph.edges).toEqual([{ from: 'a', to: 'b' }]);
+    await app.close();
+  });
+
+  describe('a link the slice repeats from the base map (#68)', () => {
+    const readme = { file: 'README.md', line: 1 };
+    const reused = { from: 'http-app', to: 'sessions', label: 'getSession' };
+
+    it("takes the base map's sites in files the PR leaves alone that are still a line at the head", async () => {
+      const baseSites = [readme, { file: 'feature.ts', line: 1 }, { file: 'README.md', line: 5 }];
+      const base = withSitesOn(cartographerSample, reused.from, reused.to, baseSites);
+      const { app, session } = await openSessionWithExec(
+        realExec,
+        [{ events: cartographerSample }],
+        base,
+      );
+      await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+      await cartographerRun(app, session.id, 'done');
+      const stored = (await diagram(app, session.id)).json<SessionDiagram>();
+      await app.close();
+      const link = stored.graph.edges.find((e) => e.from === reused.from && e.to === reused.to);
+      expect(link).toEqual({ ...reused, sites: [readme] });
+    });
   });
 
   it("moves a node into its group's layer when the agent put it in another one", async () => {
