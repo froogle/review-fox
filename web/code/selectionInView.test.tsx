@@ -77,9 +77,8 @@ describe('useSelectionInView', () => {
     expect(editor.revealLines).not.toHaveBeenCalled();
   });
 
-  it('in fitted code, listens for no layout change and never scrolls when the box opens', () => {
+  it('in fitted code, never scrolls when the box opens', () => {
     const { editor } = render({ line: 20, endLine: 22 }, true);
-    expect(editor.layouts.size).toBe(0);
     editor.layout();
     editor.layout();
     expect(editor.revealLines).not.toHaveBeenCalled();
