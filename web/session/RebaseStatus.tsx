@@ -23,11 +23,23 @@ export function RebaseStatus({ session, rebase }: { session: Session; rebase: Re
   if (!state) return null;
   if (state.status === 'running') {
     return (
-      <ol className="steps" aria-label={local ? 'Refreshing snapshot' : 'Rebasing session'}>
-        {state.steps.map((s) => (
-          <Step key={s.label} step={s} />
-        ))}
-      </ol>
+      <>
+        <ol className="steps" aria-label={local ? 'Refreshing snapshot' : 'Rebasing session'}>
+          {state.steps.map((s) => (
+            <Step key={s.label} step={s} />
+          ))}
+        </ol>
+        {rebase.error !== null && (
+          <ErrorState
+            title={
+              local
+                ? 'Could not check the refresh, still trying'
+                : 'Could not check the rebase, still trying'
+            }
+            error={rebase.error}
+          />
+        )}
+      </>
     );
   }
   if (state.status === 'failed')

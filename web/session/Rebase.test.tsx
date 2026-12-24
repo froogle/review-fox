@@ -70,8 +70,9 @@ const draft = (over: Partial<Draft>): Draft =>
   });
 
 // `afterRebase` is what GET /api/sessions/1 answers once the rebase POST has been made.
-function stubApi(afterRebase: Session, drafts: Draft[] = []) {
+function stubApi(afterRebase: Session, drafts: Draft[] = [], failedPolls = 0) {
   let rebased = false;
+  let failsLeft = failedPolls;
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/sessions/1/remote-head')
       return Response.json({ headSha: NEW, changed: !rebased });
@@ -82,6 +83,10 @@ function stubApi(afterRebase: Session, drafts: Draft[] = []) {
     }
     if (url === '/api/sessions/1/rebase' && method === 'DELETE')
       return new Response(null, { status: 204 });
+    if (url === '/api/sessions/1' && rebased && failsLeft > 0) {
+      failsLeft--;
+      return Response.json({ error: 'database locked' }, { status: 500 });
+    }
     if (url === '/api/sessions/1') return Response.json(rebased ? afterRebase : session);
     if (url === '/api/sessions/1/agents/security/run' && method === 'POST')
       return Response.json({ id: 9 });
@@ -156,6 +161,34 @@ describe('rebasing the session from the new-commits banner', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(await within(outcome).findByText(/Security started/)).toBeTruthy();
+  });
+
+  it('a failed progress check shows its error and keeps checking until the rebase finishes', async () => {
+    const done: Session = {
+      ...session,
+      headSha: NEW,
+      rebase: {
+        status: 'done',
+        fromHead: OLD,
+        steps: steps(6, 'done'),
+        error: null,
+        result: { toHead: NEW, reanchored: 0, flagged: 0, changedFiles: [], rerun: [] },
+      },
+    };
+    stubApi(done, [], 1);
+    renderSession();
+
+    await clickRebase();
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
+    expect(alert.textContent).toContain('Could not check the rebase, still trying');
+    expect(alert.textContent).toContain('database locked');
+    expect(screen.getByRole('list', { name: 'Rebasing session' })).toBeTruthy();
+
+    expect(
+      await screen.findByRole('region', { name: 'Rebase result' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Could not check the rebase, still trying')).toBeNull();
   });
 
   it('says which step failed and that the session is still at its old head', async () => {

@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
-import { del, getJson, postJson, type Session } from '../api';
-
-const POLL_MS = 300;
+import { del, postJson, type Session } from '../api';
+import { usePoll } from '../ui/usePoll';
 
 export interface Rebase {
   busy: boolean;
@@ -22,19 +21,11 @@ export function useRebase(session: Session, onSession: (s: Session) => void): Re
   onSessionRef.current = onSession;
   const running = session.rebase?.status === 'running';
 
-  useEffect(() => {
-    if (!running) return;
-    const timer = setTimeout(() => {
-      getJson<Session>(`/api/sessions/${session.id}`).then(onSessionRef.current, (e: unknown) =>
-        setError(errorMessage(e)),
-      );
-    }, POLL_MS);
-    return () => clearTimeout(timer);
-  }, [session, running]);
+  const pollError = usePoll<Session>(running ? `/api/sessions/${session.id}` : null, onSession);
 
   return {
     busy: posting || running,
-    error,
+    error: error ?? pollError,
     async start() {
       setPosting(true);
       setError(null);
