@@ -1,4 +1,4 @@
-import { hasFix } from '../../shared/fix';
+import { hasFix, readFix } from '../../shared/fix';
 import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
@@ -100,6 +100,16 @@ export const draftItem = (d: Draft): PreviewItem => ({
   suggestion: d.suggestedFix,
 });
 
+function fixText(suggestion: string | null, onDiff: boolean): string {
+  if (suggestion === null) return '';
+  const fix = readFix(suggestion);
+  if (fix.kind === 'text') return `\n\nSuggested fix:\n\n${fix.text}`;
+  if (!hasFix(fix.code)) return '';
+  return onDiff
+    ? `\n\n${codeBlock(fix.code, 'suggestion')}`
+    : `\n\nSuggested fix:\n${codeBlock(fix.code)}`;
+}
+
 export async function renderPreview(
   items: PreviewItem[],
   summary: string,
@@ -111,7 +121,7 @@ export async function renderPreview(
       path: d.file,
       line: d.line,
       endLine: d.endLine,
-      body: hasFix(d.suggestion) ? `${d.body}\n\n${codeBlock(d.suggestion, 'suggestion')}` : d.body,
+      body: d.body + fixText(d.suggestion, true),
       draftIds: d.draftIds,
     }));
 
@@ -130,8 +140,7 @@ export async function renderPreview(
         .join('\n');
       if (excerpt) entry.push(codeBlock(excerpt));
     }
-    entry.push(d.body);
-    if (hasFix(d.suggestion)) entry.push('', 'Suggested fix:', codeBlock(d.suggestion));
+    entry.push(d.body + fixText(d.suggestion, false));
     offDiff.push(entry.join('\n'));
   }
   const offDiffSection =

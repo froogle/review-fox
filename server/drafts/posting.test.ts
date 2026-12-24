@@ -726,6 +726,70 @@ describe('review preview', () => {
     expect(p.body).toMatch(/Same here\n\nSuggested fix:\n````\nline ```9```\n````$/);
   });
 
+  it.each([
+    ['prose', 'Use a constant here.', 'Lowercase it\n\nSuggested fix:\n\nUse a constant here.'],
+    [
+      'prose and a fenced block',
+      'Bind it:\n\n```ts\nconst a = 1;\n```',
+      'Lowercase it\n\nSuggested fix:\n\nBind it:\n\n```ts\nconst a = 1;\n```',
+    ],
+    ['one fenced block', '```ts\nline 2\n```', 'Lowercase it\n\n```suggestion\nline 2\n```'],
+    ['an empty fenced block', '```\n```', 'Lowercase it'],
+    ['a fenced block of blank lines', '```ts\n\n  \n```', 'Lowercase it'],
+  ])('posts an on-diff fix that is %s by what it holds', async (_kind, suggestedFix, body) => {
+    const { addAgentDraft, preview } = await openSession();
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Lowercase it', suggestedFix });
+
+    const p = await preview();
+
+    expect(p.comments).toEqual([
+      { path: 'src/long.txt', line: 2, endLine: 2, body, draftIds: [1] },
+    ]);
+  });
+
+  it.each([
+    ['prose', 'Use a constant here.', /Same here\n\nSuggested fix:\n\nUse a constant here\.$/],
+    ['one fenced block', '```ruby\nputs 1\n```', /Same here\n\nSuggested fix:\n```\nputs 1\n```$/],
+    ['an empty fenced block', '```\n```', /Same here$/],
+    ['a fenced block of blank lines', '```ruby\n\n  \n```', /Same here$/],
+  ])('posts an off-diff fix that is %s by what it holds', async (_kind, suggestedFix, ending) => {
+    const { addAgentDraft, preview } = await openSession();
+    addAgentDraft({
+      file: 'src/long.txt',
+      line: 9,
+      body: 'Same here',
+      suggestedFix,
+      onDiff: false,
+    });
+
+    const p = await preview();
+
+    expect(p.body).toMatch(ending);
+    expect(p.body).not.toContain('```ruby');
+  });
+
+  it("posts consolidation's prose suggestion as text, not a suggestion block", async () => {
+    const { addAgentDraft, consolidate } = await openSession(
+      consolidated({
+        summary: '',
+        comments: [{ draftIds: [1], body: 'Merged', suggestion: 'Use a constant here.' }],
+      }),
+    );
+    addAgentDraft({ file: 'src/long.txt', line: 2, body: 'Lowercase it' });
+
+    const p = (await consolidate()).json<ReviewPreview>();
+
+    expect(p.comments).toEqual([
+      {
+        path: 'src/long.txt',
+        line: 2,
+        endLine: 2,
+        body: 'Merged\n\nSuggested fix:\n\nUse a constant here.',
+        draftIds: [1],
+      },
+    ]);
+  });
+
   it('counts the undecided suggestions and stale accepted drafts it leaves out, on both routes', async () => {
     const { addDraft, addAgentDraft, preview, consolidate } = await openSession(
       consolidated({ summary: '', comments: [] }),
