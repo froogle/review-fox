@@ -251,6 +251,8 @@ const CASES = [
   { name: '2560-home', width: 2560, query: 'home', page: true },
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
+  { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
+  { name: '1280-rebase-poll-error-no-banner', width: 1280, query: 'rebasepoll', rebase: true },
 ];
 
 const EDITED = [
@@ -306,6 +308,7 @@ for (const {
   drag,
   page: plain,
   edit,
+  rebase,
   after,
   leave,
 } of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
@@ -320,6 +323,13 @@ for (const {
     continue;
   }
   await page.waitFor('!!window.smokeLayout');
+  if (rebase) {
+    await page.report(name, [
+      ...(await page.evaluate('window.smokeRebaseBoxes()')),
+      ...page.takeErrors().map((e) => `console: ${e}`),
+    ]);
+    continue;
+  }
   if (drag) {
     await dragRail(drag);
     await sleep(500); // the map frames itself again
