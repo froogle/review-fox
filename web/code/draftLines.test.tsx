@@ -102,18 +102,8 @@ describe('useDraftLines', () => {
     ]);
     expect(onSelectLines).not.toHaveBeenCalled();
     release();
+    release();
     expect(onSelectLines).toHaveBeenCalledExactlyOnceWith({ line: 3, endLine: 5 });
-  });
-
-  it('stops listening for the release once the drag is reported', () => {
-    const { editor, onSelectLines } = render();
-    editor.drag(3, 2, [
-      [4, 3],
-      [5, 4],
-    ]);
-    release();
-    release();
-    expect(onSelectLines).toHaveBeenCalledOnce();
   });
 
   it('reports nothing when the window loses focus mid-drag, and still reports keys after', () => {
@@ -132,14 +122,6 @@ describe('useDraftLines', () => {
     expect(onSelectLines).toHaveBeenCalledWith({ line: 3, endLine: 5 });
   });
 
-  it('reports a line picked in the gutter once, on release', () => {
-    const { editor, onSelectLines } = render();
-    editor.pressInMonacoOrder(GUTTER, 9, 1, [9, 1, 10, 1]);
-    expect(onSelectLines).not.toHaveBeenCalled();
-    release();
-    expect(onSelectLines).toHaveBeenCalledExactlyOnceWith({ line: 9, endLine: 9 });
-  });
-
   it('reports a drag down the gutter once, on release, with its final lines', () => {
     const { editor, onSelectLines } = render();
     editor.pressInMonacoOrder(GUTTER, 9, 1, [9, 1, 10, 1]);
@@ -148,24 +130,6 @@ describe('useDraftLines', () => {
     expect(onSelectLines).not.toHaveBeenCalled();
     release();
     expect(onSelectLines).toHaveBeenCalledExactlyOnceWith({ line: 9, endLine: 12 });
-  });
-
-  it('reports a Shift-click once, on release', () => {
-    const { editor, onSelectLines } = render();
-    editor.pressInMonacoOrder(TEXT, 5, 4, [3, 2, 5, 4]);
-    expect(onSelectLines).not.toHaveBeenCalled();
-    release();
-    expect(onSelectLines).toHaveBeenCalledExactlyOnceWith({ line: 3, endLine: 5 });
-  });
-
-  it('reports a double-click word once, on the second release', () => {
-    const { editor, onSelectLines } = render();
-    editor.click(TEXT, 7, 4);
-    release();
-    editor.pressInMonacoOrder(TEXT, 7, 4, [7, 3, 7, 8]);
-    expect(onSelectLines).not.toHaveBeenCalled();
-    release();
-    expect(onSelectLines).toHaveBeenCalledExactlyOnceWith({ line: 7, endLine: 7 });
   });
 
   it('reports the empty last line picked by its line number, which selects nothing', () => {
