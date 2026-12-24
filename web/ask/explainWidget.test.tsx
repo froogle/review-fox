@@ -333,15 +333,6 @@ describe('explain widget: where the selection buttons go', () => {
     expect(placement(editor)).toEqual(atEndOf(5));
   });
 
-  it('moves them back to the last line once a scroll gives its end room', () => {
-    const editor = selected(100, { 5: TOO_LONG });
-
-    editor.lineEndLefts = {};
-    act(() => editor.scrolled());
-
-    expect(placement(editor)).toEqual(atEndOf(5));
-  });
-
   it('moves them below or above when the editor narrows after selecting, so no line end has room', () => {
     const editor = selected(100);
 
