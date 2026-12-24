@@ -138,7 +138,7 @@ export function ReviewPreviewForm({
           !emptyComment &&
           !emptyReview &&
           (!last || another) &&
-          staleness !== 'moved'
+          staleness === null
         }
         canRebuild={!agentsRunning}
         edited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
@@ -154,7 +154,7 @@ const DRAFTS_CHANGED = 'The drafts changed since this preview was built.';
 const STALE_NOTICES = {
   moved:
     'The session moved to new commits since this preview was built. Rebuild preview before posting.',
-  changed: `${DRAFTS_CHANGED} Rebuild preview to include the changes.`,
+  changed: `${DRAFTS_CHANGED} Rebuild preview before posting.`,
 };
 
 const POST_REFUSED_DRAFTS_CHANGED = `${DRAFTS_CHANGED} Rebuild preview, then post again.`;

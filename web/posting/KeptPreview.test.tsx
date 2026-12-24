@@ -152,10 +152,13 @@ async function reloadDrafts(drafts: Draft[]) {
   await act(async () => {});
 }
 
-const CHANGED =
-  'The drafts changed since this preview was built. Rebuild preview to include the changes.';
+const CHANGED = 'The drafts changed since this preview was built. Rebuild preview before posting.';
 const MOVED =
   'The session moved to new commits since this preview was built. Rebuild preview before posting.';
+const expectBlocked = () => {
+  expect(changedNotice()).toBeTruthy();
+  expect(postButton().disabled).toBe(true);
+};
 const movedNotice = () => within(dialog()).queryByText(MOVED);
 const changedNotice = () => within(dialog()).queryByText(CHANGED);
 const postButton = () =>
@@ -320,7 +323,7 @@ describe('the kept review preview (#15)', () => {
     expect(consolidations(fetchMock)).toHaveLength(2);
   });
 
-  describe('says when the drafts changed since the preview was built, and still lets you post', () => {
+  describe("says when the drafts changed since the preview was built, and won't post until it is rebuilt", () => {
     const suggestion = acceptedUserDraft({
       id: 8,
       origin: 'agent',
@@ -365,8 +368,7 @@ describe('the kept review preview (#15)', () => {
       await reloadDrafts(change(drafts));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
-      expect(postButton().disabled).toBe(false);
+      expectBlocked();
     });
 
     it('a draft accepted in the panel', async () => {
@@ -378,8 +380,7 @@ describe('the kept review preview (#15)', () => {
       await user.click(await screen.findByRole('button', { name: 'Accept' }));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
-      expect(postButton().disabled).toBe(false);
+      expectBlocked();
     });
 
     it('a draft accepted after an empty preview: the rebuild notice, not the empty line', async () => {
@@ -420,7 +421,7 @@ describe('the kept review preview (#15)', () => {
       await user.click(screen.getByLabelText('Polish mine too'));
       await openPreview(user);
 
-      expect(changedNotice()).toBeTruthy();
+      expectBlocked();
     });
 
     it('a draft accepted while the preview was being built', async () => {
@@ -435,7 +436,29 @@ describe('the kept review preview (#15)', () => {
       resolve(Response.json(previewOf(DRAFTS, 'S')));
       await summary();
 
-      expect(changedNotice()).toBeTruthy();
+      expectBlocked();
+    });
+
+    it('posts nothing until Rebuild preview, which clears the notice and keeps your edited summary', async () => {
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' })));
+
+      expectBlocked();
+      await tryToPost(user);
+      expect(posts(fetchMock)).toHaveLength(0);
+
+      await rebuild(user);
+      expect(changedNotice()).toBeNull();
+      expect(postButton().disabled).toBe(false);
+      expect((await summary()).value).toBe('S mine');
+
+      await user.click(postButton());
+      await within(dialog()).findByText(/Review posted/);
+      expect(sentJson(posts(fetchMock)[0])).toMatchObject({ body: 'S mine' });
     });
   });
 
@@ -450,6 +473,7 @@ describe('the kept review preview (#15)', () => {
     await openPreview(user);
 
     expect(changedNotice()).toBeNull();
+    expect(postButton().disabled).toBe(false);
   });
 
   it('shows no notice on a plain preview when Polish mine too is ticked after it was built', async () => {
@@ -465,6 +489,7 @@ describe('the kept review preview (#15)', () => {
     await openPreview(user);
 
     expect(changedNotice()).toBeNull();
+    expect(postButton().disabled).toBe(false);
   });
 
   describe('refuses to post a preview whose comments would land on the wrong lines', () => {

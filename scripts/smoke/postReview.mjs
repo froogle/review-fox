@@ -121,7 +121,7 @@ const accepted = {
   onDiff: true,
 };
 
-const staleState = (notice, postEnabled) => `(() => {
+const staleState = (notice) => `(() => {
   const dialog = document.querySelector('dialog');
   const rebuild = ${button('Rebuild preview')};
   const post = ${button('Post review')};
@@ -133,7 +133,7 @@ const staleState = (notice, postEnabled) => `(() => {
     dialog.textContent.includes(${JSON.stringify(notice)}) || 'the notice is missing',
     (at(r.top + 1) && at(r.bottom - 1)) || 'Rebuild preview is cut off or covered',
     others.every((o) => !covers(r, o)) || 'Rebuild preview overlaps Post review or Cancel',
-    post.disabled !== ${postEnabled} || 'Post review is ${postEnabled ? 'disabled' : 'enabled'}',
+    post.disabled || 'Post review is enabled',
   ].filter((p) => p !== true);
 })()`;
 
@@ -248,13 +248,13 @@ for (const [width, height] of [
     await reopenAfter(`showPostReview('h', [${JSON.stringify(accepted)}])`);
     await page.report(`${name}-drafts-changed`, [
       ...(await page.evaluate(layout)),
-      ...(await page.evaluate(staleState('The drafts changed since this preview was built', true))),
+      ...(await page.evaluate(staleState('The drafts changed since this preview was built'))),
     ]);
 
     await reopenAfter(`showPostReview('moved', [${JSON.stringify(accepted)}])`);
     await page.report(`${name}-moved`, [
       ...(await page.evaluate(layout)),
-      ...(await page.evaluate(staleState('The session moved to new commits', false))),
+      ...(await page.evaluate(staleState('The session moved to new commits'))),
     ]);
 
     await openPreview(scale, emptyPreview);
