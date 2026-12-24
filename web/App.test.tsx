@@ -478,6 +478,34 @@ describe('sessions', () => {
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
+  it('a failed close says why, keeps the session on screen, and a second close works (#52)', async () => {
+    let closes = 0;
+    stubApi({
+      sessions: [session],
+      more: {
+        'POST /api/sessions/1/close': () =>
+          closes++ === 0
+            ? Response.json({ error: 'disk full' }, { status: 500 })
+            : Response.json({ ...session, status: 'closed' }),
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    const alert = await screen.findByText(/Could not close the session/);
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toContain('disk full');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    const closeButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Close session' });
+    expect(closeButton.disabled).toBe(false);
+
+    await userEvent.click(closeButton);
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByText(/Could not close the session/)).toBeNull();
+  });
+
   it('resuming a PR session opens it again on the server and shows the rebase that starts (#77)', async () => {
     const rebasing: Session = {
       ...session,
