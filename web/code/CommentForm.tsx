@@ -18,7 +18,7 @@ export function CommentForm({
   const [body, setBody] = useState('');
   const words = useSessionWords();
   const blank = body.trim() === '';
-  const { error, run } = useAction(() => onSubmit(body));
+  const { pending, error, run } = useAction(() => onSubmit(body));
   useBlockUnload(!blank);
   return (
     <form
@@ -30,7 +30,17 @@ export function CommentForm({
     >
       <label className="stack comment-form-label">
         {`New draft on ${where(file, range)}`}
-        <textarea className="autogrow" value={body} onChange={(e) => setBody(e.target.value)} />
+        <textarea
+          className="autogrow"
+          value={body}
+          onChange={(e) => setBody(e.target.value)}
+          onKeyDown={(e) => {
+            if (!blank && !pending && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+        />
       </label>
       <button type="submit" disabled={blank}>
         Add draft
