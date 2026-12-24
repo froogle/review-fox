@@ -695,7 +695,7 @@ describe('PostReview', () => {
   it.each([
     ['Skip: use unconsolidated preview', () => new Promise<Response>(() => {})],
     [
-      'Use unconsolidated preview',
+      'Continue without Claude',
       async () => Response.json({ error: 'Consolidation failed' }, { status: 502 }),
     ],
   ])('will not post an empty review from "%s"', async (button, consolidate) => {
@@ -944,13 +944,13 @@ describe('PostReview', () => {
     expect(callsTo(fetchMock, '/api/sessions/1/post-preview', 'GET')).toEqual([]);
   });
 
-  it('says which step failed when consolidation fails, and offers the unconsolidated preview', async () => {
+  it("says plainly that Claude couldn't tidy the review, with the raw error folded away", async () => {
     let attempts = 0;
     const fetchMock = stubApi({
       consolidate: async () => {
         attempts++;
         return Response.json(
-          { error: 'Consolidation failed: Timed out after 15 min' },
+          { error: 'Consolidation failed: claude exited with code 1' },
           { status: 502 },
         );
       },
@@ -959,14 +959,24 @@ describe('PostReview', () => {
     renderPostReview();
     await user.click(screen.getByRole('button', { name: 'Post review…' }));
 
-    expect((await screen.findByRole('alert')).textContent).toMatch(
-      /Consolidation failed: Timed out after 15 min/,
+    const failure = await screen.findByRole('alert');
+    const details = failure.querySelector('details');
+    if (!details) throw new Error('expected the raw error in a details element');
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')?.textContent).toBe('Details');
+    expect(details.textContent).toContain('Consolidation failed: claude exited with code 1');
+    const visible = failure.textContent.replace(details.textContent, '');
+    expect(visible).toContain(
+      "Claude couldn't tidy the review. You can post your comments as written.",
     );
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(visible).not.toMatch(/Consolidation failed|exited/);
+    expect(within(failure).getByRole('button', { name: 'Cancel' })).toBeTruthy();
+
+    await user.click(within(failure).getByRole('button', { name: 'Try again' }));
     await screen.findByRole('alert');
     expect(attempts).toBe(2);
 
-    await user.click(screen.getByRole('button', { name: 'Use unconsolidated preview' }));
+    await user.click(screen.getByRole('button', { name: 'Continue without Claude' }));
     expect((await comment('src/app.ts:2')).textContent).toContain('why uppercse');
     await user.type(commentBox('src/app.ts:2'), ' Edited');
     await user.click(postButton());

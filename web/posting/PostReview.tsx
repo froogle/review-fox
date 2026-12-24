@@ -181,9 +181,14 @@ function PhaseView({
   if (phase.kind === 'consolidateFailed') {
     return (
       <div role="alert">
-        {phase.error} <button onClick={() => void consolidate()}>Retry</button>{' '}
-        <button onClick={() => void openPlain()}>Use unconsolidated preview</button>{' '}
+        <p>Claude couldn't tidy the review. You can post your comments as written.</p>
+        <button onClick={() => void openPlain()}>Continue without Claude</button>{' '}
+        <button onClick={() => void consolidate()}>Try again</button>{' '}
         <button onClick={onClose}>Cancel</button>
+        <details>
+          <summary>Details</summary>
+          {phase.error}
+        </details>
       </div>
     );
   }

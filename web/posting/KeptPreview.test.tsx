@@ -293,7 +293,7 @@ describe('the kept review preview (#15)', () => {
     renderSession();
 
     await openDialog(user);
-    await user.click(await screen.findByRole('button', { name: 'Use unconsolidated preview' }));
+    await user.click(await screen.findByRole('button', { name: 'Continue without Claude' }));
     await user.type(await summary(), ' extra');
     await user.keyboard('{Escape}');
     await openDialog(user);
@@ -798,14 +798,52 @@ describe('the kept review preview (#15)', () => {
       await editThenRebuild(user);
 
       const failure = await within(dialog()).findByRole('alert');
-      expect(within(failure).getByRole('button', { name: 'Retry' })).toBeTruthy();
-      expect(
-        within(failure).getByRole('button', { name: 'Use unconsolidated preview' }),
-      ).toBeTruthy();
+      expect(within(failure).getByRole('button', { name: 'Try again' })).toBeTruthy();
+      expect(within(failure).getByRole('button', { name: 'Continue without Claude' })).toBeTruthy();
       await user.click(within(failure).getByRole('button', { name: 'Cancel' }));
       expect(screen.queryByRole('dialog')).toBeNull();
       await openPreview(user);
       expect((await summary()).value).toBe('S mine');
+    });
+
+    const TIDY_FAILED = "Claude couldn't tidy the review. You can post your comments as written.";
+    const failsThenPlain = () =>
+      stubApi({
+        consolidate: answersSecond(Response.json({ error: 'Claude failed' }, { status: 502 })),
+        plain: () => Promise.resolve(Response.json(previewOf(serverDrafts, ''))),
+      });
+
+    it('carries your edited summary and the changed comments on without Claude when a rebuild fails (#89)', async () => {
+      failsThenPlain();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(reworded);
+
+      await user.click(rebuildButton());
+      const failure = await within(dialog()).findByRole('alert');
+      expect(failure.textContent).toContain(TIDY_FAILED);
+      await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('S mine');
+    });
+
+    it("leaves the summary empty without Claude when a rebuild fails and you hadn't edited it (#89)", async () => {
+      failsThenPlain();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await reloadDrafts(reworded);
+
+      await user.click(rebuildButton());
+      const failure = await within(dialog()).findByRole('alert');
+      expect(failure.textContent).toContain(TIDY_FAILED);
+      await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
+
+      await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
+      expect((await summary()).value).toBe('');
     });
 
     it("shows the plain preview's failure view when its rebuild fails, and the kept preview after its Cancel", async () => {
