@@ -16,3 +16,11 @@ export const isEmptyReview = (review: {
   review.body.trim() === '' &&
   review.followUps === 0 &&
   review.comments.every((c) => c.body.trim() === '');
+
+export const reviewBody = (summary: string, outsideDiff: string): string =>
+  [
+    summary.trim() === '' ? '' : summary,
+    outsideDiff && `**Comments outside the diff**\n\n${outsideDiff}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n');
