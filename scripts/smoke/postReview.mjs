@@ -163,6 +163,23 @@ const outsideDiffShown = `(() => {
   ].filter((p) => p !== true);
 })()`;
 
+const KEPT = "Your summary was kept. Claude's new summary was not used.";
+const keptLine = `[...document.querySelectorAll('dialog form p')].find((p) => p.textContent === ${JSON.stringify(KEPT)})`;
+const keptSummaryShown = `(() => {
+  const line = ${keptLine};
+  if (!line) return ['the kept-summary line is missing'];
+  const summary = document.querySelector('textarea[aria-label="Review summary"]');
+  const r = line.getBoundingClientRect();
+  const s = summary.getBoundingClientRect();
+  const form = line.closest('form').getBoundingClientRect();
+  return [
+    r.top >= s.bottom || 'the kept-summary line is not under the summary',
+    r.top - s.bottom < 60 || 'the kept-summary line is far from the summary',
+    (r.left >= form.left - 1 && r.right <= form.right + 1) || 'the kept-summary line is wider than the form',
+    summary.value.endsWith(${JSON.stringify(TYPED)}) || 'the typed summary was not kept',
+  ].filter((p) => p !== true);
+})()`;
+
 const merge = (json) => claude.dispatchEvent(new MessageEvent('merge', { data: json }));
 
 async function openPreview(scale, json) {
@@ -224,6 +241,29 @@ for (const [width, height] of [
     await page.evaluate(hideReviewType);
     await press(TAB);
     await page.report(`${name}-tab`, await page.evaluate(focusedReviewType));
+
+    await page.report(
+      `${name}-kept-before`,
+      (await page.evaluate(`!!${keptLine}`))
+        ? ['the kept-summary line shows before a rebuild']
+        : [],
+    );
+    await page.evaluate(`(() => {
+      const box = document.querySelector('textarea[aria-label="Review summary"]');
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    })()`);
+    await page.send('Input.insertText', { text: TYPED });
+    await page.evaluate(`${button('Rebuild preview')}.click()`);
+    await page.waitFor(`!!${button(SKIP)}`);
+    merge(preview);
+    if (!(await page.waitFor(`!!${keptLine}`)))
+      throw new Error('the kept-summary line did not show');
+    await page.evaluate(`${keptLine}.scrollIntoView({ block: 'center' })`);
+    await page.report(`${name}-kept-summary`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(keptSummaryShown)),
+    ]);
 
     await page.evaluate(typeIntoFirstComment);
     await page.send('Input.insertText', { text: TYPED });
