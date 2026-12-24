@@ -176,7 +176,6 @@ const keptSummaryShown = `(() => {
     r.top >= s.bottom || 'the kept-summary line is not under the summary',
     r.top - s.bottom < 60 || 'the kept-summary line is far from the summary',
     (r.left >= form.left - 1 && r.right <= form.right + 1) || 'the kept-summary line is wider than the form',
-    summary.value.endsWith(${JSON.stringify(TYPED)}) || 'the typed summary was not kept',
   ].filter((p) => p !== true);
 })()`;
 

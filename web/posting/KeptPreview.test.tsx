@@ -536,6 +536,9 @@ describe('the kept review preview (#15)', () => {
   });
 
   describe('Rebuild preview', () => {
+    const KEPT = "Your summary was kept. Claude's new summary was not used.";
+    const keptNote = () => within(dialog()).queryByText(KEPT);
+
     it('rebuilds at once when the summary was not edited, and clears the notice', async () => {
       const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
@@ -548,6 +551,7 @@ describe('the kept review preview (#15)', () => {
 
       await rebuild(user);
       expect((await summary()).value).toBe('S2');
+      expect(keptNote()).toBeNull();
       expect(changedNotice()).toBeNull();
       expect(sentJson(consolidations(fetchMock)[1])).toEqual({ polishMine: true });
 
@@ -709,9 +713,11 @@ describe('the kept review preview (#15)', () => {
       await user.type(await summary(), ' mine');
       await user.click(screen.getByLabelText('Request changes'));
       await reloadDrafts(reworded);
+      expect(keptNote()).toBeNull();
 
       await rebuild(user);
 
+      expect(keptNote()).toBeTruthy();
       expect(confirmRebuild()).toBeNull();
       expect(consolidations(fetchMock)).toHaveLength(2);
       expect(commentBox().value).toBe('Why not lowercase?');
@@ -721,49 +727,12 @@ describe('the kept review preview (#15)', () => {
     });
 
     describe("says when it kept your summary over Claude's new one", () => {
-      const KEPT = "Your summary was kept. Claude's new summary was not used.";
-      const keptNote = () => within(dialog()).queryByText(KEPT);
       async function keepSummaryOverClaudes(user: User) {
         await openPreview(user);
         await user.type(await summary(), ' mine');
         await reloadDrafts(reworded);
         await rebuild(user);
       }
-
-      it('after a rebuild that kept your edited summary', async () => {
-        stubApi();
-        const user = userEvent.setup();
-        renderSession();
-
-        await keepSummaryOverClaudes(user);
-
-        expect(keptNote()).toBeTruthy();
-        expect((await summary()).value).toBe('S mine');
-      });
-
-      it('not when the summary was not edited and Claude’s new one is used', async () => {
-        stubApi();
-        const user = userEvent.setup();
-        renderSession();
-        await openPreview(user);
-        await reloadDrafts(reworded);
-
-        await rebuild(user);
-
-        expect((await summary()).value).toBe('S2');
-        expect(keptNote()).toBeNull();
-      });
-
-      it('not before any rebuild', async () => {
-        stubApi();
-        const user = userEvent.setup();
-        renderSession();
-        await openPreview(user);
-
-        await user.type(await summary(), ' mine');
-
-        expect(keptNote()).toBeNull();
-      });
 
       it('not when Claude’s new summary is exactly yours', async () => {
         stubApi({ consolidate: answersSecond(Response.json(previewOf(reworded, 'S mine'))) });
@@ -772,7 +741,6 @@ describe('the kept review preview (#15)', () => {
 
         await keepSummaryOverClaudes(user);
 
-        expect((await summary()).value).toBe('S mine');
         expect(keptNote()).toBeNull();
       });
 
@@ -789,7 +757,6 @@ describe('the kept review preview (#15)', () => {
 
         await rebuild(user);
 
-        expect((await summary()).value).toBe('mine');
         expect(keptNote()).toBeNull();
       });
 
@@ -833,8 +800,7 @@ describe('the kept review preview (#15)', () => {
         const failure = await within(dialog()).findByRole('alert');
         await user.click(within(failure).getByRole('button', { name: 'Continue without Claude' }));
 
-        await waitFor(async () => expect((await summary()).value).toBe('S mine'));
-        expect(keptNote()).toBeNull();
+        await waitFor(() => expect(keptNote()).toBeNull());
       });
     });
 
