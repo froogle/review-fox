@@ -472,6 +472,24 @@ describe('how a draft reads in the queue', () => {
     expect(block?.textContent).toBe(`${code}\n`);
   });
 
+  it('shows a suggested fix that is one fenced block as one code block in the file language', async () => {
+    stubApi([draft({ suggestedFix: '```ts\nconst x = db.query(sql, [name]);\n```' })]);
+    renderSession();
+    const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
+    const blocks = fix.querySelectorAll(':scope pre code');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.className).toContain('language-javascript');
+    expect(blocks[0]?.textContent).toBe('const x = db.query(sql, [name]);\n');
+  });
+
+  it('shows no suggested fix when the fix is an empty fenced block', async () => {
+    stubApi([draft({ suggestedFix: '```\n```' })]);
+    renderSession();
+    expect(
+      within(await queueItem('auth.js:2')).queryByRole('figure', { name: 'Suggested fix' }),
+    ).toBeNull();
+  });
+
   it('keeps a suggested fix written as prose as prose', async () => {
     stubApi([draft({ suggestedFix: 'Compute `stdio` once, then call `spawn` once.' })]);
     renderSession();

@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
+import { hasFix, type ReadFix, readFix } from '../../shared/fix';
 import type { Draft, LineRange } from '../api';
 import { type DraftRef, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
@@ -175,21 +176,21 @@ export function ReviewBody({ text, from }: { text: string; from?: number | undef
   );
 }
 
-export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element {
+export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element | null {
+  const markdown = fixMarkdown(readFix(fix));
+  if (markdown === null) return null;
   return (
     <figure className="suggested-fix" aria-label="Suggested fix">
       <figcaption>Suggested fix</figcaption>
-      <Markdown language={languageOf(file)}>{fixMarkdown(fix)}</Markdown>
+      <Markdown language={languageOf(file)}>{markdown}</Markdown>
     </figure>
   );
 }
 
-const FENCE_LINE = /^ {0,3}(?:```|~~~)/m;
-const PROSE_START = /^[A-Z][a-z]*[ ,]/;
-
-function fixMarkdown(fix: string): string {
-  if (FENCE_LINE.test(fix) || PROSE_START.test(fix)) return fix;
-  const longest = Math.max(2, ...(fix.match(/`+/g) ?? []).map((run) => run.length));
+function fixMarkdown(read: ReadFix): string | null {
+  if (read.kind === 'text') return read.text;
+  if (!hasFix(read.code)) return null;
+  const longest = Math.max(2, ...(read.code.match(/`+/g) ?? []).map((run) => run.length));
   const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${fix}\n${fence}`;
+  return `${fence}\n${read.code}\n${fence}`;
 }
