@@ -14,6 +14,7 @@
   --edge-c: var(--accent);
   --edge-w: 2px;
   z-index: 1;
+  pointer-events: none;
 }
 .rb-draft-sides {
   --edge-top: 0px;

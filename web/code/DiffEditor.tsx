@@ -20,6 +20,7 @@ import type { EditorGeometry } from './DraftMargin';
 import { fittedOptions, useFitLines } from './fitLines';
 import { languageFor } from './monacoLanguage';
 import { useReveal } from './reveal';
+import { useSelectionInView } from './selectionInView';
 import type { ThreadDisplay } from './threadDisplay';
 import { useThreadZones } from './threadZones';
 
@@ -156,6 +157,7 @@ function useHeadEditor(
   useReveal(editor, props.reveal, diff);
   useFitLines(editor, props.fit, props.onFitHeight, diff);
   useGeometry(editor, props.onGeometry);
+  useSelectionInView(editor, props.commenting, props.fit !== null);
   return useExplainWidget(editor, props.sessionId, path, onSelectLines, props.commenting, diff);
 }
 
