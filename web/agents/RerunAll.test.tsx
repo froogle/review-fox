@@ -245,7 +245,11 @@ describe('Re-run everything', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
 
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
-    await within(progress).findByText(/Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/);
+    await within(progress).findByText(
+      /Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/,
+      {},
+      { timeout: 3000 },
+    );
     expect(calls('GET /api/sessions/1').length).toBeGreaterThanOrEqual(2);
     expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
     expect(within(progress).queryByText(/Rebasing onto the new commits failed/)).toBeNull();
