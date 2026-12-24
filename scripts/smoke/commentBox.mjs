@@ -93,6 +93,44 @@ const bubbleShown = `(() => {
   return !!bubble && bubble.width * bubble.height > 0;
 })()`;
 
+const line62AboveBox = `(() => {
+  const number = [...document.querySelectorAll('${HEAD} .line-numbers')]
+    .find((l) => l.textContent.trim() === '62');
+  const box = document.querySelector('${CODE} .code-below');
+  if (!number || !box) return false;
+  return number.getBoundingClientRect().bottom <= box.getBoundingClientRect().top;
+})()`;
+
+const rowsBelow = (n) =>
+  page.evaluate(`(() => {
+    const number = [...document.querySelectorAll('${HEAD} .line-numbers')]
+      .find((l) => l.textContent.trim() === '${n}');
+    if (!number) return null;
+    const row = number.getBoundingClientRect();
+    const head = document.querySelector('${HEAD}').getBoundingClientRect();
+    return { rows: (head.bottom - row.bottom) / row.height, height: row.height };
+  })()`);
+
+async function wheel(deltaY) {
+  const head = await page.evaluate(`(() => {
+    const r = document.querySelector('${HEAD}').getBoundingClientRect();
+    return { x: r.left + 40, y: r.top + r.height / 2 };
+  })()`);
+  await page.send('Input.dispatchMouseEvent', { type: 'mouseWheel', ...head, deltaX: 0, deltaY });
+  await sleep(200);
+}
+
+async function scrollLineNearBottom(n) {
+  for (let i = 0; i < 20 && !(await rowsBelow(n)); i++) await wheel(100);
+  const at = await rowsBelow(n);
+  if (!at) return [`line ${n} never came on screen`];
+  await wheel((2 - at.rows) * at.height);
+  const placed = await rowsBelow(n);
+  return placed && placed.rows >= 1.5 && placed.rows <= 3
+    ? []
+    : [`could not scroll line ${n} to about 2 lines from the bottom (${JSON.stringify(placed)})`];
+}
+
 async function openFile(theme) {
   await page.open(`theme=${theme}`);
   await page.waitFor(`!!document.querySelector('ul[aria-label="Changed files"] button')`);
@@ -179,8 +217,29 @@ for (const theme of ['navy', 'paper']) {
   ]);
 
   await page.resize(1280, 800);
-  await openFile(theme);
   const SHIFT = 8;
+  await openFile(theme);
+  const nearBottom = await scrollLineNearBottom(60);
+  const pickedLow = nearBottom.length > 0 ? [] : await click(60);
+  await page.waitFor(boxName);
+  await sleep(300);
+  const extended = nearBottom.length > 0 || pickedLow.length > 0 ? [] : await click(62, SHIFT);
+  await page.waitFor(boxName);
+  const lowName = await page.evaluate(boxName);
+  const above = await page.evaluate(line62AboveBox);
+  await page.report(`${theme}-box-near-bottom`, [
+    ...nearBottom,
+    ...pickedLow,
+    ...extended,
+    ...(lowName === `New draft on ${FILE}:60–62`
+      ? []
+      : [
+          `a Shift-click on line 62 after the box opened gives a box named ${JSON.stringify(lowName)}, not "New draft on ${FILE}:60–62"`,
+        ]),
+    ...(above ? [] : ["line 62's row is not above the box's top edge"]),
+  ]);
+
+  await openFile(theme);
   const problems = [...(await click(20)), ...(await click(22, SHIFT))];
   await page.waitFor(boxName);
   const named = await page.evaluate(boxName);
