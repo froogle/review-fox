@@ -7,6 +7,7 @@ import {
   isEmptyReview,
   NOTHING_TO_POST,
   OWN_PR_REFUSED,
+  reviewBody,
 } from '../../shared/review';
 import {
   ApiError,
@@ -67,7 +68,13 @@ export function ReviewPreviewForm({
   const twoReplies = new Set(threads).size !== threads.length;
   const labelled = withLabels(comments);
   const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
-  const emptyReview = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
+  const fullBody = reviewBody(body, preview.outsideDiff);
+  const emptyReview = isEmptyReview({
+    event,
+    body: fullBody,
+    comments,
+    followUps: preview.followUps.length,
+  });
 
   return (
     <form
@@ -78,7 +85,7 @@ export function ReviewPreviewForm({
         e.preventDefault();
         void post({
           event,
-          body,
+          body: fullBody,
           comments,
           summaryDraftIds: preview.summaryDraftIds,
           followUpDraftIds: preview.followUps.map((f) => f.draftId),
@@ -104,6 +111,7 @@ export function ReviewPreviewForm({
         disabled={posting}
         onChange={(b) => onChange({ body: b })}
       />
+      <OutsideDiff entries={preview.outsideDiff} />
       <InlineComments
         comments={labelled}
         disabled={posting}
@@ -275,6 +283,17 @@ function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | n
   if (undecided > 0) return `${undecidedPart} and won't be posted.`;
   if (stale > 0) return `${stalePart} and won't be posted.`;
   return null;
+}
+
+function OutsideDiff({ entries }: { entries: string }) {
+  if (entries === '') return null;
+  return (
+    <section aria-label="Comments outside the diff" className="stack">
+      <h3>Comments outside the diff</h3>
+      <p className="muted">Posted under your summary.</p>
+      <Markdown>{entries}</Markdown>
+    </section>
+  );
 }
 
 interface LabelledComment {

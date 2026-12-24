@@ -47,6 +47,7 @@ const previewOf = (drafts: Draft[], body: string) => ({
       draftIds: [d.id],
     })),
   body,
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,

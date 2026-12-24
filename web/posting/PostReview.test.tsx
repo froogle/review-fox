@@ -18,6 +18,7 @@ const preview = {
     { path: 'src/app.ts', line: 4, endLine: 6, body: 'Extract this', draftIds: [2] },
   ],
   body: '**Comments outside the diff**',
+  outsideDiff: '',
   summaryDraftIds: [3],
   followUps: [],
   ownPr: false,
@@ -27,6 +28,7 @@ const preview = {
 const plain = {
   comments: [{ path: 'src/app.ts', line: 2, endLine: 2, body: 'why uppercse', draftIds: [1] }],
   body: '',
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
@@ -170,6 +172,14 @@ async function openEmpty({ over = {}, previous }: { over?: object; previous?: ob
   await screen.findByLabelText('Review summary');
   return { fetchMock, user };
 }
+
+const OUTSIDE_DIFF = [
+  '[src/lib.ts:3](https://github.com/acme/widgets/blob/h/src/lib.ts#L3)',
+  '```ts\nconst x = 1;\n```',
+  'Rename `x`.',
+].join('\n\n');
+
+const outsideDiffSection = () => screen.getByRole('region', { name: 'Comments outside the diff' });
 
 const pinnedFooter = () =>
   [...screen.getByRole('form', { name: 'Review preview' }).children].find(
@@ -626,14 +636,60 @@ describe('PostReview', () => {
     expectPostable(false);
   });
 
-  it('lets you post comments outside the diff, until you clear the summary', async () => {
-    const { user } = await openEmpty({
-      over: { body: '**Comments outside the diff**\n\nx', summaryDraftIds: [3] },
+  it('lets you post comments outside the diff with a blank summary', async () => {
+    const { fetchMock, user } = await openEmpty({
+      over: { outsideDiff: 'x', summaryDraftIds: [3] },
     });
 
     expectPostable(true);
-    await user.clear(screen.getByLabelText('Review summary'));
-    expectPostable(false);
+    const summary = screen.getByLabelText('Review summary');
+    await user.type(summary, 'Gone soon');
+    await user.clear(summary);
+    expectPostable(true);
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      body: '**Comments outside the diff**\n\nx',
+      summaryDraftIds: [3],
+    });
+  });
+
+  it('shows comments outside the diff apart from an empty summary, rendered and read-only', async () => {
+    await openEmpty({ over: { outsideDiff: OUTSIDE_DIFF, summaryDraftIds: [3] } });
+
+    expect(screen.getByLabelText<HTMLTextAreaElement>('Review summary').value).toBe('');
+    const section = outsideDiffSection();
+    expect(within(section).getByText('Posted under your summary.').className).toContain('muted');
+    expect(within(section).getByRole('link', { name: 'src/lib.ts:3' }).getAttribute('href')).toBe(
+      'https://github.com/acme/widgets/blob/h/src/lib.ts#L3',
+    );
+    expect(section.querySelector(':scope pre code')?.textContent).toContain('const x = 1;');
+    expect(within(section).getByText('x').tagName).toBe('CODE');
+    expect(section.textContent).not.toContain('```');
+    expect(within(section).queryByRole('textbox')).toBeNull();
+  });
+
+  it('posts your summary with the comments outside the diff under it', async () => {
+    const { fetchMock, user } = await openEmpty({
+      over: { outsideDiff: OUTSIDE_DIFF, summaryDraftIds: [3] },
+    });
+
+    await user.type(screen.getByLabelText('Review summary'), 'Looks good');
+    await user.click(postButton());
+
+    await within(dialog()).findByText(/Review posted/);
+    expect(sentJson(postCalls(fetchMock)[0])).toMatchObject({
+      body: `Looks good\n\n**Comments outside the diff**\n\n${OUTSIDE_DIFF}`,
+      summaryDraftIds: [3],
+    });
+  });
+
+  it('shows no comments outside the diff section when there are none', async () => {
+    await openEmpty();
+
+    expect(screen.queryByRole('region', { name: 'Comments outside the diff' })).toBeNull();
+    expect(screen.queryByText('Posted under your summary.')).toBeNull();
   });
 
   it.each([
