@@ -623,6 +623,18 @@ describe('how a draft reads in the queue', () => {
     expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
   });
 
+  it('tells you under the fix box to write only the replacement code (#96)', async () => {
+    const hint = 'Only the code that replaces the flagged lines. Put advice in the comment.';
+    stubApi([draft({ suggestedFix: 'old()' })]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    expect(within(item).getByText(hint)).toBeTruthy();
+    expect(
+      within(item).getByRole('textbox', { name: 'Edit suggested fix', description: hint }),
+    ).toBe(fixBox(item));
+  });
+
   it('keeps a fix edit in progress across a reload, and saves it', async () => {
     const { fetchMock } = stubApi([draft({ suggestedFix: 'old()' })]);
     const first = renderSession();
