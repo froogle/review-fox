@@ -141,7 +141,7 @@ export function ReviewPreviewForm({
           staleness === null
         }
         canRebuild={!agentsRunning}
-        edited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
+        commentsEdited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
         onRebuild={onRebuild}
         onCancel={onCancel}
       />
@@ -207,7 +207,7 @@ function PostActions({
   error,
   canPost,
   canRebuild,
-  edited,
+  commentsEdited,
   onRebuild,
   onCancel,
 }: {
@@ -217,7 +217,7 @@ function PostActions({
   error: string | null;
   canPost: boolean;
   canRebuild: boolean;
-  edited: boolean;
+  commentsEdited: boolean;
   onRebuild: () => void;
   onCancel: () => void;
 }) {
@@ -250,7 +250,7 @@ function PostActions({
           type="button"
           className="btn-subtle"
           disabled={posting || !canRebuild}
-          onClick={() => (edited ? setAsking(true) : onRebuild())}
+          onClick={() => (commentsEdited ? setAsking(true) : onRebuild())}
         >
           Rebuild preview
         </button>

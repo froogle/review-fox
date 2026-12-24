@@ -264,17 +264,20 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
     [preview, previous]: [ReviewPreview, PostedReview[]],
     built: Pick<KeptPreview, 'plain' | 'basis'>,
   ) => {
-    update(({ kept: old }) => ({
-      kept: {
-        preview,
-        previous,
-        body: old && old.body !== old.preview.body ? old.body : preview.body,
-        comments: preview.comments,
-        event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
-        another: old?.another ?? false,
-        ...built,
-      },
-    }));
+    update(({ kept: old }) => {
+      const summaryEdited = old !== null && old.body !== old.preview.body;
+      return {
+        kept: {
+          preview,
+          previous,
+          body: summaryEdited ? old.body : preview.body,
+          comments: preview.comments,
+          event: preview.ownPr ? 'COMMENT' : (old?.event ?? 'COMMENT'),
+          another: old?.another ?? false,
+          ...built,
+        },
+      };
+    });
     setPhase({ kind: 'editing' });
   };
 
