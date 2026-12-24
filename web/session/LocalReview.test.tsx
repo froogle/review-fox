@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LineRange, SessionStep } from '../api';
 import { App } from '../App';
-import { aChangedFile, aRepoPrs, aSession } from '../testing/builders';
+import { aChangedFile, aDraft, aRepoPrs, aSession } from '../testing/builders';
 
 vi.mock('../code/DiffEditor', () => ({
   DiffEditor: (p: { onSelectLines?: (r: LineRange) => void }) => (
@@ -46,9 +46,10 @@ const running = {
 interface Api {
   sessions?: object[];
   refresh?: object;
+  drafts?: object[];
 }
 
-function stubApi({ sessions = [], refresh = running }: Api = {}) {
+function stubApi({ sessions = [], refresh = running, drafts = [] }: Api = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
     if (route === 'GET /api/repos')
@@ -67,7 +68,7 @@ function stubApi({ sessions = [], refresh = running }: Api = {}) {
     if (route === 'POST /api/local-sessions' || route === 'GET /api/sessions/1')
       return Response.json(local);
     if (route === 'GET /api/sessions/1/files') return Response.json([aChangedFile()]);
-    if (route === 'GET /api/sessions/1/drafts') return Response.json([]);
+    if (route === 'GET /api/sessions/1/drafts') return Response.json(drafts);
     if (route.startsWith('GET /api/sessions/1/diff?path=')) {
       return Response.json({
         path: 'src/app.ts',
@@ -161,7 +162,9 @@ describe('reviewing local changes', () => {
     );
     await openLocalSession();
 
-    expect(await screen.findByText('0 of 0 drafts will be exported')).toBeTruthy();
+    expect((await screen.findByText(/drafts will go in/)).textContent).toBe(
+      '0 of 0 drafts will go in the exported review. Nobody sees them until you share it.',
+    );
     expect(screen.queryByText(/will be posted/)).toBeNull();
     await userEvent.click(
       within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
@@ -184,9 +187,19 @@ describe('reviewing local changes', () => {
     expect(within(form).getByRole('button', { name: 'Add draft' })).toBeTruthy();
   });
 
+  it('still says a stale draft won’t be exported', async () => {
+    await openLocalSession({
+      drafts: [aDraft({ origin: 'user', state: 'accepted', yours: true, stale: true })],
+    });
+
+    expect((await screen.findByText(/won’t be exported/)).textContent).toBe(
+      'Lines changed in the refreshed snapshot, so this draft won’t be exported. Comment on the new lines instead.',
+    );
+  });
+
   it('does not ask for GitHub review threads', async () => {
     const fetchMock = await openLocalSession();
-    await screen.findByText(/drafts will be/);
+    await screen.findByText(/drafts will/);
     expect(calls(fetchMock, '/api/sessions/1/review-threads', 'GET')).toHaveLength(0);
   });
 
