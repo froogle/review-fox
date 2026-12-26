@@ -127,22 +127,17 @@ describe('GET /api/repo-prs', () => {
       "None of this repo's remotes is on a GitHub host gh is logged in to. For GitHub Enterprise, run `gh auth login --hostname <host>`; otherwise add a github.com remote. You can still review your local changes.",
     ],
   ])(
-    'says plainly why it cannot reach the PRs when the repo has %s, when listing PRs and when starting one',
+    'answers the PR lists and every search with a note saying why when the repo has %s, and still refuses to start a PR',
     async (_, stderr, message) => {
-      const ghFails: Exec = async (cmd, args, opts) => {
-        if (cmd !== 'gh') return exec(cmd, args, opts);
-        if (args[0] === 'api') return { stdout: JSON.stringify({ login: 'me' }), stderr: '' };
-        throw Object.assign(new Error(`Command failed: gh ${args.join(' ')}`), {
-          stdout: '',
-          stderr: `${stderr}\n`,
-        });
-      };
-      const app = testApp({ home, roots: [root], exec: ghFails });
-      await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-      const res = await app.inject({
-        method: 'GET',
-        url: `/api/repo-prs?repo=${encodeURIComponent(fixture.path)}`,
-      });
+      const app = await appWithGhFailing(stderr);
+      const answers = await Promise.all(
+        [
+          `/api/repo-prs?repo=${encodeURIComponent(fixture.path)}`,
+          ...['fix', '#3', 'https://github.com/a/b/pull/3'].map(
+            (q) => `/api/prs?repo=${encodeURIComponent(fixture.path)}&q=${encodeURIComponent(q)}`,
+          ),
+        ].map((url) => app.inject({ method: 'GET', url })),
+      );
       const started = await app.inject({
         method: 'POST',
         url: '/api/sessions',
@@ -150,13 +145,45 @@ describe('GET /api/repo-prs', () => {
       });
       await app.close();
 
-      for (const reply of [res, started]) {
-        expect(reply.statusCode).toBe(409);
-        expect(reply.json<{ error: string }>().error).toBe(message);
+      for (const reply of answers) {
+        expect(reply.statusCode).toBe(200);
+        expect(reply.json<unknown>()).toEqual({ noGitHubRemote: message });
       }
+      expect(started.statusCode).toBe(409);
+      expect(started.json<{ error: string }>().error).toBe(message);
     },
   );
+
+  it('still answers an error when gh fails for any other reason, when listing and when searching', async () => {
+    const app = await appWithGhFailing('HTTP 502: Bad Gateway (https://api.github.com/graphql)');
+    const replies = await Promise.all(
+      [
+        `/api/repo-prs?repo=${encodeURIComponent(fixture.path)}`,
+        `/api/prs?repo=${encodeURIComponent(fixture.path)}&q=fix`,
+      ].map((url) => app.inject({ method: 'GET', url })),
+    );
+    await app.close();
+
+    for (const reply of replies) {
+      expect(reply.statusCode).toBe(500);
+      expect(reply.json<unknown>()).not.toHaveProperty('noGitHubRemote');
+    }
+  });
 });
+
+async function appWithGhFailing(stderr: string) {
+  const ghFails: Exec = async (cmd, args, opts) => {
+    if (cmd !== 'gh') return exec(cmd, args, opts);
+    if (args[0] === 'api') return { stdout: JSON.stringify({ login: 'me' }), stderr: '' };
+    throw Object.assign(new Error(`Command failed: gh ${args.join(' ')}`), {
+      stdout: '',
+      stderr: `${stderr}\n`,
+    });
+  };
+  const app = testApp({ home, roots: [root], exec: ghFails });
+  await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
+  return app;
+}
 
 describe('GET /api/prs', () => {
   const search = async (github: FakeGitHub, q: string) => {

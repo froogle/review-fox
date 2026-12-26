@@ -12,12 +12,14 @@ export function PromptDialog({
   sessionId,
   agentKey,
   name,
+  repoName,
   onClose,
   onChange,
 }: {
   sessionId: number;
   agentKey: string;
   name: string;
+  repoName: string;
   onClose: () => void;
   onChange: (view: PromptView) => void;
 }): JSX.Element {
@@ -53,17 +55,19 @@ export function PromptDialog({
   return (
     <div
       role="dialog"
-      aria-label={`${name} prompt`}
+      aria-label={`${name} instructions`}
       className="panel drawer prompt-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <h3>{name} prompt</h3>
+      <h3>{name} instructions</h3>
       {loaded.state === 'loading' && (
         <p className="muted">
-          <Spinner /> Loading the prompt
+          <Spinner /> Loading the instructions
         </p>
       )}
-      {loaded.state === 'error' && <p role="alert">Could not read the prompt: {loaded.error}</p>}
+      {loaded.state === 'error' && (
+        <p role="alert">Could not read the instructions: {loaded.error}</p>
+      )}
       {loaded.state === 'ready' && (
         <PromptText
           view={loaded.view}
@@ -71,6 +75,12 @@ export function PromptDialog({
           text={text}
           onText={setText}
         />
+      )}
+      {editable && (
+        <p className="muted">
+          Saved instructions apply to {name} in every review of {repoName}, from its next run.
+          Results already here don't change.
+        </p>
       )}
       {saveError !== null && <p role="alert">{saveError}</p>}
       <span className="row">
@@ -114,8 +124,8 @@ function PromptText({
     return (
       <div className="stack grow">
         <p className="muted">
-          This reviewer is defined by <code>{view.file}</code>; its prompt is edited in that file in
-          the repo.
+          This reviewer is defined by <code>{view.file}</code>; its instructions are edited in that
+          file in the repo.
         </p>
         <pre className="prompt-fixed">{view.before + view.text + view.after}</pre>
       </div>
