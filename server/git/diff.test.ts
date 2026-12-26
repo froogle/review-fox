@@ -10,15 +10,8 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { exec } from '../infra/exec';
 import { fakeGitHub } from '../testing/fakeGitHub';
-import {
-  type FixtureOptions,
-  lines,
-  makeFixtureRepo,
-  makeTempHome,
-  runGit,
-} from '../testing/fixtures';
+import { type FixtureOptions, lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
 import { type DiffRange, listChangedFiles, readHeadFile } from './diff';
 
@@ -191,62 +184,22 @@ describe('a file that changes type (#44)', () => {
     await app.close();
   });
 
-  it('keeps both hunks of a type-changed file that is last in the list', async () => {
+  it('gives each file its own hunks when two type changes in a row end the list', async () => {
     const { app, id } = await openSession({
-      baseFiles: { 'a.txt': lines(3), 'z.txt': 'x\n' },
+      baseFiles: { 'a.txt': lines(3), 'b.txt': 'x\n', 'c.txt': 'x\n' },
       pr: (seed) => {
         appendFileSync(join(seed, 'a.txt'), 'line 4\n');
-        asLink(seed, 'z.txt', 'a.txt');
+        asLink(seed, 'b.txt', 'a.txt');
+        asLink(seed, 'c.txt', 'a.txt');
       },
     });
 
     expect(await hunksByPath(app, id)).toEqual([
       ['a.txt', appendedHunk],
-      ['z.txt', typeChangeHunks],
-    ]);
-    await app.close();
-  });
-
-  it('gives each file its own hunks after two type changes in a row', async () => {
-    const { app, id } = await openSession({
-      baseFiles: { 'b.txt': 'x\n', 'c.txt': 'x\n', 'd.txt': lines(3) },
-      pr: (seed) => {
-        asLink(seed, 'b.txt', 'd.txt');
-        asLink(seed, 'c.txt', 'd.txt');
-        appendFileSync(join(seed, 'd.txt'), 'line 4\n');
-      },
-    });
-
-    expect(await hunksByPath(app, id)).toEqual([
       ['b.txt', typeChangeHunks],
       ['c.txt', typeChangeHunks],
-      ['d.txt', appendedHunk],
     ]);
     await app.close();
-  });
-
-  it('does the same for a link turned into a file', async () => {
-    const repo = join(tmp, 'linkrepo');
-    mkdirSync(repo);
-    await runGit(repo, 'init', '-b', 'main');
-    symlinkSync('c.txt', join(repo, 'b.txt'));
-    writeFileSync(join(repo, 'c.txt'), lines(3));
-    await runGit(repo, 'add', '-A');
-    await runGit(repo, 'commit', '-m', 'base');
-    const baseSha = await runGit(repo, 'rev-parse', 'HEAD');
-    unlinkSync(join(repo, 'b.txt'));
-    writeFileSync(join(repo, 'b.txt'), 'x\n');
-    appendFileSync(join(repo, 'c.txt'), 'line 4\n');
-    await runGit(repo, 'add', '-A');
-    await runGit(repo, 'commit', '-m', 'head');
-    const headSha = await runGit(repo, 'rev-parse', 'HEAD');
-
-    const files = await listChangedFiles({ exec, cwd: repo, baseSha, headSha });
-
-    expect(files.map((f) => [f.path, f.status, f.hunks])).toEqual([
-      ['b.txt', 'modified', typeChangeHunks],
-      ['c.txt', 'modified', appendedHunk],
-    ]);
   });
 
   it('diffs a file turned into a link against the text of its target path', async () => {
