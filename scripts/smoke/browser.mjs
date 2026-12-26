@@ -31,8 +31,6 @@ export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function openSmokePage(name, api) {
   const root = resolve(import.meta.dirname, '../..');
   const work = mkdtempSync(join(tmpdir(), `smoke-${name}-`));
-  const shots = resolve(process.argv[2] ?? join(work, 'screenshots'));
-  mkdirSync(shots, { recursive: true });
   const outDir = join(work, 'dist');
   await build({
     configFile: join(root, 'vite.config.ts'),
@@ -44,6 +42,32 @@ export async function openSmokePage(name, api) {
     },
   });
   const server = await serve(outDir, api);
+  const browser = await openBrowser(
+    resolve(process.argv[2] ?? join(work, 'screenshots')),
+    name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`),
+  );
+  return {
+    send: browser.send,
+    evaluate: browser.evaluate,
+    takeErrors: browser.takeErrors,
+    open: (query) =>
+      browser.open(`http://127.0.0.1:${server.address().port}/smoke/${name}.html?${query}`),
+    resize: browser.resize,
+    waitFor: browser.waitFor,
+    report: browser.report,
+    async finish() {
+      await browser.close();
+      server.closeAllConnections();
+      server.close();
+      rmSync(outDir, { recursive: true });
+      process.exit(browser.failed ? 1 : 0);
+    },
+  };
+}
+
+export async function openBrowser(shotsDir, prefix) {
+  mkdirSync(shotsDir, { recursive: true });
+  const work = mkdtempSync(join(tmpdir(), 'browser-'));
   const profile = join(work, 'chrome');
   const log = join(work, 'chrome.log');
   const chrome = spawn(
@@ -71,17 +95,17 @@ export async function openSmokePage(name, api) {
       throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
     return result.value;
   };
-  const shotPrefix = name.replaceAll(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
   let failed = false;
   return {
     send,
     evaluate,
     takeErrors,
-    async open(query) {
+    get failed() {
+      return failed;
+    },
+    async open(url) {
       const loaded = nextEvent('Page.loadEventFired');
-      await send('Page.navigate', {
-        url: `http://127.0.0.1:${server.address().port}/smoke/${name}.html?${query}`,
-      });
+      await send('Page.navigate', { url });
       await loaded;
     },
     resize: (width, height) =>
@@ -102,7 +126,7 @@ export async function openSmokePage(name, api) {
     },
     // Takes a screenshot and prints how case `name` went; `detail` goes on the same line.
     async report(name, problems, detail) {
-      const shot = join(shots, `${shotPrefix}-${name}.png`);
+      const shot = join(shotsDir, `${prefix}-${name}.png`);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(shot, Buffer.from(data, 'base64'));
       const result = problems.length > 0 ? 'FAIL' : 'ok';
@@ -110,17 +134,12 @@ export async function openSmokePage(name, api) {
       for (const p of problems) console.log(`      ${p}`);
       failed ||= problems.length > 0;
     },
-    // Closes the browser and the server, and exits with 1 if any case had a problem.
-    async finish() {
+    async close() {
       ws.close();
       const exited = once(chrome, 'exit');
       chrome.kill();
       await exited;
-      server.closeAllConnections();
-      server.close();
-      rmSync(outDir, { recursive: true });
-      rmSync(profile, { recursive: true, force: true, maxRetries: 5 });
-      process.exit(failed ? 1 : 0);
+      rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     },
   };
 }
