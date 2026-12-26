@@ -158,23 +158,25 @@ function focusFit(m: FitInputs, view: { width: number; height: number }): FitTar
     const collapsed = collapsedGroups(full.groups, level, m.overrides, openGroup);
     const compact = compactMap(full, collapsed);
     const { rep, summaries } = visibleMap(compact, collapsed, m.edges);
-    const drawn = [
-      ...compact.nodes.map((n) => ({ id: n.id, ...cardBox(n) })),
-      ...summaries.map((g) => ({ ...g, id: summaryId(g.id) })),
-    ];
-    const boxOf = (id: string): Box[] =>
-      drawn
-        .filter((d) => d.id === (rep.get(id) ?? id))
-        .map((d) => ({ x: d.x + m.shift.x, y: d.y + m.shift.y, width: d.width, height: d.height }));
+    const drawn = new Map<string, Box>([
+      ...compact.nodes.map((n): [string, Box] => [n.id, cardBox(n)]),
+      ...summaries.map((g): [string, Box] => [summaryId(g.id), g]),
+    ]);
+    const boxOf = (id: string): Box[] => {
+      const d = drawn.get(rep.get(id) ?? id);
+      return d
+        ? [{ x: d.x + m.shift.x, y: d.y + m.shift.y, width: d.width, height: d.height }]
+        : [];
+    };
     return { open: boxOf(open), all: [...framed].flatMap(boxOf) };
   };
   const pad = FIT_PADDING_PX;
   const fitsIn = (b: Box) =>
     Math.min((view.width - 2 * pad) / b.width, (view.height - 2 * pad) / b.height, 1);
-  const unfolded = boxAround(boxesAt(ZOOM_LEVELS.length).all);
-  const first = Math.max(fitsIn(unfolded), MIN_FOCUS_ZOOM);
+  const unfolded = boxesAt(ZOOM_LEVELS.length);
+  const first = Math.max(fitsIn(boxAround(unfolded.all)), MIN_FOCUS_ZOOM);
   const level = lodLevel(first);
-  const at = boxesAt(level);
+  const at = full.groups.length === 0 ? unfolded : boxesAt(level);
   if (at.open.length === 0) return null;
   const all = boxAround(at.all);
   const zoom = Math.max(first, Math.min(fitsIn(all), (ZOOM_LEVELS[level] ?? Infinity) - 0.01));

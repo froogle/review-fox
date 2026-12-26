@@ -257,6 +257,49 @@ describe('the fit target', () => {
     expect(collapsedGroups(s.groups, lodLevel(v.zoom), {})).toContain('fdn-show');
   });
 
+  it('frames an open node on a map without groups the same way: its neighbours at zoom 1, else it alone', () => {
+    const node = (id: string, layer: string, x: number, y: number) => ({
+      id,
+      label: id,
+      kind: 'service' as const,
+      layer,
+      files: [],
+      changed: false,
+      x,
+      y,
+    });
+    const lane = (id: string, x: number) => ({ id, label: id, x, y: 0, width: 256, height: 900 });
+    const m = {
+      settled: {
+        nodes: [
+          node('caller', 'left', 24, 104),
+          node('callee', 'left', 24, 504),
+          node('open', 'right', 424, 304),
+          node('apart', 'right', 424, 704),
+        ],
+        lanes: [lane('left', 0), lane('right', 400)],
+        groups: [],
+      },
+      overrides: {},
+      openNodeId: 'open',
+      shift: { x: 10, y: 20 },
+      edges: [
+        { from: 'caller', to: 'open' },
+        { from: 'open', to: 'callee' },
+        { from: 'apart', to: 'callee' },
+      ],
+    };
+    expect(viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED))).toEqual({
+      x: 800 - 338,
+      y: 500 - 356,
+      zoom: 1,
+    });
+    const v = viewportOf(fitTarget(m, narrow, MIN_FIT_ZOOM_GROUPED));
+    expect(v.zoom).toBe(MIN_FOCUS_ZOOM);
+    expect(v.x).toBeCloseTo(150 - 538 * MIN_FOCUS_ZOOM);
+    expect(v.y).toBeCloseTo(200 - 356 * MIN_FOCUS_ZOOM);
+  });
+
   it('frames the whole map when the open node is not on it', async () => {
     const s = await settledMap();
     const gone = fitTarget(opened(s, 'gone'), wide, MIN_FIT_ZOOM_GROUPED);
