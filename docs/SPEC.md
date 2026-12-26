@@ -273,6 +273,7 @@ Rendered with React Flow + ELK layout, left to right.
 **Caching**
 
 - A base architecture map is cached per repo in SQLite, keyed by base SHA and refreshed when stale. It is built in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
+- The base map asks for call sites on every link, Grepped from the caller's files.
 - Later PRs only compute the change-centric slice and highlights on top of it.
 - A "Regenerate map" button forces a refresh.
 - Stored maps carry the map contract `version` (4 = call sites on links). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.

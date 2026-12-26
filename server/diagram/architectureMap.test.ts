@@ -20,6 +20,8 @@ import {
   runGit,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
+import { baseMapSpec } from './architectureMap';
+import { CARTOGRAPHER } from './cartographer';
 import type { SessionDiagram } from './sessionDiagram';
 
 // Spec §7 Caching: the base architecture map is cached per repo + base SHA; later sessions
@@ -362,5 +364,31 @@ describe('base architecture map cache', () => {
     expect(run.error).toMatch(/^Base architecture map failed: Output does not match the schema/);
     expect(slice.calls).toHaveLength(0);
     await app.close();
+  });
+});
+
+describe('base map prompt: call sites (#175)', () => {
+  const sitesStep =
+    baseMapSpec(CARTOGRAPHER)
+      .systemPrompt.split('\n')
+      .find((l) => l.startsWith('5. ')) ?? '';
+
+  it('asks to Grep for the call sites of every edge', () => {
+    expect(sitesStep).toMatch(/every edge/i);
+    expect(sitesStep).toMatch(/Grep/);
+    expect(sitesStep).toMatch(/`sites`/);
+  });
+
+  it('takes lines only from Grep output and never guesses them', () => {
+    expect(sitesStep).toMatch(/only from lines Grep/i);
+    expect(sitesStep).toMatch(/never guess/i);
+  });
+
+  it('asks for at least one site when Grep found the caller naming the callee', () => {
+    expect(sitesStep).toMatch(/at least one/i);
+  });
+
+  it('still says when to leave `sites` out', () => {
+    expect(sitesStep).toMatch(/leave `sites` out/i);
   });
 });

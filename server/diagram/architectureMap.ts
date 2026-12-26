@@ -92,6 +92,7 @@ How to build the map:
 2. Merge trivial helpers into the component that owns them. Leave out tests, build config and docs.
 3. Edges point from caller/user to callee/dependency, with a short \`label\` (2–4 words) when it helps.
 4. List each component's main \`files\` (paths relative to the repo root), so a later pull request's changed files can be matched to it.
+5. For every edge, Grep the caller's files for where it calls, renders, imports or queries the callee, and give up to 3 \`sites\` (\`file\` relative to the repo root and \`line\`), taken only from lines Grep showed you; never guess or estimate a line number. Give at least one whenever Grep found the caller's code naming the callee; leave \`sites\` out when it found none (a link through config, events or the network).
 
 Node fields: \`id\` a short unique slug; \`label\` the component's name; \`kind\` one of ui, controller, service, model, db, external; \`layer\` and optional \`group\` (below); \`changed\` always false. Every edge must join two node ids you listed.
 
