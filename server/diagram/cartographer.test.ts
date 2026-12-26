@@ -103,14 +103,18 @@ async function openSessionWithExec(
 
 type App = FastifyInstance;
 
-async function cartographerRun(app: App, sessionId: number, status: string): Promise<AgentRun> {
+async function cartographerRun(
+  app: App,
+  sessionId: number,
+  ...statuses: string[]
+): Promise<AgentRun> {
   for (let i = 0; i < 200; i++) {
     const runs = await listAgents(app, sessionId);
     const run = runs.find((r) => r.agentKey === 'cartographer');
-    if (run?.status === status) return run;
+    if (run && statuses.includes(run.status)) return run;
     await new Promise((r) => setTimeout(r, 10));
   }
-  throw new Error(`cartographer never reached ${status}`);
+  throw new Error(`cartographer never reached ${statuses.join(' or ')}`);
 }
 
 // A minimal valid map for the malformed-output cases: two layers, one group in the first.
@@ -226,7 +230,6 @@ describe('Cartographer', () => {
 
   it.each([
     ['does not match the schema', map([{ ...node('a'), kind: 'widget' }])],
-    ['refers to a missing node', map([node('a')], [{ from: 'a', to: 'b' }])],
     ['duplicate node id', map([node('a'), node('a')])],
     ['undeclared layer', map([{ ...node('a'), layer: 'views' }])],
     ['undeclared group', map([{ ...node('a'), group: 'payments' }])],
@@ -313,6 +316,42 @@ describe('Cartographer', () => {
       await app.close();
     },
   );
+
+  describe('a link to a node the map does not list', () => {
+    const readme = { file: 'README.md', line: 1 };
+    const kept = { from: 'a', to: 'b', sites: [readme] };
+
+    async function storedEdges(edges: Record<string, unknown>[]) {
+      const output = map([node('a'), node('b')], edges);
+      const { app, session } = await openSession({
+        events: withResult(cartographerSample, { structured_output: output }),
+      });
+      await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+      const run = await cartographerRun(app, session.id, 'done', 'error');
+      const stored = (await diagram(app, session.id)).json<Partial<SessionDiagram>>();
+      await app.close();
+      expect(run).toMatchObject({ status: 'done', error: null });
+      return stored.graph?.edges;
+    }
+
+    it.each([
+      ['its from', { from: 'ghost', to: 'b' }],
+      ['its to', { from: 'b', to: 'ghost', sites: [readme] }],
+    ])(
+      'is dropped when %s is missing; the other links and their sites are kept',
+      async (_, bad) => {
+        expect(await storedEdges([kept, bad])).toEqual([kept]);
+      },
+    );
+
+    it('leaves a map with no links when every link dangles', async () => {
+      const edges = [
+        { from: 'ghost', to: 'b' },
+        { from: 'a', to: 'phantom' },
+      ];
+      expect(await storedEdges(edges)).toEqual([]);
+    });
+  });
 
   it('fails the run and stores nothing when its map cannot be saved', async () => {
     const { app, session } = await openSession();

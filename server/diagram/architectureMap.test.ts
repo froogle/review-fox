@@ -355,6 +355,24 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
+  it('saves a base map without a link to a node it does not list', async () => {
+    const dangling = {
+      ...baseGraph,
+      edges: [...baseGraph.edges, { from: 'http-app', to: 'ghost' }],
+    };
+    const { app } = setup(withResult(cartographerSample, { structured_output: dangling }));
+    const { run } = await mapSession(app);
+    expect(run).toMatchObject({ status: 'done', error: null });
+    const db = openDb(home);
+    const row = db
+      .prepare<[], { g: string }>('SELECT graph_json AS g FROM architecture_maps')
+      .get();
+    db.close();
+    if (!row) throw new Error('no cached map');
+    expect(readStoredJson<JsonObject>(row.g)['edges']).toEqual(baseGraph.edges);
+    await app.close();
+  });
+
   it('reports a failed base map as the step that failed, without running the slice', async () => {
     const { app, slice } = setup(
       withResult(cartographerSample, { structured_output: { nodes: 'nope', edges: [] } }),
