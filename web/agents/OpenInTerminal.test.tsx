@@ -17,7 +17,7 @@ const renderSidebar = () =>
 
 let terminals = true;
 let runnerStatus = 200;
-let openResponse: () => Response;
+let openResponse: () => Response | Promise<Response>;
 let fetchMock: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
@@ -67,6 +67,49 @@ describe('Open in terminal', () => {
     const alert = await within(c).findByRole('alert');
     expect(alert.textContent).toContain('spawn ENOENT');
     expect(alert.textContent).toContain('hc attach review-7-security');
+  });
+
+  it('shows no "Opened" while a retry after a failure is still trying', async () => {
+    openResponse = () =>
+      Response.json(
+        {
+          error: 'Could not open a terminal: spawn ENOENT',
+          command: 'hc attach review-7-security',
+        },
+        { status: 502 },
+      );
+    const c = await card();
+    const button = await within(c).findByRole('button', { name: 'Open in terminal' });
+    await userEvent.click(button);
+    expect((await within(c).findByRole('alert')).textContent).toContain('Run it yourself');
+
+    let answer: (r: Response) => void = () => {};
+    openResponse = () => new Promise((resolve) => (answer = resolve));
+    await userEvent.click(button);
+    expect(within(c).queryByText(/Opened/)).toBeNull();
+    expect(within(c).queryByRole('alert')).toBeNull();
+
+    await act(async () => answer(Response.json({ command: 'hc attach review-7-security' })));
+    const opened = await within(c).findByText(/Opened\. Or run/);
+    expect(opened.textContent).toContain('hc attach review-7-security');
+  });
+
+  it('shows the error, not "Opened", when a retry after a success fails', async () => {
+    const c = await card();
+    const button = await within(c).findByRole('button', { name: 'Open in terminal' });
+    await userEvent.click(button);
+    expect(await within(c).findByText(/Opened\. Or run/)).toBeTruthy();
+
+    let answer: (r: Response) => void = () => {};
+    openResponse = () => new Promise((resolve) => (answer = resolve));
+    await userEvent.click(button);
+    expect(within(c).queryByText(/Opened/)).toBeNull();
+
+    await act(async () =>
+      answer(Response.json({ error: 'Could not open a terminal: spawn ENOENT' }, { status: 502 })),
+    );
+    expect((await within(c).findByRole('alert')).textContent).toContain('spawn ENOENT');
+    expect(within(c).queryByText(/Opened/)).toBeNull();
   });
 
   it('is not offered with the CLI backend, or once the agent has finished', async () => {

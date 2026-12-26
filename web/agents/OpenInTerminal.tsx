@@ -16,6 +16,7 @@ export function OpenInTerminal({
 }): ReactNode {
   const [command, setCommand] = useState<string | null>(null);
   const { pending, error, run } = useAction(async () => {
+    setCommand(null);
     try {
       const data = await postJson<{ command: string }>(
         `/api/sessions/${sessionId}/agents/${agentKey}/terminal`,
