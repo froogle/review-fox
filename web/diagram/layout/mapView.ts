@@ -1,12 +1,14 @@
 import type { DiagramEdge, DiagramLayout } from '../../api';
 import { focusOf } from './diagramEdges';
-import { type Arranged, type Box, dropTarget } from './diagramLayout';
+import { type Arranged, type Box, cardBox, dropTarget } from './diagramLayout';
 import {
   anchorShift,
   collapsedGroups,
   compactMap,
   lodLevel,
+  summaryId,
   type VisibleMap,
+  visibleMap,
   ZOOM_LEVELS,
 } from './diagramLod';
 
@@ -24,6 +26,7 @@ export const MIN_FIT_ZOOM = 0.7;
 // With groups the whole map may start further out: its top-level groups are then drawn collapsed
 // (#35, diagramLod.ts), with labels sized for that zoom.
 export const MIN_FIT_ZOOM_GROUPED = 0.45;
+export const MIN_FOCUS_ZOOM = 0.65;
 const FIT_PADDING_PX = 32;
 export const FIT_PADDING = `${FIT_PADDING_PX}px`;
 
@@ -93,8 +96,7 @@ export function dropLayout(
   };
 }
 
-export type FitTarget =
-  { nodeIds: string[] } | { viewport: { x: number; y: number; zoom: number } };
+export type FitTarget = { viewport: { x: number; y: number; zoom: number } };
 
 type FitInputs = {
   settled: Arranged | null;
@@ -110,8 +112,8 @@ export function fitTarget(
   view: { width: number; height: number },
   floor: number,
 ): FitTarget | null {
-  const framed = focusOf(m.edges, m.openNodeId);
-  if (framed) return { nodeIds: [...new Set([...framed].map((id) => m.rep?.get(id) ?? id))] };
+  const focus = focusFit(m, view);
+  if (focus) return focus;
   const fit = wholeMapFit(m, view, floor);
   if (!fit) return null;
   const { b, zoom } = fit;
@@ -144,6 +146,57 @@ function wholeMapFit(
   const b = { ...c, x: c.x + m.shift.x, y: c.y + m.shift.y };
   const zoom = Math.max(first, Math.min(fitsIn(b), (ZOOM_LEVELS[level] ?? Infinity) - 0.01));
   return { b, zoom };
+}
+
+function focusFit(m: FitInputs, view: { width: number; height: number }): FitTarget | null {
+  const full = m.settled;
+  const framed = focusOf(m.edges, m.openNodeId);
+  if (!full || !framed || m.openNodeId === null) return null;
+  const open = m.openNodeId;
+  const openGroup = full.nodes.find((n) => n.id === open)?.group;
+  const boxesAt = (level: number) => {
+    const collapsed = collapsedGroups(full.groups, level, m.overrides, openGroup);
+    const compact = compactMap(full, collapsed);
+    const { rep, summaries } = visibleMap(compact, collapsed, m.edges);
+    const drawn = [
+      ...compact.nodes.map((n) => ({ id: n.id, ...cardBox(n) })),
+      ...summaries.map((g) => ({ ...g, id: summaryId(g.id) })),
+    ];
+    const boxOf = (id: string): Box[] =>
+      drawn
+        .filter((d) => d.id === (rep.get(id) ?? id))
+        .map((d) => ({ x: d.x + m.shift.x, y: d.y + m.shift.y, width: d.width, height: d.height }));
+    return { open: boxOf(open), all: [...framed].flatMap(boxOf) };
+  };
+  const pad = FIT_PADDING_PX;
+  const fitsIn = (b: Box) =>
+    Math.min((view.width - 2 * pad) / b.width, (view.height - 2 * pad) / b.height, 1);
+  const unfolded = spanOf(boxesAt(ZOOM_LEVELS.length).all);
+  const first = Math.max(fitsIn(unfolded), MIN_FOCUS_ZOOM);
+  const level = lodLevel(first);
+  const at = boxesAt(level);
+  if (at.open.length === 0) return null;
+  const all = spanOf(at.all);
+  const zoom = Math.max(first, Math.min(fitsIn(all), (ZOOM_LEVELS[level] ?? Infinity) - 0.01));
+  const b = fitsIn(all) >= zoom ? all : spanOf(at.open);
+  return {
+    viewport: {
+      x: view.width / 2 - (b.x + b.width / 2) * zoom,
+      y: view.height / 2 - (b.y + b.height / 2) * zoom,
+      zoom,
+    },
+  };
+}
+
+function spanOf(boxes: Box[]): Box {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
 }
 
 // The box the lanes span (they run the map's full height and take in everything on it).
