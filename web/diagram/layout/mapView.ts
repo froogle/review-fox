@@ -1,6 +1,6 @@
 import type { DiagramEdge, DiagramLayout } from '../../api';
 import { focusOf } from './diagramEdges';
-import { type Arranged, type Box, cardBox, dropTarget } from './diagramLayout';
+import { type Arranged, type Box, boxAround, cardBox, dropTarget } from './diagramLayout';
 import {
   anchorShift,
   collapsedGroups,
@@ -171,31 +171,20 @@ function focusFit(m: FitInputs, view: { width: number; height: number }): FitTar
   const pad = FIT_PADDING_PX;
   const fitsIn = (b: Box) =>
     Math.min((view.width - 2 * pad) / b.width, (view.height - 2 * pad) / b.height, 1);
-  const unfolded = spanOf(boxesAt(ZOOM_LEVELS.length).all);
+  const unfolded = boxAround(boxesAt(ZOOM_LEVELS.length).all);
   const first = Math.max(fitsIn(unfolded), MIN_FOCUS_ZOOM);
   const level = lodLevel(first);
   const at = boxesAt(level);
   if (at.open.length === 0) return null;
-  const all = spanOf(at.all);
+  const all = boxAround(at.all);
   const zoom = Math.max(first, Math.min(fitsIn(all), (ZOOM_LEVELS[level] ?? Infinity) - 0.01));
-  const b = fitsIn(all) >= zoom ? all : spanOf(at.open);
+  const b = fitsIn(all) >= zoom ? all : boxAround(at.open);
   return {
     viewport: {
       x: view.width / 2 - (b.x + b.width / 2) * zoom,
       y: view.height / 2 - (b.y + b.height / 2) * zoom,
       zoom,
     },
-  };
-}
-
-function spanOf(boxes: Box[]): Box {
-  const x = Math.min(...boxes.map((b) => b.x));
-  const y = Math.min(...boxes.map((b) => b.y));
-  return {
-    x,
-    y,
-    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
-    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
   };
 }
 
