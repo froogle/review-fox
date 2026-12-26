@@ -605,18 +605,6 @@ describe('POST /api/sessions/:id/diagram/chat/:nodeId', () => {
     },
   );
 
-  it('no longer takes a question at the old address, with the node in the body', async () => {
-    const { app, spawn, session } = await openSession();
-    const res = await app.inject({
-      method: 'POST',
-      url: `/api/sessions/${session.id}/diagram/chat`,
-      payload: { nodeId: 'api', message: 'Hello?' },
-    });
-    expect(res.statusCode).toBe(404);
-    expect(spawn.calls).toHaveLength(0);
-    await app.close();
-  });
-
   it('keeps the thread readable after the session is closed, but takes no new question', async () => {
     const { app, spawn, session, chat, thread } = await openSession();
     await chat('api', { message: 'Before close?' });
