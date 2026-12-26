@@ -163,7 +163,7 @@ const draftsToEdit = [
     6,
     'The options are sorted twice',
     numbered(6, (i) => `Reason ${i}.`),
-    numbered(6, (i) => `sort(options${i});`),
+    numbered(5, (i) => `sort(options${i});`),
   ),
 ];
 
