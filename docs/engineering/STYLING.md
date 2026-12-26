@@ -123,7 +123,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 ## Session shell
 
 - `.session` grid (`.session-header`, then `.session-body`: `.session-rail` and `.session-center`). In the header a `.session-mark` "#" tile links to the PR on GitHub (labelled, with a tooltip; left out of a local session), then the PR title: the Large PR pill is short (the warning is its tooltip), `.session-meta` (repo and SHAs; the worktree path is its tooltip) only takes the room left over.
-- An agent card (`.agent-card`) keeps one row at every rail width: Retry and Prompt are small icon buttons (`.agent-card-actions`, labelled, with a tooltip) stacked at its right, beside the name and status, which wrap rather than cut.
+- An agent card (`.agent-card`) keeps one row at every rail width: Retry and Instructions are small icon buttons (`.agent-card-actions`, labelled, with a tooltip) stacked at its right, beside the name and status, which wrap rather than cut.
 - `.session-center` holds `.session-views` (the Drafts | Diagram switch, a `.segmented` group, hidden in the code view) over `.session-main`
 - `.session-main.view-comments` shows `.session-drafts` (the drafts list, `.session-drafts-body`: every draft card, its heading, count line and tab bar fill the panel less its `--sp-3` padding, with no width cap, whether a draft's code or diagram is open or not; a follow-up draft fills its thread card; a draft's prose runs up to 100ch; with `.session-drafts-footer` for posting, the same width); `.session-main.view-diagram` shows the map, split with `.code-pane` when a box is open (`.split`). The list stays mounted (`hidden`) under the map and the code view; the map, once shown, stays mounted under the list.
 - `.agent-drawer`

@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
+import { type NoGitHub, NoGitHubRemote } from '../github/github';
 import { PrLookupFailed, repoPrs, searchPrs } from '../github/repoPrs';
 import { parsePrRef } from '../sessions/prSessions';
 import { listRepos, openRepo } from '../settings/repos';
@@ -14,6 +15,15 @@ import { readVersion } from '../update/version';
 import { requireRepo, type RouteContext } from './context';
 
 const PR_URL = /^https?:\/\//i;
+
+async function orNoGitHub<T>(answer: () => Promise<T>): Promise<T | NoGitHub> {
+  try {
+    return await answer();
+  } catch (e) {
+    if (e instanceof NoGitHubRemote) return { noGitHubRemote: e.message };
+    throw e;
+  }
+}
 
 export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, github, now } = ctx;
@@ -71,7 +81,7 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
         },
       },
     },
-    async (req) => repoPrs(github, requireRepo(db, req.query.repo)),
+    async (req) => orNoGitHub(() => repoPrs(github, requireRepo(db, req.query.repo))),
   );
 
   app.get<{ Querystring: { repo: string; q: string } }>(
@@ -90,9 +100,11 @@ export function registerRepoRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const q = req.query.q.trim();
       if (q === '')
         return reply.code(400).send({ error: 'Type an author, title or PR number to search' });
-      const asked = PR_URL.test(q) ? `#${parsePrRef(q, await github.slug(repo))}` : q;
       try {
-        return await searchPrs(github, repo, asked);
+        return await orNoGitHub(async () => {
+          const asked = PR_URL.test(q) ? `#${parsePrRef(q, await github.slug(repo))}` : q;
+          return searchPrs(github, repo, asked);
+        });
       } catch (e) {
         if (e instanceof PrLookupFailed) return reply.code(502).send({ error: e.message });
         throw e;

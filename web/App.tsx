@@ -27,7 +27,7 @@ export function App(): JSX.Element {
   const { route, go, open, back: stepBack } = useRoute();
   const startOpen = useLatest();
   const shownId = route.screen === 'session' ? route.id : null;
-  const { session, setSession, problem, retry } = useRouteSession(shownId);
+  const { session, setSession, problem, problemRepo, retry } = useRouteSession(shownId);
   const routeRepo = useRouteRepo(route.screen === 'repo' ? route.path : null, home.repos);
   const settingsState = useSettings();
   const codeFile = route.screen === 'session' ? route.code?.file : undefined;
@@ -123,6 +123,14 @@ export function App(): JSX.Element {
     if (route.screen === 'session') return sessionScreen(route);
     if (route.screen === 'noSession')
       return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
+    if (route.screen === 'unreadable')
+      return (
+        <Placeholder
+          noun="Page"
+          says={`review-fox can't read the address ${route.hash}.`}
+          onHome={() => go(HOME, true)}
+        />
+      );
 
     if (route.screen === 'repo') {
       const repo = routeRepo.repo;
@@ -169,7 +177,15 @@ export function App(): JSX.Element {
 
   function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
     if (!session)
-      return <Placeholder says={problem} onHome={() => go(HOME, true)} onRetry={retry} />;
+      return (
+        <Placeholder
+          says={problem}
+          onHome={() => go(HOME, true)}
+          onRetry={retry}
+          repo={problemRepo}
+          onRepo={(path) => go({ screen: 'repo', path }, true)}
+        />
+      );
     const back = () => leave(session);
 
     if (!session.worktreeOk)
@@ -214,7 +230,12 @@ function showing(id: number) {
 
 function useRouteSession(id: number | null) {
   const [session, setSession] = useState<Session | null>(null);
-  const [problem, setProblem] = useState<{ id: number; says: string; retry: boolean } | null>(null);
+  const [problem, setProblem] = useState<{
+    id: number;
+    says: string;
+    retry: boolean;
+    repo?: string;
+  } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [shownId, setShownId] = useState(id);
   if (shownId !== id) {
@@ -234,6 +255,7 @@ function useRouteSession(id: number | null) {
             id,
             says: `Session ${id} ${s.status === 'closed' ? 'was closed' : "isn't open"}.`,
             retry: false,
+            repo: s.repo,
           });
       },
       (e: unknown) => {
@@ -254,6 +276,7 @@ function useRouteSession(id: number | null) {
     session: loadedId === id ? session : null,
     setSession,
     problem: shown ? problem.says : null,
+    problemRepo: shown ? (problem.repo ?? null) : null,
     retry: shown && problem.retry ? () => setAttempt((n) => n + 1) : null,
   };
 }
@@ -263,11 +286,15 @@ function Placeholder({
   says,
   onHome,
   onRetry,
+  repo = null,
+  onRepo,
 }: {
   noun?: string;
   says: string | null;
   onHome: () => void;
   onRetry?: (() => void) | null;
+  repo?: string | null;
+  onRepo?: (path: string) => void;
 }) {
   const [announced, setAnnounced] = useState<string | null>(null);
   useEffect(() => setAnnounced(says), [says]);
@@ -282,8 +309,13 @@ function Placeholder({
         <h1>{noun} not available</h1>
       )}
       <p role="alert">{announced}</p>
-      {onRetry && <button onClick={onRetry}>Retry</button>}
-      {says !== null && <button onClick={onHome}>All repos</button>}
+      <div className="row">
+        {onRetry && <button onClick={onRetry}>Retry</button>}
+        {says !== null && <button onClick={onHome}>All repos</button>}
+        {says !== null && repo !== null && onRepo && (
+          <button onClick={() => onRepo(repo)}>Back to {baseName(repo)}</button>
+        )}
+      </div>
     </main>
   );
 }

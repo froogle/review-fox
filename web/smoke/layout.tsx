@@ -9,6 +9,7 @@ import type {
   Diagram,
   DiffSize,
   Draft,
+  LocalBases,
   ReviewThreadList,
   SessionConfig,
   SessionDiagram,
@@ -366,7 +367,17 @@ const replies: Record<string, unknown> = {
     version: '0.0.0',
   },
   '/api/runner': { fallback: null },
-  '/api/repo-prs': aRepoPrs(),
+  '/api/repo-prs': query.has('noremote')
+    ? {
+        noGitHubRemote:
+          'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.',
+      }
+    : aRepoPrs(),
+  '/api/local-bases': {
+    defaultBase: 'origin/main',
+    branch: 'faster-checkout',
+    branches: ['main', 'origin/main', 'faster-checkout'],
+  } satisfies LocalBases,
   '/api/sessions/1/files': files,
   '/api/sessions/1/drafts': shownDrafts(),
   '/api/sessions/1/review-threads': threads,
@@ -410,6 +421,10 @@ window.fetch = (input) => {
   if (pathname === '/api/sessions/1/worktree')
     return Promise.resolve(
       Response.json({ error: 'The head commit is not in the repo' }, { status: 409 }),
+    );
+  if (pathname === '/api/prs')
+    return Promise.resolve(
+      Response.json({ error: 'PR URL is for evil/x, not example/example-shop' }, { status: 400 }),
     );
   if (pathname === '/api/sessions/1')
     return Promise.resolve(Response.json({ error: 'The server is down' }, { status: 500 }));
@@ -457,6 +472,8 @@ declare global {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
     smokePage?: () => string[];
     smokeScreen?: (clicks: string[], says: string) => Promise<string[]>;
+    smokePress?: (name: string) => Promise<void>;
+    smokePaste?: (url: string) => Promise<void>;
     smokeRebaseBoxes?: () => Promise<string[]>;
   }
 }
@@ -504,6 +521,16 @@ Object.assign(window, {
       return [String(e)];
     }
   },
+  smokePress: press,
+  smokePaste: async (url: string) => {
+    const box = document.querySelector<HTMLInputElement>('input[aria-label="Search open PRs"]');
+    if (!box) throw new Error('the repo page has no search box');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(box, url);
+    box.dispatchEvent(new Event('input', { bubbles: true }));
+    box.form?.requestSubmit();
+    for (let i = 0; i < 100 && !document.querySelector('[role=alert]'); i++)
+      await new Promise((r) => setTimeout(r, 100));
+  },
   smokeRebaseBoxes: rebaseBoxProblems,
 });
 
@@ -515,11 +542,26 @@ const noop = () => {
   // the harness has no other screen to go to
 };
 
-const repos = Array.from({ length: 12 }, (_, i) => ({
-  name: `shop-${i + 1}`,
-  path: `/code/example/shop-${i + 1}`,
-  lastOpened: null,
-}));
+const repos = query.has('samename')
+  ? [
+      { name: 'shop', path: '/code/client-one/shop', lastOpened: null },
+      { name: 'shop', path: '/code/client-two/shop', lastOpened: null },
+      { name: 'blog', path: '/code/client-one/blog', lastOpened: null },
+    ]
+  : Array.from({ length: 12 }, (_, i) => ({
+      name: `shop-${i + 1}`,
+      path: `/code/example/shop-${i + 1}`,
+      lastOpened: null,
+    }));
+
+const localReview = aSession({
+  id: 2,
+  kind: 'local',
+  repo: '/code/example-shop',
+  title: 'Your changes on faster-checkout',
+  baseRef: 'origin/main',
+  createdAt: '2026-01-01T12:00:00.000Z',
+});
 
 function Harness() {
   const settings = useSettings();
@@ -535,7 +577,7 @@ function Harness() {
     return (
       <RepoStart
         repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
-        sessions={[session]}
+        sessions={query.has('reopen') ? [session, localReview] : [session]}
         search={null}
         onSearch={noop}
         onSession={noop}

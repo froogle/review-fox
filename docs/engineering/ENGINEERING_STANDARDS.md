@@ -189,6 +189,10 @@ The security model is in the README. In code:
   Older comments stay until their code changes.
 - `npm run lint` is the mandatory gate and allows no warnings. Its rules are in `eslint.config.js`;
   every rule turned off there carries the reason next to it.
+- A blank line inside an object, type literal or interface fails the lint
+  (`local/no-blank-lines-in-objects`, `scripts/eslint/noBlankLinesInObjects.mjs`): Prettier keeps
+  it, so nothing else catches one left behind after a field is removed. `eslint.config.js` is
+  exempt because it groups its rules with blank lines.
 - `npm run lint:advisory` adds maintainability metrics (cognitive complexity 15, cyclomatic
   complexity 10, 50-line functions, 300-line files, nesting depth 3, 4 parameters) and the React
   Compiler readiness rules. Findings are prompts to look, not
