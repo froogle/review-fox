@@ -3,7 +3,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
@@ -362,5 +362,79 @@ describe('base architecture map cache', () => {
     expect(run.error).toMatch(/^Base architecture map failed: Output does not match the schema/);
     expect(slice.calls).toHaveLength(0);
     await app.close();
+  });
+
+  describe('when a write fails (#46)', () => {
+    let rejections: unknown[];
+    const onRejection = (reason: unknown) => {
+      rejections.push(reason);
+    };
+    beforeEach(() => {
+      rejections = [];
+      process.on('unhandledRejection', onRejection);
+    });
+    afterEach(() => {
+      process.off('unhandledRejection', onRejection);
+      vi.restoreAllMocks();
+    });
+
+    async function reviewWith(trigger: string) {
+      const { app, slice } = setup();
+      const session = await open(app);
+      const db = openDb(home);
+      db.exec(trigger);
+      await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+      return { app, slice, db, session };
+    }
+
+    it('fails the run when the base map cannot be saved', async () => {
+      const { app, slice, db, session } = await reviewWith(
+        `CREATE TRIGGER no_base_maps BEFORE INSERT ON architecture_maps
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+      );
+      const run = await cartographerDone(app, session.id);
+      expect(run).toMatchObject({ status: 'error', step: 'base-map' });
+      expect(run.error).toContain('Could not save the base map');
+      expect(run.error).toContain('disk full');
+      expect(slice.calls).toHaveLength(0);
+      await app.close();
+      await new Promise((r) => setImmediate(r));
+      expect(rejections).toEqual([]);
+      db.close();
+    });
+
+    it('fails the run when anything else in it throws', async () => {
+      const { app, db, session } = await reviewWith(
+        `CREATE TRIGGER no_base_map_step BEFORE UPDATE OF step ON agent_runs
+         WHEN NEW.step = 'base-map'
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+      );
+      const run = await cartographerDone(app, session.id);
+      expect(run.status).toBe('error');
+      expect(run.error).toContain('disk full');
+      await app.close();
+      await new Promise((r) => setImmediate(r));
+      expect(rejections).toEqual([]);
+      db.close();
+    });
+
+    it('keeps the server up when even the failed run cannot be saved', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      const { app, db, session } = await reviewWith(
+        `CREATE TRIGGER no_base_maps BEFORE INSERT ON architecture_maps
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;
+         CREATE TRIGGER no_failed_runs BEFORE UPDATE OF status ON agent_runs
+         WHEN NEW.status = 'error'
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END`,
+      );
+      for (let i = 0; i < 300 && logged.mock.calls.length === 0 && rejections.length === 0; i++)
+        await new Promise((r) => setTimeout(r, 10));
+      await new Promise((r) => setImmediate(r));
+      expect(rejections).toEqual([]);
+      const get = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}` });
+      expect(get.statusCode).toBe(200);
+      await app.close();
+      db.close();
+    });
   });
 });

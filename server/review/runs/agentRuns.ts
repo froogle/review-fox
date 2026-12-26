@@ -195,7 +195,9 @@ export class AgentRuns {
 
     const id = this.insertRun(session, reviewer, { extraInstructions });
     const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
-    void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap });
+    void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap }).catch(
+      (e: unknown) => failQuietly(run, e),
+    );
     return this.existing(id);
   }
 
@@ -271,5 +273,13 @@ export class AgentRuns {
     }
     this.sessionAborts.get(sessionId)?.abort();
     this.sessionAborts.delete(sessionId);
+  }
+}
+
+function failQuietly(run: RunDriver, error: unknown) {
+  try {
+    run.fail(errorMessage(error));
+  } catch (e) {
+    console.error(`Could not save the failed run: ${errorMessage(e)}`);
   }
 }
