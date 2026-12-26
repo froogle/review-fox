@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
+import type { RetryWait } from '../../agents/retry';
 import {
   type AgentEvent,
   type AgentInput,
@@ -115,11 +116,14 @@ function openSession(...scripts: FakeScript[]) {
 }
 
 async function openMatchingSession(judge: Judge, ...scripts: FakeScript[]) {
-  return openWrappedSession((r) => r, judge, ...scripts);
+  return openWrappedSession({ wrap: (r) => r }, judge, ...scripts);
 }
 
 async function openWrappedSession(
-  wrap: (runner: AgentRunner) => AgentRunner,
+  {
+    wrap,
+    refusalRetryWait,
+  }: { wrap: (runner: AgentRunner) => AgentRunner; refusalRetryWait?: RetryWait },
   judge: Judge,
   ...scripts: FakeScript[]
 ) {
@@ -155,6 +159,7 @@ async function openWrappedSession(
       github,
       runner: wrap(createCliRunner({ spawn: routed, userHome: '/home/user' })),
       now: () => new Date('2026-11-28T12:00:00.000Z'),
+      ...(refusalRetryWait && { refusalRetryWait }),
     },
     repoPath,
     8,
@@ -1991,7 +1996,9 @@ describe('a reviewer retried after a start-up refusal (#70)', () => {
 
   it('ends done with a "Retried once" note, storing both runs\' transcripts around the retried entry', async () => {
     const fake = retriedOnce();
-    const { app, session } = await openWrappedSession(fake.wrap, () => [], { events: sample });
+    const { app, session } = await openWrappedSession({ wrap: fake.wrap }, () => [], {
+      events: sample,
+    });
     const run = await runSecurity(app, session.id, 'done');
 
     expect(run.error).toBe(`Retried once: ${REFUSAL}`);
@@ -2008,7 +2015,11 @@ describe('a reviewer retried after a start-up refusal (#70)', () => {
 
   it('keeps both notes when the duplicate check also fails', async () => {
     const fake = retriedOnce();
-    const { app, session } = await openWrappedSession(fake.wrap, () => null, reviewingOne);
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap },
+      () => null,
+      reviewingOne,
+    );
     const run = await runSecurity(app, session.id, 'done');
 
     expect(run.error).toMatch(
@@ -2020,10 +2031,112 @@ describe('a reviewer retried after a start-up refusal (#70)', () => {
   it('stores an error after the retry exactly as the event gave it', async () => {
     const error = `Timed out after 15 min (retried once after: ${REFUSAL})`;
     const fake = retriedOnce({ error });
-    const { app, session } = await openWrappedSession(fake.wrap, () => [], { events: sample });
+    const { app, session } = await openWrappedSession({ wrap: fake.wrap }, () => [], {
+      events: sample,
+    });
     const run = await runSecurity(app, session.id, 'error');
 
     expect(run.error).toBe(error);
+    await app.close();
+  });
+});
+
+describe('the app retries a run refused at start-up (#70)', () => {
+  const REFUSAL = 'Refusing to run: unexpected tools: mcp__easel__chart';
+  const BEFORE_REFUSAL: TranscriptEntry[] = [
+    { kind: 'text', text: 'Looking at auth.js' },
+    { kind: 'text', text: 'Checking the query' },
+  ];
+
+  function refusesFirstStart() {
+    const names: (string | undefined)[] = [];
+    const wrap = (inner: AgentRunner): AgentRunner => ({
+      start<T>(spec: AgentSpec<T>, input: AgentInput) {
+        if (spec.key !== 'security') return inner.start(spec, input);
+        names.push(input.name);
+        if (names.length > 1) return inner.start(spec, input);
+        const queue = new EventQueue<AgentEvent<T>>();
+        queue.push({ type: 'status', status: 'working' });
+        for (const entry of BEFORE_REFUSAL) queue.push({ type: 'transcript', entry });
+        queue.push({ type: 'status', status: 'error', error: REFUSAL });
+        queue.end();
+        return { events: queue };
+      },
+      cancel: (handle) => {
+        inner.cancel(handle);
+      },
+    });
+    return { wrap, names };
+  }
+
+  const reviewingOne = {
+    events: withResult(sample, {
+      structured_output: {
+        summary: 'S.',
+        findings: [
+          { severity: 'major', file: 'auth.js', line: 2, title: 'One', body: 'One: details.' },
+        ],
+        rulesUsed: [],
+      },
+    }),
+  };
+
+  it('ends done with the "Retried once" note, the second run\'s findings and both transcripts', async () => {
+    const fake = refusesFirstStart();
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait: async () => {} },
+      () => [],
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+
+    expect(run.error).toBe(`Retried once: ${REFUSAL}`);
+    expect(run.findings.map((f) => f.title)).toEqual(['One']);
+    const url = `/api/sessions/${session.id}/runs/${run.id}/transcript`;
+    const entries = (await app.inject({ method: 'GET', url })).json<StoredEntry[]>();
+    expect(entries.slice(0, 3).map((e) => e.entry)).toEqual([
+      ...BEFORE_REFUSAL,
+      { kind: 'retried', reason: REFUSAL },
+    ]);
+    expect(entries.length).toBeGreaterThan(3);
+    expect(fake.names).toHaveLength(2);
+    expect(fake.names[1]).toBe(`${fake.names[0]}-retry`);
+    await app.close();
+  });
+
+  it('leaves the run cancelled, with no second start, when the session closes during the wait', async () => {
+    const fake = refusesFirstStart();
+    let waiting = false;
+    let aborted = false;
+    const refusalRetryWait: RetryWait = (signal) =>
+      new Promise((resolve) => {
+        waiting = true;
+        signal.addEventListener(
+          'abort',
+          () => {
+            aborted = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait },
+      () => [],
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    await waitUntil(() => waiting);
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    await waitUntil(() => aborted);
+    const wrapperActsOnEndedWait = () => new Promise(setImmediate);
+    await wrapperActsOnEndedWait();
+
+    const [run] = await listAgents(app, session.id);
+    expect(run).toMatchObject({ status: 'error', error: 'Cancelled: the session was closed' });
+    expect(fake.names).toHaveLength(1);
     await app.close();
   });
 });

@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest }
 
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from './agents/limit';
 import type { AgentTerminals } from './agents/openTerminal';
+import { retryStartupRefusal, type RetryWait } from './agents/retry';
 import type { AgentRunner } from './agents/runner';
 import { DraftsChanged } from './drafts/posting';
 import { ghGitHub } from './github/ghGitHub';
@@ -46,6 +47,7 @@ export interface AppOptions {
   // Started by bin/review-fox (main.ts, REVIEW_FOX_LAUNCHER=1): Update & restart can be offered.
   launcher?: Launcher;
   reviewOnOpen?: boolean;
+  refusalRetryWait?: RetryWait;
 }
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
@@ -75,7 +77,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const db = openDb(opts.home);
   const github = withSlugCache(db, opts.github ?? ghGitHub(exec, join(opts.home, 'tmp')));
   // Every agent (reviewers, Cartographer, consolidation) must start through this one runner: it holds the shared cap.
-  const runner = limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS);
+  const runner = retryStartupRefusal(
+    limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
+    opts.refusalRetryWait,
+  );
   const agentRuns = new AgentRuns({
     db,
     exec,
