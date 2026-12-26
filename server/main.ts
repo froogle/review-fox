@@ -103,7 +103,7 @@ if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
 
 if (options.open) {
   const opener = process.platform === 'darwin' ? 'open' : 'xdg-open';
-  exec(opener, [url]).catch(() => console.log(`Open ${url} in your browser.`));
+  exec(opener, [url], { timeoutMs: 0 }).catch(() => console.log(`Open ${url} in your browser.`));
 }
 
 // Ctrl-C, or SIGTERM (scripts/dev.mjs, tsx watch): cancel the agents and wait for their hc
