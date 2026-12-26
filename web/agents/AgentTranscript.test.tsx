@@ -33,14 +33,16 @@ const stored = [
 
 let fetchMock: ReturnType<typeof vi.fn>;
 let rerun: () => Promise<Response>;
+let run5Transcript: unknown[];
 
 beforeEach(() => {
   FakeEventSource.instances = [];
+  run5Transcript = stored;
   vi.stubGlobal('EventSource', FakeEventSource);
   rerun = async () =>
     Response.json({ ...run, id: 6, status: 'queued', extraInstructions: 'Check sessions.' });
   fetchMock = vi.fn(async (url: string) => {
-    if (url === '/api/sessions/1/runs/5/transcript') return Response.json(stored);
+    if (url === '/api/sessions/1/runs/5/transcript') return Response.json(run5Transcript);
     if (url === '/api/sessions/1/runs/6/transcript') return Response.json([]);
     if (url === '/api/sessions/1/agents/security/run') return rerun();
     return new Response('not found', { status: 404 });
@@ -101,6 +103,23 @@ describe('agent transcript', () => {
     if (!denied) throw new Error('no denied entry');
     expect(denied.textContent).toMatch(/Denied.*Bash.*Permission to use Bash has been denied\./);
     expect(denied.className).toMatch(/status-blocker/);
+  });
+
+  it('marks where a retried run begins, between the two runs’ entries', async () => {
+    run5Transcript = [
+      { seq: 1, entry: { kind: 'text', text: 'First run.' } },
+      { seq: 2, entry: { kind: 'retried', reason: 'Refusing to run: unexpected tools: x' } },
+      { seq: 3, entry: { kind: 'text', text: 'Second run.' } },
+    ];
+    const { detail } = await openDetail();
+    await userEvent.click(within(detail).getByText(/^Transcript/));
+
+    await vi.waitFor(() => expect(transcript().textContent).toContain('Second run.'));
+    expect(
+      within(transcript())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['First run.', 'Retried after: Refusing to run: unexpected tools: x', 'Second run.']);
   });
 });
 
