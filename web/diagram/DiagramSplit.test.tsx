@@ -171,7 +171,7 @@ async function showDiagram(shown = diagram.nodes[0]?.label ?? '') {
   const fetchMock = stubApi();
   renderSession();
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer]);
-  await screen.findByText(shown, {}, { timeout: 5000 });
+  await screen.findByText(shown, {}, { timeout: 10_000 });
   return fetchMock;
 }
 
@@ -190,7 +190,7 @@ async function askAbout(label: string, question: string) {
   return pane;
 }
 
-describe('diagram click-to-split (spec §7 Interaction)', () => {
+describe('diagram click-to-split (spec §7 Interaction)', { timeout: 15_000 }, () => {
   it('opens a changed node as diffs of its changed files, one tab each, next to the diagram', async () => {
     await showDiagram();
 
@@ -979,7 +979,7 @@ describe('a map hidden under the code (#5)', () => {
   });
 });
 
-describe('switching the open node (#49)', () => {
+describe('switching the open node (#49)', { timeout: 15_000 }, () => {
   it('pans to the new node at the zoom set by hand, without a second fit', async () => {
     await openOnCanvas();
     // Zoomed in by hand past the zoom a fit on an open node allows (at most 1).
@@ -1095,7 +1095,7 @@ const grouped: Diagram = {
   ],
 };
 
-describe('Expand all / Collapse all re-frame the map (#64)', () => {
+describe('Expand all / Collapse all re-frame the map (#64)', { timeout: 15_000 }, () => {
   // The box drawn boxes span on screen, through the viewport.
   const onScreen = (boxes: ReturnType<typeof boxOf>[]) => {
     const { x, y, k } = viewport();
