@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DRAFTS_CHANGED_SINCE_PREVIEW, NOTHING_TO_POST } from '../../shared/review';
 import { type Draft, parseApiJson, type PostedReview } from '../api';
 import { SessionView } from '../session/SessionView';
+import { unloadBlocked } from '../testing/beforeUnload';
 import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { callsTo, sentJson } from '../testing/fetchCalls';
@@ -1117,6 +1118,95 @@ describe('the kept review preview (#15)', () => {
       expect(alert.textContent).toContain('Two follow-ups reply to one thread; discard one');
       expect(alert.textContent).not.toContain('Rebuild preview');
       expect(draftLoads(fetchMock)).toHaveLength(loadsBefore);
+    });
+  });
+
+  describe('warns before an edited preview is thrown away (#86)', () => {
+    const cancel = (user: User) =>
+      user.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+
+    it('when the summary was edited', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await cancel(user);
+
+      expect(unloadBlocked()).toBe(true);
+    });
+
+    it('not when nothing was edited', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await cancel(user);
+
+      expect(unloadBlocked()).toBe(false);
+    });
+
+    it('when only an inline comment was edited', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(commentBox(), '!');
+      await cancel(user);
+
+      expect(unloadBlocked()).toBe(true);
+    });
+
+    it('not once the review is posted', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await user.click(postButton());
+      await within(dialog()).findByText(/Review posted/);
+      await user.click(within(dialog()).getByRole('button', { name: 'Close' }));
+
+      expect(unloadBlocked()).toBe(false);
+    });
+
+    it('still after Rebuild preview keeps the edited summary', async () => {
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await reloadDrafts(DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' })));
+      await rebuild(user);
+      expect((await summary()).value).toBe('S mine');
+      await cancel(user);
+
+      expect(unloadBlocked()).toBe(true);
+    });
+
+    it('but lets you move between Drafts and Diagram without asking, and keeps warning', async () => {
+      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
+      stubApi();
+      const user = userEvent.setup();
+      renderSession();
+      await openPreview(user);
+      await user.type(await summary(), ' mine');
+      await cancel(user);
+      const show = () => screen.getByRole('group', { name: 'Show' });
+
+      await user.click(within(show()).getByRole('button', { name: 'Diagram' }));
+      expect(
+        within(show()).getByRole('button', { name: 'Diagram' }).getAttribute('aria-pressed'),
+      ).toBe('true');
+      await user.click(within(show()).getByRole('button', { name: /^Drafts/ }));
+      expect(
+        within(show())
+          .getByRole('button', { name: /^Drafts/ })
+          .getAttribute('aria-pressed'),
+      ).toBe('true');
+
+      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(unloadBlocked()).toBe(true);
     });
   });
 
