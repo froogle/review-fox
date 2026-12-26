@@ -327,7 +327,11 @@ export function DiagramCanvas({
             proOptions={{ hideAttribution: true }}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-            <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
+            <DetailControls
+              grouped={placed.groups.length > 0}
+              onSetAll={setAll}
+              onFit={() => setRefits((n) => n + 1)}
+            />
             <ZoomWatch onZoom={onZoom} />
             <MoreOfMap />
           </ReactFlow>

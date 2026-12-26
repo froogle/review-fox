@@ -247,7 +247,109 @@ async function pinLink(name) {
   await page.waitFor(`!!document.querySelector('.edge-tip.pinned')`);
 }
 
+const press = (label) =>
+  page.evaluate(
+    `document.querySelector('${DIAGRAM} [aria-label=${JSON.stringify(label)}]')?.click()`,
+  );
+
+async function pan() {
+  const from = await page.evaluate(`(() => {
+    const r = document.querySelector('${DIAGRAM} .react-flow__pane').getBoundingClientRect();
+    for (let y = r.top + 20; y < r.bottom - 20; y += 20)
+      for (let x = r.left + 20; x < r.right - 20; x += 20)
+        if (document.elementFromPoint(x, y)?.matches('.react-flow__pane, .react-flow__node-lane, .react-flow__node-lane *')) return { x, y };
+    return null;
+  })()`);
+  if (!from) return ['no empty spot on the map to drag it by'];
+  const still = (await page.evaluate(view)).join('\n');
+  const drag = [
+    ['mousePressed', from.x, from.y],
+    ...[1, 2, 3, 4].map((i) => ['mouseMoved', from.x + 30 * i, from.y + 20 * i]),
+    ['mouseReleased', from.x + 120, from.y + 80],
+  ];
+  for (const [type, x, y] of drag)
+    await page.send('Input.dispatchMouseEvent', {
+      type,
+      x,
+      y,
+      button: 'left',
+      buttons: type === 'mouseReleased' ? 0 : 1,
+      clickCount: 1,
+    });
+  await sleep(SETTLE);
+  return (await page.evaluate(view)).join('\n') === still
+    ? ['dragging the map did not move it']
+    : [];
+}
+
+const near = (slack) => (a, b) => {
+  const [p, q] = [a, b].map((c) => /^(\S+) at ([^,]+),(.+)$/.exec(String(c)));
+  if (!p || !q) return a === b;
+  return p[1] === q[1] && Math.abs(p[2] - q[2]) <= slack && Math.abs(p[3] - q[3]) <= slack;
+};
+
+async function fitBack(name, before, slack = 0) {
+  const same = near(slack);
+  const label = await page.evaluate(
+    `[...document.querySelectorAll('${DIAGRAM} .react-flow__controls-button')].map((b) => b.getAttribute('aria-label')).find((l) => l?.toLowerCase() === 'fit view') ?? null`,
+  );
+  if (label === null) return [`no Fit view button on the map`];
+  for (let i = 0; i < 2; i++) {
+    await page.evaluate(
+      `document.querySelector('${DIAGRAM} .react-flow__controls-zoomin').click()`,
+    );
+    await sleep(SETTLE);
+  }
+  const panned = await pan();
+  const moved = await page.evaluate(view);
+  await press(label);
+  await sleep(SETTLE);
+  const after = await page.evaluate(view);
+  const zoom = Number(after[0].slice('zoom '.length));
+  const differ = after.findIndex((c, i) => !same(c, before[i]));
+  return [
+    ...(label === 'Fit view' ? [] : [`the fit button is named "${label}", not "Fit view"`]),
+    ...panned,
+    ...(moved.join('\n') === before.join('\n')
+      ? ['Zoom in and the drag did not move the map']
+      : []),
+    ...(zoom <= 1 ? [] : [`Fit view left the zoom at ${zoom}, over 1`]),
+    ...(differ === -1 && after.length === before.length
+      ? []
+      : [
+          `${name}: after Fit view ${after[differ] ?? 'fewer cards'}, on opening ${before[differ] ?? 'fewer cards'}`,
+        ]),
+  ];
+}
+
 for (const theme of ['navy', 'sand']) {
+  for (const [width, height] of [
+    [1280, 800],
+    [2000, 2200],
+  ]) {
+    const name = `${theme}-fit-${width}`;
+    await openAt(name, theme, width, height);
+    const opened = await showDiagram();
+    const before = await page.evaluate(view);
+    await step(name, [...opened, ...(await fitBack(name, before))], before[0]);
+  }
+
+  await openAt(`${theme}-fit-open-node`, theme, 1280, 800);
+  const shownMap = await showDiagram();
+  await press('Open Router');
+  await sleep(SETTLE);
+  const beside = await page.evaluate(`!!document.querySelector('section[aria-label^="Code of "]')`);
+  const framed = await page.evaluate(view);
+  await step(
+    `${theme}-fit-open-node`,
+    [
+      ...shownMap,
+      ...(beside ? [] : ['the code pane is not open beside the map']),
+      ...(await fitBack('with Router open', framed, 2)),
+    ],
+    framed[0],
+  );
+
   const views = [];
   const opened = [];
   for (let i = 0; i < 3; i++) {
