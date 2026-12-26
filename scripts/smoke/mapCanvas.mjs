@@ -26,9 +26,10 @@ const mapState = (root) => `(() => {
 })()`;
 
 async function settle(root = DIAGRAM) {
+  const deadline = Date.now() + 15_000;
   let last = null;
   let same = 0;
-  for (let i = 0; i < 150; i++) {
+  while (Date.now() < deadline) {
     await sleep(100);
     const { ready, sig } = await page.evaluate(mapState(root));
     same = ready && sig === last ? same + 1 : 0;
@@ -53,17 +54,21 @@ const viewOf = (round) => String.raw`(() => {
 const view = viewOf(true);
 const exactView = viewOf(false);
 
-const moved = (views) =>
-  views
-    .map((v, i) => {
-      const at = Math.max(...[v, views[0]].map((w) => w.length)) - 1;
-      const first = v.findIndex((c, j) => c !== views[0][j]);
-      const j = first === -1 ? at : first;
-      return `opening ${i + 1} shows ${v[j] ?? 'fewer cards'}, opening 1 ${views[0][j] ?? 'fewer cards'}`;
-    })
-    .filter((_, i) => views[i].join('\n') !== views[0].join('\n'));
+function firstDifference(a, b, same = (x, y) => x === y) {
+  const length = Math.max(a.length, b.length);
+  for (let i = 0; i < length; i++) if (!same(a[i], b[i])) return i;
+  return -1;
+}
 
-const linkEnds = String.raw`(() => {
+const moved = (views) =>
+  views.flatMap((v, i) => {
+    const j = firstDifference(v, views[0]);
+    return j === -1
+      ? []
+      : `opening ${i + 1} shows ${v[j] ?? 'fewer cards'}, opening 1 ${views[0][j] ?? 'fewer cards'}`;
+  });
+
+const LINK_ENDS = String.raw`(() => {
   const t = document.querySelector('.react-flow__viewport').style.transform;
   const scale = Number(/scale\(([^)]+)\)/.exec(t)[1]);
   const card = (id) =>
@@ -175,10 +180,7 @@ async function pressToZoomFloor(root) {
   for (let i = 0; i < 20; i++) {
     const at = await page.evaluate(zoomFloor(root));
     if (at.floor || at.problems.length > 0) return at.problems;
-    await page.evaluate(
-      `document.querySelector(${JSON.stringify(root)}).querySelector('.react-flow__controls-zoomout').click()`,
-    );
-    const moving = await settle(root);
+    const moving = await zoomButton(root, 'out');
     if (moving.length > 0) return moving;
   }
   return ['Zoom out never became disabled after 20 presses'];
@@ -268,6 +270,21 @@ async function showDiagram() {
   return [...problems, ...(await settle())];
 }
 
+async function openMap(name, theme, width, height) {
+  await openAt(name, theme, width, height);
+  return showDiagram();
+}
+
+async function zoomButton(root, direction) {
+  await page.evaluate(
+    `document.querySelector(${JSON.stringify(root)}).querySelector('.react-flow__controls-zoom${direction}').click()`,
+  );
+  return settle(root);
+}
+
+const codeBeside = () =>
+  page.evaluate(`!!document.querySelector('section[aria-label^="Code of "]')`);
+
 async function pinLink(name) {
   const at = await page.evaluate(`(() => {
     const path = document.querySelector('.react-flow__edge[aria-label^=${JSON.stringify(name)}] path.react-flow__edge-path');
@@ -344,19 +361,14 @@ async function fitBack(name, before) {
   );
   if (label === null) return [`no Fit view button on the map`];
   const moving = [];
-  for (let i = 0; i < 2; i++) {
-    await page.evaluate(
-      `document.querySelector('${DIAGRAM} .react-flow__controls-zoomin').click()`,
-    );
-    moving.push(...(await settle()));
-  }
+  for (let i = 0; i < 2; i++) moving.push(...(await zoomButton(DIAGRAM, 'in')));
   const panned = await pan();
   const moved = await page.evaluate(exactView);
   await press(label);
   moving.push(...(await settle()));
   const after = await page.evaluate(exactView);
   const zoom = Number(after[0].slice('zoom '.length));
-  const differ = after.findIndex((c, i) => !near(c, before[i]));
+  const differ = firstDifference(after, before, near);
   return [
     ...(label === 'Fit view' ? [] : [`the fit button is named "${label}", not "Fit view"`]),
     ...moving,
@@ -365,7 +377,7 @@ async function fitBack(name, before) {
       ? ['Zoom in and the drag did not move the map']
       : []),
     ...(zoom <= 1 ? [] : [`Fit view left the zoom at ${zoom}, over 1`]),
-    ...(differ === -1 && after.length === before.length
+    ...(differ === -1
       ? []
       : [
           `${name}: after Fit view ${after[differ] ?? 'fewer cards'}, on opening ${before[differ] ?? 'fewer cards'}`,
@@ -373,28 +385,26 @@ async function fitBack(name, before) {
   ];
 }
 
-for (const theme of ['navy', 'sand']) {
+async function fitWhole(theme) {
   for (const [width, height] of [
     [1280, 800],
     [2000, 2200],
   ]) {
     const name = `${theme}-fit-${width}`;
-    await openAt(name, theme, width, height);
-    const opened = await showDiagram();
+    const opened = await openMap(name, theme, width, height);
     const before = await page.evaluate(exactView);
     await step(name, [...opened, ...(await fitBack(name, before))], before[0]);
   }
+}
 
+async function fitOpenNode(theme) {
   const framings = [];
   const openNode = [];
   for (let run = 1; run <= 3; run++) {
-    await openAt(`${theme}-fit-open-node`, theme, 1280, 800);
-    openNode.push(...(await showDiagram()));
+    openNode.push(...(await openMap(`${theme}-fit-open-node`, theme, 1280, 800)));
     await press('Open Router');
     openNode.push(...(await settle()));
-    const beside = await page.evaluate(
-      `!!document.querySelector('section[aria-label^="Code of "]')`,
-    );
+    const beside = await codeBeside();
     const framed = await page.evaluate(exactView);
     framings.push(framed);
     openNode.push(
@@ -405,29 +415,31 @@ for (const theme of ['navy', 'sand']) {
     );
   }
   for (const [i, f] of framings.entries()) {
-    const j = f.findIndex((c, k) => !near(c, framings[0][k]));
-    if (j !== -1 || f.length !== framings[0].length)
+    const j = firstDifference(f, framings[0], near);
+    if (j !== -1)
       openNode.push(
         `opening Router in run ${i + 1} shows ${f[j] ?? 'fewer cards'}, in run 1 ${framings[0][j] ?? 'fewer cards'}`,
       );
   }
   await step(`${theme}-fit-open-node`, openNode, framings[0][0]);
+}
 
+async function firstView(theme) {
   const views = [];
   const opened = [];
   for (let i = 0; i < 3; i++) {
-    await openAt(`${theme}-first-view`, theme, 1280, 800);
-    opened.push(...(await showDiagram()));
+    opened.push(...(await openMap(`${theme}-first-view`, theme, 1280, 800)));
     views.push(await page.evaluate(view));
   }
   const drafts = await page.evaluate(`window.smokePress('The drafts to review and post')`);
   opened.push(...drafts, ...(await showDiagram()));
   views.push(await page.evaluate(view));
   await step(`${theme}-first-view`, [...opened, ...moved(views)], views[0][0]);
+}
 
-  await openAt(`${theme}-link-ends-opening`, theme, 1280, 800);
-  const opened1280 = await showDiagram();
-  const opening = await page.evaluate(linkEnds);
+async function linkEnds(theme) {
+  const opened1280 = await openMap(`${theme}-link-ends-opening`, theme, 1280, 800);
+  const opening = await page.evaluate(LINK_ENDS);
   await step(
     `${theme}-link-ends-opening`,
     [
@@ -439,9 +451,8 @@ for (const theme of ['navy', 'sand']) {
     `zoom ${opening.scale}: ${opening.kinds.join(', ')}`,
   );
 
-  await page.evaluate(`document.querySelector('${DIAGRAM} .react-flow__controls-zoomin').click()`);
-  const zoomMoving = await settle();
-  const zoomed = await page.evaluate(linkEnds);
+  const zoomMoving = await zoomButton(DIAGRAM, 'in');
+  const zoomed = await page.evaluate(LINK_ENDS);
   await step(
     `${theme}-link-ends-zoom-in`,
     [
@@ -452,9 +463,8 @@ for (const theme of ['navy', 'sand']) {
     `zoom ${zoomed.scale}: ${zoomed.kinds.join(', ')}`,
   );
 
-  await openAt(`${theme}-link-ends-zoom-1`, theme, 2000, 2200);
-  const shown = await showDiagram();
-  const ends = await page.evaluate(linkEnds);
+  const shown = await openMap(`${theme}-link-ends-zoom-1`, theme, 2000, 2200);
+  const ends = await page.evaluate(LINK_ENDS);
   await step(
     `${theme}-link-ends-zoom-1`,
     [
@@ -466,17 +476,16 @@ for (const theme of ['navy', 'sand']) {
     ],
     ends.kinds.join(', '),
   );
+}
 
-  await openAt(`${theme}-controls-diagram`, theme, 1280, 800);
-  const split = await showDiagram();
+async function controlsDiagram(theme) {
+  const split = await openMap(`${theme}-controls-diagram`, theme, 1280, 800);
   await pinLink('router → auth');
   await page.evaluate(`document.querySelector('.edge-tip button[aria-label^="Open "]')?.click()`);
   for (const width of [1024, 900]) {
     await page.resize(width, 800);
     const resized = await settle();
-    const beside = await page.evaluate(
-      `!!document.querySelector('section[aria-label^="Code of "]')`,
-    );
+    const beside = await codeBeside();
     const c = await page.evaluate(controls(DIAGRAM));
     await step(`${theme}-controls-diagram-${width}`, [
       ...split,
@@ -485,7 +494,9 @@ for (const theme of ['navy', 'sand']) {
       ...c.problems,
     ]);
   }
+}
 
+async function controlsDraft(theme) {
   for (const height of [800, 600]) {
     await openAt(`${theme}-controls-draft-${height}`, theme, 900, height);
     const shownDraft = await page.evaluate(`window.smokePress(${JSON.stringify(DRAFT_MAP)})`);
@@ -504,5 +515,16 @@ for (const theme of ['navy', 'sand']) {
     ]);
   }
 }
+
+for (const theme of ['navy', 'sand'])
+  for (const runCase of [
+    fitWhole,
+    fitOpenNode,
+    firstView,
+    linkEnds,
+    controlsDiagram,
+    controlsDraft,
+  ])
+    await runCase(theme);
 
 await page.finish();
