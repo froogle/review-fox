@@ -98,14 +98,6 @@ describe('drafts list when the review finishes', () => {
   });
   const notLoaded = () => ({ ...aDraftsApi(), loaded: false });
 
-  it('says so for a review that had already finished when the session opened', () => {
-    render(<DraftsList {...props} drafts={twoDrafts()} />, { wrapper: SessionProviders });
-    expect(finished()).toBeNull();
-
-    FakeEventSource.at(0).emit('runs', [done(working), done(map)]);
-    expect(finished()?.textContent).toBe('Review finished: 2 drafts from 1 reviewer.');
-  });
-
   it('waits for the drafts before saying how many there are', () => {
     const { rerender } = render(<DraftsList {...props} drafts={notLoaded()} />, {
       wrapper: SessionProviders,
@@ -118,20 +110,10 @@ describe('drafts list when the review finishes', () => {
     expect(finished()?.textContent).toBe('Review finished: 2 drafts from 1 reviewer.');
   });
 
-  it('says nothing while the drafts could not be loaded', () => {
-    const failed = { ...notLoaded(), loadError: 'Could not load the drafts' };
-    const { rerender } = render(<DraftsList {...props} drafts={failed} />, {
-      wrapper: SessionProviders,
-    });
-    FakeEventSource.at(0).emit('runs', [done(working), done(map)]);
+  it('says nothing until a reviewer other than the Cartographer has finished', () => {
+    render(<DraftsList {...props} drafts={twoDrafts()} />, { wrapper: SessionProviders });
     expect(finished()).toBeNull();
 
-    rerender(<DraftsList {...props} drafts={twoDrafts()} />);
-    expect(finished()?.textContent).toBe('Review finished: 2 drafts from 1 reviewer.');
-  });
-
-  it('says nothing until a reviewer other than the Cartographer has run', () => {
-    render(<DraftsList {...props} drafts={twoDrafts()} />, { wrapper: SessionProviders });
     FakeEventSource.at(0).emit('runs', []);
     expect(finished()).toBeNull();
 

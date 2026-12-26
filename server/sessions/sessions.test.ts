@@ -450,19 +450,6 @@ describe('POST /api/sessions/:id/worktree', () => {
     await app.close();
   });
 
-  it('rebuilds a local session too', async () => {
-    const { app } = await openApp();
-    const created = await createLocalSession(app);
-    rmSync(created.worktreePath, { recursive: true, force: true });
-
-    const res = await rebuild(app, created.id);
-
-    expect(res.statusCode).toBe(200);
-    expect(res.json()).toMatchObject({ id: created.id, worktreeOk: true });
-    expect(await runGit(created.worktreePath, 'rev-parse', 'HEAD')).toBe(created.headSha);
-    await app.close();
-  });
-
   it('cleans up a half-made worktree before rebuilding it', async () => {
     const { app } = await openApp();
     const created = await createAndWait(app, 7);

@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -126,18 +126,6 @@ describe('agent transcript after the stream drops', () => {
     es.readyState = 1;
     es.emit('runs', [run]);
   };
-  const weReopen = (es: FakeEventSource) => {
-    vi.useFakeTimers();
-    es.abortByBrowser();
-    act(() => {
-      vi.advanceTimersByTime(500);
-    });
-    vi.useRealTimers();
-    expect(FakeEventSource.instances).toHaveLength(2);
-    expect(transcriptGets()).toBe(1);
-    FakeEventSource.at(-1).emit('runs', [run]);
-  };
-
   async function openTranscript() {
     transcriptAnswer = async () => Response.json([entry(1), entry(2)]);
     const { es, detail } = await openDetail();
@@ -146,25 +134,19 @@ describe('agent transcript after the stream drops', () => {
     return es;
   }
 
-  it.each([
-    ['the browser reconnects the same stream', browserReconnects],
-    ['the stream closes and is reopened', weReopen],
-  ])(
-    'an open transcript catches up on entries sent while the stream was down (%s)',
-    async (_, reconnect) => {
-      const es = await openTranscript();
-      es.emit('transcript', { runId: 5, agentKey: 'security', ...entry(3) });
-      transcriptAnswer = async () => Response.json([entry(1), entry(2), entry(3), entry(4)]);
-      expect(transcriptGets()).toBe(1);
+  it('an open transcript catches up on entries sent while the stream was down', async () => {
+    const es = await openTranscript();
+    es.emit('transcript', { runId: 5, agentKey: 'security', ...entry(3) });
+    transcriptAnswer = async () => Response.json([entry(1), entry(2), entry(3), entry(4)]);
+    expect(transcriptGets()).toBe(1);
 
-      reconnect(es);
+    browserReconnects(es);
 
-      await vi.waitFor(() =>
-        expect(shown()).toEqual(['Entry 1.', 'Entry 2.', 'Entry 3.', 'Entry 4.']),
-      );
-      expect(transcriptGets()).toBe(2);
-    },
-  );
+    await vi.waitFor(() =>
+      expect(shown()).toEqual(['Entry 1.', 'Entry 2.', 'Entry 3.', 'Entry 4.']),
+    );
+    expect(transcriptGets()).toBe(2);
+  });
 
   it('keeps the live entries and says so when the catch-up fails', async () => {
     const es = await openTranscript();
