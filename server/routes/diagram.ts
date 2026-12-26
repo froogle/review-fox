@@ -1,14 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 
 import { AgentRunError, runOnce } from '../agents/runOnce';
-import {
-  buildNodeChatPrompt,
-  clearThread,
-  listTurns,
-  nodeChatSpec,
-  saveExchange,
-  threadNodeIds,
-} from '../ask/nodeChat';
+import { buildNodeChatPrompt, nodeChatSpec, nodeThreads, threadNodeIds } from '../ask/nodeChat';
 import { expandNode, type ExpandTarget } from '../diagram/expand';
 import {
   type DiagramLayout,
@@ -113,7 +106,10 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: nodeParams },
     async (req) => {
       const session = await requireSession(db, req.params.id);
-      return { turns: listTurns(db, session.id, req.params.nodeId), headSha: session.headSha };
+      return {
+        turns: nodeThreads(db).list(session.id, req.params.nodeId),
+        headSha: session.headSha,
+      };
     },
   );
 
@@ -155,7 +151,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
         await streamAgentReply(reply, async (onStatus) => {
           const input = agentInput(session, prompt);
           const { answer } = await runOnce(runner, nodeChatSpec(), input, { signal, onStatus });
-          saveExchange(db, session, nodeId, { question: message, answer }, now());
+          nodeThreads(db).save(session, nodeId, { question: message, answer }, now());
           return { answer };
         });
       } finally {
@@ -173,7 +169,7 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
       const session = await requireOpenSession(db, req.params.id);
       if (running.has(`${session.id}:${req.params.nodeId}`))
         return reply.code(409).send({ error: 'A question about this node is still running' });
-      clearThread(db, session.id, req.params.nodeId);
+      nodeThreads(db).clear(session.id, req.params.nodeId);
       return reply.code(204).send();
     },
   );

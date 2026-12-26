@@ -21,7 +21,7 @@ import {
   waitUntil,
 } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
-import type { ChatTurn } from './nodeChat';
+import type { ChatTurn } from './chatThread';
 
 // Node chat (#42): one question about a diagram node, answered by a read-only agent and kept per
 // (session, node).
