@@ -4,6 +4,7 @@ import { errorMessage } from '../../shared/errors';
 import { FOX_TILT } from '../../shared/foxSprites';
 import {
   getJson,
+  type NoGitHub,
   type PrPage,
   type PrSummary,
   type Repo,
@@ -133,7 +134,9 @@ function usePastedPr(repo: Repo, onFound: (pr: PrSummary) => void) {
   async function lookUp(url: string) {
     setPending(true);
     try {
-      const [pr] = (await getJson<PrPage>(searchUrl(repo, url))).prs;
+      const page = await getJson<PrPage | NoGitHub>(searchUrl(repo, url));
+      if ('noGitHubRemote' in page) return;
+      const [pr] = page.prs;
       if (pr) onFound(pr);
       else setError('No open PR at that URL.');
     } catch (e) {
@@ -146,13 +149,14 @@ function usePastedPr(repo: Repo, onFound: (pr: PrSummary) => void) {
 }
 
 function RepoLists({ repo, opener }: { repo: Repo; opener: Opener }): JSX.Element {
-  const { data, error, reload } = useJson<RepoPrs>(
+  const { data, error, reload } = useJson<RepoPrs | NoGitHub>(
     `/api/repo-prs?repo=${encodeURIComponent(repo.path)}`,
   );
   if (error !== null) {
     return <ErrorState title="Could not load the PRs" error={error} onRetry={reload} />;
   }
   if (data === null) return <Skeleton label="Loading PRs" rows={3} />;
+  if ('noGitHubRemote' in data) return <p className="muted">{data.noGitHubRemote}</p>;
   return (
     <>
       <PrSection
@@ -186,11 +190,12 @@ function SearchResults({
   query: string;
   opener: Opener;
 }): JSX.Element {
-  const { data, error, reload } = useJson<PrPage>(searchUrl(repo, query));
+  const { data, error, reload } = useJson<PrPage | NoGitHub>(searchUrl(repo, query));
   if (error !== null) {
     return <ErrorState title="Could not search the PRs" error={error} onRetry={reload} />;
   }
   if (data === null) return <Skeleton label="Searching" rows={2} />;
+  if ('noGitHubRemote' in data) return <p className="muted">{data.noGitHubRemote}</p>;
   const number = PR_NUMBER.exec(query)?.[1];
   const empty =
     number === undefined ? `No open PR matches “${query}”.` : `No open PR #${number} in this repo.`;

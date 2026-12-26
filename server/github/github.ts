@@ -136,6 +136,10 @@ export interface RepoPrs {
   requested: PrPage;
 }
 
+export interface NoGitHub {
+  noGitHubRemote: string;
+}
+
 export interface GitHub {
   slug(repo: RepoRow): Promise<string>;
   openPrs(repo: RepoRow, search: PrSearch): Promise<PrPage>;

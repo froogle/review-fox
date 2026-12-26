@@ -186,6 +186,53 @@ describe('repo page lists', () => {
     expect(screen.queryByLabelText('PR URL or number')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
   });
+
+  describe('in a repo with no GitHub remote', () => {
+    const NO_REMOTE =
+      'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.';
+    const noRemote = () => Response.json({ noGitHubRemote: NO_REMOTE });
+    const expectCalmNote = () => {
+      expect(screen.getAllByText(NO_REMOTE)).toHaveLength(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(/Could not/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    };
+
+    it('shows the note calmly in place of the lists, and Review my changes still works', async () => {
+      await openRepo({ lists: noRemote });
+
+      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
+      expectCalmNote();
+      await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+      expect(
+        await screen.findByRole('button', { name: 'Start reviewing my changes' }),
+      ).toBeTruthy();
+    });
+
+    it('shows the same note for a text search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
+      expectCalmNote();
+    });
+
+    it('shows the note once for a pasted PR URL, and starts nothing', async () => {
+      const fetchMock = await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+
+      await searchFor('https://github.com/a/b/pull/3');
+      await waitFor(() => expect(callsTo(fetchMock, /^\/api\/prs\?/, 'GET')).toHaveLength(1));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
+      );
+      expectCalmNote();
+      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    });
+  });
 });
 
 describe('repo page search', () => {
