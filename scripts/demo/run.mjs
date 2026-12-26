@@ -121,9 +121,14 @@ const startServer = (env) => {
   });
 };
 
+const notListeningYet = (error) => {
+  if (error.cause?.code !== 'ECONNREFUSED') throw error;
+  return [];
+};
+
 const seedSession = async (base) => {
   const repo = await until('the widgets repo', async () =>
-    (await api(base, '/api/repos').catch(() => [])).find((r) =>
+    (await api(base, '/api/repos').catch(notListeningYet)).find((r) =>
       r.path.startsWith(`${state.demo}/`),
     ),
   );
@@ -131,7 +136,9 @@ const seedSession = async (base) => {
   const created = await api(base, '/api/local-sessions', { repo: repo.path, base: 'main' });
   const session = await until('the session to open', async () => {
     const current = await api(base, `/api/sessions/${created.id}`);
-    if (current.status === 'error') throw new Error('the demo session failed to open');
+    if (current.status === 'failed') {
+      throw new Error(`the demo session failed to open: ${current.error}`);
+    }
     return current.status === 'open' && current;
   });
   return { repo, session };
