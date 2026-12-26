@@ -697,10 +697,11 @@ function progressProblems({ progress = false }: Expected): string[] {
   ];
 }
 
-function finishedProblems({ finished = false }: Expected): string[] {
+function finishedProblems({ finished, progress = false }: Expected): string[] {
   const line = find(FINISHED);
-  if (!shown(line)) return finished ? ['the finished line is missing'] : [];
-  if (!finished) return ['the finished line is shown'];
+  const wanted = finished ?? !progress;
+  if (!shown(line)) return wanted && shown(find(POST_ROW)) ? ['the finished line is missing'] : [];
+  if (!wanted) return ['the finished line is shown'];
   return edgeProblems('the finished line', line, need(POST_ROW), "the column's");
 }
 
