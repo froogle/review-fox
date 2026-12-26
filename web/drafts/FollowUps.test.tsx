@@ -163,12 +163,24 @@ describe('Follow-ups tab (#80)', () => {
     // The follow-up draft sits under its thread, with the existing controls.
     expect(first.textContent).toContain('Fair point');
     const firstFollowUps = within(first).getByRole('list', { name: 'Follow-up drafts' });
-    await userEvent.click(within(firstFollowUps).getByRole('button', { name: 'Accept' }));
+    await userEvent.click(within(firstFollowUps).getByRole('button', { name: 'Add to review' }));
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/7',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'accepted' }) }),
     );
     expect(second.textContent).not.toContain('Fair point');
+  });
+
+  it("labels the agent's follow-up Add to review, leaving the thread box's Accept the only Accept in the thread", async () => {
+    stubApi([followUp(7, a, 'Fair point')], listOf([a]));
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+
+    const item = screen.getByRole('listitem', { name: /^Thread / });
+    const card = within(item).getByRole('list', { name: 'Follow-up drafts' });
+    expect(within(card).getByRole('button', { name: 'Add to review' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(item).getAllByRole('button', { name: 'Accept' })).toHaveLength(1);
   });
 
   it('warns while a follow-up draft edit has changed text, and not once it is saved', async () => {
@@ -777,7 +789,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
     FakeEventSource.all.emit('runs', [agentRun()]);
 
     const followUps = within(item).getByRole('list', { name: 'Follow-up drafts' });
-    await userEvent.click(within(followUps).getByRole('button', { name: 'Accept' }));
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Add to review' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/7',
