@@ -87,8 +87,8 @@ const state = {};
 const killServer = (signal) => {
   try {
     process.kill(-state.server.pid, signal);
-  } catch {
-    return;
+  } catch (error) {
+    if (error.code !== 'ESRCH') throw error;
   }
 };
 
