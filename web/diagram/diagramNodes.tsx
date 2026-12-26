@@ -169,12 +169,12 @@ function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
       >
         <span className="diagram-summary-label">{data.label}</span>
         <span className="diagram-summary-sub">
-          <span>{members}</span>
-          {data.changed > 0 && (
+          {data.changed > 0 ? (
             <>
-              {' '}
-              <span>· {data.changed} changed</span>
+              <span>{members} ·</span> <span>{data.changed} changed</span>
             </>
+          ) : (
+            <span>{members}</span>
           )}
         </span>
       </button>

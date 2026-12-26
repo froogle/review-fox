@@ -827,6 +827,29 @@ describe('SystemDiagram', () => {
       );
     });
 
+    const summary = (name: string) => screen.getByRole('button', { name });
+    const countLine = (name: string) =>
+      summary(name).querySelector('.diagram-summary-sub')?.textContent;
+    const partsStartingWithDot = (name: string) =>
+      [...summary(name).querySelectorAll(':scope .diagram-summary-sub *')].filter((el) =>
+        el.textContent.trimStart().startsWith('·'),
+      );
+
+    it("a collapsed group's count line never has a part that starts with the dot, and still reads as one line", async () => {
+      await show();
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      expect(partsStartingWithDot('Expand Logistics UI')).toEqual([]);
+      expect(countLine('Expand Logistics UI')).toBe('2 components · 1 changed');
+    });
+
+    it('a collapsed group with no changed members shows only its count, with no dot', async () => {
+      await show({
+        graph: { ...nested, nodes: nested.nodes.map((n) => ({ ...n, changed: false })) },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      expect(countLine('Expand Logistics UI')).toBe('2 components');
+    });
+
     it('opens a collapsed group on click (outer level first), collapses an open one, and Expand all opens everything', async () => {
       await show();
       fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
