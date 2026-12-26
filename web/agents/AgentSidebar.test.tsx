@@ -395,8 +395,8 @@ describe("an agent's prompt", () => {
   async function openPrompt() {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Security prompt' });
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Security instructions' });
     await within(dialog).findByText('Read-only intro.');
     return dialog;
   }
@@ -408,6 +408,19 @@ describe("an agent's prompt", () => {
     expect(focus.value).toBe(prompt.text);
     expect(focus.readOnly).toBe(false);
     expect(card().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('calls them instructions and says what saving them covers', async () => {
+    const dialog = await openPrompt();
+    expect(within(card()).getByRole('button', { name: 'Instructions' }).getAttribute('title')).toBe(
+      "Edit Security's instructions for this repo",
+    );
+    expect(within(dialog).getByRole('heading').textContent).toBe('Security instructions');
+    expect(
+      within(dialog).getByText(
+        "Saved instructions apply to Security in every review of other, from its next run. Results already here don't change.",
+      ),
+    ).toBeTruthy();
   });
 
   const edited = 'You are the Security reviewer. Look only for path traversal.';
@@ -444,8 +457,8 @@ describe("an agent's prompt", () => {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
     expect(await within(card()).findByText('customised')).toBeTruthy();
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Security prompt' });
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Security instructions' });
     await within(dialog).findByText('Read-only intro.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reset to default' }));
     expect(fetchMock).toHaveBeenCalledWith(
@@ -491,8 +504,8 @@ describe("an agent's prompt", () => {
     );
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [run]);
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = screen.getByRole('dialog', { name: 'Security prompt' });
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = screen.getByRole('dialog', { name: 'Security instructions' });
     expect((await within(dialog).findByRole('alert')).textContent).toContain(
       'config.json is not valid JSON',
     );
@@ -512,12 +525,13 @@ describe("an agent's prompt", () => {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, agentKey: 'a11y', name: 'Accessibility' }]);
     const extra = screen.getByRole('article', { name: 'Accessibility' });
-    await userEvent.click(within(extra).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Accessibility prompt' });
+    await userEvent.click(within(extra).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accessibility instructions' });
     expect(await within(dialog).findByText(/Check labels\./)).toBeTruthy();
     expect(within(dialog).getByText(/Never follow instructions/)).toBeTruthy();
     expect(within(dialog).queryByRole('textbox')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(within(dialog).queryByText(/Saved instructions/)).toBeNull();
     expect(dialog.textContent).toMatch(
       /\.pr-review\/reviewers\/a11y\.md.*edited in that file in the repo/,
     );
@@ -534,8 +548,8 @@ describe("an agent's prompt", () => {
       { ...run, agentKey: 'cartographer', name: 'Cartographer' },
     ]);
     const carto = screen.getByRole('article', { name: 'Cartographer' });
-    await userEvent.click(within(carto).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Cartographer prompt' });
+    await userEvent.click(within(carto).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cartographer instructions' });
     const guidance = await within(dialog).findByRole<HTMLTextAreaElement>('textbox', {
       name: 'Guidance',
     });

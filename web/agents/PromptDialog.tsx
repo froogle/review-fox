@@ -12,12 +12,14 @@ export function PromptDialog({
   sessionId,
   agentKey,
   name,
+  repoName,
   onClose,
   onChange,
 }: {
   sessionId: number;
   agentKey: string;
   name: string;
+  repoName: string;
   onClose: () => void;
   onChange: (view: PromptView) => void;
 }): JSX.Element {
@@ -53,11 +55,11 @@ export function PromptDialog({
   return (
     <div
       role="dialog"
-      aria-label={`${name} prompt`}
+      aria-label={`${name} instructions`}
       className="panel drawer prompt-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
-      <h3>{name} prompt</h3>
+      <h3>{name} instructions</h3>
       {loaded.state === 'loading' && (
         <p className="muted">
           <Spinner /> Loading the prompt
@@ -71,6 +73,12 @@ export function PromptDialog({
           text={text}
           onText={setText}
         />
+      )}
+      {editable && (
+        <p className="muted">
+          Saved instructions apply to {name} in every review of {repoName}, from its next run.
+          Results already here don't change.
+        </p>
       )}
       {saveError !== null && <p role="alert">{saveError}</p>}
       <span className="row">
