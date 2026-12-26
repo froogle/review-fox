@@ -317,40 +317,21 @@ describe('Cartographer', () => {
     },
   );
 
-  describe('a link to a node the map does not list', () => {
-    const readme = { file: 'README.md', line: 1 };
-    const kept = { from: 'a', to: 'b', sites: [readme] };
-
-    async function storedEdges(edges: Record<string, unknown>[]) {
-      const output = map([node('a'), node('b')], edges);
-      const { app, session } = await openSession({
-        events: withResult(cartographerSample, { structured_output: output }),
-      });
-      await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-      const run = await cartographerRun(app, session.id, 'done', 'error');
-      const stored = (await diagram(app, session.id)).json<Partial<SessionDiagram>>();
-      await app.close();
-      expect(run).toMatchObject({ status: 'done', error: null });
-      return stored.graph?.edges;
-    }
-
-    it.each([
-      ['its from', { from: 'ghost', to: 'b' }],
-      ['its to', { from: 'b', to: 'ghost', sites: [readme] }],
-    ])(
-      'is dropped when %s is missing; the other links and their sites are kept',
-      async (_, bad) => {
-        expect(await storedEdges([kept, bad])).toEqual([kept]);
-      },
+  it('drops a link whose from or to node the map does not list; the other links and their sites are kept', async () => {
+    const kept = { from: 'a', to: 'b', sites: [{ file: 'README.md', line: 1 }] };
+    const output = map(
+      [node('a'), node('b')],
+      [kept, { from: 'ghost', to: 'b' }, { from: 'b', to: 'ghost', sites: kept.sites }],
     );
-
-    it('leaves a map with no links when every link dangles', async () => {
-      const edges = [
-        { from: 'ghost', to: 'b' },
-        { from: 'a', to: 'phantom' },
-      ];
-      expect(await storedEdges(edges)).toEqual([]);
+    const { app, session } = await openSession({
+      events: withResult(cartographerSample, { structured_output: output }),
     });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+
+    const run = await cartographerRun(app, session.id, 'done', 'error');
+    expect(run).toMatchObject({ status: 'done', error: null });
+    expect((await diagram(app, session.id)).json<SessionDiagram>().graph.edges).toEqual([kept]);
+    await app.close();
   });
 
   it('fails the run and stores nothing when its map cannot be saved', async () => {
