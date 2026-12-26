@@ -18,7 +18,8 @@ export function claudePaths(opts: {
   userHome: string;
   env?: Record<string, string | undefined>;
 }): ClaudePaths {
-  const dir = opts.env?.['CLAUDE_CONFIG_DIR'];
+  const set = opts.env?.['CLAUDE_CONFIG_DIR'];
+  const dir = set === '' ? undefined : set;
   return {
     configDir: dir,
     configFile: join(dir ?? opts.userHome, '.claude.json'),
