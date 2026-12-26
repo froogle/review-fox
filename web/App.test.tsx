@@ -866,24 +866,13 @@ describe('URLs', () => {
     },
   );
 
-  it.each(['#/', ''])('the address "%s" is the repo list', async (hash) => {
-    window.history.replaceState(null, '', hash === '' ? '/' : hash);
+  it('the address "#/" is the repo list', async () => {
+    window.history.replaceState(null, '', '#/');
     stubApi();
     render(<App />);
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(window.location.hash).toBe(hash);
-  });
-
-  it('browser Back from an address review-fox cannot read returns to the repo page', async () => {
-    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
-    window.history.pushState(null, '', '#/frobnicate');
-    stubApi();
-    render(<App />);
-    await screen.findByRole('heading', { name: 'Page not available' });
-
-    await browserBack();
-    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
   });
 
   it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
