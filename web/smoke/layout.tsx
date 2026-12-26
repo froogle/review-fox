@@ -169,6 +169,7 @@ const draftsToEdit = [
 function shownDrafts(): Draft[] {
   if (reviewing) return [];
   const editing = Number(query.get('editing') ?? 0);
+  if (query.has('toanswer')) return [...drafts, followUp];
   if (editing === 0) return drafts;
   return [
     ...drafts.map((d) => (d.id === 1 ? { ...d, suggestedFix: fixLines(30) } : d)),
@@ -189,6 +190,11 @@ const thread = aThread({
     },
   ],
 });
+
+const followUp: Draft = {
+  ...draft(7, 'It is a method now', 'Moved onto the option list, as asked.'),
+  followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
+};
 
 const threads: ReviewThreadList = {
   threads: [thread],

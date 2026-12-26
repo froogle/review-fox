@@ -47,6 +47,23 @@ export function Chevron({
   );
 }
 
+function stateTitle(
+  state: Draft['state'],
+  words: ReturnType<typeof useSessionWords>,
+  stale: boolean,
+): string {
+  const titles: Record<Draft['state'], string> = {
+    suggested: 'Not decided yet: accept it or discard it',
+    accepted: stale
+      ? `Left out: its lines changed in ${words.newWork}, so it won’t be ${words.published}`
+      : `Goes in the review when you ${words.publish} it`,
+    discarded: 'Left out of the review',
+    suppressed: 'Held back as a repeat of a prior issue',
+    posted: `Already ${words.published} in a review`,
+  };
+  return titles[state];
+}
+
 // Header row shared by draft and finding cards.
 export function ReviewCardHead({
   badge,
@@ -54,13 +71,16 @@ export function ReviewCardHead({
   state,
   Heading = 'h3',
   after,
+  stale = false,
 }: {
   badge?: ReactNode;
   title: string | null;
   state?: Draft['state'] | undefined;
   Heading?: 'h3' | 'h5';
   after?: ReactNode; // e.g. the collapse chevron of a decided draft
+  stale?: boolean;
 }): JSX.Element {
+  const words = useSessionWords();
   return (
     <div className="review-card-head">
       {badge}
@@ -70,7 +90,10 @@ export function ReviewCardHead({
         </Heading>
       )}
       {state && (
-        <span className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}>
+        <span
+          className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
+          title={stateTitle(state, words, stale)}
+        >
           {state}
         </span>
       )}
@@ -96,7 +119,7 @@ export function Location({
   const can = jump.canJump(file);
   const open = jump.isShowing(file, range.line, draftRef);
   let title = `Not one of ${words.changedFiles}`;
-  if (can) title = open ? 'Close code' : 'Open code';
+  if (can) title = open ? 'Close code' : 'Open in code view';
   return (
     <button
       className="location"
