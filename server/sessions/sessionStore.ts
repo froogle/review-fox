@@ -275,10 +275,9 @@ export class SessionStore {
     }
   }
 
-  private async fetchHead({ kind, repo, headSha }: Session): Promise<boolean> {
-    if (kind !== 'pr') return false;
+  private async fetchHead({ kind, repo, headSha }: Session): Promise<void> {
+    if (kind !== 'pr') return;
     await this.deps.exec('git', ['fetch', 'origin', headSha], { cwd: repo }).catch(() => undefined);
-    return this.hasCommit(repo, headSha);
   }
 
   private async rebuildNow(id: number): Promise<Session | undefined> {
@@ -288,8 +287,11 @@ export class SessionStore {
     if (session.worktreeOk) return session;
     const { exec, db } = this.deps;
     const { repo, worktreePath, headSha } = session;
-    if (!(await this.hasCommit(repo, headSha)) && !(await this.fetchHead(session)))
-      throw new HeadGone("This review's head commit is no longer in the repo");
+    if (!(await this.hasCommit(repo, headSha))) {
+      await this.fetchHead(session);
+      if (!(await this.hasCommit(repo, headSha)))
+        throw new HeadGone("This review's head commit is no longer in the repo");
+    }
     await removeWorktree(exec, repo, worktreePath);
     await exec('git', ['worktree', 'add', '--detach', worktreePath, headSha], { cwd: repo });
     return savedSession(db, session.id);
