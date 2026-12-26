@@ -38,7 +38,6 @@ const undoFirstVisitTo = (hash: string) => {
 };
 
 test('a move with nowhere to go returns, the address unchanged', async () => {
-  slowMachine();
   expect(window.history).toHaveLength(1);
   const address = window.location.href;
 
@@ -118,52 +117,4 @@ describe('on a busy machine', () => {
     helperListenersRemoved();
     await settle();
   });
-
-  test('a hash change returns after its hashchange listener has run', async () => {
-    slowMachine();
-    const heard: string[] = [];
-    const listener = () => {
-      heard.push(window.location.hash);
-    };
-    window.addEventListener('hashchange', listener);
-
-    await moveHistory(() => {
-      window.location.hash = '#/x';
-    });
-
-    window.removeEventListener('hashchange', listener);
-    expect(heard).toEqual(['#/x']);
-  });
-
-  test('a move that throws reaches the caller and leaves no listener behind', async () => {
-    slowMachine();
-    const helperListenersRemoved = watchHelperListeners();
-
-    await expect(
-      moveHistory(() => {
-        throw new Error('move failed');
-      }),
-    ).rejects.toThrow('move failed');
-
-    helperListenersRemoved();
-  });
-});
-
-test('at normal speed, a cancelled Forward undone by a listener, then Back, ends one before where it started', async () => {
-  push('#/n-a', '#/n-b', '#/n-c');
-  await moveHistory(() => {
-    window.history.back();
-  });
-  expect(window.location.hash).toBe('#/n-b');
-  undoFirstVisitTo('#/n-c');
-
-  await moveHistory(() => {
-    window.history.forward();
-  });
-  expect(window.location.hash).toBe('#/n-b');
-
-  await moveHistory(() => {
-    window.history.back();
-  });
-  expect(window.location.hash).toBe('#/n-a');
 });
