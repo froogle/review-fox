@@ -90,6 +90,7 @@ export class HeadGone extends Error {}
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
+  private readonly rebuilding = new Map<number, Promise<Session | undefined>>();
   private readonly at = () => this.deps.now().toISOString();
 
   constructor(private readonly deps: SessionStoreDeps) {}
@@ -255,6 +256,7 @@ export class SessionStore {
   private async closeNow(id: number): Promise<void> {
     const { db, exec } = this.deps;
     this.deps.agents.cancelSession(id);
+    await Promise.allSettled([this.rebuilding.get(id)]);
     const session = await getSession(db, id);
     if (!session || session.status === 'closed') return;
     await removeWorktree(exec, session.repo, session.worktreePath);
@@ -279,7 +281,7 @@ export class SessionStore {
     return this.hasCommit(repo, headSha);
   }
 
-  async rebuildWorktree(id: number): Promise<Session | undefined> {
+  private async rebuildNow(id: number): Promise<Session | undefined> {
     await Promise.allSettled([this.closing.get(id)]);
     const session = await getSession(this.deps.db, id);
     if (session?.status !== 'open') return undefined;
@@ -291,6 +293,21 @@ export class SessionStore {
     await removeWorktree(exec, repo, worktreePath);
     await exec('git', ['worktree', 'add', '--detach', worktreePath, headSha], { cwd: repo });
     return savedSession(db, session.id);
+  }
+
+  async rebuildWorktree(id: number): Promise<Session | undefined> {
+    const running = this.rebuilding.get(id);
+    if (running) {
+      await Promise.allSettled([running]);
+      return this.rebuildWorktree(id);
+    }
+    const rebuild = this.rebuildNow(id);
+    this.rebuilding.set(id, rebuild);
+    try {
+      return await rebuild;
+    } finally {
+      this.rebuilding.delete(id);
+    }
   }
 
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {

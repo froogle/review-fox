@@ -522,4 +522,77 @@ describe('POST /api/sessions/:id/worktree', () => {
     expect(await runGit(fixture.path, 'worktree', 'list')).not.toContain(created.worktreePath);
     await app.close();
   });
+
+  function heldAdd() {
+    const git = recordingExec();
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let armed = false;
+    let reached = false;
+    const exec: Exec = async (cmd, args, opts) => {
+      if (armed && args[0] === 'worktree' && args[1] === 'add') {
+        armed = false;
+        reached = true;
+        git.calls.push(args);
+        await held;
+        return realExec(cmd, args, opts);
+      }
+      return git.exec(cmd, args, opts);
+    };
+    const arm = () => (armed = true);
+    return { git, exec, release, arm, reached: () => reached };
+  }
+
+  const adds = (calls: string[][]) =>
+    calls.filter((a) => a[0] === 'worktree' && a[1] === 'add').length;
+
+  it('two rebuilds at once rebuild once and both answer the rebuilt session', async () => {
+    const hold = heldAdd();
+    const { app } = await openApp(prGitHub(), hold.exec);
+    const created = await createAndWait(app, 7);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    hold.git.calls.length = 0;
+    hold.arm();
+
+    const first = rebuild(app, created.id);
+    await waitUntil(hold.reached);
+    const second = rebuild(app, created.id);
+    await new Promise((r) => setTimeout(r, 200));
+    hold.release();
+    const results = await Promise.all([first, second]);
+
+    for (const res of results) {
+      expect(res.statusCode).toBe(200);
+      expect(res.json()).toMatchObject({ id: created.id, worktreeOk: true });
+    }
+    expect(adds(hold.git.calls)).toBe(1);
+
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    expect((await rebuild(app, created.id)).json()).toMatchObject({ worktreeOk: true });
+    expect(adds(hold.git.calls)).toBe(2);
+    await app.close();
+  });
+
+  it('a close that starts during a rebuild waits for it and leaves no worktree', async () => {
+    const hold = heldAdd();
+    const { app } = await openApp(prGitHub(), hold.exec);
+    const created = await createAndWait(app, 7);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    hold.arm();
+
+    const rebuilding = rebuild(app, created.id);
+    await waitUntil(hold.reached);
+    hold.git.calls.length = 0;
+    const closing = app.inject({ method: 'POST', url: `/api/sessions/${created.id}/close` });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(hold.git.ran('worktree', 'remove')).toBe(false);
+    expect(hold.git.ran('worktree', 'prune')).toBe(false);
+
+    hold.release();
+    await Promise.all([rebuilding, closing]);
+    expect(await get(app, created.id)).toMatchObject({ status: 'closed' });
+    expect(existsSync(created.worktreePath)).toBe(false);
+    expect(await runGit(fixture.path, 'worktree', 'list')).not.toContain(created.worktreePath);
+    await app.close();
+  });
 });
