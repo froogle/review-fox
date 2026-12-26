@@ -2,6 +2,7 @@ import { errorMessage } from '../../shared/errors';
 import {
   type GitHub,
   type MyPr,
+  NoGitHubRemote,
   PrNotFound,
   type PrPage,
   type PrSummary,
@@ -51,6 +52,7 @@ export async function searchPrs(github: GitHub, repo: RepoRow, q: string): Promi
   if (number !== undefined) {
     const pr = await github.pr(repo, Number(number)).catch((e: unknown) => {
       if (e instanceof PrNotFound) return null;
+      if (e instanceof NoGitHubRemote) throw e;
       throw new PrLookupFailed(`Could not look up PR #${number} on GitHub: ${errorMessage(e)}`, {
         cause: e,
       });
