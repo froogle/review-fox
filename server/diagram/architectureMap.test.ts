@@ -391,22 +391,13 @@ describe('base map prompt: call sites (#175)', () => {
       .systemPrompt.split('\n')
       .find((l) => l.startsWith('5. ')) ?? '';
 
-  it('asks to Grep for the call sites of every edge', () => {
+  it("step 5 asks to Grep every edge's call sites, from Grep lines only, never guessed, at least one when found, left out when none", () => {
     expect(sitesStep).toMatch(/every edge/i);
     expect(sitesStep).toMatch(/Grep/);
     expect(sitesStep).toMatch(/`sites`/);
-  });
-
-  it('takes lines only from Grep output and never guesses them', () => {
     expect(sitesStep).toMatch(/only from lines Grep/i);
     expect(sitesStep).toMatch(/never guess/i);
-  });
-
-  it('asks for at least one site when Grep found the caller naming the callee', () => {
     expect(sitesStep).toMatch(/at least one/i);
-  });
-
-  it('still says when to leave `sites` out', () => {
     expect(sitesStep).toMatch(/leave `sites` out/i);
   });
 });
