@@ -5,8 +5,11 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
 import type { SpawnAgent } from '../../agents/spawn';
+import { chatThreads } from '../../ask/chatThread';
 import type { SessionDiagram } from '../../diagram/sessionDiagram';
 import type { DraftView } from '../../drafts/drafts';
+import { openDb } from '../../infra/db';
+import type { Session } from '../../sessions/session';
 import { fakeClaude, loadTranscript, withResult } from '../../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../../testing/fakeGitHub';
 import {
@@ -59,7 +62,9 @@ const finding = (title: string) => ({
 
 // Reviewers answer with `round.findings` at the time they start; the Cartographer with its sample.
 function setup() {
-  const round = { findings: [finding('Old')] };
+  const round: { findings: ReturnType<typeof finding>[]; duplicateOf?: number } = {
+    findings: [finding('Old')],
+  };
   const baseCalls: string[] = [];
   const reviewerCalls: string[] = [];
   const spawn: SpawnAgent = (cmd, args, opts) => {
@@ -70,6 +75,19 @@ function setup() {
     }
     if (s.startsWith('You are the Cartographer'))
       return fakeClaude({ events: cartographerSample })(cmd, args, opts);
+    if (s.startsWith('You check new code review findings')) {
+      const offered =
+        round.duplicateOf !== undefined && opts.stdin?.includes(`id D${round.duplicateOf}:`);
+      const duplicates = offered
+        ? round.findings.map((_, i) => ({ finding: `F${i}`, of: `D${round.duplicateOf}` }))
+        : [];
+      const output = { duplicates };
+      return fakeClaude({ events: withResult(securitySample, { structured_output: output }) })(
+        cmd,
+        args,
+        opts,
+      );
+    }
     reviewerCalls.push(s);
     const output = { summary: 'Done.', findings: round.findings, rulesUsed: [] };
     return fakeClaude({ events: withResult(securitySample, { structured_output: output }) })(
@@ -108,6 +126,40 @@ async function reviewedSession(app: App) {
   await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
   const runs = await allFinished(app, session.id);
   return { session, lastRunId: Math.max(...runs.map((r) => r.id)) };
+}
+
+const drafts = async (app: App, sessionId: number) =>
+  (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/drafts` })).json<
+    DraftView[]
+  >();
+
+async function draftOf(app: App, sessionId: number, title: string, agentKey: string) {
+  const found = (await drafts(app, sessionId)).find(
+    (d) => d.agentKey === agentKey && d.body.startsWith(`**${title}**`),
+  );
+  if (!found) throw new Error(`no "${title}" draft from ${agentKey}`);
+  return found;
+}
+
+function chatAbout(session: Session, draftId: number) {
+  const db = openDb(home);
+  chatThreads(db, { table: 'draft_chats', key: 'draft_id' }).save(
+    session,
+    String(draftId),
+    { question: 'Is this needed?', answer: 'Yes.' },
+    new Date(),
+  );
+  db.close();
+}
+
+function chatTurns(sessionId: number, draftId: number) {
+  const db = openDb(home);
+  const turns = chatThreads(db, { table: 'draft_chats', key: 'draft_id' }).list(
+    sessionId,
+    String(draftId),
+  );
+  db.close();
+  return turns.map((t) => t.role);
 }
 
 const KEYS = ['a11y', 'cartographer', 'domain', 'performance', 'security', 'standards'];
@@ -218,6 +270,71 @@ describe('POST /api/sessions/:id/rerun-all', () => {
       ['**Kept** accepted', ...Array.from({ length: 4 }, () => '**New** suggested')].toSorted(
         byCodeUnit,
       ),
+    );
+    await app.close();
+  });
+
+  it('keeps an undecided suggestion that has a chat, with its chat, and drops one without', async () => {
+    const { app, round } = setup();
+    round.findings = [finding('Chatted')];
+    const { session, lastRunId } = await reviewedSession(app);
+    const chatted = await draftOf(app, session.id, 'Chatted', 'security');
+    chatAbout(session, chatted.id);
+
+    round.findings = [finding('New')];
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/rerun-all`, payload: {} });
+    await allFinished(app, session.id, lastRunId);
+
+    const after = await drafts(app, session.id);
+    expect(
+      after.filter((d) => d.body.startsWith('**Chatted**')).map((d) => [d.id, d.state]),
+    ).toEqual([[chatted.id, 'suggested']]);
+    expect(after.filter((d) => d.body.startsWith('**New**'))).toHaveLength(4);
+    expect(chatTurns(session.id, chatted.id)).toEqual(['user', 'assistant']);
+    await app.close();
+  });
+
+  it('keeps a suppressed draft that has a chat, with its chat', async () => {
+    const { app, round } = setup();
+    round.findings = [finding('Repeat')];
+    const { session, lastRunId } = await reviewedSession(app);
+    const original = await draftOf(app, session.id, 'Repeat', 'security');
+    const repeat = await draftOf(app, session.id, 'Repeat', 'performance');
+    const db = openDb(home);
+    db.prepare(
+      `UPDATE drafts SET state = 'suppressed', duplicate_of_draft_id = ? WHERE id = ?`,
+    ).run(original.id, repeat.id);
+    db.close();
+    chatAbout(session, repeat.id);
+
+    round.findings = [finding('New')];
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/rerun-all`, payload: {} });
+    await allFinished(app, session.id, lastRunId);
+
+    const kept = (await drafts(app, session.id)).find((d) => d.id === repeat.id);
+    expect(kept?.state).toBe('suppressed');
+    expect(chatTurns(session.id, repeat.id)).toEqual(['user', 'assistant']);
+    await app.close();
+  });
+
+  it('holds a new finding at the place of a kept chatted suggestion as its duplicate', async () => {
+    const { app, round } = setup();
+    round.findings = [finding('Chatted')];
+    const { session, lastRunId } = await reviewedSession(app);
+    const chatted = await draftOf(app, session.id, 'Chatted', 'security');
+    chatAbout(session, chatted.id);
+
+    round.findings = [finding('Same place')];
+    round.duplicateOf = chatted.id;
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/rerun-all`, payload: {} });
+    await allFinished(app, session.id, lastRunId);
+
+    const repeats = (await drafts(app, session.id)).filter((d) =>
+      d.body.startsWith('**Same place**'),
+    );
+    expect(repeats).toHaveLength(4);
+    expect(repeats.map((d) => [d.state, d.duplicateOfDraftId])).toEqual(
+      Array.from({ length: 4 }, () => ['suppressed', chatted.id]),
     );
     await app.close();
   });
