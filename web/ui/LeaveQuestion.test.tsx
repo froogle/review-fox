@@ -98,3 +98,27 @@ it('fails loudly when text is held and no question is mounted', async () => {
 
   await expect(ask(askLeave)).rejects.toThrow(/LeaveQuestion/);
 });
+
+const answeredWithin = (answer: Promise<boolean>, ms = 1000): Promise<boolean> =>
+  Promise.race([
+    answer,
+    new Promise<boolean>((_, reject) =>
+      setTimeout(() => reject(new Error('the question was never answered')), ms),
+    ),
+  ]);
+
+it('an open question that goes away answers Stay, and the next ask is fresh', async () => {
+  const { rerender } = render(holdingText());
+  const first = ask(askLeave);
+  await screen.findByRole('dialog', { name: 'Leave this screen?' });
+
+  rerender(<Holding />);
+
+  await expect(answeredWithin(first)).resolves.toBe(false);
+  await expect(ask(askLeave)).rejects.toThrow(/no LeaveQuestion is mounted/);
+
+  rerender(holdingText());
+  const next = ask(askLeave);
+  await userEvent.click(await screen.findByRole('button', { name: 'Leave' }));
+  await expect(answeredWithin(next)).resolves.toBe(true);
+});

@@ -4,9 +4,19 @@ import { setLeaveAsker } from './useBlockUnload';
 
 export function LeaveQuestion(): JSX.Element | null {
   const [answer, setAnswer] = useState<((leave: boolean) => void) | null>(null);
+  const open = useRef<((leave: boolean) => void) | null>(null);
   useEffect(() => {
-    setLeaveAsker(() => new Promise<boolean>((resolve) => setAnswer(() => resolve)));
-    return () => setLeaveAsker(null);
+    setLeaveAsker(
+      () =>
+        new Promise<boolean>((resolve) => {
+          open.current = resolve;
+          setAnswer(() => resolve);
+        }),
+    );
+    return () => {
+      setLeaveAsker(null);
+      open.current?.(false);
+    };
   }, []);
   if (!answer) return null;
   const reply = (leave: boolean) => {
