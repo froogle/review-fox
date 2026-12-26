@@ -730,10 +730,11 @@ describe('Back to Explain (#68)', () => {
 describe('a new comment in the code view', () => {
   const box = () => screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
   async function openCommentForm() {
-    await show();
+    const fetchMock = await show();
     await enterCodeView();
     await editorEl();
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    return fetchMock;
   }
 
   it('warns before the page unloads while the comment form holds text', async () => {
@@ -776,6 +777,51 @@ describe('a new comment in the code view', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('disk full');
     expect(box()).toHaveProperty('value', 'Extract this');
     expect(unloadBlocked()).toBe(true);
+  });
+
+  const posted = (fetchMock: ReturnType<typeof stubApi>) =>
+    callsTo(fetchMock, '/api/sessions/1/drafts').map(sentJson);
+
+  it.each([
+    ['Ctrl', '{Control>}{Enter}{/Control}'],
+    ['Cmd', '{Meta>}{Enter}{/Meta}'],
+  ])('adds the draft on %s+Enter and closes the box', async (_, keys) => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
+    await userEvent.type(box(), keys);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /New draft on/ })).toBeNull());
+    expect(posted(fetchMock)).toEqual([expect.objectContaining({ body: 'Extract this' })]);
+  });
+
+  it('adds a newline on plain Enter and posts nothing', async () => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), 'Line one{Enter}');
+    expect(box()).toHaveProperty('value', 'Line one\n');
+    expect(posted(fetchMock)).toEqual([]);
+  });
+
+  it('posts nothing on Ctrl+Enter in a blank box', async () => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), '  {Control>}{Enter}{/Control}');
+    expect(posted(fetchMock)).toEqual([]);
+    expect(box()).toBeDefined();
+  });
+
+  it('posts once when Ctrl+Enter is pressed twice while the first save runs', async () => {
+    const fetchMock = await openCommentForm();
+    const answer = fetchMock.getMockImplementation();
+    if (!answer) throw new Error('fetch has no implementation');
+    const held = Promise.withResolvers<undefined>();
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/sessions/1/drafts' && init?.method === 'POST') await held.promise;
+      return answer(url, init);
+    });
+    await userEvent.type(box(), 'Extract this');
+    await userEvent.type(box(), '{Control>}{Enter}{/Control}');
+    await userEvent.type(box(), '{Control>}{Enter}{/Control}');
+    held.resolve(undefined);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /New draft on/ })).toBeNull());
+    expect(posted(fetchMock)).toHaveLength(1);
   });
 
   it('stops warning when another file is opened over a comment form with text', async () => {

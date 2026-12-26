@@ -77,20 +77,24 @@ async function selectCodeRows(first, last) {
 
 const MONACO_ROUNDING_PX = 1;
 
-async function actionsAfterSelecting(first, last, next) {
+async function actionsAfterSelecting(first, last, onRow) {
   await selectCodeRows(first, last);
   await page.waitFor(`!!document.querySelector('.explain-actions')?.getBoundingClientRect().width`);
   await sleep(200);
   return page.evaluate(`(() => {
     const actions = document.querySelector('.explain-actions').getBoundingClientRect();
     const editor = document.querySelector('${headSide}').getBoundingClientRect();
-    const line = ${codeLines}[${next} - 1].getBoundingClientRect();
-    const text = [...${codeLines}[${next}].querySelectorAll('span[class*=mtk]')]
+    const rows = ${codeLines};
+    const line = rows[${onRow}].getBoundingClientRect();
+    const lineEnd = rows[${onRow}].lastElementChild.getBoundingClientRect().right;
+    const text = rows
+      .flatMap((r) => [...r.querySelectorAll('span[class*=mtk]')])
       .filter((s) => s.textContent.trim())
       .map((s) => s.getBoundingClientRect());
     return {
-      covered: text.some((t) => t.left < actions.right && actions.left < t.right && t.top < actions.bottom && actions.top < t.bottom),
+      covered: text.some((t) => t.left < actions.right && actions.left < t.right - ${MONACO_ROUNDING_PX} && t.top < actions.bottom && actions.top < t.bottom),
       offLine: actions.top < line.top - ${MONACO_ROUNDING_PX} || actions.top > line.bottom,
+      notAtEnd: actions.left < lineEnd - ${MONACO_ROUNDING_PX},
       outside: actions.left < editor.left - ${MONACO_ROUNDING_PX} || actions.right > editor.right + ${MONACO_ROUNDING_PX},
     };
   })()`);
@@ -100,7 +104,7 @@ const rowStarting = (start) =>
   page.evaluate(
     `${codeLines}.findIndex((r) => r.textContent.trim().startsWith(${JSON.stringify(start)}))`,
   );
-const shortLine = await actionsAfterSelecting(0, 0, 1);
+const shortLine = await actionsAfterSelecting(0, 0, 0);
 async function narrowUntilLongLineEndsBesideEdge() {
   const roomLeftForButtonsPx = 80;
   let nextRow = -1;
@@ -117,15 +121,21 @@ async function narrowUntilLongLineEndsBesideEdge() {
   return nextRow;
 }
 const wrapped = await narrowUntilLongLineEndsBesideEdge();
-const longLine = await actionsAfterSelecting(4, wrapped - 1, wrapped);
+const rowAboveLongLine = 3;
+const longLine = await actionsAfterSelecting(rowAboveLongLine + 1, wrapped - 1, rowAboveLongLine);
 await page.report('selection-actions', [
-  ...(shortLine.covered ? ['the ? / Comment buttons cover the code on the next line'] : []),
+  ...(shortLine.covered ? ['the ? / Comment buttons cover code'] : []),
   ...(shortLine.offLine ? ['the ? / Comment buttons are not on the selected line'] : []),
-  ...(longLine.offLine ? ['after a wrapped line, the buttons are not on its last row'] : []),
-  ...(longLine.covered
-    ? ['after a wrapped line, the buttons cover the code on the next line']
+  ...(longLine.offLine
+    ? ['after selecting a wrapped line, the buttons are not on the line above it']
     : []),
-  ...(longLine.outside ? ['after a wrapped line, the buttons reach outside the editor'] : []),
+  ...(longLine.notAtEnd
+    ? ['after selecting a wrapped line, the buttons are not at the end of the line above it']
+    : []),
+  ...(longLine.covered ? ['after selecting a wrapped line, the buttons cover code'] : []),
+  ...(longLine.outside
+    ? ['after selecting a wrapped line, the buttons reach outside the editor']
+    : []),
   ...(wrapped < 6 ? ['the long line did not wrap'] : []),
   ...page.takeErrors().map((e) => `console: ${e}`),
 ]);
