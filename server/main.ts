@@ -64,12 +64,14 @@ const runner = hcRunner ?? createCliRunner({ spawn: spawnAgent, userHome: homedi
 const launcher =
   env['REVIEW_FOX_LAUNCHER'] === '1'
     ? {
-        requestRestart: (tag: string) => {
+        requestRestart: (tag: string) =>
           writeFile(join(home, 'update-target'), `${tag}\n`).then(
             () => shutdown(75),
-            (e: unknown) => console.error(`Could not request the update: ${errorMessage(e)}`),
-          );
-        },
+            (e: unknown) => {
+              console.error(`Could not request the update: ${errorMessage(e)}`);
+              throw e;
+            },
+          ),
       }
     : undefined;
 
