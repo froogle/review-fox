@@ -279,10 +279,23 @@ ul.finding-popover > li > button {
   color: var(--text-muted);
 }
 .diagram .react-flow__handle {
+  min-width: 0;
+  min-height: 0;
+  width: 0;
+  height: 0;
+  border: none;
+  background: none;
+}
+.diagram .react-flow__handle::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  top: -4px;
   width: 8px;
   height: 8px;
   border: 1.5px solid var(--connector);
   border-radius: 50%;
+  background: var(--xy-handle-background-color);
 }
 .diagram .react-flow__edge.secondary .react-flow__edge-path {
   stroke-dasharray: 5 4;
