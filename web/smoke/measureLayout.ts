@@ -95,16 +95,50 @@ export async function slideOverflowProblems(name: string): Promise<string[]> {
 const RERUN_DIALOG = '[role=dialog][aria-label="Re-run everything"]';
 const FIRST_AGENT = 'aside[aria-label="Agents"] article';
 
-function inWindowProblem(el: HTMLElement, name: string): string | null {
+function inWindowProblem(el: HTMLElement, name: string, owner = 'the confirm'): string | null {
   const r = el.getBoundingClientRect();
   const inside =
     r.left >= -SLACK &&
     r.top >= -SLACK &&
     r.right <= window.innerWidth + SLACK &&
     r.bottom <= window.innerHeight + SLACK;
-  if (!inside) return `the confirm's ${name} is not fully inside the window`;
+  if (!inside) return `${owner}'s ${name} is not fully inside the window`;
   const hit = coveredBy(el);
-  return hit === null ? null : `the confirm's ${name} is ${hit}`;
+  return hit === null ? null : `${owner}'s ${name} is ${hit}`;
+}
+
+const PROMPT_DIALOG = '[role=dialog][aria-label$=" prompt"]';
+const PROMPT_CONTROLS = ['✕', 'Save', 'Reset to default', 'Cancel'];
+
+export function promptProblems(): string[] {
+  const dialog = find(PROMPT_DIALOG);
+  if (!dialog) return ['the prompt dialog is not open'];
+  const textarea = find('textarea', dialog);
+  if (!textarea) return ['the prompt dialog shows no editable prompt'];
+  const body = need('.prompt-body', dialog);
+  const box = dialog.getBoundingClientRect();
+  const area = textarea.getBoundingClientRect();
+  const railRight = need('.session-rail').getBoundingClientRect().right;
+  const buttons = findAll('button', dialog);
+  const named = (label: string) =>
+    buttons.find((b) => (label === '✕' ? b.title === 'Close (Esc)' : nameOf(b) === label));
+  return [
+    ...(body.scrollHeight > body.clientHeight + SLACK
+      ? []
+      : ['the prompt is short enough to fit, so the check proves nothing']),
+    ...(box.left < railRight - SLACK
+      ? [`the prompt dialog starts ${px(railRight - box.left)} inside the rail`]
+      : []),
+    ...(area.left < box.left - SLACK || area.right > box.right + SLACK
+      ? ["the prompt's text box is not inside the dialog"]
+      : []),
+    ...PROMPT_CONTROLS.map((label) => {
+      const el = named(label);
+      return el
+        ? inWindowProblem(el, label, 'the prompt dialog')
+        : `the prompt dialog has no ${label}`;
+    }),
+  ].filter((p): p is string => p !== null);
 }
 
 export async function rerunConfirmProblems(): Promise<string[]> {

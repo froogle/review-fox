@@ -105,7 +105,7 @@ ul.file-rows > li > button small:last-child {
 }
 .session-body > .rail-resize {
   left: calc(var(--rail-fit) - 4px);
-  z-index: 21;
+  z-index: 31;
 } /* above the agent drawer's edge */
 @container (width < 70em) {
   .session-header h1 {

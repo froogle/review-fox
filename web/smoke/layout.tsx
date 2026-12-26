@@ -9,6 +9,7 @@ import type {
   Diagram,
   DiffSize,
   Draft,
+  PromptView,
   ReviewThreadList,
   SessionConfig,
   SessionDiagram,
@@ -25,6 +26,7 @@ import {
   layoutProblems,
   pageProblems,
   press,
+  promptProblems,
   rerunConfirmProblems,
   rerunProgressProblems,
   SLACK,
@@ -357,6 +359,10 @@ const RERUN_STARTED: AgentRun[] = [
   run(102, 'security', 'Security'),
 ].map((r) => ({ ...r, status: 'working', finishedAt: null }));
 
+const LONG_PROMPT_LINES = 150;
+const promptLines = (part: string) =>
+  Array.from({ length: LONG_PROMPT_LINES }, (_, i) => `${part} rule ${i + 1}.`).join('\n');
+
 const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: 'navy',
@@ -391,6 +397,13 @@ const replies: Record<string, unknown> = {
   } satisfies SessionDiagram,
   '/api/sessions/1/diagram/chat': { nodeIds: [] },
   '/api/sessions/1/rerun-all': RERUN_STARTED,
+  '/api/sessions/1/agents/cartographer/prompt': {
+    before: `${promptLines('Fixed')}\n`,
+    text: 'Map the change.',
+    after: `\n${promptLines('Closing')}`,
+    editable: true,
+    overridden: false,
+  } satisfies PromptView,
   ...(newCommits && {
     '/api/sessions/1/remote-head': { headSha: 'b'.repeat(40), changed: true },
   }),
@@ -458,6 +471,7 @@ declare global {
     smokeSlideOverflow?: (name: string) => Promise<string[]>;
     smokeRerunConfirm?: () => Promise<string[]>;
     smokeRerunProgress?: (runs: number) => Promise<string[]>;
+    smokePrompt?: () => string[];
   }
 }
 
@@ -500,6 +514,7 @@ Object.assign(window, {
   smokeSlideOverflow: slideOverflowProblems,
   smokeRerunConfirm: rerunConfirmProblems,
   smokeRerunProgress: rerunProgressProblems,
+  smokePrompt: promptProblems,
 });
 
 localStorage.clear();
