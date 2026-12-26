@@ -190,6 +190,13 @@ ul.rules-used code {
   width: min(960px, calc(100% - var(--rail-fit)));
   padding: var(--sp-4);
   border-radius: 0;
+  overflow: hidden;
+}
+.prompt-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding-inline: 2px;
 }
 .prompt-fixed {
   margin: 0;

@@ -57,21 +57,31 @@ export function PromptDialog({
       className="panel drawer prompt-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
+      <button
+        className="btn-subtle agent-drawer-close"
+        aria-label={`Close ${name} prompt`}
+        title="Close (Esc)"
+        onClick={onClose}
+      >
+        ✕
+      </button>
       <h3>{name} prompt</h3>
-      {loaded.state === 'loading' && (
-        <p className="muted">
-          <Spinner /> Loading the prompt
-        </p>
-      )}
-      {loaded.state === 'error' && <p role="alert">Could not read the prompt: {loaded.error}</p>}
-      {loaded.state === 'ready' && (
-        <PromptText
-          view={loaded.view}
-          label={agentKey === 'cartographer' ? 'Guidance' : 'Focus'}
-          text={text}
-          onText={setText}
-        />
-      )}
+      <div className="prompt-body stack">
+        {loaded.state === 'loading' && (
+          <p className="muted">
+            <Spinner /> Loading the prompt
+          </p>
+        )}
+        {loaded.state === 'error' && <p role="alert">Could not read the prompt: {loaded.error}</p>}
+        {loaded.state === 'ready' && (
+          <PromptText
+            view={loaded.view}
+            label={agentKey === 'cartographer' ? 'Guidance' : 'Focus'}
+            text={text}
+            onText={setText}
+          />
+        )}
+      </div>
       {saveError !== null && <p role="alert">{saveError}</p>}
       <span className="row">
         {editable && (
