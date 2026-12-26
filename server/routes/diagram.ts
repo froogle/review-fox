@@ -119,16 +119,15 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
   // leaves nothing. One turn at a time per thread: `running` holds `session:node` while a turn
   // builds its prompt and runs, and a second one is refused with 409.
   const running = new Set<string>();
-  app.post<{ Params: { id: number }; Body: { nodeId: string; message: string } }>(
-    '/api/sessions/:id/diagram/chat',
+  app.post<{ Params: { id: number; nodeId: string }; Body: { message: string } }>(
+    '/api/sessions/:id/diagram/chat/:nodeId',
     {
       schema: {
-        ...idParam,
+        ...nodeParams,
         body: {
           type: 'object',
-          required: ['nodeId', 'message'],
+          required: ['message'],
           properties: {
-            nodeId: { type: 'string', minLength: 1 },
             message: { type: 'string', pattern: '\\S' }, // not empty or only whitespace
           },
         },
@@ -136,7 +135,8 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
-      const { nodeId, message } = req.body;
+      const { nodeId } = req.params;
+      const { message } = req.body;
       const thread = `${session.id}:${nodeId}`;
       if (running.has(thread))
         return reply.code(409).send({ error: 'A question about this node is already running' });

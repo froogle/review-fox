@@ -77,13 +77,7 @@ const missing: [Method, string, object | undefined, number, string][] = [
   ['GET', '/api/sessions/99/diagram/chat', undefined, 404, 'No such session'],
   ['GET', '/api/sessions/99/diagram/chat/n1', undefined, 404, 'No such session'],
   ['DELETE', '/api/sessions/99/diagram/chat/n1', undefined, 404, 'No such open session'],
-  [
-    'POST',
-    '/api/sessions/99/diagram/chat',
-    { nodeId: 'n1', message: 'Why?' },
-    404,
-    'No such open session',
-  ],
+  ['POST', '/api/sessions/99/diagram/chat/n1', { message: 'Why?' }, 404, 'No such open session'],
   ['GET', '/api/sessions/99/export', undefined, 404, 'No such local session'],
   ['POST', '/api/sessions/99/refresh-snapshot', undefined, 404, 'No such open local session'],
   [

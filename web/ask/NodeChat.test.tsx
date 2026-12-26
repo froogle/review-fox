@@ -41,7 +41,7 @@ function stubServer(
       return cleared;
     }
     if (init?.method === 'POST') {
-      expect(url).toBe('/api/sessions/3/diagram/chat');
+      expect(url).toBe('/api/sessions/3/diagram/chat/api');
       posts.push({
         body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
         signal: init.signal,
@@ -93,7 +93,7 @@ describe('NodeChat', () => {
     const posts = stubServer([], s.response);
     show();
     await ask('What could break?');
-    expect(posts.map((p) => p.body)).toEqual([{ nodeId: 'api', message: 'What could break?' }]);
+    expect(posts.map((p) => p.body)).toEqual([{ message: 'What could break?' }]);
     expect(screen.getByText('What could break?')).toBeTruthy();
     expect(input().value).toBe('');
     expect(screen.getByRole('status').textContent).toMatch(/Sending/);
@@ -154,10 +154,7 @@ describe('NodeChat', () => {
     second.end();
     expect(await screen.findByText('Because.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(posts.map((p) => p.body)).toEqual([
-      { nodeId: 'api', message: 'Why?' },
-      { nodeId: 'api', message: 'Why?' },
-    ]);
+    expect(posts.map((p) => p.body)).toEqual([{ message: 'Why?' }, { message: 'Why?' }]);
     expect(screen.getAllByText('Why?')).toHaveLength(1);
   });
 

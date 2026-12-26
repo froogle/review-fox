@@ -95,8 +95,8 @@ export function useChatTurns(
         asking: { kind: 'loading', question, step: 'starting', startedAt: Date.now() },
       }));
       streamReply<{ answer: string }>(
-        `/api/sessions/${sessionId}/diagram/chat`,
-        { nodeId, message: question },
+        threadUrl(sessionId, nodeId),
+        { message: question },
         'answer',
         {
           signal: abort.signal,
