@@ -94,6 +94,7 @@ export function NodeChat({
         }}
       >
         <textarea
+          autoFocus
           aria-label={`Ask about ${label}`}
           placeholder="What it does, how it talks to its neighbours, what could break…"
           value={text}

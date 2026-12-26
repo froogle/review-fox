@@ -333,4 +333,50 @@ describe('NodeChat', () => {
     expect(items()).toEqual(['Before?', 'Old.', 'Again?', 'Same.']);
     expect(server.gets).toHaveLength(1);
   });
+
+  describe('focus (#61)', () => {
+    function Pane({ nodeId }: { nodeId: string }) {
+      const chat = useChatTurns(3, () => {});
+      return (
+        <>
+          <button type="button">Elsewhere</button>
+          <NodeChat key={nodeId} nodeId={nodeId} label={`Node ${nodeId}`} chat={chat} />
+        </>
+      );
+    }
+    const box = (nodeId: string) =>
+      screen.getByRole('textbox', { name: `Ask about Node ${nodeId}` });
+    const elsewhere = () => screen.getByRole('button', { name: 'Elsewhere' });
+
+    it("puts focus in the chat box when a node's chat opens", () => {
+      stubServer([]);
+      show();
+      expect(document.activeElement).toBe(input());
+    });
+
+    it('leaves focus where it is when the thread re-renders with new turns', async () => {
+      let release!: () => void;
+      const loaded = new Promise<void>((r) => (release = r));
+      stubServer({ turns: [turn('user', 'Before?'), turn('assistant', 'Old.')], loaded });
+      show();
+      const other = document.createElement('button');
+      document.body.append(other);
+      other.focus();
+      await act(async () => release());
+      expect(await screen.findByText('Before?')).toBeTruthy();
+      expect(document.activeElement).toBe(other);
+      other.remove();
+    });
+
+    it("focuses the new node's chat box when another node's chat replaces it", async () => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => Response.json({ turns: [], headSha: 'h1' })),
+      );
+      const { rerender } = render(<Pane nodeId="api" />);
+      elsewhere().focus();
+      rerender(<Pane nodeId="db" />);
+      await waitFor(() => expect(document.activeElement).toBe(box('db')));
+    });
+  });
 });
