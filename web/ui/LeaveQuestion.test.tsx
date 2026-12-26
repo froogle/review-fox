@@ -34,6 +34,8 @@ it('asks in the page while text is held, and Leave answers yes', async () => {
 
   const dialog = await screen.findByRole('dialog', { name: 'Leave this screen?' });
   expect(dialog.textContent).toContain('Text you have not saved will be lost.');
+  expect(screen.getByRole('button', { name: 'Leave' }).classList.contains('danger')).toBe(true);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Stay' }));
   await userEvent.click(screen.getByRole('button', { name: 'Leave' }));
 
   await expect(answer).resolves.toBe(true);

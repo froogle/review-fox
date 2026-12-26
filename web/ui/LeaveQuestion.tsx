@@ -46,7 +46,7 @@ function Question({ onReply }: { onReply: (leave: boolean) => void }): JSX.Eleme
       <h3>Leave this screen?</h3>
       <p>Text you have not saved will be lost.</p>
       <span className="row">
-        <button type="button" className="btn-primary" onClick={() => onReply(true)}>
+        <button type="button" className="danger" onClick={() => onReply(true)}>
           Leave
         </button>
         <button type="button" className="btn-subtle" ref={stay} onClick={() => onReply(false)}>
