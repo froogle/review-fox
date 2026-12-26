@@ -998,7 +998,7 @@ describe('a map hidden under the code (#5)', () => {
   });
 });
 
-describe('switching the open node (#49)', { timeout: 15_000 }, () => {
+describe('switching the open node (#49)', () => {
   it('pans to the new node at the zoom set by hand, without a second fit', async () => {
     await openOnCanvas();
     // Zoomed in by hand past the zoom a fit on an open node allows (at most 1).
@@ -1114,7 +1114,7 @@ const grouped: Diagram = {
   ],
 };
 
-describe('Expand all / Collapse all re-frame the map (#64)', { timeout: 15_000 }, () => {
+describe('Expand all / Collapse all re-frame the map (#64)', () => {
   // The box drawn boxes span on screen, through the viewport.
   const onScreen = (boxes: ReturnType<typeof boxOf>[]) => {
     const { x, y, k } = viewport();
@@ -1242,7 +1242,7 @@ describe('Expand all / Collapse all re-frame the map (#64)', { timeout: 15_000 }
   });
 });
 
-describe('lane labels stay with their lanes (#12)', { timeout: 15_000 }, () => {
+describe('lane labels stay with their lanes (#12)', () => {
   // Each lane and its label as drawn, in map units, with the canvas's top edge among them.
   const drawnLanes = () => {
     const { y, k } = viewport();
