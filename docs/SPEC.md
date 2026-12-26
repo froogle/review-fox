@@ -348,7 +348,7 @@ Nothing is posted without the preview confirmation.
 
 - **Fake `claude` runner** that replays recorded `stream-json` transcripts. It drives end-to-end tests of server logic, status transitions, the draft queue, and posting without spending tokens.
 - **Fixture git repo** with a known PR, for the git worktree and `gh` integration (with `gh` calls stubbed or pointed at a test repo).
-- The output contract (§6.4, §7) is validated with schemas; malformed agent output → error state.
+- The output contract (§6.4, §7) is validated with schemas; malformed agent output → error state. A map link to a node the map does not list is dropped and the rest of the map kept, not an error.
 - **One manual smoke test** against a real PR per slice.
 
 ---
