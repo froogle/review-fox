@@ -91,7 +91,7 @@ export function RecreateWorkspace({
         </div>
       )}
       {blocked === 'headGone' && !started && (
-        <HeadGone
+        <StartOverNotice
           session={session}
           closing={closing}
           closeError={closeError}
@@ -103,7 +103,7 @@ export function RecreateWorkspace({
   );
 }
 
-function HeadGone({
+function StartOverNotice({
   session,
   closing,
   closeError,
