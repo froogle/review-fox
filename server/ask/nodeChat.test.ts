@@ -586,7 +586,7 @@ describe('POST /api/sessions/:id/diagram/chat/:nodeId', () => {
     const { app, spawn, chat } = await openSession();
     const res = await chat('nope', { message: 'Hello?' });
     expect(res.statusCode).toBe(404);
-    expect(res.json<{ error: string }>().error).toMatch(/node/i);
+    expect(res.json<{ error: string }>().error).toBe('No such diagram node');
     const db = openDb(home);
     db.exec('DELETE FROM session_diagrams');
     db.close();

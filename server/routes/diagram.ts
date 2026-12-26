@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
-import { AgentRunError, runOnce } from '../agents/runOnce';
+import { AgentRunError } from '../agents/runOnce';
 import { buildNodeChatPrompt, nodeChatSpec, nodeThreads, threadNodeIds } from '../ask/nodeChat';
 import { expandNode, type ExpandTarget } from '../diagram/expand';
 import {
@@ -9,20 +9,11 @@ import {
   getSessionDiagram,
   saveDiagramLayout,
 } from '../diagram/sessionDiagram';
-import { agentInput } from '../sessions/runNames';
-import {
-  idParam,
-  nodeParams,
-  openSession,
-  requestSignal,
-  requireOpenSession,
-  requireSession,
-  type RouteContext,
-  streamAgentReply,
-} from './context';
+import { registerChatThread } from './chatThreadRoutes';
+import { idParam, openSession, requestSignal, requireSession, type RouteContext } from './context';
 
 export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, exec, github, now, runner, agentRuns } = ctx;
+  const { db, exec, now, runner, agentRuns } = ctx;
 
   // The Cartographer's latest successful map for this session (spec §7); 404 until there is one.
   app.get<{ Params: { id: number } }>(
@@ -99,78 +90,11 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
   );
 
-  // A node's chat thread (#42), oldest turn first, and the head a new turn runs against (#44);
-  // still readable after the session is closed.
-  app.get<{ Params: { id: number; nodeId: string } }>(
-    '/api/sessions/:id/diagram/chat/:nodeId',
-    { schema: nodeParams },
-    async (req) => {
-      const session = await requireSession(db, req.params.id);
-      return {
-        turns: nodeThreads(db).list(session.id, req.params.nodeId),
-        headSha: session.headSha,
-      };
-    },
-  );
-
-  // Asks one question about a node (#42), with the thread so far (#43). Streams NDJSON: `{step}`
-  // progress lines, then `{answer}` or `{error}`. The question is stored with its answer, so a
-  // turn that fails or is cancelled (the client going away, from the start, cancels the agent)
-  // leaves nothing. One turn at a time per thread: `running` holds `session:node` while a turn
-  // builds its prompt and runs, and a second one is refused with 409.
-  const running = new Set<string>();
-  app.post<{ Params: { id: number; nodeId: string }; Body: { message: string } }>(
-    '/api/sessions/:id/diagram/chat/:nodeId',
-    {
-      schema: {
-        ...nodeParams,
-        body: {
-          type: 'object',
-          required: ['message'],
-          properties: {
-            message: { type: 'string', pattern: '\\S' }, // not empty or only whitespace
-          },
-        },
-      },
-    },
-    async (req, reply) => {
-      const session = await requireOpenSession(db, req.params.id);
-      const { nodeId } = req.params;
-      const { message } = req.body;
-      const thread = `${session.id}:${nodeId}`;
-      if (running.has(thread))
-        return reply.code(409).send({ error: 'A question about this node is already running' });
-      running.add(thread);
-      try {
-        const signal = requestSignal(agentRuns, reply.raw, session.id);
-        const deps = { db, exec, github, agentRuns };
-        const prompt = await buildNodeChatPrompt(deps, session, nodeId, message);
-        if (prompt === undefined)
-          return await reply.code(404).send({ error: 'No such diagram node' });
-
-        await streamAgentReply(reply, async (onStatus) => {
-          const input = agentInput(session, prompt);
-          const { answer } = await runOnce(runner, nodeChatSpec(), input, { signal, onStatus });
-          nodeThreads(db).save(session, nodeId, { question: message, answer }, now());
-          return { answer };
-        });
-      } finally {
-        running.delete(thread);
-      }
-    },
-  );
-
-  // Clear (#44): deletes a node's thread (204, also when it has no turns); 409 while a turn runs
-  // on it, as that turn's question and answer would be stored after the clear.
-  app.delete<{ Params: { id: number; nodeId: string } }>(
-    '/api/sessions/:id/diagram/chat/:nodeId',
-    { schema: nodeParams },
-    async (req, reply) => {
-      const session = await requireOpenSession(db, req.params.id);
-      if (running.has(`${session.id}:${req.params.nodeId}`))
-        return reply.code(409).send({ error: 'A question about this node is still running' });
-      nodeThreads(db).clear(session.id, req.params.nodeId);
-      return reply.code(204).send();
-    },
-  );
+  registerChatThread(app, ctx, {
+    path: '/api/sessions/:id/diagram/chat/:key',
+    store: nodeThreads(db),
+    spec: nodeChatSpec,
+    buildPrompt: buildNodeChatPrompt,
+    subject: 'diagram node',
+  });
 }
