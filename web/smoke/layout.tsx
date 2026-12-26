@@ -22,9 +22,12 @@ import { useSettings } from '../settings/useSettings';
 import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../testing/builders';
 import {
   type Expected,
+  find,
   layoutProblems,
   pageProblems,
   press,
+  SLACK,
+  wait,
   waitForFinished,
   waitForSession,
 } from './measureLayout';
@@ -32,6 +35,8 @@ import {
 const query = new URLSearchParams(location.search);
 const reviewing = query.has('reviewing');
 const finished = query.has('finished');
+const rebasing = query.has('rebasepoll');
+const newCommits = query.has('newcommits');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -65,6 +70,18 @@ const session = aSession({
   worktreePath: '/home/reviewer/.review-fox/worktrees/example-shop-128',
   createdAt: '2026-01-01T12:00:00.000Z',
   prUrl: 'https://github.com/example/example-shop/pull/128',
+  rebase: rebasing
+    ? {
+        status: 'running',
+        fromHead: 'a'.repeat(40),
+        steps: [
+          { label: 'Fetch the new commits', status: 'done', startedAt: null, finishedAt: null },
+          { label: 'Move the drafts', status: 'active', startedAt: null, finishedAt: null },
+        ],
+        error: null,
+        result: null,
+      }
+    : null,
 });
 
 const files = [
@@ -153,6 +170,7 @@ const draftsToEdit = [
 function shownDrafts(): Draft[] {
   if (reviewing) return [];
   const editing = Number(query.get('editing') ?? 0);
+  if (query.has('toanswer')) return [...drafts, followUp];
   if (editing === 0) return drafts;
   return [
     ...drafts.map((d) => (d.id === 1 ? { ...d, suggestedFix: fixLines(30) } : d)),
@@ -173,6 +191,11 @@ const thread = aThread({
     },
   ],
 });
+
+const followUp: Draft = {
+  ...draft(7, 'It is a method now', 'Moved onto the option list, as asked.'),
+  followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
+};
 
 const threads: ReviewThreadList = {
   threads: [thread],
@@ -366,6 +389,9 @@ const replies: Record<string, unknown> = {
     stale: false,
   } satisfies SessionDiagram,
   '/api/sessions/1/diagram/chat': { nodeIds: [] },
+  ...(newCommits && {
+    '/api/sessions/1/remote-head': { headSha: 'b'.repeat(40), changed: true },
+  }),
 };
 
 // eslint-disable-next-line unicorn/no-global-object-property-assignment -- the page has no server: this stands in for it
@@ -385,6 +411,8 @@ window.fetch = (input) => {
     return Promise.resolve(
       Response.json({ error: 'The head commit is not in the repo' }, { status: 409 }),
     );
+  if (pathname === '/api/sessions/1')
+    return Promise.resolve(Response.json({ error: 'The server is down' }, { status: 500 }));
   const reply = replies[pathname];
   return Promise.resolve(
     reply === undefined
@@ -429,7 +457,30 @@ declare global {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
     smokePage?: () => string[];
     smokeScreen?: (clicks: string[], says: string) => Promise<string[]>;
+    smokeRebaseBoxes?: () => Promise<string[]>;
   }
+}
+
+const REBASE_BOXES = [
+  { name: 'the new-commits banner', selector: '.session > [role=status]' },
+  { name: 'the rebase steps', selector: '.session > ol.steps' },
+  { name: 'the poll error', selector: '.session > [role=alert]' },
+];
+
+async function rebaseBoxProblems(): Promise<string[]> {
+  await waitForSession();
+  window.dispatchEvent(new Event('focus'));
+  await wait(1000);
+  const boxes = [...REBASE_BOXES, { name: 'the session body', selector: '.session-body' }].map(
+    ({ name, selector }) => ({ name, rect: find(selector)?.getBoundingClientRect() }),
+  );
+  const missing = boxes.filter((b) => !b.rect).map((b) => `${b.name} is not shown`);
+  if (missing.length > 0) return missing;
+  return boxes
+    .slice(1)
+    .map((next, i) => ({ box: boxes[i], next }))
+    .filter(({ box, next }) => (box?.rect?.bottom ?? 0) > (next.rect?.top ?? 0) + SLACK)
+    .map(({ box, next }) => `${box?.name ?? ''} ends below the top of ${next.name}`);
 }
 
 Object.assign(window, {
@@ -453,6 +504,7 @@ Object.assign(window, {
       return [String(e)];
     }
   },
+  smokeRebaseBoxes: rebaseBoxProblems,
 });
 
 localStorage.clear();

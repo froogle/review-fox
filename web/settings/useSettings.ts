@@ -30,6 +30,8 @@ export interface SettingsState {
   settings: Settings | null;
   setSettings: (s: Settings) => void;
   error: string | null;
+  loadError: string | null;
+  reload: () => void;
   change: (patch: SettingsPatch) => void;
 }
 
@@ -38,19 +40,25 @@ export interface SettingsState {
 export function useSettings(): SettingsState {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     getJson<Settings>('/api/settings').then(
       (s) => {
         setSettings(s);
+        setLoadError(null);
         applyAppearance(s.theme, s.fontScale);
         cache(s.theme, s.fontScale);
       },
-      () => {
-        // keep the cached appearance; the panel shows the load error when opened
-      },
+      (e: unknown) => setLoadError(errorMessage(e)),
     );
-  }, []);
+  }, [attempt]);
+
+  function reload() {
+    setLoadError(null);
+    setAttempt((n) => n + 1);
+  }
 
   // Theme, text size and Check for updates: apply straight away, then save.
   function change(patch: SettingsPatch) {
@@ -63,5 +71,5 @@ export function useSettings(): SettingsState {
     put(patch).catch((e: unknown) => setError(`Could not save: ${errorMessage(e)}`));
   }
 
-  return { settings, setSettings, error, change };
+  return { settings, setSettings, error, loadError, reload, change };
 }

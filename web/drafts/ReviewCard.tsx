@@ -1,5 +1,6 @@
 import { type JSX, type ReactNode, useState } from 'react';
 
+import { type ReadFix, readFix } from '../../shared/fix';
 import type { Draft, LineRange } from '../api';
 import { type DraftRef, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
@@ -46,6 +47,23 @@ export function Chevron({
   );
 }
 
+function stateTitle(
+  state: Draft['state'],
+  words: ReturnType<typeof useSessionWords>,
+  stale: boolean,
+): string {
+  const titles: Record<Draft['state'], string> = {
+    suggested: 'Not decided yet: accept it or discard it',
+    accepted: stale
+      ? `Left out: its lines changed in ${words.newWork}, so it won’t be ${words.published}`
+      : `Goes in the review when you ${words.publish} it`,
+    discarded: 'Left out of the review',
+    suppressed: 'Held back as a repeat of a prior issue',
+    posted: `Already ${words.published} in a review`,
+  };
+  return titles[state];
+}
+
 // Header row shared by draft and finding cards.
 export function ReviewCardHead({
   badge,
@@ -53,13 +71,16 @@ export function ReviewCardHead({
   state,
   Heading = 'h3',
   after,
+  stale = false,
 }: {
   badge?: ReactNode;
   title: string | null;
   state?: Draft['state'] | undefined;
   Heading?: 'h3' | 'h5';
   after?: ReactNode; // e.g. the collapse chevron of a decided draft
+  stale?: boolean;
 }): JSX.Element {
+  const words = useSessionWords();
   return (
     <div className="review-card-head">
       {badge}
@@ -69,7 +90,10 @@ export function ReviewCardHead({
         </Heading>
       )}
       {state && (
-        <span className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}>
+        <span
+          className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
+          title={stateTitle(state, words, stale)}
+        >
           {state}
         </span>
       )}
@@ -95,7 +119,7 @@ export function Location({
   const can = jump.canJump(file);
   const open = jump.isShowing(file, range.line, draftRef);
   let title = `Not one of ${words.changedFiles}`;
-  if (can) title = open ? 'Close code' : 'Open code';
+  if (can) title = open ? 'Close code' : 'Open in code view';
   return (
     <button
       className="location"
@@ -175,21 +199,29 @@ export function ReviewBody({ text, from }: { text: string; from?: number | undef
   );
 }
 
-export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element {
+export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element | null {
+  const markdown = fixMarkdown(readFix(fix));
+  if (markdown === null) return null;
   return (
     <figure className="suggested-fix" aria-label="Suggested fix">
       <figcaption>Suggested fix</figcaption>
-      <Markdown language={languageOf(file)}>{fixMarkdown(fix)}</Markdown>
+      <Markdown language={languageOf(file)}>{markdown}</Markdown>
     </figure>
   );
 }
 
-const FENCE_LINE = /^ {0,3}(?:```|~~~)/m;
-const PROSE_START = /^[A-Z][a-z]*[ ,]/;
-
-function fixMarkdown(fix: string): string {
-  if (FENCE_LINE.test(fix) || PROSE_START.test(fix)) return fix;
-  const longest = Math.max(2, ...(fix.match(/`+/g) ?? []).map((run) => run.length));
-  const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${fix}\n${fence}`;
+function fixMarkdown(read: ReadFix): string | null {
+  switch (read.kind) {
+    case 'none': {
+      return null;
+    }
+    case 'text': {
+      return read.text;
+    }
+    case 'code': {
+      const longest = Math.max(2, ...(read.code.match(/`+/g) ?? []).map((run) => run.length));
+      const fence = '`'.repeat(longest + 1);
+      return `${fence}\n${read.code}\n${fence}`;
+    }
+  }
 }

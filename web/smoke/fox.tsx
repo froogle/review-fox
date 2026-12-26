@@ -53,6 +53,7 @@ const runs = [
 const preview: ReviewPreview = {
   comments: [],
   body: 'Looks good to me.',
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: true,
