@@ -14,6 +14,7 @@ import type {
   SessionDiagram,
 } from '../api';
 import { Home } from '../home/Home';
+import { RecreateWorkspace } from '../home/RecreateWorkspace';
 import { RepoStart } from '../home/RepoStart';
 import { SessionView } from '../session/SessionView';
 import { SettingsButton } from '../settings/Settings';
@@ -380,6 +381,10 @@ window.fetch = (input) => {
       .join('\n');
     return Promise.resolve(Response.json({ path, oldPath: null, base, head: HEAD, binary: false }));
   }
+  if (pathname === '/api/sessions/1/worktree')
+    return Promise.resolve(
+      Response.json({ error: 'The head commit is not in the repo' }, { status: 409 }),
+    );
   const reply = replies[pathname];
   return Promise.resolve(
     reply === undefined
@@ -423,6 +428,7 @@ declare global {
   interface Window {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
     smokePage?: () => string[];
+    smokeScreen?: (clicks: string[], says: string) => Promise<string[]>;
   }
 }
 
@@ -439,6 +445,14 @@ Object.assign(window, {
     }
   },
   smokePage: pageProblems,
+  smokeScreen: async (clicks: string[], says: string) => {
+    try {
+      for (const name of clicks) await press(name);
+      return document.body.textContent.includes(says) ? [] : [`the screen does not say "${says}"`];
+    } catch (e) {
+      return [String(e)];
+    }
+  },
 });
 
 localStorage.clear();
@@ -457,6 +471,14 @@ const repos = Array.from({ length: 12 }, (_, i) => ({
 
 function Harness() {
   const settings = useSettings();
+  if (query.has('broken'))
+    return (
+      <RecreateWorkspace
+        session={{ ...session, worktreeOk: false }}
+        onSession={noop}
+        onLeave={noop}
+      />
+    );
   if (query.has('repo'))
     return (
       <RepoStart
