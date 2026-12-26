@@ -987,17 +987,36 @@ describe('badge and state tooltips (#113)', () => {
       return found;
     };
     expect(pill(card('to decide'), 'suggested').title).not.toBe('');
-    expect(pill(card('kept'), 'accepted').title).not.toBe('');
+    expect(pill(card('kept'), 'accepted').title).toMatch(/\bpost\b/);
     expect(pill(card('dropped'), 'discarded').title).not.toBe('');
     expect(pill(card('went out'), 'posted').title).not.toBe('');
   });
 
-  it('says an accepted draft goes out when you post the review in a PR session', async () => {
-    stubApi([draft({ id: 1 })]);
+  it('says a stale accepted draft is left out, not that it goes in the review', async () => {
+    stubApi([draft({ id: 1, stale: true })]);
     renderSession();
 
     const card = await within(queue()).findByRole('listitem');
-    expect(pill(card, 'accepted').title).toMatch(/\bpost\b/);
+    const title = pill(card, 'accepted').title;
+    expect(title).not.toMatch(/Goes in the review/);
+    expect(title).toMatch(/won’t be posted|left out/i);
+  });
+
+  it('says a suppressed draft is held back as a repeat of a prior issue', async () => {
+    stubApi([
+      draft({
+        id: 1,
+        state: 'suppressed',
+        body: 'again',
+        duplicateOf: { kind: 'missing', what: 'draft' },
+      }),
+    ]);
+    renderSession();
+
+    const group = await screen.findByRole('group', { name: '1 suppressed' });
+    await userEvent.click(within(group).getByText('1 suppressed'));
+    const card = within(group).getByRole('listitem');
+    expect(pill(card, 'suppressed').title).toBe('Held back as a repeat of a prior issue');
   });
 
   it('says an accepted draft goes out when you export the review in a local session', async () => {

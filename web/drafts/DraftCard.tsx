@@ -33,6 +33,7 @@ export function DraftCard({
   // A decided suggestion is one line (#41) until its row is clicked open.
   const [open, setOpen] = useState(false);
   const rolled = isDecided(d) && !open;
+  const stale = d.stale && d.state !== 'posted';
   const after = (
     <>
       {d.yours && d.origin === 'agent' && d.state !== 'posted' && (
@@ -69,14 +70,20 @@ export function DraftCard({
     >
       {rolled ? (
         <>
-          <ReviewCardHead badge={badge} title={title ?? excerpt} state={d.state} after={after} />
+          <ReviewCardHead
+            badge={badge}
+            title={title ?? excerpt}
+            state={d.state}
+            after={after}
+            stale={stale}
+          />
           <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
         </>
       ) : (
         <>
-          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} />
+          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} stale={stale} />
           <DraftMeta draft={d} />
-          {d.stale && d.state !== 'posted' && (
+          {stale && (
             <p role="status">
               Lines changed in {words.newWork}, so this draft won’t be {words.published}. Comment on
               the new lines instead.
