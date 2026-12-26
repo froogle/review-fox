@@ -277,6 +277,38 @@ describe('agent sidebar', () => {
     ).toEqual(['working', 'clean', 'no-rules', 'error']);
   });
 
+  describe('when two agents would share an initial', () => {
+    const initialsOf = (names: string[]) => {
+      renderSidebar();
+      FakeEventSource.at(0).emit(
+        'runs',
+        names.map((name, i) =>
+          aRun({ id: i + 1, agentKey: name.toLowerCase(), name, status: 'working' }),
+        ),
+      );
+      return names.map(
+        (name) =>
+          screen.getByRole('article', { name }).querySelector('.agent-initial')?.textContent,
+      );
+    };
+
+    it('gives each clashing name its first two letters and leaves unique ones alone', () => {
+      expect(initialsOf(['Security', 'Style', 'Cartographer'])).toEqual(['Se', 'St', 'C']);
+    });
+
+    it('keeps three names that clash on two letters apart, in at most three characters', () => {
+      const shown = initialsOf(['Security', 'Settings', 'Style']);
+      expect(new Set(shown).size).toBe(3);
+      expect(shown.every((s) => s !== undefined && s.length <= 3)).toBe(true);
+    });
+
+    it('keeps two names that share their first three letters apart, in at most three characters', () => {
+      const shown = initialsOf(['Security', 'Secrets']);
+      expect(new Set(shown).size).toBe(2);
+      expect(shown.every((s) => s !== undefined && s.length <= 3)).toBe(true);
+    });
+  });
+
   it('shows the sleeping fox when an agent found nothing', async () => {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
