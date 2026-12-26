@@ -113,9 +113,9 @@ const REVIEW_COMMENTS_BEFORE_THREADS = `
     UNIQUE (session_id, github_id)
   );`;
 
-const AFTER_22 = 7;
-const AFTER_23 = 5;
-const BEFORE_LATER = `DROP TABLE node_chats; ALTER TABLE explanations DROP COLUMN symbols;
+const AFTER_22 = 8;
+const AFTER_23 = 6;
+const BEFORE_LATER = `DROP TABLE node_chats; DROP TABLE draft_chats; ALTER TABLE explanations DROP COLUMN symbols;
   ALTER TABLE settings DROP COLUMN check_for_updates; ALTER TABLE settings DROP COLUMN skipped_version;
   ALTER TABLE agent_runs DROP COLUMN fresh_input_tokens; ALTER TABLE agent_runs DROP COLUMN cache_read_tokens;
   ALTER TABLE agent_runs DROP COLUMN cache_creation_tokens; ALTER TABLE agent_runs DROP COLUMN num_turns;
@@ -393,10 +393,11 @@ describe('agent run token split (#88)', () => {
     const version = Number(db.pragma('user_version', { simple: true }));
     db.exec(
       [...SPLIT, 'head_sha'].map((c) => `ALTER TABLE agent_runs DROP COLUMN ${c};`).join(' ') +
+        'DROP TABLE draft_chats;' +
         SEED,
     );
     db.exec('UPDATE agent_runs SET input_tokens = 500 WHERE id = 1');
-    db.pragma(`user_version = ${version - 2}`);
+    db.pragma(`user_version = ${version - 3}`);
     db.close();
     const migrated = openDb(home);
     expect(
@@ -418,8 +419,8 @@ describe('agent run head (#75)', () => {
   it('adds head_sha and leaves earlier runs without one', () => {
     const db = openDb(home);
     const version = Number(db.pragma('user_version', { simple: true }));
-    db.exec('ALTER TABLE agent_runs DROP COLUMN head_sha;' + SEED);
-    db.pragma(`user_version = ${version - 1}`);
+    db.exec('ALTER TABLE agent_runs DROP COLUMN head_sha; DROP TABLE draft_chats;' + SEED);
+    db.pragma(`user_version = ${version - 2}`);
     db.close();
     const migrated = openDb(home);
     expect(migrated.prepare('SELECT head_sha FROM agent_runs WHERE id = 1').get()).toEqual({
@@ -445,6 +446,65 @@ describe('node_chats', () => {
     expect(db.prepare('SELECT session_id, text FROM node_chats').all()).toEqual([
       { session_id: 2, text: 'Kept?' },
     ]);
+    db.close();
+  });
+});
+
+describe('draft_chats (#67)', () => {
+  const COLUMNS = ['id', 'session_id', 'draft_id', 'seq', 'role', 'text', 'head_sha', 'created_at'];
+  const columns = (d: Db) =>
+    d
+      .prepare<[], { name: string }>('PRAGMA table_info(draft_chats)')
+      .all()
+      .map((c) => c.name);
+  const DRAFTS = `${SEED}
+    INSERT INTO drafts (id, session_id, origin, agent_run_id, state, file, line, end_line, body,
+                        anchored_sha, on_diff) VALUES
+      (4, 1, 'user', NULL, 'accepted', 'a.ts', 1, 2, 'Mine', 'h', 1),
+      (7, 1, 'agent', 1, 'suggested', 'a.ts', 3, 3, 'Bind params.', 'h', 1);`;
+  const turn = (d: Db, draftId: number, seq: number, text: string) =>
+    d
+      .prepare(
+        `INSERT INTO draft_chats (session_id, draft_id, seq, role, text, head_sha, created_at)
+         VALUES (1, ?, ?, 'user', ?, 'h', '2026-12-26')`,
+      )
+      .run(draftId, seq, text);
+
+  it('has the table on a fresh db and on one migrated from the version before it', () => {
+    const fresh = openDb(home);
+    expect(columns(fresh)).toEqual(COLUMNS);
+    const version = Number(fresh.pragma('user_version', { simple: true }));
+    fresh.exec('DROP TABLE draft_chats');
+    fresh.pragma(`user_version = ${version - 1}`);
+    fresh.close();
+
+    const migrated = openDb(home);
+
+    expect(columns(migrated)).toEqual(COLUMNS);
+    expect(migrated.pragma('user_version', { simple: true })).toBe(version);
+    migrated.close();
+  });
+
+  it("deletes a draft's chat with the draft and keeps another draft's", () => {
+    const db = openDb(home);
+    db.exec(DRAFTS);
+    turn(db, 4, 1, 'Is this needed?');
+    turn(db, 4, 2, 'Still?');
+    turn(db, 7, 1, 'Kept?');
+
+    db.exec('DELETE FROM drafts WHERE id = 4');
+
+    expect(db.prepare('SELECT draft_id, text FROM draft_chats').all()).toEqual([
+      { draft_id: 7, text: 'Kept?' },
+    ]);
+    db.close();
+  });
+
+  it("refuses a chat turn for a draft that doesn't exist", () => {
+    const db = openDb(home);
+    db.exec(DRAFTS);
+
+    expect(() => turn(db, 99, 1, 'Orphan')).toThrow(/FOREIGN KEY/);
     db.close();
   });
 });
