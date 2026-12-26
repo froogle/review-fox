@@ -2165,6 +2165,69 @@ describe('the session screen (#78)', () => {
     expect(confirm).toHaveBeenCalledOnce();
   });
 
+  const tabPressed = (name: 'Drafts' | 'Diagram') =>
+    within(screen.getByRole('group', { name: 'Show' }))
+      .getByRole('button', { name: (accessible) => accessible.startsWith(name) })
+      .getAttribute('aria-pressed');
+
+  it('on the Diagram tab the header Back goes to Drafts and stays in the session', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+
+    const back = screen.getByRole('button', { name: '← Back to drafts' });
+    expect(back.getAttribute('title')).toBe('Go back to the drafts');
+    await userEvent.click(back);
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(tabPressed('Drafts')).toBe('true');
+    await expectAddress('#/session/1');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
+
+  it('Back to drafts from the Diagram tab with a draft being edited asks nothing and keeps the edit', async () => {
+    const confirm = await editFirst('keep me', false);
+    await switchTo('Diagram');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+
+    await expectAddress('#/session/1');
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
+  });
+
+  it('full-screen code opened from the Diagram tab still goes back to the diagram', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+
+    await userEvent.click(await screen.findByRole('button', { name: '← Back to diagram' }));
+
+    expect(tabPressed('Diagram')).toBe('true');
+    expect(screen.getByRole('button', { name: '← Back to drafts' })).toBeTruthy();
+  });
+
+  it('browser Back after Back to drafts returns to the Diagram tab', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await expectAddress('#/session/1');
+
+    await browserBack();
+
+    await expectAddress('#/session/1/diagram');
+    await waitFor(() => expect(tabPressed('Diagram')).toBe('true'));
+  });
+
   it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
     const confirm = await editFirst('keep me', false);
     const codeView = screen.getByRole('button', { name: 'Code view' });
