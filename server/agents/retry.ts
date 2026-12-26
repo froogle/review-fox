@@ -13,7 +13,7 @@ import {
 import { isStartupRefusal } from './startupCheck';
 import { addUsage } from './usage';
 
-export const REFUSAL_RETRY_DELAY_MS = 5000;
+const REFUSAL_RETRY_DELAY_MS = 5000;
 
 export type RetryWait = (signal: AbortSignal) => Promise<void>;
 
