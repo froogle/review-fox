@@ -298,6 +298,14 @@ const THREAD_CASES = [
     expect: LIST,
     after: showThreadCard,
   },
+  {
+    name: '1280-follow-up-thread-added',
+    width: 1280,
+    query: 'toanswer&added',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
 ];
 
 const page = await openSmokePage('layout');

@@ -178,6 +178,7 @@ const followUpDraft = (): Draft =>
     anchoredSha: session.headSha,
     onDiff: false,
     followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
+    state: query.has('added') ? 'accepted' : 'suggested',
   });
 
 function shownDrafts(): Draft[] {

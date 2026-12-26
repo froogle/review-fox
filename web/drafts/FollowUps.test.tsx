@@ -544,6 +544,67 @@ describe('Resolve a thread to answer (#82)', () => {
   });
 });
 
+describe('Accept on a thread whose follow-up is added to the review', () => {
+  const a = thread('PRRT_a', '10');
+  const held = 'Your added reply goes out with the review. Undo it to resolve the thread now.';
+
+  async function openThread(state: Draft['state']) {
+    const fetchMock = stubApi(
+      [{ ...followUp(7, a, 'Fair point'), state }],
+      listOf([a]),
+      () => Response.json({ ...listOf([a]), warning: null }),
+      () => Response.json(listOf([])),
+    );
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    const item = screen.getByRole('listitem', { name: 'Thread by me on src/app.ts:2' });
+    const followUps = within(item).getByRole('list', { name: 'Follow-up drafts' });
+    const sent = (action: string) =>
+      fetchMock.mock.calls.filter(([url]) => url === `/api/sessions/1/threads/PRRT_a/${action}`);
+    return {
+      item,
+      followUps,
+      sent,
+      accept: () => within(item).getByRole<HTMLButtonElement>('button', { name: 'Accept' }),
+    };
+  }
+
+  it('disables Accept with a line saying why once the follow-up is added, and Comment still posts', async () => {
+    const { item, followUps, sent, accept } = await openThread('suggested');
+
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Add to review' }));
+
+    await vi.waitFor(() => expect(accept().disabled).toBe(true));
+    expect(within(item).getByText(held)).toBeTruthy();
+    await userEvent.click(accept());
+    expect(sent('resolve')).toHaveLength(0);
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await userEvent.click(within(item).getByRole('button', { name: 'Comment' }));
+    await vi.waitFor(() => expect(sent('reply')).toHaveLength(1));
+    expect(sent('reply')[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify({ body: 'Done.' }) }),
+    );
+    expect(sent('resolve')).toHaveLength(0);
+  });
+
+  it('enables Accept again, without the line, when the added follow-up is undone', async () => {
+    const { item, followUps, accept } = await openThread('accepted');
+    expect(accept().disabled).toBe(true);
+
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Undo' }));
+
+    await vi.waitFor(() => expect(accept().disabled).toBe(false));
+    expect(within(item).queryByText(held)).toBeNull();
+  });
+
+  it('leaves Accept enabled, without the line, while the follow-up is only suggested', async () => {
+    const { item, accept } = await openThread('suggested');
+
+    expect(accept().disabled).toBe(false);
+    expect(within(item).queryByText(held)).toBeNull();
+  });
+});
+
 describe('Drafts panel keys follow the open tab (#83)', () => {
   const a = thread('PRRT_a', '10');
   const b = thread('PRRT_b', '20');
