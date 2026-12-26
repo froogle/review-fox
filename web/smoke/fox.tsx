@@ -180,6 +180,7 @@ function Gallery(): JSX.Element {
             sessionId={1}
             run={finished(1, 'security', 'Security')}
             live={[]}
+            reopened={0}
             drafts={aDraftsApi()}
           />
         </Placement>
