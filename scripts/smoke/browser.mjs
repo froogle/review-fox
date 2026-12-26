@@ -65,9 +65,9 @@ export async function openSmokePage(name, api) {
   };
 }
 
-export async function openBrowser(shotsDir, prefix) {
+export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
   mkdirSync(shotsDir, { recursive: true });
-  const work = mkdtempSync(join(tmpdir(), 'browser-'));
+  const work = mkdtempSync(join(parent, 'browser-'));
   const profile = join(work, 'chrome');
   const log = join(work, 'chrome.log');
   const chrome = spawn(
@@ -136,9 +136,11 @@ export async function openBrowser(shotsDir, prefix) {
     },
     async close() {
       ws.close();
-      const exited = once(chrome, 'exit');
-      chrome.kill();
-      await exited;
+      if (chrome.exitCode === null && chrome.signalCode === null) {
+        const exited = once(chrome, 'exit');
+        chrome.kill();
+        await exited;
+      }
       rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     },
   };

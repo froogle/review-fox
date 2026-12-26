@@ -5,8 +5,11 @@ import { createServer } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
+import { openBrowser } from '../smoke/browser.mjs';
 import { demoEnv, makeDemo } from './demoData.mjs';
+import { takeShots } from './screens.mjs';
 
 const projectRoot = fileURLToPath(new URL('../..', import.meta.url));
 const bin = (name) => join(projectRoot, 'node_modules', '.bin', name);
@@ -70,6 +73,15 @@ const until = async (what, check) => {
   throw new Error(`timed out waiting for ${what}`);
 };
 
+const { values: options } = parseArgs({
+  options: { shots: { type: 'string' }, width: { type: 'string', default: '1280' } },
+});
+const width = Number(options.width);
+if (!Number.isSafeInteger(width) || width <= 0) {
+  console.error(`demo: --width must be a positive whole number of pixels, not "${options.width}"`);
+  process.exit(1);
+}
+
 const state = {};
 
 const killServer = (signal) => {
@@ -82,6 +94,7 @@ const killServer = (signal) => {
 
 const stop = (code) =>
   (state.stopping ??= (async () => {
+    await state.browser?.close();
     if (state.server) {
       killServer('SIGTERM');
       const force = setTimeout(() => killServer('SIGKILL'), 5000);
@@ -134,6 +147,11 @@ const main = async () => {
   startServer(env);
   const base = `http://127.0.0.1:${claim.port}`;
   const { repo, session } = await seedSession(base);
+  if (options.shots) {
+    state.browser = await openBrowser(options.shots, 'demo', state.demo);
+    await takeShots(state.browser, { base, repo, session, width });
+    return stop(state.browser.failed ? 1 : 0);
+  }
   console.log(`\ndemo: home     ${base}/#/`);
   console.log(`demo: repo     ${base}/#/repo/${encodeURIComponent(repo.path)}`);
   console.log(`demo: session  ${base}/#/session/${session.id}`);
