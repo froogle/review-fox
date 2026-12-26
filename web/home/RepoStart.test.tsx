@@ -29,11 +29,13 @@ function stubApi({
     aSession({ id: 4, repo: '/dev/elsewhere', prNumber: 1 }),
   ],
   defaultBase = 'origin/main',
+  started = aSession({ id: 9, kind: 'local', repo: REPO }),
 }: {
   lists?: () => Response;
   search?: (q: string) => Response;
   sessions?: Session[];
   defaultBase?: string | null;
+  started?: Session;
 } = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
@@ -44,6 +46,7 @@ function stubApi({
     if (route === `GET /api/repo-prs?${repoQuery}`) return lists();
     if (url.startsWith(`/api/prs?${repoQuery}&q=`))
       return search(new URLSearchParams(url.split('?', 2)[1]).get('q') ?? '');
+    if (route === 'POST /api/local-sessions') return Response.json(started);
     if (route === `GET /api/local-bases?${repoQuery}`) {
       return Response.json({ defaultBase, branch: 'mywork', branches: ['main'] });
     }
@@ -480,5 +483,74 @@ describe('Review my changes', () => {
 
   it('asks for a base when no default branch was found', async () => {
     expect(await baseHint(null)).toContain('no default branch found, so pick one');
+  });
+
+  const openReview = aSession({
+    id: 5,
+    kind: 'local',
+    repo: REPO,
+
+    baseRef: 'origin/main',
+  });
+  const REUSE_LINE = /You already have a review of your changes/;
+  const openForm = async (sessions: Session[]) => {
+    const fetchMock = await openRepo({ sessions, started: openReview });
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+    await screen.findByRole('combobox');
+    return fetchMock;
+  };
+  const typeBase = async (text: string) => {
+    await userEvent.clear(screen.getByRole('combobox'));
+    await userEvent.type(screen.getByRole('combobox'), text);
+  };
+
+  it('says it will reopen the review already open against the base, and opens it', async () => {
+    const fetchMock = await openForm([openReview]);
+
+    expect(screen.queryByRole('button', { name: 'Start reviewing my changes' })).toBeNull();
+    expect(screen.getByText(REUSE_LINE).textContent).toBe(
+      'You already have a review of your changes against origin/main open. It shows them as they were when it started; press Refresh snapshot there to add later edits.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Open your review against origin/main' }),
+    );
+    await waitFor(() => expect(window.location.hash).toBe('#/session/5'));
+    expect(posted(fetchMock, '/api/local-sessions')).toEqual([{ repo: REPO, base: 'origin/main' }]);
+  });
+
+  it('goes back to starting a review when another base is typed', async () => {
+    await openForm([openReview]);
+
+    await typeBase('main');
+
+    expect(screen.getByRole('button', { name: 'Start reviewing my changes' })).toBeTruthy();
+    expect(screen.queryByText(REUSE_LINE)).toBeNull();
+  });
+
+  it('matches a base typed with spaces around it', async () => {
+    await openForm([openReview]);
+
+    await typeBase('  origin/main  ');
+
+    expect(
+      screen.getByRole('button', { name: 'Open your review against origin/main' }),
+    ).toBeTruthy();
+    expect(screen.getByText(REUSE_LINE)).toBeTruthy();
+  });
+
+  it("does not count a PR review or another repo's local review", async () => {
+    await openForm([
+      aSession({ id: 6, kind: 'pr', repo: REPO, baseRef: 'origin/main' }),
+      aSession({
+        id: 7,
+        kind: 'local',
+        repo: '/dev/elsewhere',
+
+        baseRef: 'origin/main',
+      }),
+    ]);
+
+    expect(screen.getByRole('button', { name: 'Start reviewing my changes' })).toBeTruthy();
+    expect(screen.queryByText(REUSE_LINE)).toBeNull();
   });
 });
