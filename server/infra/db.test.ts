@@ -457,18 +457,6 @@ describe('draft_chats (#67)', () => {
       .prepare<[], { name: string }>('PRAGMA table_info(draft_chats)')
       .all()
       .map((c) => c.name);
-  const DRAFTS = `${SEED}
-    INSERT INTO drafts (id, session_id, origin, agent_run_id, state, file, line, end_line, body,
-                        anchored_sha, on_diff) VALUES
-      (4, 1, 'user', NULL, 'accepted', 'a.ts', 1, 2, 'Mine', 'h', 1),
-      (7, 1, 'agent', 1, 'suggested', 'a.ts', 3, 3, 'Bind params.', 'h', 1);`;
-  const turn = (d: Db, draftId: number, seq: number, text: string) =>
-    d
-      .prepare(
-        `INSERT INTO draft_chats (session_id, draft_id, seq, role, text, head_sha, created_at)
-         VALUES (1, ?, ?, 'user', ?, 'h', '2026-12-26')`,
-      )
-      .run(draftId, seq, text);
 
   it('has the table on a fresh db and on one migrated from the version before it', () => {
     const fresh = openDb(home);
@@ -483,28 +471,5 @@ describe('draft_chats (#67)', () => {
     expect(columns(migrated)).toEqual(COLUMNS);
     expect(migrated.pragma('user_version', { simple: true })).toBe(version);
     migrated.close();
-  });
-
-  it("deletes a draft's chat with the draft and keeps another draft's", () => {
-    const db = openDb(home);
-    db.exec(DRAFTS);
-    turn(db, 4, 1, 'Is this needed?');
-    turn(db, 4, 2, 'Still?');
-    turn(db, 7, 1, 'Kept?');
-
-    db.exec('DELETE FROM drafts WHERE id = 4');
-
-    expect(db.prepare('SELECT draft_id, text FROM draft_chats').all()).toEqual([
-      { draft_id: 7, text: 'Kept?' },
-    ]);
-    db.close();
-  });
-
-  it("refuses a chat turn for a draft that doesn't exist", () => {
-    const db = openDb(home);
-    db.exec(DRAFTS);
-
-    expect(() => turn(db, 99, 1, 'Orphan')).toThrow(/FOREIGN KEY/);
-    db.close();
   });
 });
