@@ -7,7 +7,7 @@ import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFo
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Markdown } from '../ui/Markdown';
 import { DraftControls } from './DraftControls';
-import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
+import { Chevron, Location, ReviewCardHead, splitTitle } from './ReviewCard';
 
 export function DraftCard({
   draft: d,
@@ -33,6 +33,7 @@ export function DraftCard({
   // A decided suggestion is one line (#41) until its row is clicked open.
   const [open, setOpen] = useState(false);
   const rolled = isDecided(d) && !open;
+  const stale = d.stale && d.state !== 'posted';
   const after = (
     <>
       {d.yours && d.origin === 'agent' && d.state !== 'posted' && (
@@ -69,14 +70,20 @@ export function DraftCard({
     >
       {rolled ? (
         <>
-          <ReviewCardHead badge={badge} title={title ?? excerpt} state={d.state} after={after} />
+          <ReviewCardHead
+            badge={badge}
+            title={title ?? excerpt}
+            state={d.state}
+            after={after}
+            stale={stale}
+          />
           <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
         </>
       ) : (
         <>
-          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} />
-          <DraftMeta draft={d} inCodeView={inCodeView} />
-          {d.stale && d.state !== 'posted' && (
+          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} stale={stale} />
+          <DraftMeta draft={d} />
+          {stale && (
             <p role="status">
               Lines changed in {words.newWork}, so this draft won’t be {words.published}. Comment on
               the new lines instead.
@@ -103,15 +110,16 @@ export function DraftBadge({ draft: d }: { draft: Draft }): JSX.Element {
   return d.severity ? (
     <span className={`badge badge-solid sev-${d.severity}`}>{d.severity}</span>
   ) : (
-    <span className="badge origin-you">yours</span>
+    <span className="badge origin-you" title="You wrote this draft">
+      yours
+    </span>
   );
 }
 
-function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean }) {
+function DraftMeta({ draft: d }: { draft: Draft }) {
   return (
     <div className="review-card-meta">
       <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
-      {!inCodeView && <OpenInCodeView file={d.file} line={d.line} draftRef={{ draftId: d.id }} />}
       <span className="muted">{d.origin === 'agent' ? (d.agentName ?? 'agent') : 'you'}</span>
       {d.onDiff ? (
         <span className="badge on-diff" title="Posts as a comment on the changed lines">
@@ -120,7 +128,7 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
       ) : (
         <span
           className="badge off-diff"
-          title="On lines the PR didn't change, so it goes in the review summary"
+          title="On lines the PR didn't change, so it is posted under the review summary"
         >
           off-diff
         </span>

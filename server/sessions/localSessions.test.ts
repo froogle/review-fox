@@ -513,6 +513,45 @@ export const freshCount = 1;
     await app.close();
   });
 
+  const exportWithFix = async (suggestedFix: string): Promise<string> => {
+    const { app } = await openApp();
+    const session = await createLocal(app);
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/drafts`,
+      payload: { file: 'untracked.ts', line: 1, body: 'Name this.' },
+    });
+    await patchDraft(app, session.id, res.json<DraftView>().id, { suggestedFix });
+    const exported = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/export` });
+    await app.close();
+    return exported.json<{ markdown: string }>().markdown;
+  };
+
+  it('exports a prose fix as text after "Suggested fix:", with no code fence', async () => {
+    const markdown = await exportWithFix('Compute `stdio` once, then reuse it.');
+
+    expect(markdown).toContain(
+      'Name this.\n\nSuggested fix:\n\nCompute `stdio` once, then reuse it.\n',
+    );
+    expect(markdown).not.toMatch(/^```/m);
+  });
+
+  it('exports a fix that is one fenced block inside a single fence', async () => {
+    const markdown = await exportWithFix('```ts\nexport const freshCount = 1;\n```');
+
+    expect(markdown).toContain(
+      'Name this.\n\nSuggested fix:\n\n```\nexport const freshCount = 1;\n```\n',
+    );
+    expect(markdown).not.toContain('```ts');
+    expect(markdown).not.toContain('````');
+  });
+
+  it('exports a fix that is an empty fenced block without a suggested fix', async () => {
+    const markdown = await exportWithFix('```\n\n```');
+
+    expect(markdown).not.toMatch(/Suggested fix:/);
+  });
+
   it('leaves .gitignored files out of the snapshot', async () => {
     const { app } = await openApp();
     const session = await createLocal(app);

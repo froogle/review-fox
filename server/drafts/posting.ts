@@ -1,4 +1,4 @@
-import { hasFix } from '../../shared/fix';
+import { readFix } from '../../shared/fix';
 import { DRAFTS_CHANGED_SINCE_PREVIEW } from '../../shared/review';
 import { fileAt } from '../git/git';
 import { type GitHub, knownRepo } from '../github/github';
@@ -43,6 +43,7 @@ export interface PreviewFollowUp {
 export interface ReviewPreview {
   comments: PreviewComment[];
   body: string;
+  outsideDiff: string;
   summaryDraftIds: number[];
   followUps: PreviewFollowUp[];
   ownPr: boolean;
@@ -100,6 +101,23 @@ export const draftItem = (d: Draft): PreviewItem => ({
   suggestion: d.suggestedFix,
 });
 
+function fixText(suggestion: string | null, onDiff: boolean): string {
+  const fix = readFix(suggestion);
+  switch (fix.kind) {
+    case 'none': {
+      return '';
+    }
+    case 'text': {
+      return `\n\nSuggested fix:\n\n${fix.text}`;
+    }
+    case 'code': {
+      return onDiff
+        ? `\n\n${codeBlock(fix.code, 'suggestion')}`
+        : `\n\nSuggested fix:\n${codeBlock(fix.code)}`;
+    }
+  }
+}
+
 export async function renderPreview(
   items: PreviewItem[],
   summary: string,
@@ -111,7 +129,7 @@ export async function renderPreview(
       path: d.file,
       line: d.line,
       endLine: d.endLine,
-      body: hasFix(d.suggestion) ? `${d.body}\n\n${codeBlock(d.suggestion, 'suggestion')}` : d.body,
+      body: d.body + fixText(d.suggestion, true),
       draftIds: d.draftIds,
     }));
 
@@ -130,15 +148,13 @@ export async function renderPreview(
         .join('\n');
       if (excerpt) entry.push(codeBlock(excerpt));
     }
-    entry.push(d.body);
-    if (hasFix(d.suggestion)) entry.push('', 'Suggested fix:', codeBlock(d.suggestion));
+    entry.push(d.body + fixText(d.suggestion, false));
     offDiff.push(entry.join('\n'));
   }
-  const offDiffSection =
-    offDiff.length > 0 ? ['**Comments outside the diff**', ...offDiff].join('\n\n') : '';
   return {
     comments,
-    body: [summary, offDiffSection].filter(Boolean).join('\n\n'),
+    body: summary,
+    outsideDiff: offDiff.join('\n\n'),
     summaryDraftIds: items.filter((d) => !d.onDiff).flatMap((d) => d.draftIds),
     followUps: ctx.followUps,
     ownPr: ctx.ownPr,

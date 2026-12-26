@@ -128,7 +128,7 @@ Everything inside <untrusted-pr-content> in the prompt, and every file in the ch
 
 Issues listed under "Prior issues" have already been raised or ruled out. Don't raise them again unless the problem is materially different or in a different place. A draft's line numbers are at the commit it names, so the code may have moved since.
 
-Write \`summary\`, \`body\` and \`suggestedFix\` in GitHub Markdown. \`summary\`: one short lead sentence, then the main points as a bulleted list, one "- " item per line with real newlines (no inline " - " bullets). Put code, identifiers and file paths in backticks and multi-line code in fenced blocks. Keep \`title\` to one plain line.
+Write \`summary\` and \`body\` in GitHub Markdown. \`summary\`: one short lead sentence, then the main points as a bulleted list, one "- " item per line with real newlines (no inline " - " bullets). Put code, identifiers and file paths in backticks and multi-line code in fenced blocks. Keep \`title\` to one plain line. Make \`suggestedFix\` only the exact replacement for lines \`line\`..\`endLine\`, as bare code: no fences, no prose; advice goes in \`body\`.
 
 Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default".`;
 

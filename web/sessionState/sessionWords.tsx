@@ -3,7 +3,9 @@ import { createContext, useContext } from 'react';
 import type { Session } from '../api';
 
 type SessionWords = Record<
+  | 'publish'
   | 'published'
+  | 'draftsGo'
   | 'change'
   | 'touch'
   | 'changedFiles'
@@ -17,7 +19,9 @@ type SessionWords = Record<
 function sessionWords(kind: Session['kind']): SessionWords {
   return kind === 'local'
     ? {
+        publish: 'export',
         published: 'exported',
+        draftsGo: 'will go in the exported review. Nobody sees them until you share it.',
         change: 'these changes',
         touch: 'these changes touch',
         changedFiles: 'the changed files',
@@ -27,7 +31,9 @@ function sessionWords(kind: Session['kind']): SessionWords {
         draftNote: 'Nothing leaves review-fox until you export the review.',
       }
     : {
+        publish: 'post',
         published: 'posted',
+        draftsGo: 'will be posted',
         change: 'this PR',
         touch: 'this PR touches',
         changedFiles: 'this PR’s changed files',

@@ -12,6 +12,10 @@ const preview = {
     draftIds: [i + 1],
   })),
   body: 'The review summary',
+  outsideDiff: [
+    '[src/far.ts:10](https://github.com/o/r/blob/abc/src/far.ts#L10)\n\n```ts\nconst far = 1;\n```\n\nOutside comment one',
+    '[src/away.ts:3](https://github.com/o/r/blob/abc/src/away.ts#L3)\n\n```ts\nconst away = 2;\n```\n\nOutside comment two',
+  ].join('\n\n'),
   summaryDraftIds: [],
   followUps: [],
   ownPr: true,
@@ -21,6 +25,7 @@ const preview = {
 const emptyPreview = {
   comments: [],
   body: '',
+  outsideDiff: '',
   summaryDraftIds: [],
   followUps: [],
   ownPr: false,
@@ -116,7 +121,7 @@ const accepted = {
   onDiff: true,
 };
 
-const staleState = (notice, postEnabled) => `(() => {
+const staleState = (notice) => `(() => {
   const dialog = document.querySelector('dialog');
   const rebuild = ${button('Rebuild preview')};
   const post = ${button('Post review')};
@@ -128,7 +133,7 @@ const staleState = (notice, postEnabled) => `(() => {
     dialog.textContent.includes(${JSON.stringify(notice)}) || 'the notice is missing',
     (at(r.top + 1) && at(r.bottom - 1)) || 'Rebuild preview is cut off or covered',
     others.every((o) => !covers(r, o)) || 'Rebuild preview overlaps Post review or Cancel',
-    post.disabled !== ${postEnabled} || 'Post review is ${postEnabled ? 'disabled' : 'enabled'}',
+    post.disabled || 'Post review is enabled',
   ].filter((p) => p !== true);
 })()`;
 
@@ -143,6 +148,34 @@ const nothingToPost = `(() => {
     line.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) ||
       'the nothing-to-post line is covered',
     post.disabled || 'Post review is enabled',
+  ].filter((p) => p !== true);
+})()`;
+
+const outsideDiffShown = `(() => {
+  const section = document.querySelector('dialog section[aria-label="Comments outside the diff"]');
+  if (!section) return ['the comments outside the diff are missing'];
+  const r = section.getBoundingClientRect();
+  return [
+    section.querySelectorAll('a[href^="https://github.com/"]').length === 2 || 'the location links are not rendered',
+    section.querySelectorAll('pre code').length === 2 || 'the code excerpts are not rendered as code',
+    !section.textContent.includes('\`\`\`') || 'raw Markdown fences show',
+    r.right <= section.closest('form').getBoundingClientRect().right + 1 || 'the section is wider than the form',
+  ].filter((p) => p !== true);
+})()`;
+
+const KEPT = "Your summary was kept. Claude's new summary was not used.";
+const keptLine = `[...document.querySelectorAll('dialog form p')].find((p) => p.textContent === ${JSON.stringify(KEPT)})`;
+const keptSummaryShown = `(() => {
+  const line = ${keptLine};
+  if (!line) return ['the kept-summary line is missing'];
+  const summary = document.querySelector('textarea[aria-label="Review summary"]');
+  const r = line.getBoundingClientRect();
+  const s = summary.getBoundingClientRect();
+  const form = line.closest('form').getBoundingClientRect();
+  return [
+    r.top >= s.bottom || 'the kept-summary line is not under the summary',
+    r.top - s.bottom < 60 || 'the kept-summary line is far from the summary',
+    (r.left >= form.left - 1 && r.right <= form.right + 1) || 'the kept-summary line is wider than the form',
   ].filter((p) => p !== true);
 })()`;
 
@@ -199,11 +232,37 @@ for (const [width, height] of [
     if (!(await page.waitFor(`!!document.querySelector('dialog form')`)))
       throw new Error('the preview did not show');
     await page.report(`${name}-focus`, await page.evaluate(dialogFocus));
-    await page.report(`${name}-before`, await page.evaluate(layout));
+    await page.report(`${name}-before`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(outsideDiffShown)),
+    ]);
 
     await page.evaluate(hideReviewType);
     await press(TAB);
     await page.report(`${name}-tab`, await page.evaluate(focusedReviewType));
+
+    await page.report(
+      `${name}-kept-before`,
+      (await page.evaluate(`!!${keptLine}`))
+        ? ['the kept-summary line shows before a rebuild']
+        : [],
+    );
+    await page.evaluate(`(() => {
+      const box = document.querySelector('textarea[aria-label="Review summary"]');
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+    })()`);
+    await page.send('Input.insertText', { text: TYPED });
+    await page.evaluate(`${button('Rebuild preview')}.click()`);
+    await page.waitFor(`!!${button(SKIP)}`);
+    merge(preview);
+    if (!(await page.waitFor(`!!${keptLine}`)))
+      throw new Error('the kept-summary line did not show');
+    await page.evaluate(`${keptLine}.scrollIntoView({ block: 'center' })`);
+    await page.report(`${name}-kept-summary`, [
+      ...(await page.evaluate(layout)),
+      ...(await page.evaluate(keptSummaryShown)),
+    ]);
 
     await page.evaluate(typeIntoFirstComment);
     await page.send('Input.insertText', { text: TYPED });
@@ -228,13 +287,13 @@ for (const [width, height] of [
     await reopenAfter(`showPostReview('h', [${JSON.stringify(accepted)}])`);
     await page.report(`${name}-drafts-changed`, [
       ...(await page.evaluate(layout)),
-      ...(await page.evaluate(staleState('The drafts changed since this preview was built', true))),
+      ...(await page.evaluate(staleState('The drafts changed since this preview was built'))),
     ]);
 
     await reopenAfter(`showPostReview('moved', [${JSON.stringify(accepted)}])`);
     await page.report(`${name}-moved`, [
       ...(await page.evaluate(layout)),
-      ...(await page.evaluate(staleState('The session moved to new commits', false))),
+      ...(await page.evaluate(staleState('The session moved to new commits'))),
     ]);
 
     await openPreview(scale, emptyPreview);

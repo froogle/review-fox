@@ -472,6 +472,24 @@ describe('how a draft reads in the queue', () => {
     expect(block?.textContent).toBe(`${code}\n`);
   });
 
+  it('shows a suggested fix that is one fenced block as one code block in the file language', async () => {
+    stubApi([draft({ suggestedFix: '```ts\nconst x = db.query(sql, [name]);\n```' })]);
+    renderSession();
+    const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
+    const blocks = fix.querySelectorAll(':scope pre code');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.className).toContain('language-javascript');
+    expect(blocks[0]?.textContent).toBe('const x = db.query(sql, [name]);\n');
+  });
+
+  it('shows no suggested fix when the fix is an empty fenced block', async () => {
+    stubApi([draft({ suggestedFix: '```\n```' })]);
+    renderSession();
+    expect(
+      within(await queueItem('auth.js:2')).queryByRole('figure', { name: 'Suggested fix' }),
+    ).toBeNull();
+  });
+
   it('keeps a suggested fix written as prose as prose', async () => {
     stubApi([draft({ suggestedFix: 'Compute `stdio` once, then call `spawn` once.' })]);
     renderSession();
@@ -603,6 +621,17 @@ describe('how a draft reads in the queue', () => {
     item = await draftItem('auth.js:2');
     await userEvent.click(within(item).getByRole('heading'));
     expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('tells you under the fix box to write only the replacement code (#96)', async () => {
+    const hint = 'Only the code that replaces the flagged lines. Put advice in the comment.';
+    stubApi([draft({ suggestedFix: 'old()' })]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    expect(
+      within(item).getByRole('textbox', { name: 'Edit suggested fix', description: hint }),
+    ).toBe(fixBox(item));
   });
 
   it('keeps a fix edit in progress across a reload, and saves it', async () => {
@@ -1310,7 +1339,7 @@ describe('code links in the list open the full-screen code view (#78)', () => {
     const chip = () => within(queue()).getByRole('button', { name: 'Go to auth.js:2' });
     await queueItem('auth.js:2');
     expect(chip().getAttribute('aria-expanded')).toBe('false');
-    expect(chip().title).toBe('Open code');
+    expect(chip().title).toBe('Open in code view');
 
     await userEvent.click(chip());
     expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('2');
@@ -1341,10 +1370,10 @@ describe('code links in the list open the full-screen code view (#78)', () => {
       renderSession();
       const card = await queueItem('auth.js:2');
       const link = within(card).getByRole('button', { name: 'auth.js:1' });
-      expect(link.title).toBe('Open code');
+      expect(link.title).toBe('Open in code view');
       const url = location.href;
 
-      within(card).getByRole('button', { name: 'Open in code view' }).focus();
+      within(card).getByRole('button', { name: 'Go to auth.js:2' }).focus();
       await userEvent.tab();
       expect(document.activeElement).toBe(link);
       await userEvent.keyboard(key);

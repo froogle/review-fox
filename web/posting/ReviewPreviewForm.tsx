@@ -7,6 +7,7 @@ import {
   isEmptyReview,
   NOTHING_TO_POST,
   OWN_PR_REFUSED,
+  reviewBody,
 } from '../../shared/review';
 import {
   ApiError,
@@ -42,7 +43,7 @@ export function RunningNotice({ running }: { running: boolean }): ReactNode {
 
 export function ReviewPreviewForm({
   sessionId,
-  kept: { preview, previous, body, comments, event, another },
+  kept: { preview, previous, body, comments, event, another, summaryKept },
   staleness,
   onRebuild,
   onChange,
@@ -67,7 +68,13 @@ export function ReviewPreviewForm({
   const twoReplies = new Set(threads).size !== threads.length;
   const labelled = withLabels(comments);
   const emptyComment = labelled.find(({ comment }) => !comment.body.trim());
-  const emptyReview = isEmptyReview({ event, body, comments, followUps: preview.followUps.length });
+  const fullBody = reviewBody(body, preview.outsideDiff);
+  const emptyReview = isEmptyReview({
+    event,
+    body: fullBody,
+    comments,
+    followUps: preview.followUps.length,
+  });
 
   return (
     <form
@@ -78,7 +85,7 @@ export function ReviewPreviewForm({
         e.preventDefault();
         void post({
           event,
-          body,
+          body: fullBody,
           comments,
           summaryDraftIds: preview.summaryDraftIds,
           followUpDraftIds: preview.followUps.map((f) => f.draftId),
@@ -102,8 +109,12 @@ export function ReviewPreviewForm({
         label="Review summary"
         value={body}
         disabled={posting}
-        onChange={(b) => onChange({ body: b })}
+        onChange={(b) => onChange({ body: b, summaryKept: false })}
       />
+      {summaryKept && (
+        <p className="muted">Your summary was kept. Claude's new summary was not used.</p>
+      )}
+      <OutsideDiff entries={preview.outsideDiff} />
       <InlineComments
         comments={labelled}
         disabled={posting}
@@ -130,12 +141,10 @@ export function ReviewPreviewForm({
           !emptyComment &&
           !emptyReview &&
           (!last || another) &&
-          staleness !== 'moved'
+          staleness === null
         }
         canRebuild={!agentsRunning}
-        edited={
-          body !== preview.body || comments.some((c, i) => c.body !== preview.comments[i]?.body)
-        }
+        commentsEdited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
         onRebuild={onRebuild}
         onCancel={onCancel}
       />
@@ -148,7 +157,7 @@ const DRAFTS_CHANGED = 'The drafts changed since this preview was built.';
 const STALE_NOTICES = {
   moved:
     'The session moved to new commits since this preview was built. Rebuild preview before posting.',
-  changed: `${DRAFTS_CHANGED} Rebuild preview to include the changes.`,
+  changed: `${DRAFTS_CHANGED} Rebuild preview before posting.`,
 };
 
 const POST_REFUSED_DRAFTS_CHANGED = `${DRAFTS_CHANGED} Rebuild preview, then post again.`;
@@ -201,7 +210,7 @@ function PostActions({
   error,
   canPost,
   canRebuild,
-  edited,
+  commentsEdited,
   onRebuild,
   onCancel,
 }: {
@@ -211,7 +220,7 @@ function PostActions({
   error: string | null;
   canPost: boolean;
   canRebuild: boolean;
-  edited: boolean;
+  commentsEdited: boolean;
   onRebuild: () => void;
   onCancel: () => void;
 }) {
@@ -244,7 +253,7 @@ function PostActions({
           type="button"
           className="btn-subtle"
           disabled={posting || !canRebuild}
-          onClick={() => (edited ? setAsking(true) : onRebuild())}
+          onClick={() => (commentsEdited ? setAsking(true) : onRebuild())}
         >
           Rebuild preview
         </button>
@@ -252,7 +261,7 @@ function PostActions({
       {asking && (
         <div role="group" aria-label="Rebuild and replace your edits?" className="row">
           <span>
-            Rebuilding updates the comments and replaces your edits to the summary and comments.
+            Rebuilding updates the comments and replaces your edits to them. Your summary stays.
           </span>
           <button type="button" disabled={posting || !canRebuild} onClick={onRebuild}>
             Replace edits
@@ -275,6 +284,17 @@ function leftOutLine({ undecided, stale }: ReviewPreview['leftOut']): string | n
   if (undecided > 0) return `${undecidedPart} and won't be posted.`;
   if (stale > 0) return `${stalePart} and won't be posted.`;
   return null;
+}
+
+function OutsideDiff({ entries }: { entries: string }) {
+  if (entries === '') return null;
+  return (
+    <section aria-label="Comments outside the diff" className="stack">
+      <h3>Comments outside the diff</h3>
+      <p className="muted">Posted under your summary.</p>
+      <Markdown>{entries}</Markdown>
+    </section>
+  );
 }
 
 interface LabelledComment {

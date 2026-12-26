@@ -43,6 +43,7 @@ class StubEditor {
   selection: TextSelection | null = null;
   container: HTMLElement | null = null;
   lineEndLeft = 100;
+  lineEndLefts: Record<number, number> = {};
   contentWidth = 800;
   widgets = new Map<string, monaco.editor.IContentWidget>();
 
@@ -77,11 +78,15 @@ class StubEditor {
   getLayoutInfo() {
     return { contentLeft: 0, contentWidth: this.contentWidth };
   }
-  getScrolledVisiblePosition() {
-    return { left: this.lineEndLeft, top: 0, height: LINE_HEIGHT_PX };
+  getScrolledVisiblePosition({ lineNumber }: monaco.IPosition) {
+    return {
+      left: this.lineEndLefts[lineNumber] ?? this.lineEndLeft,
+      top: 0,
+      height: LINE_HEIGHT_PX,
+    };
   }
   getModel() {
-    return { getLineMaxColumn: () => 1 };
+    return { getLineMaxColumn: () => 1, getLineCount: () => 100 };
   }
   focus() {}
   getContainerDomNode() {
@@ -277,29 +282,46 @@ describe('explain widget: Comment', () => {
 });
 
 describe('explain widget: where the selection buttons go', () => {
+  const TOO_LONG = 760;
   const placement = (editor: StubEditor) => {
-    const widget = editor.widgets.get('rb.explain.button');
-    return widget?.getPosition()?.preference;
+    const placed = editor.widgets.get('rb.explain.button')?.getPosition();
+    return { line: placed?.position?.lineNumber, preference: placed?.preference };
   };
-  const selected = (lineEndLeft: number) => {
+  const selected = (lineEndLeft: number, lineEndLefts: Record<number, number> = {}) => {
     const editor = new StubEditor();
     editor.lineEndLeft = lineEndLeft;
+    editor.lineEndLefts = lineEndLefts;
     render(<Harness editor={editor} />);
     act(() => editor.select(sel(3, 5)));
     return editor;
   };
-  const placed = (lineEndLeft: number) => placement(selected(lineEndLeft));
+  const placed = (lineEndLeft: number, lineEndLefts: Record<number, number> = {}) =>
+    placement(selected(lineEndLeft, lineEndLefts));
+  const atEndOf = (line: number) => ({ line, preference: [0] });
+  const besideLastLine = { line: 5, preference: [2, 1] };
 
   it('at the end of the last selected line when they fit beside it', () => {
-    expect(placed(100)).toEqual([0]);
+    expect(placed(100)).toEqual(atEndOf(5));
   });
 
-  it('below or above the line, kept inside the editor, when its end is too near the editor edge for them', () => {
-    expect(placed(760)).toEqual([2, 1]);
+  it('at the end of the nearest earlier selected line that fits, when the last line is too long', () => {
+    expect(placed(100, { 5: TOO_LONG })).toEqual(atEndOf(4));
   });
 
-  it('below or above the line when its end is scrolled out of view', () => {
-    expect(placed(-1)).toEqual([2, 1]);
+  it('at the end of the line above the selection when no selected line fits', () => {
+    expect(placed(100, { 3: TOO_LONG, 4: TOO_LONG, 5: TOO_LONG })).toEqual(atEndOf(2));
+  });
+
+  it('at the end of the line below the selection when only that line fits', () => {
+    expect(placed(TOO_LONG, { 6: 100 })).toEqual(atEndOf(6));
+  });
+
+  it('below or above the last line, kept inside the editor, when no line end near the selection has room', () => {
+    expect(placed(TOO_LONG)).toEqual(besideLastLine);
+  });
+
+  it('below or above the last line when every line end near the selection is scrolled out of view', () => {
+    expect(placed(-1)).toEqual(besideLastLine);
   });
 
   it('puts them at the line end once a line end that was out of view scrolls in and fits', () => {
@@ -308,15 +330,15 @@ describe('explain widget: where the selection buttons go', () => {
     editor.lineEndLeft = 100;
     act(() => editor.scrolled());
 
-    expect(placement(editor)).toEqual([0]);
+    expect(placement(editor)).toEqual(atEndOf(5));
   });
 
-  it('moves them below or above when the editor narrows after selecting, so the line end is too near its edge', () => {
+  it('moves them below or above when the editor narrows after selecting, so no line end has room', () => {
     const editor = selected(100);
 
     editor.contentWidth = 200;
     act(() => editor.laidOut());
 
-    expect(placement(editor)).toEqual([2, 1]);
+    expect(placement(editor)).toEqual(besideLastLine);
   });
 });

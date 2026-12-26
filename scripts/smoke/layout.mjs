@@ -5,12 +5,13 @@ const FILE = 'packages/storefront/app/components/checkout/delivery_options_summa
 const NODE = 'Open Summary';
 const MAP = 'Diagram';
 const DRAFT_MAP = "The map's boxes for this file and the boxes linked to them";
-const DRAFT_CODE = 'Open in code view';
+const DRAFT_CODE = `Go to ${FILE}:48–49`;
 const OPEN_RAIL = 'Show agents and files';
 const DRAFT = 'The delivery options are sorted again on every render';
 const LAST_DRAFT = 'The price limit is inclusive';
 const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const CLOSE_DRAFT = 'Code';
+const FOLLOW_UPS = 'Follow-ups (1)';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
@@ -23,10 +24,10 @@ const CASES = [
   { name: '1024-list', width: 1024, clicks: [], expect: LIST },
   { name: '1280-list', width: 1280, clicks: [], expect: LIST },
   { name: '1024-list-large-text', width: 1024, query: 'scale=1.5', clicks: [], expect: LIST },
-  { name: '1600-list-expanded', width: 1600, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
-  { name: '2560-list-expanded', width: 2560, clicks: [DRAFT], expect: { ...EXPANDED, wide: true } },
-  { name: '1600-list', width: 1600, clicks: [], expect: { ...LIST, wide: true } },
-  { name: '2560-list', width: 2560, clicks: [], expect: { ...LIST, wide: true } },
+  { name: '1600-list-expanded', width: 1600, clicks: [DRAFT], expect: EXPANDED },
+  { name: '2560-list-expanded', width: 2560, clicks: [DRAFT], expect: EXPANDED },
+  { name: '1600-list', width: 1600, clicks: [], expect: LIST },
+  { name: '2560-list', width: 2560, clicks: [], expect: LIST },
   { name: '1280-one-line-draft-code', width: 1280, clicks: [LAST_DRAFT], expect: EXPANDED },
   { name: '1024-list-expanded', width: 1024, clicks: [DRAFT], expect: EXPANDED },
   { name: '1280-list-expanded', width: 1280, clicks: [DRAFT], expect: EXPANDED },
@@ -50,18 +51,25 @@ const CASES = [
   { name: '1024-map-wide', width: 1024, query: 'widemap', clicks: [MAP], expect: { map: 'alone' } },
   { name: '1024-draft-map', width: 1024, clicks: [DRAFT_MAP], expect: LIST },
   { name: '1600-draft-map', width: 1600, clicks: [DRAFT_MAP], expect: LIST },
-  { name: '2560-draft-map', width: 2560, clicks: [DRAFT_MAP], expect: { ...LIST, wide: true } },
+  { name: '2560-draft-map', width: 2560, clicks: [DRAFT_MAP], expect: LIST },
   {
     name: '1600-draft-closed',
     width: 1600,
     clicks: [DRAFT, CLOSE_DRAFT],
-    expect: { ...LIST, wide: true },
+    expect: LIST,
+  },
+  {
+    name: '1600-follow-ups',
+    width: 1600,
+    query: 'toanswer',
+    clicks: [FOLLOW_UPS],
+    expect: LIST,
   },
   {
     name: '1600-draft-switched',
     width: 1600,
     clicks: [DRAFT, LAST_DRAFT],
-    expect: { ...EXPANDED, wide: true },
+    expect: EXPANDED,
   },
   {
     name: '1280-grouped-map',
@@ -267,6 +275,7 @@ const CASES = [
     page: true,
     steps: 'window.smokePress("Review my changes")',
   },
+  { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
 ];
 
 const EDITED = [
@@ -322,6 +331,7 @@ for (const {
   drag,
   page: plain,
   edit,
+  rebase,
   after,
   leave,
   steps,
@@ -338,6 +348,13 @@ for (const {
     continue;
   }
   await page.waitFor('!!window.smokeLayout');
+  if (rebase) {
+    await page.report(name, [
+      ...(await page.evaluate('window.smokeRebaseBoxes()')),
+      ...page.takeErrors().map((e) => `console: ${e}`),
+    ]);
+    continue;
+  }
   if (drag) {
     await dragRail(drag);
     await sleep(500); // the map frames itself again
