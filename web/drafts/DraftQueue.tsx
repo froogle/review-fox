@@ -19,6 +19,13 @@ export function draftCardIn(root: ParentNode, id: number): HTMLElement | undefin
   );
 }
 
+function scrollerOf(el: HTMLElement): HTMLElement {
+  for (let at = el.parentElement; at; at = at.parentElement)
+    if (at.scrollHeight > at.clientHeight && /auto|scroll/.test(getComputedStyle(at).overflowY))
+      return at;
+  return el;
+}
+
 export function DraftQueue({
   drafts,
   followUps = drafts.followUps,
@@ -33,11 +40,16 @@ export function DraftQueue({
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
     if (current === null || !panel.current) return;
-    draftCardIn(panel.current, current)?.scrollIntoView({
-      block: 'nearest',
-      behavior: prefersReducedMotion() ? 'auto' : 'smooth',
-    });
-  }, [current]);
+    const card = draftCardIn(panel.current, current);
+    if (!card) return;
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth';
+    if (card.getBoundingClientRect().height <= scrollerOf(panel.current).clientHeight) {
+      card.scrollIntoView({ block: 'nearest', behavior });
+      return;
+    }
+    const row = expanded?.draftId === current ? card.querySelector('.draft-expansion-row') : null;
+    (row ?? card).scrollIntoView({ block: 'start', behavior });
+  }, [current, expanded]);
   const card = (d: Draft) => (
     <DraftCard
       key={d.id}
