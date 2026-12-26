@@ -108,12 +108,15 @@ function HeadGone({
   onStartOver: () => void;
 }): JSX.Element {
   const drafts = useJson<Draft[]>(`/api/sessions/${session.id}/drafts`);
+  const lost = unpostedWords(drafts.data?.filter(isUnposted).length);
   return (
     <div role="alert" className="error-state">
       <p>
         This review&apos;s head commit is no longer in the repo, so its workspace can&apos;t be
-        rebuilt. Starting over closes this session: its {draftWords(drafts.data?.length)}, its agent
-        results and its map stay with it and are not carried over.
+        rebuilt. Starting over closes this session: its {lost}agent results and its map{' '}
+        {session.kind === 'local'
+          ? 'are lost.'
+          : 'are not carried over. Posted and discarded drafts still count in the new review.'}
       </p>
       {closeError !== null && <pre>{closeError}</pre>}
       <p>
@@ -126,7 +129,11 @@ function HeadGone({
   );
 }
 
-function draftWords(count: number | undefined): string {
-  if (count === undefined) return 'drafts';
-  return count === 1 ? '1 draft' : `${count} drafts`;
+const isUnposted = (d: Draft) =>
+  d.followUp === null && (d.state === 'suggested' || d.state === 'accepted');
+
+function unpostedWords(count: number | undefined): string {
+  if (count === undefined) return 'unposted drafts, its ';
+  if (count === 0) return '';
+  return count === 1 ? '1 unposted draft, its ' : `${count} unposted drafts, its `;
 }

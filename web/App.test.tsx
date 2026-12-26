@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangedFile, Session } from './api';
+import type { ChangedFile, Draft, Session } from './api';
 import { App } from './App';
 import type { EditorGeometry } from './code/DraftMargin';
 import type { Reveal } from './sessionState/reviewFocus';
@@ -737,25 +737,39 @@ describe('sessions', () => {
   describe('when the head commit is gone, starting over (#32)', () => {
     const headGone = () =>
       Response.json({ error: 'head commit is not in the repo' }, { status: 409 });
-    const draftsAre = (count: number) => () =>
-      Response.json(Array.from({ length: count }, (_, i) => aDraft({ id: i + 1 })));
+    const followUp = { threadNodeId: 'T1', commentId: 'C1' };
+    const mix = [
+      aDraft({ id: 1, state: 'suggested' }),
+      aDraft({ id: 2, state: 'suggested' }),
+      aDraft({ id: 3, state: 'accepted' }),
+      aDraft({ id: 4, state: 'posted' }),
+      aDraft({ id: 5, state: 'discarded' }),
+      aDraft({ id: 6, state: 'suppressed' }),
+      aDraft({ id: 7, state: 'suggested', followUp }),
+    ];
+    const draftsAre = (drafts: Draft[]) => () => Response.json(drafts);
+    const local = { ...broken, kind: 'local' as const, prNumber: 0, title: 'Local changes' };
 
-    function stubHeadGone({ more = {}, held = {} }: Pick<Api, 'more' | 'held'> = {}) {
+    function stubHeadGone({
+      more = {},
+      held = {},
+      open = broken,
+    }: Pick<Api, 'more' | 'held'> & { open?: Session } = {}) {
       return stubApi({
-        sessions: [broken],
+        sessions: [open],
         created: [{ ...session, id: 2 }],
         held,
         more: {
           'POST /api/sessions/1/worktree': headGone,
-          'GET /api/sessions/1/drafts': draftsAre(3),
+          'GET /api/sessions/1/drafts': draftsAre(mix),
           ...more,
         },
       });
     }
 
-    async function rebuildFindsHeadGone() {
+    async function rebuildFindsHeadGone(name = /^PR #7 Add feature/) {
       render(<App />);
-      await resume(/^PR #7 Add feature/);
+      await resume(name);
       await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
       return screen.findByRole('button', { name: 'Start over' });
     }
@@ -766,11 +780,12 @@ describe('sessions', () => {
       const fetchMock = stubHeadGone();
       const startOver = await rebuildFindsHeadGone();
 
-      await waitFor(() => expect(warning()).toContain('its 3 drafts'));
+      await waitFor(() => expect(warning()).toContain('its 3 unposted drafts'));
       expect(warning()).toContain('head commit is no longer in the repo');
       expect(warning()).toContain(
-        'its 3 drafts, its agent results and its map stay with it and are not carried over',
+        'Starting over closes this session: its 3 unposted drafts, its agent results and its map are not carried over.',
       );
+      expect(warning()).toContain('Posted and discarded drafts still count in the new review.');
       expect(closeRequests(fetchMock)).toEqual([]);
       expect(postedSession(fetchMock)).toEqual([]);
 
@@ -786,11 +801,35 @@ describe('sessions', () => {
       );
     });
 
-    it('one draft reads "1 draft"', async () => {
-      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre(1) } });
+    it('in a local session the unposted drafts are lost, with no word of a new review', async () => {
+      stubHeadGone({ open: local });
+      await rebuildFindsHeadGone(/^Local/);
+
+      await waitFor(() => expect(warning()).toContain('its 3 unposted drafts'));
+      expect(warning()).toContain(
+        'Starting over closes this session: its 3 unposted drafts, its agent results and its map are lost.',
+      );
+      expect(warning()).not.toContain('Posted and discarded');
+    });
+
+    it('with no unposted drafts the warning leaves the drafts out', async () => {
+      const settled = mix.filter((d) => d.state !== 'suggested' && d.state !== 'accepted');
+      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre(settled) } });
       await rebuildFindsHeadGone();
 
-      await waitFor(() => expect(warning()).toContain('its 1 draft,'));
+      await waitFor(() =>
+        expect(warning()).toContain(
+          'Starting over closes this session: its agent results and its map are not carried over.',
+        ),
+      );
+      expect(warning()).not.toMatch(/unposted/);
+    });
+
+    it('one unposted draft reads "1 unposted draft"', async () => {
+      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre([aDraft()]) } });
+      await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its 1 unposted draft,'));
     });
 
     it('drafts that fail to load leave the number out and still offer Start over', async () => {
@@ -799,8 +838,10 @@ describe('sessions', () => {
       });
       const startOver = await rebuildFindsHeadGone();
 
-      await waitFor(() => expect(warning()).toContain('its drafts, its agent results and its map'));
-      expect(warning()).not.toMatch(/\d draft/);
+      await waitFor(() =>
+        expect(warning()).toContain('its unposted drafts, its agent results and its map'),
+      );
+      expect(warning()).not.toMatch(/\d unposted/);
       expect(startOver.hasAttribute('disabled')).toBe(false);
     });
 

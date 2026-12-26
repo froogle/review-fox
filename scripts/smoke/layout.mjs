@@ -261,7 +261,7 @@ const CASES = [
     name: '1024-broken-workspace-head-gone',
     width: 1024,
     query: 'broken',
-    screen: { clicks: ['Rebuild workspace'], says: 'its 3 drafts' },
+    screen: { clicks: ['Rebuild workspace'], says: 'its 3 unposted drafts' },
   },
 ];
 
