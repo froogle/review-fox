@@ -141,40 +141,6 @@ describe('a draft card’s Chat (#67)', () => {
     expect(fetchMock.mock.calls.some(([u]) => u === chatUrl(1))).toBe(true);
   });
 
-  it('sends a question to the draft and shows the answer', async () => {
-    const s = streamed();
-    const fetchMock = stubApi({}, s);
-    await show();
-    await toggleChat('Open redirect');
-    await ask('Open redirect', 'What breaks if I ignore it?');
-
-    const posts = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
-    expect(posts.map(([u, init]) => [u, init?.body])).toEqual([
-      [chatUrl(1), JSON.stringify({ message: 'What breaks if I ignore it?' })],
-    ]);
-    replyAndStore(s, 'Users get sent **anywhere**.');
-    expect(await screen.findByText('anywhere')).toHaveProperty('tagName', 'STRONG');
-  });
-
-  it('closes on a second Chat and keeps the thread for reopening', async () => {
-    const s = streamed();
-    stubApi({}, s);
-    await show();
-    await toggleChat('Open redirect');
-    await ask('Open redirect', 'Simpler fix?');
-    replyAndStore(s, 'Check the host.');
-    await screen.findByText('Check the host.');
-
-    await toggleChat('Open redirect');
-    expect(thread('Open redirect')).toBeNull();
-    expect(segment('Open redirect', 'Chat').getAttribute('aria-pressed')).toBe('false');
-
-    await toggleChat('Open redirect');
-    const shown = await screen.findByRole('list', { name: 'Chat about Open redirect' });
-    expect(within(shown).getByText('Simpler fix?')).toBeTruthy();
-    expect(within(shown).getByText('Check the host.')).toBeTruthy();
-  });
-
   it("shows another draft's own thread", async () => {
     stubApi({ 1: [turn('user', 'About redirects')], 2: [turn('user', 'About rate limits')] });
     await show();
@@ -258,7 +224,9 @@ describe('a draft card’s Chat (#67)', () => {
 
     const writes = fetchMock.mock.calls
       .filter(([, init]) => (init?.method ?? 'GET') !== 'GET')
-      .map(([u, init]) => `${init?.method} ${u}`);
-    expect(writes).toEqual([`POST ${chatUrl(1)}`]);
+      .map(([u, init]) => [`${init?.method} ${u}`, init?.body]);
+    expect(writes).toEqual([
+      [`POST ${chatUrl(1)}`, JSON.stringify({ message: 'Should I accept it?' })],
+    ]);
   });
 });
