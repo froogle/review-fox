@@ -571,6 +571,8 @@ describe('Accept on a thread whose follow-up is added to the review', () => {
 
   it('disables Accept with a line saying why once the follow-up is added, and Comment still posts', async () => {
     const { item, followUps, sent, accept } = await openThread('suggested');
+    expect(accept().disabled).toBe(false);
+    expect(within(item).queryByText(held)).toBeNull();
 
     await userEvent.click(within(followUps).getByRole('button', { name: 'Add to review' }));
 
@@ -594,13 +596,6 @@ describe('Accept on a thread whose follow-up is added to the review', () => {
     await userEvent.click(within(followUps).getByRole('button', { name: 'Undo' }));
 
     await vi.waitFor(() => expect(accept().disabled).toBe(false));
-    expect(within(item).queryByText(held)).toBeNull();
-  });
-
-  it('leaves Accept enabled, without the line, while the follow-up is only suggested', async () => {
-    const { item, accept } = await openThread('suggested');
-
-    expect(accept().disabled).toBe(false);
     expect(within(item).queryByText(held)).toBeNull();
   });
 });
