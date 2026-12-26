@@ -489,7 +489,6 @@ describe('Review my changes', () => {
     id: 5,
     kind: 'local',
     repo: REPO,
-
     baseRef: 'origin/main',
   });
   const REUSE_LINE = /You already have a review of your changes/;
@@ -545,7 +544,6 @@ describe('Review my changes', () => {
         id: 7,
         kind: 'local',
         repo: '/dev/elsewhere',
-
         baseRef: 'origin/main',
       }),
     ]);
