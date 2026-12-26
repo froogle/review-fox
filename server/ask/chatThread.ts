@@ -83,7 +83,6 @@ export function chatThreads(db: Db, { table, key }: ChatTable): ChatThreads {
           add.run(session.id, subject, role, text, session.headSha, at, session.id, subject);
       })();
     },
-
     list(sessionId, subject) {
       return db
         .prepare<[number, string], ChatTurn>(
@@ -92,7 +91,6 @@ export function chatThreads(db: Db, { table, key }: ChatTable): ChatThreads {
         )
         .all(sessionId, subject);
     },
-
     clear(sessionId, subject) {
       db.prepare(`DELETE FROM ${table} WHERE session_id = ? AND ${key} = ?`).run(
         sessionId,
