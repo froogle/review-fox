@@ -28,10 +28,12 @@ function stubApi({
     aSession({ id: 3, repo: REPO, prNumber: 2 }),
     aSession({ id: 4, repo: '/dev/elsewhere', prNumber: 1 }),
   ],
+  defaultBase = 'origin/main',
 }: {
   lists?: () => Response;
   search?: (q: string) => Response;
   sessions?: Session[];
+  defaultBase?: string | null;
 } = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
@@ -43,7 +45,7 @@ function stubApi({
     if (url.startsWith(`/api/prs?${repoQuery}&q=`))
       return search(new URLSearchParams(url.split('?', 2)[1]).get('q') ?? '');
     if (route === `GET /api/local-bases?${repoQuery}`) {
-      return Response.json({ defaultBase: 'origin/main', branch: 'mywork', branches: ['main'] });
+      return Response.json({ defaultBase, branch: 'mywork', branches: ['main'] });
     }
     return new Response('not found', { status: 404 });
   });
@@ -456,5 +458,27 @@ describe('Review my changes', () => {
         { repo: REPO, base: 'origin/main' },
       ]),
     );
+  });
+
+  const baseHint = async (defaultBase: string | null) => {
+    await openRepo({ defaultBase });
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+    return (await screen.findByText(/Diffs against the merge-base/)).textContent;
+  };
+
+  it("calls an origin/ default origin's default branch", async () => {
+    expect(await baseHint('origin/main')).toContain(
+      "(default: origin/main, origin's default branch)",
+    );
+  });
+
+  it("calls a local default this repo's main branch, without mentioning origin", async () => {
+    const hint = await baseHint('master');
+    expect(hint).toContain("(default: master, this repo's main branch)");
+    expect(hint).not.toContain('origin');
+  });
+
+  it('asks for a base when no default branch was found', async () => {
+    expect(await baseHint(null)).toContain('no default branch found, so pick one');
   });
 });

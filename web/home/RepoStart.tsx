@@ -134,7 +134,11 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
         ) : (
           <>
             {' '}
-            (default: <span className="mono">{bases.defaultBase}</span>, origin's default branch)
+            (default: <span className="mono">{bases.defaultBase}</span>,{' '}
+            {bases.defaultBase.startsWith('origin/')
+              ? "origin's default branch"
+              : "this repo's main branch"}
+            )
           </>
         )}
         .
