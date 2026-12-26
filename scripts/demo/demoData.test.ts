@@ -1,5 +1,13 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -94,6 +102,27 @@ describe('makeDemo', () => {
     expect(await changeKinds()).toEqual([' M', ' M', '??']);
     expect(await git('status', '--porcelain')).not.toContain('stray.txt');
   });
+
+  it('makes the demo folder readable by its owner only', async () => {
+    await makeDemo(root, env);
+
+    expect(statSync(root).mode & 0o777).toBe(0o700);
+  });
+
+  it.skipIf(process.getuid?.() === 0)(
+    'refuses, naming the folder and writing nothing into it, when the folder cannot be removed',
+    async () => {
+      mkdirSync(root);
+      chmodSync(tmp, 0o500);
+      try {
+        await expect(makeDemo(root, env)).rejects.toThrow(`cannot remove ${root}`);
+      } finally {
+        chmodSync(tmp, 0o700);
+      }
+
+      expect(readdirSync(root)).toEqual([]);
+    },
+  );
 });
 
 describe('demoEnv', () => {

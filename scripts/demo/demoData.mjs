@@ -104,7 +104,10 @@ const writeFiles = async (dir, files) => {
 };
 
 export async function makeDemo(root, env) {
-  await rm(root, { recursive: true, force: true });
+  await rm(root, { recursive: true, force: true }).catch((error) => {
+    throw new Error(`cannot remove ${root}: ${error.message}`);
+  });
+  await mkdir(root, { mode: 0o700 });
   const repo = join(root, 'repos', 'widgets');
   await mkdir(env.XDG_CONFIG_HOME, { recursive: true });
   await mkdir(repo, { recursive: true });
