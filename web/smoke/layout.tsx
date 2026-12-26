@@ -25,6 +25,7 @@ import {
   layoutProblems,
   pageProblems,
   press,
+  rerunConfirmProblems,
   SLACK,
   slideOverflowProblems,
   wait,
@@ -448,6 +449,7 @@ declare global {
     smokePage?: () => string[];
     smokeRebaseBoxes?: () => Promise<string[]>;
     smokeSlideOverflow?: (name: string) => Promise<string[]>;
+    smokeRerunConfirm?: () => Promise<string[]>;
   }
 }
 
@@ -488,6 +490,7 @@ Object.assign(window, {
   smokePage: pageProblems,
   smokeRebaseBoxes: rebaseBoxProblems,
   smokeSlideOverflow: slideOverflowProblems,
+  smokeRerunConfirm: rerunConfirmProblems,
 });
 
 localStorage.clear();

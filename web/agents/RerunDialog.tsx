@@ -33,9 +33,12 @@ export function RerunDialog({
     <div
       role="dialog"
       aria-label="Re-run everything"
-      className="panel rerun-dialog stack"
+      className="panel drawer rerun-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onCancel()}
     >
+      <button className="btn-subtle agent-drawer-close" title="Close (Esc)" onClick={onCancel}>
+        ✕
+      </button>
       <h3>Re-run everything</h3>
       <ul className="rerun-plan">
         {local ? (

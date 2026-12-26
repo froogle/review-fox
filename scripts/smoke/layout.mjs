@@ -11,9 +11,13 @@ const DRAFT = 'The delivery options are sorted again on every render';
 const LAST_DRAFT = 'The price limit is inclusive';
 const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const CLOSE_DRAFT = 'Code';
+const RERUN = 'Re-run everything';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
+const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
+
 const LIST = { list: true, map: 'hidden' };
+const CONFIRM = { ...LIST, confirm: true };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
 const REVIEWING = { ...LIST, progress: true };
@@ -273,7 +277,28 @@ const CASES = [
     clicks: [],
     expect: { ...FINISHED, scrolls: true },
   },
-  { name: '1024-rerun-confirm', width: 1024, clicks: ['Re-run everything'], expect: LIST },
+  {
+    name: '1024-rerun-confirm',
+    width: 1024,
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunConfirmCheck,
+  },
+  {
+    name: '1024-rerun-confirm-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunConfirmCheck,
+  },
+  {
+    name: '640-rerun-confirm',
+    width: 640,
+    clicks: [RERUN],
+    expect: { ...CONFIRM, scrolls: true },
+    after: rerunConfirmCheck,
+  },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },
   { name: '1600-home', width: 1600, query: 'home', page: true },

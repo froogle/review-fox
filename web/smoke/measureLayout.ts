@@ -6,6 +6,7 @@ export interface Expected {
   rail?: number;
   scrolls?: boolean;
   drawer?: boolean;
+  confirm?: boolean;
   expanded?: boolean;
   wide?: boolean;
   linked?: boolean;
@@ -91,6 +92,59 @@ export async function slideOverflowProblems(name: string): Promise<string[]> {
     : [];
 }
 
+const RERUN_DIALOG = '[role=dialog][aria-label="Re-run everything"]';
+const FIRST_AGENT = 'aside[aria-label="Agents"] article';
+
+function inWindowProblem(el: HTMLElement, name: string): string | null {
+  const r = el.getBoundingClientRect();
+  const inside =
+    r.left >= -SLACK &&
+    r.top >= -SLACK &&
+    r.right <= window.innerWidth + SLACK &&
+    r.bottom <= window.innerHeight + SLACK;
+  if (!inside) return `the confirm's ${name} is not fully inside the window`;
+  const hit = coveredBy(el);
+  return hit === null ? null : `the confirm's ${name} is ${hit}`;
+}
+
+export async function rerunConfirmProblems(): Promise<string[]> {
+  const dialog = find(RERUN_DIALOG);
+  if (!dialog) return ['the re-run confirm is not open'];
+  const box = dialog.getBoundingClientRect();
+  const railRight = need('.session-rail').getBoundingClientRect().right;
+  const buttons = findAll('button', dialog);
+  const close = buttons.find((b) => b.title === 'Close (Esc)');
+  const cancel = buttons.find((b) => nameOf(b) === 'Cancel');
+  const controls = [
+    {
+      name: 'Re-run everything button',
+      el: buttons.find((b) => nameOf(b) === 'Re-run everything'),
+    },
+    { name: 'Cancel button', el: cancel },
+    { name: '✕', el: close },
+  ];
+  const problems = [
+    ...(box.left < railRight - SLACK
+      ? [`the confirm starts ${px(railRight - box.left)} inside the rail`]
+      : []),
+    ...(box.right > window.innerWidth + SLACK
+      ? [`the confirm ends ${px(box.right - window.innerWidth)} past the window`]
+      : []),
+    ...controls.map(({ name, el }) =>
+      el ? inWindowProblem(el, name) : `the confirm has no ${name}`,
+    ),
+  ].filter((p): p is string => p !== null);
+  const openTop = need(FIRST_AGENT).getBoundingClientRect().top;
+  (close ?? cancel)?.click();
+  await wait(500);
+  if (find(RERUN_DIALOG)) return [...problems, "the confirm's ✕ did not close it"];
+  const closedTop = need(FIRST_AGENT).getBoundingClientRect().top;
+  if (Math.abs(openTop - closedTop) > SLACK)
+    problems.push(`the confirm pushes the first agent card down ${px(openTop - closedTop)}`);
+  await press('Re-run everything');
+  return problems;
+}
+
 export async function waitForFinished(): Promise<void> {
   for (let i = 0; i < 100 && !shown(find(FINISHED)); i++) await wait(100);
 }
@@ -105,6 +159,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...handleProblems(expected),
   ];
   if (expected.drawer === true) return [...panels, ...drawerProblems()];
+  if (expected.confirm === true) return panels;
   return [
     ...panels,
     ...switchProblems(expected),
@@ -222,6 +277,7 @@ function agentsHeadProblems(): string[] {
       .filter(onTwoLines)
       .map((b) => `the Agents "${nameOf(b)}" button wraps`),
     ...findAll(':scope > :not(h2, button)', head)
+      .filter((el) => getComputedStyle(el).position !== 'absolute')
       .filter((el) => el.getBoundingClientRect().top < bottom)
       .map((el) => `"${nameOf(el).slice(0, 40)}" sits beside the Agents heading`),
   ];

@@ -161,9 +161,13 @@ ul.rules-used code {
 .agents-head > button {
   white-space: nowrap;
 }
-.agents-head > .rerun-dialog,
 .agents-head > .rerun-progress {
   flex-basis: 100%;
+}
+.rerun-dialog {
+  z-index: 20;
+  width: min(480px, calc(100% - var(--rail-fit)));
+  border-radius: 0;
 }
 .rerun-plan {
   margin: 0;
