@@ -228,7 +228,8 @@ function PrSection({
       <h2>{title}</h2>
       {total > prs.length && (
         <p className="muted pr-count">
-          Showing {prs.length} of {total}
+          Showing {prs.length} of {total}. {noMatch ? 'Narrow the search' : 'Search'} to find the
+          others.
         </p>
       )}
       {prs.length === 0 ? (

@@ -98,11 +98,11 @@ describe('repo page lists', () => {
     expect(titles(await list('My open PRs'))).toEqual(['#1 Waiting on me', '#2 Quiet']);
   });
 
-  it('says when a list is capped', async () => {
+  it('says when a list is capped, and that the search finds the rest', async () => {
     await openRepo();
     await list('Review requested');
 
-    expect(screen.getByText('Showing 1 of 240')).toBeTruthy();
+    expect(screen.getByText('Showing 1 of 240. Search to find the others.')).toBeTruthy();
     expect(screen.queryByText(/Showing 2 of/)).toBeNull();
   });
 
@@ -322,11 +322,13 @@ describe('repo page search', () => {
     expect(searchBox()).toHaveProperty('value', '');
   });
 
-  it('says when a search result is capped', async () => {
+  it('says when a search result is capped, and to narrow the search', async () => {
     await openRepo({ search: () => Response.json(page([aPr()], 300)) });
     await searchFor('fix');
     await list('Search results');
-    expect(screen.getByText('Showing 1 of 300')).toBeTruthy();
+    expect(
+      screen.getByText('Showing 1 of 300. Narrow the search to find the others.'),
+    ).toBeTruthy();
   });
 
   it('asks before starting a review of a pasted PR URL, after looking the PR up', async () => {
