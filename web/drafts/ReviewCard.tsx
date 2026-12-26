@@ -60,6 +60,14 @@ export function ReviewCardHead({
   Heading?: 'h3' | 'h5';
   after?: ReactNode; // e.g. the collapse chevron of a decided draft
 }): JSX.Element {
+  const words = useSessionWords();
+  const stateTitles: Record<Draft['state'], string> = {
+    suggested: 'Not decided yet: accept it or discard it',
+    accepted: `Goes in the review when you ${words.publish} it`,
+    discarded: 'Left out of the review',
+    suppressed: 'An agent judged this a repeat of an earlier issue',
+    posted: `Already ${words.published} in a review`,
+  };
   return (
     <div className="review-card-head">
       {badge}
@@ -69,7 +77,10 @@ export function ReviewCardHead({
         </Heading>
       )}
       {state && (
-        <span className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}>
+        <span
+          className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
+          title={stateTitles[state]}
+        >
           {state}
         </span>
       )}

@@ -26,10 +26,10 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
-const renderSession = () =>
+const renderSession = (s = session) =>
   render(
     <SessionView
-      session={session}
+      session={s}
       settings={null}
       onClosed={() => {}}
       onLeave={() => {}}
@@ -956,5 +956,55 @@ describe('follow-ups (#23)', () => {
 
     await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
     expect(screen.queryByRole('region', { name: /Follow-ups/ })).toBeNull();
+  });
+});
+
+describe('badge and state tooltips (#113)', () => {
+  const pill = (card: HTMLElement, state: string) =>
+    within(card).getByText(state, { selector: '.draft-state' });
+
+  it('gives the "yours" badge a title', async () => {
+    stubApi([draft({ id: 1 })]);
+    renderSession();
+
+    const card = await within(queue()).findByRole('listitem');
+    expect(within(card).getByText('yours').title).not.toBe('');
+  });
+
+  it('gives every state pill a title', async () => {
+    stubApi([
+      draft({ id: 1, state: 'suggested', body: 'to decide' }),
+      draft({ id: 2, line: 2, endLine: 2, body: 'kept' }),
+      draft({ id: 3, line: 3, endLine: 3, state: 'discarded', body: 'dropped' }),
+      draft({ id: 4, line: 4, endLine: 4, state: 'posted', body: 'went out' }),
+    ]);
+    renderSession();
+
+    await screen.findByRole('group', { name: 'Posted (1)' });
+    const card = (text: string) => {
+      const found = screen.getAllByRole('listitem').find((c) => c.textContent.includes(text));
+      if (!found) throw new Error(`no card with ${text}`);
+      return found;
+    };
+    expect(pill(card('to decide'), 'suggested').title).not.toBe('');
+    expect(pill(card('kept'), 'accepted').title).not.toBe('');
+    expect(pill(card('dropped'), 'discarded').title).not.toBe('');
+    expect(pill(card('went out'), 'posted').title).not.toBe('');
+  });
+
+  it('says an accepted draft goes out when you post the review in a PR session', async () => {
+    stubApi([draft({ id: 1 })]);
+    renderSession();
+
+    const card = await within(queue()).findByRole('listitem');
+    expect(pill(card, 'accepted').title).toMatch(/\bpost\b/);
+  });
+
+  it('says an accepted draft goes out when you export the review in a local session', async () => {
+    stubApi([draft({ id: 1 })]);
+    renderSession(aSession({ kind: 'local', prNumber: 0 }));
+
+    const card = await within(queue()).findByRole('listitem');
+    expect(pill(card, 'accepted').title).toMatch(/\bexport\b/);
   });
 });

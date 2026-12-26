@@ -103,7 +103,9 @@ export function DraftBadge({ draft: d }: { draft: Draft }): JSX.Element {
   return d.severity ? (
     <span className={`badge badge-solid sev-${d.severity}`}>{d.severity}</span>
   ) : (
-    <span className="badge origin-you">yours</span>
+    <span className="badge origin-you" title="You wrote this draft">
+      yours
+    </span>
   );
 }
 
