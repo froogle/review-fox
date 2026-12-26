@@ -163,6 +163,10 @@ describe('drafts list when the review finishes', () => {
     ]);
     expect(finished()?.textContent).toBe('Review finished, but all 2 reviewers failed.');
     expect(document.querySelector('[data-fox="sorry"]')).not.toBeNull();
+
+    FakeEventSource.at(0).emit('runs', [failed(working, 'Boom'), done(map)]);
+    expect(finished()?.textContent).toBe('Review finished, but its one reviewer failed.');
+    expect(document.querySelector('[data-fox="sorry"]')).not.toBeNull();
   });
 
   it('does not count the follow-up agent or a run with no rules as reviewers', () => {

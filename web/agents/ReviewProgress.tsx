@@ -50,6 +50,7 @@ const isReviewer = (r: AgentRun) =>
 function finishedText(drafts: number, total: number, failed: number): string {
   if (failed === 0)
     return `Review finished: ${count(drafts, 'draft')} from ${count(total, 'reviewer')}.`;
+  if (failed === 1 && total === 1) return 'Review finished, but its one reviewer failed.';
   if (failed === total) return `Review finished, but all ${total} reviewers failed.`;
   return `Review finished, but ${failed} of ${total} reviewers failed: ${count(drafts, 'draft')} from ${total - failed}.`;
 }
