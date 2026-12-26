@@ -488,4 +488,38 @@ describe('POST /api/sessions/:id/worktree', () => {
     expect((await rebuild(app, 999)).statusCode).toBe(404);
     await app.close();
   });
+
+  it('waits for a close underway and then refuses', async () => {
+    const git = recordingExec();
+    let release = () => {};
+    const held = new Promise<void>((r) => (release = r));
+    let holding = false;
+    const exec: Exec = async (cmd, args, opts) => {
+      if (holding && args[0] === 'worktree' && args[1] === 'prune') {
+        holding = false;
+        await held;
+      }
+      return git.exec(cmd, args, opts);
+    };
+    const { app } = await openApp(prGitHub(), exec);
+    const created = await createAndWait(app, 7);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    git.calls.length = 0;
+    holding = true;
+    const closing = app.inject({ method: 'POST', url: `/api/sessions/${created.id}/close` });
+    await waitUntil(() => !holding);
+
+    const rebuilding = rebuild(app, created.id);
+    await new Promise((r) => setTimeout(r, 200));
+    expect(git.ran('worktree', 'add')).toBe(false);
+    expect(existsSync(created.worktreePath)).toBe(false);
+
+    release();
+    const [res] = await Promise.all([rebuilding, closing]);
+    expect(res.statusCode).toBe(404);
+    expect(res.json()).toEqual({ error: 'No such open session' });
+    expect(existsSync(created.worktreePath)).toBe(false);
+    expect(await runGit(fixture.path, 'worktree', 'list')).not.toContain(created.worktreePath);
+    await app.close();
+  });
 });

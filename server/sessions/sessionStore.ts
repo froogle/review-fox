@@ -279,7 +279,10 @@ export class SessionStore {
     return this.hasCommit(repo, headSha);
   }
 
-  async rebuildWorktree(session: Session): Promise<Session> {
+  async rebuildWorktree(id: number): Promise<Session | undefined> {
+    await Promise.allSettled([this.closing.get(id)]);
+    const session = await getSession(this.deps.db, id);
+    if (session?.status !== 'open') return undefined;
     if (session.worktreeOk) return session;
     const { exec, db } = this.deps;
     const { repo, worktreePath, headSha } = session;

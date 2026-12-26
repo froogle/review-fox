@@ -87,12 +87,12 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     { schema: idParam },
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
-      try {
-        return await sessions.rebuildWorktree(session);
-      } catch (e) {
-        if (e instanceof HeadGone) return reply.code(409).send({ error: e.message });
+      const rebuilt = await sessions.rebuildWorktree(session.id).catch((e: unknown) => {
+        if (e instanceof HeadGone) return e;
         throw e;
-      }
+      });
+      if (rebuilt instanceof HeadGone) return reply.code(409).send({ error: rebuilt.message });
+      return rebuilt ?? reply.code(404).send({ error: 'No such open session' });
     },
   );
 
