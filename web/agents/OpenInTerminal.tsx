@@ -32,7 +32,7 @@ export function OpenInTerminal({
   });
 
   return (
-    <span className="card-sub" onClick={(e) => e.stopPropagation()}>
+    <span className="agent-terminal" onClick={(e) => e.stopPropagation()}>
       <button className="btn-subtle" disabled={pending} onClick={() => void run()}>
         {pending && <Spinner />}
         Open in terminal

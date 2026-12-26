@@ -13,6 +13,8 @@ const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const CLOSE_DRAFT = 'Code';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
+const terminalMessageCheck = (page) => page.evaluate('window.smokeTerminalMessage()');
+
 const LIST = { list: true, map: 'hidden' };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
@@ -252,6 +254,22 @@ const CASES = [
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
   { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
+  {
+    name: '1024-open-in-terminal',
+    width: 1024,
+    query: 'reviewing&terminals',
+    clicks: ['Open in terminal'],
+    expect: REVIEWING,
+    after: terminalMessageCheck,
+  },
+  {
+    name: '1024-open-in-terminal-large-text',
+    width: 1024,
+    query: 'reviewing&terminals&scale=1.5',
+    clicks: ['Open in terminal'],
+    expect: REVIEWING,
+    after: terminalMessageCheck,
+  },
 ];
 
 const EDITED = [

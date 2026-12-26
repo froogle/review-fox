@@ -22,6 +22,7 @@ import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../test
 import {
   type Expected,
   find,
+  findAll,
   layoutProblems,
   pageProblems,
   press,
@@ -36,6 +37,7 @@ const reviewing = query.has('reviewing');
 const finished = query.has('finished');
 const rebasing = query.has('rebasepoll');
 const newCommits = query.has('newcommits');
+const terminals = query.has('terminals');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -349,6 +351,8 @@ const run = (id: number, agentKey: string, name: string): AgentRun =>
     summary: 'Nothing else stands out.',
   });
 
+const TERMINAL_COMMAND = 'hc attach review-1-security';
+
 const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: 'navy',
@@ -358,7 +362,8 @@ const replies: Record<string, unknown> = {
     checkForUpdates: false,
     version: '0.0.0',
   },
-  '/api/runner': { fallback: null },
+  '/api/runner': { terminals, fallback: null },
+  '/api/sessions/1/agents/tests/terminal': { command: TERMINAL_COMMAND },
   '/api/repo-prs': aRepoPrs(),
   '/api/sessions/1/files': files,
   '/api/sessions/1/drafts': shownDrafts(),
@@ -446,6 +451,7 @@ declare global {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
     smokePage?: () => string[];
     smokeRebaseBoxes?: () => Promise<string[]>;
+    smokeTerminalMessage?: () => Promise<string[]>;
   }
 }
 
@@ -471,6 +477,41 @@ async function rebaseBoxProblems(): Promise<string[]> {
     .map(({ box, next }) => `${box?.name ?? ''} ends below the top of ${next.name}`);
 }
 
+const TERMINAL_MESSAGE = `Opened. Or run ${TERMINAL_COMMAND}`;
+
+const clips = (el: HTMLElement): boolean => getComputedStyle(el).overflow !== 'visible';
+
+async function terminalMessageProblems(): Promise<string[]> {
+  const card = find('article[aria-label="Tests"]');
+  if (!card) return ['the Tests card is not shown'];
+  const message = () =>
+    findAll('span', card).find((el) => el.textContent.trim() === TERMINAL_MESSAGE);
+  for (let i = 0; i < 50 && !message(); i++) await wait(100);
+  const shownMessage = message();
+  if (!shownMessage) return [`the Tests card does not say "${TERMINAL_MESSAGE}"`];
+  const range = document.createRange();
+  range.selectNodeContents(shownMessage);
+  const lines = [...range.getClientRects()].filter((r) => r.width > 0);
+  const boxes: { name: string; el: HTMLElement }[] = [{ name: 'the Tests card', el: card }];
+  for (let el = shownMessage.parentElement; el && el !== card; el = el.parentElement)
+    if (clips(el)) boxes.push({ name: `its clipping box .${el.className}`, el });
+  const outside = (box: DOMRect) =>
+    lines.filter(
+      (r) =>
+        r.left < box.left - SLACK ||
+        r.right > box.right + SLACK ||
+        r.top < box.top - SLACK ||
+        r.bottom > box.bottom + SLACK,
+    ).length;
+  return boxes
+    .map(({ name, el }) => ({ name, cut: outside(el.getBoundingClientRect()) }))
+    .filter(({ cut }) => cut > 0)
+    .map(
+      ({ name, cut }) =>
+        `"${TERMINAL_MESSAGE}" runs outside ${name} (${cut} of ${lines.length} lines)`,
+    );
+}
+
 Object.assign(window, {
   EventSource: FinishedRuns,
   smokeLayout: async (clicks: string[], expected: Expected) => {
@@ -485,6 +526,7 @@ Object.assign(window, {
   },
   smokePage: pageProblems,
   smokeRebaseBoxes: rebaseBoxProblems,
+  smokeTerminalMessage: terminalMessageProblems,
 });
 
 localStorage.clear();
