@@ -118,6 +118,13 @@
   max-width: 12px;
   max-height: 12px;
 }
+.diagram .react-flow__controls-button:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.diagram .react-flow__controls-button:disabled svg {
+  opacity: 0.4;
+}
 /* The header band above the canvas (#42): a stale-map notice on the left, Reset layout +
    Regenerate map on the right. Its own row, so the lane labels at the canvas top stay clear. */
 .diagram-bar {

@@ -95,6 +95,43 @@ const controls = (root) => `(() => {
   return { count: buttons.length, more: !!root.querySelector('.diagram-more-bottom'), problems };
 })()`;
 
+const zoomFloor = (root) => String.raw`(() => {
+  const root = document.querySelector(${JSON.stringify(root)});
+  const out = root?.querySelector('.react-flow__controls-zoomout');
+  const enabled = root?.querySelector('.react-flow__controls-zoomin');
+  if (!out || !enabled) return { floor: false, problems: ['no Zoom in or Zoom out button'] };
+  if (!out.disabled) return { floor: false, problems: [] };
+  const look = (b) => {
+    const s = getComputedStyle(b.querySelector('svg'));
+    return [s.color, s.fill, s.fillOpacity, s.opacity].join(' ');
+  };
+  const button = getComputedStyle(out);
+  const alpha = (c) => {
+    const a = /(?:rgba\([^,]+,[^,]+,[^,]+,|\/)\s*([\d.]+)/.exec(c);
+    return a ? Number(a[1]) : 1;
+  };
+  const problems = [];
+  if (button.opacity !== '1')
+    problems.push('the disabled Zoom out button has opacity ' + button.opacity + ', so the map shows through it');
+  if (alpha(button.backgroundColor) !== 1)
+    problems.push('the disabled Zoom out button background ' + button.backgroundColor + ' is see-through');
+  if (look(out) === look(enabled))
+    problems.push('the disabled Zoom out icon looks the same as the enabled Zoom in icon: ' + look(out));
+  return { floor: true, problems };
+})()`;
+
+async function pressToZoomFloor(root) {
+  for (let i = 0; i < 20; i++) {
+    const at = await page.evaluate(zoomFloor(root));
+    if (at.floor || at.problems.length > 0) return at.problems;
+    await page.evaluate(
+      `document.querySelector(${JSON.stringify(root)}).querySelector('.react-flow__controls-zoomout').click()`,
+    );
+    await sleep(300);
+  }
+  return ['Zoom out never became disabled after 20 presses'];
+}
+
 async function step(name, problems, detail) {
   await page.report(name, [...problems, ...page.takeErrors().map((e) => `console: ${e}`)], detail);
 }
@@ -182,6 +219,7 @@ for (const theme of ['navy', 'sand']) {
       ...(c.count === 5 ? [] : [`${c.count} zoom buttons on the draft's map, not 5`]),
       ...(c.more ? [] : ['no "more of the map" bar at the bottom of the draft\'s map']),
       ...c.problems,
+      ...(await pressToZoomFloor('.draft-diagram')),
     ]);
   }
 }
