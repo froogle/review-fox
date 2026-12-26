@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
@@ -730,6 +730,154 @@ describe('sessions', () => {
     await close.answer({ error: 'disk full' }, 500);
     expect(screen.getByRole('alert').textContent).toContain('disk full');
     expect(tooltip()).toBe(staysOpen);
+  });
+});
+
+describe('open sessions stay current (#160)', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  type Answer = () => Response | Promise<Response>;
+
+  function answersInTurn(first: Answer, ...rest: Answer[]) {
+    let next = first;
+    return () => {
+      const answer = next;
+      next = rest.shift() ?? next;
+      return answer();
+    };
+  }
+
+  function becomes(state: DocumentVisibilityState) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    fireEvent(document, new Event('visibilitychange'));
+  }
+
+  const openSessions = () => screen.queryByRole('list', { name: 'Open sessions' });
+
+  it('a session closed in another tab leaves Open sessions when you come back to the tab', async () => {
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(openSessions()).toBeNull());
+  });
+
+  it("a local session closed in another tab leaves its repo page's open reviews", async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({
+      polls: [local],
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([local]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^other/ }));
+    await screen.findByRole('list', { name: 'Open reviews of your changes' });
+
+    fireEvent.focus(window);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Open reviews of your changes' })).toBeNull(),
+    );
+  });
+
+  it('the tab becoming visible refreshes the list, and becoming hidden does not', async () => {
+    const fetchMock = stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    becomes('hidden');
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(requests(fetchMock, '/api/sessions')).toBe(1);
+    expect(openSessions()).toBeTruthy();
+
+    becomes('visible');
+
+    await waitFor(() => expect(openSessions()).toBeNull());
+    expect(requests(fetchMock, '/api/sessions')).toBe(2);
+  });
+
+  it('a slow older answer landing after a newer one does not bring a closed session back', async () => {
+    const slow = heldResponse();
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => slow.response,
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    await waitFor(() => expect(openSessions()).toBeNull());
+    await slow.answer([session]);
+
+    expect(openSessions()).toBeNull();
+  });
+
+  it('coming back to the tab refreshes the open sessions only, not the repos', async () => {
+    const fetchMock = stubApi({ sessions: [session] });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+    await waitFor(() => expect(requests(fetchMock, '/api/repos')).toBe(1));
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(requests(fetchMock, '/api/sessions')).toBe(2));
+    expect(requests(fetchMock, '/api/repos')).toBe(1);
+  });
+
+  it('a failed refresh says so, and the next one that works clears it', async () => {
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json({ error: 'database locked' }, { status: 500 }),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+    await expectAlert('Could not list the open sessions: database locked');
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(openSessions()).toBeNull();
   });
 });
 
