@@ -7,6 +7,7 @@ import type {
   TranscriptEntry,
   Usage,
 } from '../../agents/runner';
+import { addUsage } from '../../agents/usage';
 import type { GitHub } from '../../github/github';
 import type { Db } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
@@ -280,16 +281,6 @@ function statusOutcome<T>(
 // An agent that ended: its result, or an error if it sent none.
 const ended = <T>(result: Outcome<T> | undefined): Outcome<T> =>
   result ?? { error: 'Finished without a result' };
-
-const addUsage = (prior: Usage, u: Usage): Usage => ({
-  inputTokens: prior.inputTokens + u.inputTokens,
-  freshInputTokens: prior.freshInputTokens + u.freshInputTokens,
-  cacheReadTokens: prior.cacheReadTokens + u.cacheReadTokens,
-  cacheCreationTokens: prior.cacheCreationTokens + u.cacheCreationTokens,
-  outputTokens: prior.outputTokens + u.outputTokens,
-  numTurns: prior.numTurns + u.numTurns,
-  costUsd: u.costUsd === null ? prior.costUsd : (prior.costUsd ?? 0) + u.costUsd,
-});
 
 // The user's own re-run text is trusted, so it goes after the untrusted fence, not inside it.
 function withExtraInstructions(prompt: string, extra: string | null): string {
