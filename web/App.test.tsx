@@ -1364,6 +1364,44 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
   });
 
+  it("a closed session's address offers its repo, and that button replaces the address with the repo page", async () => {
+    window.history.replaceState(null, '', '#/');
+    window.history.pushState(null, '', '#/session/1');
+    const before = window.history.length;
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+
+    await expectAlert('Session 1 was closed.');
+    expect(screen.getByRole('button', { name: 'All repos' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to other' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+    expect(window.history).toHaveLength(before);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByText('Session 1 was closed.')).toBeNull();
+  });
+
+  it.each([
+    ['an unknown session', '#/session/99', 'There is no session 99.'],
+    ['a session that fails to load', '#/session/1', 'Could not load session 1: database locked'],
+    ['a malformed session id', '#/session/abc', 'There is no such session.'],
+  ])('%s offers only the repo list, no repo', async (_, hash, says) => {
+    window.history.replaceState(null, '', hash);
+    stubApi({
+      more: {
+        'GET /api/sessions/1': () => Response.json({ error: 'database locked' }, { status: 500 }),
+      },
+    });
+    render(<App />);
+
+    await expectAlert(says);
+    expect(screen.getByRole('button', { name: 'All repos' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
+  });
+
   it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
     window.history.replaceState(null, '', '#/session/1');
     let down = true;
