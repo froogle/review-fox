@@ -16,11 +16,10 @@ const watchHelperListeners = () => {
   const added = vi.spyOn(window, 'addEventListener');
   const removed = vi.spyOn(window, 'removeEventListener');
   return () => {
-    const helperListeners = added.mock.calls.filter(
-      ([type]) => type === 'popstate' || type === 'hashchange',
-    );
-    expect(helperListeners.length).toBeGreaterThan(0);
-    for (const [type, listener] of helperListeners) {
+    const types = added.mock.calls.map(([type]) => type);
+    expect(types).toHaveLength(2);
+    expect(types).toEqual(expect.arrayContaining(['popstate', 'hashchange']));
+    for (const [type, listener] of added.mock.calls) {
       expect(removed.mock.calls.some(([t, l]) => t === type && l === listener)).toBe(true);
     }
   };
