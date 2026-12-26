@@ -18,6 +18,35 @@ const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
 const RERUN_STARTED = 2;
 const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
 const promptCheck = (page) => page.evaluate('window.smokePrompt()');
+const dotSpacingCheck = (page) =>
+  page.evaluate(`(() => {
+    const line = document.querySelector('.scan-folders');
+    if (!line) return ['the start page shows no scan folders line'];
+    const range = document.createRange();
+    const chars = [];
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      [...node.data].forEach((c, i) => {
+        if (c.trim() === '') return;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        chars.push({ dot: c === '·', r: range.getBoundingClientRect() });
+      });
+    const dots = chars.filter((c) => c.dot);
+    if (dots.length < 3) return ['the scan folders line has ' + dots.length + ' dots, expected 3'];
+    return dots.flatMap(({ r: dot }, n) => {
+      const mid = dot.top + dot.height / 2;
+      const row = chars.filter((c) => !c.dot && c.r.top <= mid && c.r.bottom >= mid).map((c) => c.r);
+      const before = row.filter((r) => r.right <= dot.left + 0.5).map((r) => r.right);
+      const after = row.filter((r) => r.left >= dot.right - 0.5).map((r) => r.left);
+      if (!before.length || !after.length) return [];
+      const left = dot.left - Math.max(...before);
+      const right = Math.min(...after) - dot.right;
+      return Math.abs(left - right) <= 1
+        ? []
+        : ['dot ' + (n + 1) + ' has ' + left.toFixed(1) + 'px of space on its left and ' + right.toFixed(1) + 'px on its right'];
+    });
+  })()`);
 const boxOverlapCheck = (page) =>
   page.evaluate(`(() => {
     const boxes = [...document.querySelectorAll('.react-flow__node-component, .react-flow__node-summary')]
@@ -376,7 +405,7 @@ const CASES = [
     after: promptCheck,
   },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
-  { name: '1024-home', width: 1024, query: 'home', page: true },
+  { name: '1024-home', width: 1024, query: 'home', page: true, after: dotSpacingCheck },
   { name: '1600-home', width: 1600, query: 'home', page: true },
   { name: '2560-home', width: 2560, query: 'home', page: true },
   { name: '2560-home-update', width: 2560, query: 'home&update', page: true },
@@ -450,7 +479,12 @@ for (const {
   if (plain) {
     await page.waitFor('!!document.querySelector("main")');
     const measured = await page.evaluate('window.smokePage()');
-    await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
+    const extra = after ? await after(page) : [];
+    await page.report(name, [
+      ...measured,
+      ...extra,
+      ...page.takeErrors().map((e) => `console: ${e}`),
+    ]);
     continue;
   }
   await page.waitFor('!!window.smokeLayout');

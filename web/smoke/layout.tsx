@@ -371,7 +371,7 @@ const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: 'navy',
     fontScale: Number(query.get('scale') ?? 1),
-    roots: [],
+    roots: ['/code/example'],
     scanDepth: 2,
     checkForUpdates: false,
     version: '0.0.0',
@@ -577,7 +577,7 @@ function Harness() {
             showRepos: noop,
             removeSession: noop,
           }}
-          settings={null}
+          settings={settings.settings}
           onSettings={noop}
           onRepo={noop}
           onSession={noop}
