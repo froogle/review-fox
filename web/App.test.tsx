@@ -2249,7 +2249,7 @@ describe('the session screen (#78)', () => {
     withDrafts({}, list);
     await open();
     await userEvent.click(
-      within(card('First') ?? document.body).getByRole('button', { name: 'Open in code view' }),
+      within(card('First') ?? document.body).getByRole('button', { name: /^Go to / }),
     );
     const margin = await screen.findByRole('complementary', { name: 'Drafts beside the code' });
     await userEvent.click(await within(margin).findByRole('button', { name: 'Edit' }));

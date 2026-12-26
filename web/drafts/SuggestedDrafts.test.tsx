@@ -1310,7 +1310,7 @@ describe('code links in the list open the full-screen code view (#78)', () => {
     const chip = () => within(queue()).getByRole('button', { name: 'Go to auth.js:2' });
     await queueItem('auth.js:2');
     expect(chip().getAttribute('aria-expanded')).toBe('false');
-    expect(chip().title).toBe('Open code');
+    expect(chip().title).toBe('Open in code view');
 
     await userEvent.click(chip());
     expect((await screen.findByTestId('diff-editor')).dataset['reveal']).toBe('2');
@@ -1344,7 +1344,7 @@ describe('code links in the list open the full-screen code view (#78)', () => {
       expect(link.title).toBe('Open code');
       const url = location.href;
 
-      within(card).getByRole('button', { name: 'Open in code view' }).focus();
+      within(card).getByRole('button', { name: 'Go to auth.js:2' }).focus();
       await userEvent.tab();
       expect(document.activeElement).toBe(link);
       await userEvent.keyboard(key);

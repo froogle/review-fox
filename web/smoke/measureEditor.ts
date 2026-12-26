@@ -38,7 +38,7 @@ async function openEditor({ id, place }: Edit): Promise<HTMLElement> {
   const card = `[data-draft-id="${id}"]`;
   const inList = await waitFor(() => find(`${DRAFTS} ${card}`), `draft ${id}`);
   if (place === 'margin') {
-    const open = await waitFor(() => buttonIn(inList, 'Open in code view'), `draft ${id}'s code`);
+    const open = await waitFor(() => find('button.location', inList), `draft ${id}'s code`);
     open.click();
   }
   const root = place === 'list' ? DRAFTS : MARGIN;

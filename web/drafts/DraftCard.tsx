@@ -7,7 +7,7 @@ import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFo
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Markdown } from '../ui/Markdown';
 import { DraftControls } from './DraftControls';
-import { Chevron, Location, OpenInCodeView, ReviewCardHead, splitTitle } from './ReviewCard';
+import { Chevron, Location, ReviewCardHead, splitTitle } from './ReviewCard';
 
 export function DraftCard({
   draft: d,
@@ -75,7 +75,7 @@ export function DraftCard({
       ) : (
         <>
           <ReviewCardHead badge={badge} title={title} state={d.state} after={after} />
-          <DraftMeta draft={d} inCodeView={inCodeView} />
+          <DraftMeta draft={d} />
           {d.stale && d.state !== 'posted' && (
             <p role="status">
               Lines changed in {words.newWork}, so this draft won’t be {words.published}. Comment on
@@ -109,11 +109,10 @@ export function DraftBadge({ draft: d }: { draft: Draft }): JSX.Element {
   );
 }
 
-function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean }) {
+function DraftMeta({ draft: d }: { draft: Draft }) {
   return (
     <div className="review-card-meta">
       <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
-      {!inCodeView && <OpenInCodeView file={d.file} line={d.line} draftRef={{ draftId: d.id }} />}
       <span className="muted">{d.origin === 'agent' ? (d.agentName ?? 'agent') : 'you'}</span>
       {d.onDiff ? (
         <span className="badge on-diff" title="Posts as a comment on the changed lines">

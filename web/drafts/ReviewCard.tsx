@@ -106,7 +106,7 @@ export function Location({
   const can = jump.canJump(file);
   const open = jump.isShowing(file, range.line, draftRef);
   let title = `Not one of ${words.changedFiles}`;
-  if (can) title = open ? 'Close code' : 'Open code';
+  if (can) title = open ? 'Close code' : 'Open in code view';
   return (
     <button
       className="location"
