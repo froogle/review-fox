@@ -122,8 +122,8 @@ describe('side panels (#38)', () => {
     await userEvent.keyboard('{ArrowRight>30/}');
     expect(handle.getAttribute('aria-valuenow')).toBe(handle.getAttribute('aria-valuemax'));
     await userEvent.keyboard('{ArrowLeft>30/}');
-    expect(handle.getAttribute('aria-valuenow')).toBe('210');
-    expect(localStorage.getItem('review-fox.railWidth')).toBe('210');
+    expect(handle.getAttribute('aria-valuenow')).toBe('222');
+    expect(localStorage.getItem('review-fox.railWidth')).toBe('222');
 
     cleanup();
     show();
@@ -157,8 +157,8 @@ describe('side panels (#38)', () => {
     fireEvent.pointerDown(handle, { pointerId: 1 });
     fireEvent.pointerMove(handle, { clientX: 100 });
     fireEvent.pointerUp(handle);
-    expect(shell().style.getPropertyValue('--rail-w')).toBe('210px');
-    expect(localStorage.getItem('review-fox.railWidth')).toBe('210');
+    expect(shell().style.getPropertyValue('--rail-w')).toBe('222px');
+    expect(localStorage.getItem('review-fox.railWidth')).toBe('222');
   });
 
   describe('in a window too narrow for the saved width', () => {

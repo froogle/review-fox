@@ -17,7 +17,7 @@ export interface Expected {
 }
 
 export const SLACK = 1;
-const MIN = { rail: 210, main: 480, map: 240, code: 360 };
+const MIN = { rail: 222, main: 480, map: 240, code: 360 };
 const MAX_DRAFTS = 1600;
 export const wait = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 

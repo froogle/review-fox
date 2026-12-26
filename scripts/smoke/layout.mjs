@@ -32,6 +32,20 @@ const boxOverlapCheck = (page) =>
     }));
     return problems;
   })()`);
+const spinnerCheck = (page) =>
+  page.evaluate(`(() => {
+    const spinners = [...document.querySelectorAll('.agent-tile > .spinner')];
+    if (spinners.length === 0) return ['no agent tile shows the queued spinner'];
+    return spinners.flatMap((s) => {
+      const r = s.getBoundingClientRect();
+      const t = s.parentElement.getBoundingClientRect();
+      const off = Math.max(
+        Math.abs(r.left + r.width / 2 - (t.left + t.width / 2)),
+        Math.abs(r.top + r.height / 2 - (t.top + t.height / 2)),
+      );
+      return off <= 1 ? [] : ['a queued spinner is ' + off + 'px off the centre of its tile'];
+    });
+  })()`);
 const PR82_MAP = { query: 'pr82map', expect: { map: 'alone' }, after: boxOverlapCheck };
 
 const LIST = { list: true, map: 'hidden' };
@@ -228,13 +242,21 @@ const CASES = [
     clicks: [DRAFT_CODE, OPEN_RAIL],
     expect: FULL,
   },
-  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: REVIEWING },
+  {
+    name: '1024-reviewing',
+    width: 1024,
+    query: 'reviewing',
+    clicks: [],
+    expect: REVIEWING,
+    after: spinnerCheck,
+  },
   {
     name: '1024-reviewing-large-text',
     width: 1024,
     query: 'reviewing&scale=1.5',
     clicks: [],
     expect: REVIEWING,
+    after: spinnerCheck,
   },
   { name: '1600-reviewing', width: 1600, query: 'reviewing', clicks: [], expect: REVIEWING },
   { name: '2560-reviewing', width: 2560, query: 'reviewing', clicks: [], expect: REVIEWING },
@@ -259,6 +281,7 @@ const CASES = [
     query: 'reviewing',
     clicks: [],
     expect: { ...REVIEWING, scrolls: true },
+    after: spinnerCheck,
   },
   {
     name: '680x800-reviewing',

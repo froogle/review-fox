@@ -45,6 +45,40 @@ const tileProblems = () =>
     ];
   })()`);
 
+const BADGE_OVERLAP = 1;
+
+const badgeProblems = () =>
+  page.evaluate(`(() => {
+    const tiles = [...document.querySelectorAll('[data-placement="agents"] .agent-card > .agent-tile')];
+    const sizes = tiles.map((t) => t.getBoundingClientRect().width);
+    if (sizes.length === 0 || sizes.some((s) => Math.round(s) !== 44))
+      return ['the tiles are ' + sizes.join(', ') + 'px, not 44px'];
+    return tiles.flatMap((t) => {
+      const name = t.closest('.agent-card').querySelector('.card-label').firstChild.textContent;
+      const fox = t.querySelector('.fox');
+      if (!fox) return [];
+      const f = fox.getBoundingClientRect();
+      const scale = f.width / Number(fox.getAttribute('viewBox').split(' ')[2]);
+      const b = t.querySelector('.agent-initial').getBoundingClientRect();
+      const card = t.closest('.agent-card').getBoundingClientRect();
+      const overlap = Math.max(0, ...[...fox.querySelectorAll('rect')].map((r) => {
+        const left = f.left + Number(r.getAttribute('x')) * scale;
+        const top = f.top + Number(r.getAttribute('y')) * scale;
+        const right = left + Number(r.getAttribute('width')) * scale;
+        const bottom = top + Number(r.getAttribute('height')) * scale;
+        return Math.min(
+          Math.max(0, Math.min(right, b.right) - Math.max(left, b.left)),
+          Math.max(0, Math.min(bottom, b.bottom) - Math.max(top, b.top)),
+        );
+      }));
+      const inside = b.left >= card.left && b.right <= card.right && b.top >= card.top && b.bottom <= card.bottom;
+      return [
+        overlap <= ${BADGE_OVERLAP} || name + "'s badge covers " + overlap + 'px of its fox',
+        inside || name + "'s badge is outside its card",
+      ].filter((p) => p !== true);
+    });
+  })()`);
+
 async function shoot(name, fox, label) {
   const rect = await page.evaluate(`(() => {
     const r = document.querySelector('[data-placement="${name}"]').getBoundingClientRect();
@@ -92,8 +126,16 @@ for (const scale of ['1', '1.5']) {
   for (const [name, fox] of GALLERY)
     problems.push(...(await shoot(name, fox, `${name}-${fox}-${scale}`)));
   const tiles = await tileProblems();
+  const wideBadges = await badgeProblems();
+  await page.evaluate(`document.querySelector('[data-placement="agents"]').style.width = '220px'`);
+  await sleep(100);
+  const narrowBadges = await badgeProblems();
+  const narrowTiles = await tileProblems();
   problems.push(
     ...tiles.map((p) => `agents-${scale}: ${p}`),
+    ...wideBadges.map((p) => `agents-${scale}: ${p}`),
+    ...narrowBadges.map((p) => `agents-narrow-${scale}: ${p}`),
+    ...narrowTiles.map((p) => `agents-narrow-${scale}: ${p}`),
     ...page.takeErrors().map((e) => `console: ${e}`),
   );
   await page.report(`gallery-${scale}`, []);
