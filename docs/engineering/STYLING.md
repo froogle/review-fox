@@ -33,7 +33,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `--radius-sm --radius --radius-lg`
 - `--font-sans --font-mono` (code, `pre` and text boxes turn ligatures off, so `===` stays three signs)
 - `--fs-xs --fs-sm --fs --fs-md --fs-lg --fs-read`, `--lh-read`, `--font-scale`
-- `--gear-reserve` (the space kept free at the right of the update banner, and of a plain page's brand row, for the settings gear; the page itself keeps even margins). The gear (`.settings-dock`) sits at the top right of the 1600px page column, level with the brand line, not at the window's edge, and the banner keeps that spot free
+- `--gear-reserve` (the space kept free at the right of the update banner, and of a plain page's brand row, for the settings gear; the page itself keeps even margins). It adds up the gear's 36px, its `--sp-3` inset from the page column's right edge, and a `--sp-4` gap. The gear (`.settings-dock`) sits at the top right of the 1600px page column, level with the brand line, not at the window's edge, and the banner keeps that spot free
 
 ## Colour classes
 
@@ -133,7 +133,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.prompt-dialog` (an agent's prompt, #121: the ✕ at the top right, then `.prompt-body`, which scrolls and holds the `.prompt-fixed` read-only text around the `.prompt-editable` textarea, so Save, Reset to default and Cancel stay in view below it)
 - `.code-pane` (+ `.code-pane-resize`, `.code-tab`)
 - `.rail-open` on `.session` picks the columns; a closed rail shows a `.panel-tab`, a 20 by 96px icon tab on the main area's edge. The header's `.panel-toggle` shows its icon and the words "Agents & files" (`.panel-words`), hidden when the header is under `48em`
-- `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`), and the "Update finished" bar (the result, or that it has finished, and Reload) that replaces the Updating dialog after Stay on the post-update reload
+- `.update-banner` is the update notice across the top of every screen (`web/update/UpdateBanner.tsx`), and the "Update finished" bar (the result, or that it has finished, and Reload) that replaces the Updating dialog after Stay on the post-update reload. Its right padding keeps the gear's spot at the page column's right free, using the same `max()` as `.settings-dock`
 - `.update-overlay` is the Updating modal `<dialog>` shown while an update applies
 - `.credit` is the centred "© 2026, Peter Wright · GitHub" line at the foot of the rail (and of the home screen, `main.home`), drawn by `<Credit />` (`web/ui/Credit.tsx`)
 - Resize handles are `.resize-handle` (+ `.rail-resize`, `.code-pane-resize` for placement). The rail's handle sits above the drawers over the main area, so it can still be dragged while one is open.
@@ -146,7 +146,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 The session view works from **1024px** wide with the rail open, at up to 150% text (#5): the drafts list (with a draft expanded to show its code, #80), the map with a box's code beside it, and the full-screen code view (#78). All of it is CSS, with no resize code.
 
-- The main area keeps 480px and the rail at least 222px times the text scale, so agent cards keep 80px for their names at any text size (#156; `--rail-min`, and `MIN_RAIL` in `web/session/sessionPanels.tsx`, the drag limit). The saved rail width is left alone, so it comes back in a wide window. Whenever the rail's floor and the main area's 480 don't both fit, the area below the session header scrolls sideways.
+- The main area keeps 480px and the rail at least 222px times the text scale, so agent cards keep 80px for their names at any text size (#156; `--rail-min`, and `MIN_RAIL` in `web/session/sessionPanels.tsx`, the drag limit). The CSS pair (`--main-min`, `--rail-min` in `web/session/session.css`) and the TS pair (`MIN_MAIN`, `MIN_RAIL` in `sessionPanels.tsx`) hold the same numbers and change together. The rail is drawn at `--rail-fit`: `--rail-w` capped so the main area keeps `--main-min`, never under `--rail-min`. The saved rail width is left alone, so it comes back in a wide window. Whenever the rail's floor and the main area's 480 don't both fit, the area below the session header scrolls sideways.
 - A main area under 600px (a rail saved wide) can't hold the map (240) and the code (360): the code covers the map, which stays mounted and reframes itself when shown again (`@container session-main`).
 - The code bar follows the pane's own width (`@container code-pane`), in `em` so larger text switches sooner: under `43em` (560px at 100% text) the file tabs get their own row and the words "GitHub comments" go; in the code view that happens under `85em`, and under `56em` the changed-file picker gets a row too.
 - After touching the session shell, the code bar or the review cards run `npm run smoke:layout`, and look at its screenshots. It also covers the re-run confirm and progress, the prompt dialog, the header gear, the home screen's scan folders line and PR #82's real map (`test/fixtures/diagrams/pr82.json`, page query `pr82map`). `scripts/smoke/fox.mjs` checks the initials badge against the fox's drawn pixels.

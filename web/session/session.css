@@ -20,9 +20,6 @@ ul.file-rows > li > button small:last-child {
 .session {
   --rail-w: clamp(240px * var(--font-scale), 22vw, 360px * var(--font-scale));
   --margin-w: clamp(300px, 36cqw, 520px * var(--font-scale));
-  /* The rail's width drawn (#5): --rail-w capped so the main area keeps its 480px, but never under
-     the rail's own minimum (222, scaled with the text, so agent cards keep 80px for their names,
-     #156). Keep both in step with MIN_MAIN and MIN_RAIL in sessionPanels.tsx. */
   --main-min: 480px;
   --rail-min: calc(222px * var(--font-scale));
   --rail-fit: min(var(--rail-w), max(var(--rail-min), 100vw - var(--main-min)));

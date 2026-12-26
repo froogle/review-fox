@@ -14,8 +14,6 @@
   --sp-4: 16px;
   --sp-5: 24px;
   --sp-6: 32px;
-  /* Kept free at the right of the banner and of plain pages for the settings gear (36px wide,
-     --sp-3 from the page column's right edge), plus a gap. */
   --gear-reserve: calc(var(--sp-3) + 36px + var(--sp-4));
 
   --radius-sm: 4px;

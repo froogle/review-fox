@@ -1,5 +1,3 @@
-/* Full width across the top of every screen; the settings gear sits over it, at the right of the
-   page column, so the banner keeps that part free. */
 .update-banner {
   flex: none;
   margin: 0;
