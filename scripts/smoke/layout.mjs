@@ -251,6 +251,22 @@ const CASES = [
   { name: '2560-home', width: 2560, query: 'home', page: true },
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
+  { name: '1280-repo-no-remote', width: 1280, query: 'repo&noremote', page: true },
+  {
+    name: '1280-repo-pasted-other-repo',
+    width: 1280,
+    query: 'repo',
+    page: true,
+    steps: 'window.smokePaste("https://github.com/evil/x/pull/3")',
+  },
+  { name: '1280-home-same-name-repos', width: 1280, query: 'home&samename', page: true },
+  {
+    name: '1280-repo-reopen-review',
+    width: 1280,
+    query: 'repo&reopen',
+    page: true,
+    steps: 'window.smokePress("Review my changes")',
+  },
 ];
 
 const EDITED = [
@@ -308,6 +324,7 @@ for (const {
   edit,
   after,
   leave,
+  steps,
 } of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, height);
@@ -315,6 +332,7 @@ for (const {
   await sleep(500);
   if (plain) {
     await page.waitFor('!!document.querySelector("main")');
+    if (steps) await page.evaluate(steps);
     const measured = await page.evaluate('window.smokePage()');
     await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
     continue;
