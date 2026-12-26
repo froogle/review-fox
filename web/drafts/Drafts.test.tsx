@@ -26,10 +26,10 @@ vi.mock('../code/DiffEditor', () => ({
 }));
 
 const session = aSession();
-const renderSession = () =>
+const renderSession = (s = session) =>
   render(
     <SessionView
-      session={session}
+      session={s}
       settings={null}
       onClosed={() => {}}
       onLeave={() => {}}
@@ -90,6 +90,7 @@ function stubApi(initial: Draft[] = []) {
       return Response.json({
         comments,
         body: '',
+        outsideDiff: '',
         summaryDraftIds: [],
         followUps: [],
         ownPr: false,
@@ -275,7 +276,7 @@ describe('draft comments', () => {
     );
     expect(item.textContent).toContain('other.ts:40');
     expect(within(item).getByText('off-diff').title).toBe(
-      "On lines the PR didn't change, so it goes in the review summary",
+      "On lines the PR didn't change, so it is posted under the review summary",
     );
   });
 
@@ -956,5 +957,74 @@ describe('follow-ups (#23)', () => {
 
     await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole('listitem');
     expect(screen.queryByRole('region', { name: /Follow-ups/ })).toBeNull();
+  });
+});
+
+describe('badge and state tooltips (#113)', () => {
+  const pill = (card: HTMLElement, state: string) =>
+    within(card).getByText(state, { selector: '.draft-state' });
+
+  it('gives the "yours" badge a title', async () => {
+    stubApi([draft({ id: 1 })]);
+    renderSession();
+
+    const card = await within(queue()).findByRole('listitem');
+    expect(within(card).getByText('yours').title).not.toBe('');
+  });
+
+  it('gives every state pill a title', async () => {
+    stubApi([
+      draft({ id: 1, state: 'suggested', body: 'to decide' }),
+      draft({ id: 2, line: 2, endLine: 2, body: 'kept' }),
+      draft({ id: 3, line: 3, endLine: 3, state: 'discarded', body: 'dropped' }),
+      draft({ id: 4, line: 4, endLine: 4, state: 'posted', body: 'went out' }),
+    ]);
+    renderSession();
+
+    await screen.findByRole('group', { name: 'Posted (1)' });
+    const card = (text: string) => {
+      const found = screen.getAllByRole('listitem').find((c) => c.textContent.includes(text));
+      if (!found) throw new Error(`no card with ${text}`);
+      return found;
+    };
+    expect(pill(card('to decide'), 'suggested').title).not.toBe('');
+    expect(pill(card('kept'), 'accepted').title).toMatch(/\bpost\b/);
+    expect(pill(card('dropped'), 'discarded').title).not.toBe('');
+    expect(pill(card('went out'), 'posted').title).not.toBe('');
+  });
+
+  it('says a stale accepted draft is left out, not that it goes in the review', async () => {
+    stubApi([draft({ id: 1, stale: true })]);
+    renderSession();
+
+    const card = await within(queue()).findByRole('listitem');
+    const title = pill(card, 'accepted').title;
+    expect(title).not.toMatch(/Goes in the review/);
+    expect(title).toMatch(/won’t be posted|left out/i);
+  });
+
+  it('says a suppressed draft is held back as a repeat of a prior issue', async () => {
+    stubApi([
+      draft({
+        id: 1,
+        state: 'suppressed',
+        body: 'again',
+        duplicateOf: { kind: 'missing', what: 'draft' },
+      }),
+    ]);
+    renderSession();
+
+    const group = await screen.findByRole('group', { name: '1 suppressed' });
+    await userEvent.click(within(group).getByText('1 suppressed'));
+    const card = within(group).getByRole('listitem');
+    expect(pill(card, 'suppressed').title).toBe('Held back as a repeat of a prior issue');
+  });
+
+  it('says an accepted draft goes out when you export the review in a local session', async () => {
+    stubApi([draft({ id: 1 })]);
+    renderSession(aSession({ kind: 'local', prNumber: 0 }));
+
+    const card = await within(queue()).findByRole('listitem');
+    expect(pill(card, 'accepted').title).toMatch(/\bexport\b/);
   });
 });

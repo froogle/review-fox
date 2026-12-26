@@ -194,10 +194,14 @@ function DraftEditor({
           <label htmlFor={fixId} className="draft-editor-fix-label">
             Suggested fix
           </label>
+          <span id={`${fixId}-hint`} className="muted draft-editor-fix-hint">
+            Only the code that replaces the flagged lines. Put advice in the comment.
+          </span>
           <textarea
             id={fixId}
             className="autogrow"
             aria-label="Edit suggested fix"
+            aria-describedby={`${fixId}-hint`}
             value={fixText}
             onChange={(e) => edit({ fix: e.target.value })}
           />

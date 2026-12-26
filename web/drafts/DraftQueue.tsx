@@ -109,8 +109,8 @@ export function PublishCount({ drafts }: { drafts: DraftsApi }): JSX.Element {
   const words = useSessionWords();
   return (
     <p className="muted">
-      {postableCount(counted)} of {counted.filter((d) => d.state !== 'posted').length} drafts will
-      be {words.published}
+      {postableCount(counted)} of {counted.filter((d) => d.state !== 'posted').length} drafts{' '}
+      {words.draftsGo}
     </p>
   );
 }

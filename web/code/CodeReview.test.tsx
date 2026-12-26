@@ -468,9 +468,7 @@ describe('full-screen code view', () => {
 
   it('the current draft’s file:line chip, clicked again, leaves the code view for the list (#41)', async () => {
     await show();
-    await userEvent.click(
-      within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
-    );
+    await goTo('In routes', 'src/routes.ts:3');
     await editorEl();
     const chip = within(marginCard('In routes')).getByRole('button', {
       name: 'Go to src/routes.ts:3',
@@ -552,9 +550,7 @@ describe('full-screen code view', () => {
 
     it('forgets it on Next then Previous in the full-screen code view', async () => {
       await jumped();
-      await userEvent.click(
-        within(queueCard('Early')).getByRole('button', { name: 'Open in code view' }),
-      );
+      await goTo('Early', 'src/app.ts:7');
       expect((await editorEl()).dataset['reveal']).toBe('7');
 
       await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
@@ -613,12 +609,13 @@ describe('full-screen code view', () => {
     expect(within(bar).queryAllByText('src/routes.ts', { ignore: 'option' })).toHaveLength(0);
   });
 
-  it('opens a draft in the code view from its card, selected at its lines', async () => {
+  it('opens a draft in the code view from its one chip, selected at its lines (#123)', async () => {
     await show({ changedFiles: [changed('src/app.ts'), aChangedFileAt('src/routes.ts', 118)] });
+    const card = queueCard('In routes');
+    expect(within(card).queryByRole('button', { name: 'Open in code view' })).toBeNull();
+    const chip = within(card).getByRole('button', { name: 'Go to src/routes.ts:3' });
 
-    await userEvent.click(
-      within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
-    );
+    await userEvent.click(chip);
 
     expect(screen.getByRole('main').className).toContain('full');
     const ed = await editorEl();
@@ -730,10 +727,11 @@ describe('Back to Explain (#68)', () => {
 describe('a new comment in the code view', () => {
   const box = () => screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–5' });
   async function openCommentForm() {
-    await show();
+    const fetchMock = await show();
     await enterCodeView();
     await editorEl();
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    return fetchMock;
   }
 
   it('warns before the page unloads while the comment form holds text', async () => {
@@ -776,6 +774,51 @@ describe('a new comment in the code view', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('disk full');
     expect(box()).toHaveProperty('value', 'Extract this');
     expect(unloadBlocked()).toBe(true);
+  });
+
+  const posted = (fetchMock: ReturnType<typeof stubApi>) =>
+    callsTo(fetchMock, '/api/sessions/1/drafts').map(sentJson);
+
+  it.each([
+    ['Ctrl', '{Control>}{Enter}{/Control}'],
+    ['Cmd', '{Meta>}{Enter}{/Meta}'],
+  ])('adds the draft on %s+Enter and closes the box', async (_, keys) => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), 'Extract this');
+    await userEvent.type(box(), keys);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /New draft on/ })).toBeNull());
+    expect(posted(fetchMock)).toEqual([expect.objectContaining({ body: 'Extract this' })]);
+  });
+
+  it('adds a newline on plain Enter and posts nothing', async () => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), 'Line one{Enter}');
+    expect(box()).toHaveProperty('value', 'Line one\n');
+    expect(posted(fetchMock)).toEqual([]);
+  });
+
+  it('posts nothing on Ctrl+Enter in a blank box', async () => {
+    const fetchMock = await openCommentForm();
+    await userEvent.type(box(), '  {Control>}{Enter}{/Control}');
+    expect(posted(fetchMock)).toEqual([]);
+    expect(box()).toBeDefined();
+  });
+
+  it('posts once when Ctrl+Enter is pressed twice while the first save runs', async () => {
+    const fetchMock = await openCommentForm();
+    const answer = fetchMock.getMockImplementation();
+    if (!answer) throw new Error('fetch has no implementation');
+    const held = Promise.withResolvers<undefined>();
+    fetchMock.mockImplementation(async (url, init) => {
+      if (url === '/api/sessions/1/drafts' && init?.method === 'POST') await held.promise;
+      return answer(url, init);
+    });
+    await userEvent.type(box(), 'Extract this');
+    await userEvent.type(box(), '{Control>}{Enter}{/Control}');
+    await userEvent.type(box(), '{Control>}{Enter}{/Control}');
+    held.resolve(undefined);
+    await waitFor(() => expect(screen.queryByRole('textbox', { name: /New draft on/ })).toBeNull());
+    expect(posted(fetchMock)).toHaveLength(1);
   });
 
   it('stops warning when another file is opened over a comment form with text', async () => {

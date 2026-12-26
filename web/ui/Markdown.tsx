@@ -161,7 +161,7 @@ function FileLink({
       role="button"
       className="ref-link"
       aria-expanded={jump.isShowing ? open : undefined}
-      title={open ? 'Close code' : 'Open code'}
+      title={open ? 'Close code' : 'Open in code view'}
       onClick={(e) => {
         e.preventDefault();
         if (open && jump.close) jump.close();

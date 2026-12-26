@@ -92,6 +92,11 @@ jobs:
         env:
           CHROME: google-chrome
 
+      - name: Comment box check
+        run: npm run smoke:comment-box -- screenshots
+        env:
+          CHROME: google-chrome
+
       - name: Map canvas check
         run: npm run smoke:map-canvas -- screenshots
         env:
