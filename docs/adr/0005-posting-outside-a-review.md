@@ -32,7 +32,7 @@ Consequences of a pending reply: thread reads leave out pending comments (`toThr
 
 The route `POST /api/sessions/:id/threads/:nodeId/resolve` (no body) resolves the thread. Only once that succeeds, it discards every unposted follow-up draft on the thread (state suggested or accepted) in one statement. It does this in every session, because the node ID names one GitHub thread. Posted drafts stay. Then it fetches the threads again and returns the same list as `GET review-threads`, so the thread drops off the threads to answer. If GitHub refuses, the route answers 502, "GitHub did not resolve the thread: …", and nothing is discarded. If the fetch fails after a resolve, the resolve still counts, and the last stored threads come back with the error. Who may resolve is GitHub's call: the PR's author, or anyone with write access. A refusal is shown with GitHub's message.
 
-**Resolve with text** is done by the UI: reply, then resolve.
+**Accept** is done by the UI: it posts any typed text as a reply, then resolves.
 
 - If the reply fails, the text stays and nothing is resolved.
 - If the reply posts but the resolve fails, the box clears, and the thread shows the error and **Retry resolve**, which only resolves. The UI then swaps in the reply's thread list only if it still lists the thread. Otherwise, the thread, its error and Retry would leave the list: someone else's thread is no longer to answer once my reply is the newest.
@@ -56,6 +56,6 @@ The PR was then closed and its branch deleted.
 ## Consequences
 
 - Review-fox can now write to GitHub outside a review: a Comment is visible to the PR's participants at once, with no confirmation dialog (spec #79, user story 14).
-- Review-fox can resolve threads (Resolve), again without a confirmation dialog. It cannot unresolve them (out of scope).
+- Review-fox can resolve threads (Accept), again without a confirmation dialog. It cannot unresolve them (out of scope).
 - Resolving discards the thread's unposted follow-ups, so a stale answer can't go out with the next review. A follow-up on a thread resolved on GitHub outside review-fox is not discarded. It stays on the Drafts tab for the user to decide.
 - ADR 0003 still holds for posting reviews. Its "Threads are never resolved by a post" is about `postReview` and points here.

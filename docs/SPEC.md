@@ -188,6 +188,7 @@ Strict JSON, which is the contract between server and agents:
 
 - Concurrency cap: 5 (all 4 reviewers + Cartographer start at once).
 - Per-agent timeout: 15 min → error state with Retry.
+- A start-up refusal is retried once by itself after 5 s (see Agent run in `GLOSSARY.md`).
 - No cost cap; tokens and cost are shown per agent card.
 
 ### 6.7 Permissions and isolation
