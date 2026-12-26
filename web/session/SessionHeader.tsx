@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useState } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 import type { Session } from '../api';
 import type { Rebase } from '../sessionState/rebase';
@@ -7,6 +7,7 @@ import { sessionTitle, shortSha } from '../sessionState/sessionWords';
 import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
+import { useAction } from '../ui/useAction';
 import { confirmViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
@@ -132,19 +133,14 @@ function SessionTitle({ session }: { session: Session }) {
 }
 
 function CloseButton({ onClose }: { onClose: () => Promise<void> }) {
-  const [pending, setPending] = useState(false);
-  async function close() {
-    setPending(true);
-    try {
-      await onClose();
-    } finally {
-      setPending(false);
-    }
-  }
+  const { pending, error, run } = useAction(onClose);
   return (
-    <button className="btn-subtle" disabled={pending} onClick={() => void close()}>
-      {pending && <Spinner />}
-      Close session
-    </button>
+    <>
+      <button className="btn-subtle" disabled={pending} onClick={() => void run()}>
+        {pending && <Spinner />}
+        Close session
+      </button>
+      {error !== null && <span role="alert">Could not close the session: {error}</span>}
+    </>
   );
 }

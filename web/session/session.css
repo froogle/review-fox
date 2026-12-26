@@ -28,7 +28,7 @@ ul.file-rows > li > button small:last-child {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-rows: auto auto minmax(0, 1fr);
+  grid-template-rows: auto auto auto auto minmax(0, 1fr);
   grid-template-columns: minmax(0, 1fr); /* never wider than the window, whatever is inside */
   background: var(--bg);
 }

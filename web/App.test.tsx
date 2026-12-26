@@ -94,7 +94,7 @@ interface Api {
   openRepo?: () => Promise<Response>;
   prs?: () => Response;
   created?: Session[];
-  polls?: Session[];
+  polls?: (Session | (() => Response))[];
   held?: Record<string, { response: Promise<Response> }>;
   more?: Record<string, () => Response | Promise<Response>>;
 }
@@ -140,8 +140,10 @@ function stubApi({
       const pr = typeof body === 'object' && body !== null && 'pr' in body ? body.pr : null;
       return Response.json(sessions.find((s) => s.prNumber === pr) ?? session);
     }
-    if (route === 'GET /api/sessions/1')
-      return Response.json(polls[Math.min(gets++, polls.length - 1)]);
+    if (route === 'GET /api/sessions/1') {
+      const poll = polls[Math.min(gets++, polls.length - 1)];
+      return typeof poll === 'function' ? poll() : Response.json(poll);
+    }
     if (route === 'POST /api/sessions/1/close')
       return Response.json({ ...session, status: 'closed' });
     return new Response('not found', { status: 404 });
@@ -378,6 +380,30 @@ describe('PR picker', () => {
     ).toBeTruthy();
   });
 
+  it('a failed progress check shows its error and keeps checking, and the session opens once the server answers', async () => {
+    stubApi({
+      created: [creating],
+      polls: [
+        () => Response.json({ error: 'database locked' }, { status: 500 }),
+        { ...creating, steps: steps('done', 'active') },
+        session,
+      ],
+    });
+    render(<App />);
+    await pickRepo();
+    await startReview();
+
+    const alert = await screen.findByRole('alert', {}, { timeout: 3000 });
+    expect(alert.textContent).toContain('Could not check progress, still trying');
+    expect(alert.textContent).toContain('database locked');
+    expect(screen.getByRole('list', { name: 'Creating workspace' })).toBeTruthy();
+
+    expect(
+      await screen.findByRole('heading', { name: '#7 Add feature' }, { timeout: 3000 }),
+    ).toBeTruthy();
+    expect(screen.queryByText('Could not check progress, still trying')).toBeNull();
+  });
+
   it('shows which step failed with its error, and Retry starts again', async () => {
     const failed: Session = {
       ...creating,
@@ -450,6 +476,34 @@ describe('sessions', () => {
       expect.objectContaining({ method: 'POST' }),
     );
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('a failed close says why, keeps the session on screen, and a second close works (#52)', async () => {
+    let closes = 0;
+    stubApi({
+      sessions: [session],
+      more: {
+        'POST /api/sessions/1/close': () =>
+          closes++ === 0
+            ? Response.json({ error: 'disk full' }, { status: 500 })
+            : Response.json({ ...session, status: 'closed' }),
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+
+    const alert = await screen.findByText(/Could not close the session/);
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(alert.textContent).toContain('disk full');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    const closeButton = screen.getByRole<HTMLButtonElement>('button', { name: 'Close session' });
+    expect(closeButton.disabled).toBe(false);
+
+    await userEvent.click(closeButton);
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByText(/Could not close the session/)).toBeNull();
   });
 
   it('resuming a PR session opens it again on the server and shows the rebase that starts (#77)', async () => {
