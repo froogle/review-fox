@@ -797,17 +797,29 @@ function reload() {
   render(<App />);
 }
 
-const browserBack = () =>
-  act(async () => {
-    window.history.back();
-    await new Promise((r) => setTimeout(r, 0));
+const popstates = (count: number) =>
+  new Promise<void>((resolve) => {
+    let left = count;
+    const seen = () => {
+      left -= 1;
+      if (left > 0) return;
+      window.removeEventListener('popstate', seen);
+      resolve();
+    };
+    window.addEventListener('popstate', seen);
   });
 
-const browserForward = () =>
+const travel = (move: () => void) =>
   act(async () => {
-    window.history.forward();
-    await new Promise((r) => setTimeout(r, 0));
+    const seen = popstates(1);
+    move();
+    await seen;
+    await new Promise((r) => setImmediate(r));
   });
+
+const browserBack = () => travel(() => window.history.back());
+
+const browserForward = () => travel(() => window.history.forward());
 
 const expectAlert = (says: string) =>
   waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
@@ -2268,8 +2280,10 @@ describe('the session screen (#78)', () => {
   it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
     await commentWithDraftsAhead(false, true);
     const length = window.history.length;
+    const undone = popstates(2);
 
     await browserForward();
+    await act(() => undone);
     expect(window.history).toHaveLength(length);
 
     await browserBack();
