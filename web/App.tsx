@@ -109,6 +109,14 @@ export function App(): JSX.Element {
     if (route.screen === 'session') return sessionScreen(route);
     if (route.screen === 'noSession')
       return <Placeholder says="There is no such session." onHome={() => go(HOME, true)} />;
+    if (route.screen === 'unreadable')
+      return (
+        <Placeholder
+          noun="Page"
+          says={`review-fox can't read the address ${route.hash}.`}
+          onHome={() => go(HOME, true)}
+        />
+      );
 
     if (route.screen === 'repo') {
       const repo = routeRepo.repo;

@@ -839,8 +839,16 @@ describe('URLs', () => {
     expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
   });
 
-  it.each(['#/foo/bar', '#/repo/'])(
-    'an address that does not parse, %s, shows home and is replaced with #/',
+  it.each([
+    '#/repo/%',
+    '#/%%%',
+    '#/frobnicate',
+    '#/repo/%E0%A4%A',
+    '#/repo/',
+    '#/session/18/garbage',
+    '#/foo/bar',
+  ])(
+    'an address review-fox cannot read, %s, says so, keeps the address, and All repos goes home',
     async (hash) => {
       window.history.replaceState(null, '', '#/');
       window.history.pushState(null, '', hash);
@@ -848,11 +856,35 @@ describe('URLs', () => {
       stubApi();
       render(<App />);
 
-      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-      expect(window.location.hash).toBe('#/');
+      expect(await screen.findByRole('heading', { name: 'Page not available' })).toBeTruthy();
+      await expectAlert(`review-fox can't read the address ${hash}.`);
+      expect(window.location.hash).toBe(hash);
       expect(window.history).toHaveLength(before);
+
+      await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     },
   );
+
+  it.each(['#/', ''])('the address "%s" is the repo list', async (hash) => {
+    window.history.replaceState(null, '', hash === '' ? '/' : hash);
+    stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe(hash);
+  });
+
+  it('browser Back from an address review-fox cannot read returns to the repo page', async () => {
+    window.history.replaceState(null, '', `#/repo/${encodeURIComponent('/dev/other')}`);
+    window.history.pushState(null, '', '#/frobnicate');
+    stubApi();
+    render(<App />);
+    await screen.findByRole('heading', { name: 'Page not available' });
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
 
   it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
     const address = `#/repo/${encodeURIComponent('/dev/other')}`;
