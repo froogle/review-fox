@@ -1,10 +1,24 @@
-import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { exec } from '../infra/exec';
 import { fakeGitHub } from '../testing/fakeGitHub';
-import { type FixtureOptions, lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import {
+  type FixtureOptions,
+  lines,
+  makeFixtureRepo,
+  makeTempHome,
+  runGit,
+} from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
 import { type DiffRange, listChangedFiles, readHeadFile } from './diff';
 
@@ -124,6 +138,132 @@ describe('GET /api/sessions/:id/files', () => {
     const { app } = await openSession();
     const res = await app.inject({ method: 'GET', url: '/api/sessions/999/files' });
     expect(res.statusCode).toBe(404);
+    await app.close();
+  });
+});
+
+describe('a file that changes type (#44)', () => {
+  const asLink = (seed: string, path: string, target: string) => {
+    unlinkSync(join(seed, path));
+    symlinkSync(target, join(seed, path));
+  };
+  const typeChangeHunks = [
+    { oldStart: 1, oldLines: 1, newStart: 0, newLines: 0 },
+    { oldStart: 0, oldLines: 0, newStart: 1, newLines: 1 },
+  ];
+  const appendedHunk = [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4 }];
+  const hunksByPath = async (app: Awaited<ReturnType<typeof openSession>>['app'], id: number) =>
+    (await app.inject({ method: 'GET', url: `/api/sessions/${id}/files` }))
+      .json<{ path: string; hunks: unknown[] }[]>()
+      .map((f) => [f.path, f.hunks]);
+
+  it('lists a file turned into a link once, and the file after it keeps its own hunk', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'b.txt': 'x\n', 'c.txt': lines(3) },
+      pr: (seed) => {
+        asLink(seed, 'b.txt', 'c.txt');
+        appendFileSync(join(seed, 'c.txt'), 'line 4\n');
+      },
+    });
+
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${id}/files` });
+
+    expect(res.json()).toEqual([
+      {
+        path: 'b.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 1,
+        deletions: 1,
+        binary: false,
+        hunks: typeChangeHunks,
+      },
+      {
+        path: 'c.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 1,
+        deletions: 0,
+        binary: false,
+        hunks: appendedHunk,
+      },
+    ]);
+    await app.close();
+  });
+
+  it('keeps both hunks of a type-changed file that is last in the list', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'a.txt': lines(3), 'z.txt': 'x\n' },
+      pr: (seed) => {
+        appendFileSync(join(seed, 'a.txt'), 'line 4\n');
+        asLink(seed, 'z.txt', 'a.txt');
+      },
+    });
+
+    expect(await hunksByPath(app, id)).toEqual([
+      ['a.txt', appendedHunk],
+      ['z.txt', typeChangeHunks],
+    ]);
+    await app.close();
+  });
+
+  it('gives each file its own hunks after two type changes in a row', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'b.txt': 'x\n', 'c.txt': 'x\n', 'd.txt': lines(3) },
+      pr: (seed) => {
+        asLink(seed, 'b.txt', 'd.txt');
+        asLink(seed, 'c.txt', 'd.txt');
+        appendFileSync(join(seed, 'd.txt'), 'line 4\n');
+      },
+    });
+
+    expect(await hunksByPath(app, id)).toEqual([
+      ['b.txt', typeChangeHunks],
+      ['c.txt', typeChangeHunks],
+      ['d.txt', appendedHunk],
+    ]);
+    await app.close();
+  });
+
+  it('does the same for a link turned into a file', async () => {
+    const repo = join(tmp, 'linkrepo');
+    mkdirSync(repo);
+    await runGit(repo, 'init', '-b', 'main');
+    symlinkSync('c.txt', join(repo, 'b.txt'));
+    writeFileSync(join(repo, 'c.txt'), lines(3));
+    await runGit(repo, 'add', '-A');
+    await runGit(repo, 'commit', '-m', 'base');
+    const baseSha = await runGit(repo, 'rev-parse', 'HEAD');
+    unlinkSync(join(repo, 'b.txt'));
+    writeFileSync(join(repo, 'b.txt'), 'x\n');
+    appendFileSync(join(repo, 'c.txt'), 'line 4\n');
+    await runGit(repo, 'add', '-A');
+    await runGit(repo, 'commit', '-m', 'head');
+    const headSha = await runGit(repo, 'rev-parse', 'HEAD');
+
+    const files = await listChangedFiles({ exec, cwd: repo, baseSha, headSha });
+
+    expect(files.map((f) => [f.path, f.status, f.hunks])).toEqual([
+      ['b.txt', 'modified', typeChangeHunks],
+      ['c.txt', 'modified', appendedHunk],
+    ]);
+  });
+
+  it('diffs a file turned into a link against the text of its target path', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'b.txt': 'x\n', 'c.txt': lines(3) },
+      pr: (seed) => asLink(seed, 'b.txt', 'c.txt'),
+    });
+
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${id}/diff?path=b.txt` });
+
+    expect(res.json()).toEqual({
+      path: 'b.txt',
+      oldPath: null,
+      base: 'x\n',
+      head: 'c.txt',
+      binary: false,
+    });
     await app.close();
   });
 });
