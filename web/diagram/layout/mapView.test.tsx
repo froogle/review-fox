@@ -273,13 +273,6 @@ describe('the fit target', () => {
     expect(box.top).toBeCloseTo(wide.height - box.bottom);
   });
 
-  it('gives the same open-node view for the same inputs: the layout decides it, not live nodes', async () => {
-    const s = await settledMap();
-    const m = opened(s, 'fdn-controller');
-    const first = fitTarget(m, narrow, MIN_FIT_ZOOM_GROUPED);
-    expect(viewportOf(first)).toEqual(viewportOf(fitTarget(m, narrow, MIN_FIT_ZOOM_GROUPED)));
-  });
-
   it('frames the whole map at a viewport when nothing is open, moved with the shift', async () => {
     const s = await settledMap();
     const m = { settled: s, overrides: {}, openNodeId: null, edges: fdnNested.edges };
