@@ -24,14 +24,16 @@ export function RecreateWorkspace({
       shown.current = false;
     };
   }, []);
-  const [headGone, setHeadGone] = useState(false);
+  const [blocked, setBlocked] = useState<'headGone' | 'closed' | null>(null);
   const rebuild = useAction(async () => {
     try {
       const rebuilt = await postJson<Session>(`/api/sessions/${session.id}/worktree`);
       if (shown.current) onSession(rebuilt);
     } catch (e) {
-      if (!(e instanceof ApiError && e.status === 409)) throw e;
-      setHeadGone(true);
+      if (!(e instanceof ApiError)) throw e;
+      if (e.status === 409) setBlocked('headGone');
+      else if (e.status === 404) setBlocked('closed');
+      else throw e;
     }
   });
 
@@ -69,7 +71,7 @@ export function RecreateWorkspace({
         ← Back
       </button>
       <h1>{sessionTitle(session)}</h1>
-      {!headGone && (
+      {blocked === null && (
         <div role="alert" className="error-state">
           The workspace for this session is missing or broken:{' '}
           <span className="mono">{session.worktreePath}</span>
@@ -83,7 +85,12 @@ export function RecreateWorkspace({
           </p>
         </div>
       )}
-      {headGone && !started && (
+      {blocked === 'closed' && (
+        <div role="alert" className="error-state">
+          Session {session.id} was closed.
+        </div>
+      )}
+      {blocked === 'headGone' && !started && (
         <HeadGone
           session={session}
           closing={closing}

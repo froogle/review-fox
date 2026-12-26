@@ -714,6 +714,30 @@ describe('sessions', () => {
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
+  it('a broken session closed elsewhere says so when Rebuild is pressed', async () => {
+    const fetchMock = stubApi({
+      sessions: [broken],
+      more: {
+        'POST /api/sessions/1/worktree': () =>
+          Response.json({ error: 'session 1 not found' }, { status: 404 }),
+      },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Session 1 was closed.'),
+    );
+    expect(screen.queryByRole('button', { name: 'Rebuild workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
+    expect(postedSession(fetchMock)).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
   it('Back while the workspace is rebuilding leaves the session, which stays left when the rebuild lands', async () => {
     const rebuild = heldResponse();
     const fetchMock = stubApi({
