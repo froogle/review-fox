@@ -3,9 +3,40 @@ import { openSmokePage, sleep } from './browser.mjs';
 const DIAGRAM = 'section[aria-label="System diagram"]';
 const DRAFT_MAP = "The map's boxes for this file and the boxes linked to them";
 const KINDS = ['labelled', 'unlabelled', 'backward', 'lane', 'down'];
-const SETTLE = 2500;
 
 const page = await openSmokePage('mapCanvas');
+
+const mapState = (root) => `(() => {
+  const root = document.querySelector(${JSON.stringify(root)});
+  if (!root) return { ready: false, sig: 'no map' };
+  const transform = root.querySelector('.react-flow__viewport')?.style.transform ?? '';
+  const pane = root.querySelector('.react-flow__pane')?.getBoundingClientRect();
+  const nodes = [...root.querySelectorAll('.react-flow__node')];
+  const unmeasured = nodes.filter((n) => getComputedStyle(n).visibility === 'hidden').length;
+  const rect = (r) => [r.left, r.top, r.width, r.height].join(',');
+  const sig = [
+    transform,
+    pane ? rect(pane) : 'no pane',
+    nodes.length,
+    unmeasured,
+    ...[...root.querySelectorAll('.react-flow__edge-path')].map((p) => p.getAttribute('d')),
+    ...[...root.querySelectorAll('.react-flow__handle')].map((h) => rect(h.getBoundingClientRect())),
+  ].join('|');
+  return { ready: transform !== '' && nodes.length > 0 && unmeasured === 0, sig };
+})()`;
+
+async function settle(root = DIAGRAM) {
+  let last = null;
+  let same = 0;
+  for (let i = 0; i < 150; i++) {
+    await sleep(100);
+    const { ready, sig } = await page.evaluate(mapState(root));
+    same = ready && sig === last ? same + 1 : 0;
+    last = sig;
+    if (same >= 5) return [];
+  }
+  return [`the map in ${root} did not settle within 15s`];
+}
 
 const viewOf = (round) => String.raw`(() => {
   const t = document.querySelector('.react-flow__viewport')?.style.transform ?? '';
@@ -147,7 +178,8 @@ async function pressToZoomFloor(root) {
     await page.evaluate(
       `document.querySelector(${JSON.stringify(root)}).querySelector('.react-flow__controls-zoomout').click()`,
     );
-    await sleep(300);
+    const moving = await settle(root);
+    if (moving.length > 0) return moving;
   }
   return ['Zoom out never became disabled after 20 presses'];
 }
@@ -233,8 +265,7 @@ async function openAt(name, theme, width, height) {
 
 async function showDiagram() {
   const problems = await page.evaluate(`window.smokePress('Diagram')`);
-  await sleep(SETTLE);
-  return problems;
+  return [...problems, ...(await settle())];
 }
 
 async function pinLink(name) {
@@ -278,7 +309,8 @@ async function pan() {
       buttons: type === 'mouseReleased' ? 0 : 1,
       clickCount: 1,
     });
-  await sleep(SETTLE);
+  const moving = await settle();
+  if (moving.length > 0) return moving;
   return (await page.evaluate(view)).join('\n') === still
     ? ['dragging the map did not move it']
     : [];
@@ -311,21 +343,23 @@ async function fitBack(name, before) {
     `[...document.querySelectorAll('${DIAGRAM} .react-flow__controls-button')].map((b) => b.getAttribute('aria-label')).find((l) => l?.toLowerCase() === 'fit view') ?? null`,
   );
   if (label === null) return [`no Fit view button on the map`];
+  const moving = [];
   for (let i = 0; i < 2; i++) {
     await page.evaluate(
       `document.querySelector('${DIAGRAM} .react-flow__controls-zoomin').click()`,
     );
-    await sleep(SETTLE);
+    moving.push(...(await settle()));
   }
   const panned = await pan();
   const moved = await page.evaluate(exactView);
   await press(label);
-  await sleep(SETTLE);
+  moving.push(...(await settle()));
   const after = await page.evaluate(exactView);
   const zoom = Number(after[0].slice('zoom '.length));
   const differ = after.findIndex((c, i) => !near(c, before[i]));
   return [
     ...(label === 'Fit view' ? [] : [`the fit button is named "${label}", not "Fit view"`]),
+    ...moving,
     ...panned,
     ...(moved.join('\n') === before.join('\n')
       ? ['Zoom in and the drag did not move the map']
@@ -357,7 +391,7 @@ for (const theme of ['navy', 'sand']) {
     await openAt(`${theme}-fit-open-node`, theme, 1280, 800);
     openNode.push(...(await showDiagram()));
     await press('Open Router');
-    await sleep(SETTLE);
+    openNode.push(...(await settle()));
     const beside = await page.evaluate(
       `!!document.querySelector('section[aria-label^="Code of "]')`,
     );
@@ -406,11 +440,12 @@ for (const theme of ['navy', 'sand']) {
   );
 
   await page.evaluate(`document.querySelector('${DIAGRAM} .react-flow__controls-zoomin').click()`);
-  await sleep(SETTLE);
+  const zoomMoving = await settle();
   const zoomed = await page.evaluate(linkEnds);
   await step(
     `${theme}-link-ends-zoom-in`,
     [
+      ...zoomMoving,
       ...(zoomed.scale > opening.scale ? [] : [`Zoom in left the zoom at ${zoomed.scale}`]),
       ...zoomed.problems,
     ],
@@ -438,13 +473,14 @@ for (const theme of ['navy', 'sand']) {
   await page.evaluate(`document.querySelector('.edge-tip button[aria-label^="Open "]')?.click()`);
   for (const width of [1024, 900]) {
     await page.resize(width, 800);
-    await sleep(SETTLE);
+    const resized = await settle();
     const beside = await page.evaluate(
       `!!document.querySelector('section[aria-label^="Code of "]')`,
     );
     const c = await page.evaluate(controls(DIAGRAM));
     await step(`${theme}-controls-diagram-${width}`, [
       ...split,
+      ...resized,
       ...(beside ? [] : ['the code pane is not open beside the map']),
       ...c.problems,
     ]);
@@ -456,10 +492,11 @@ for (const theme of ['navy', 'sand']) {
     await page.evaluate(
       `document.querySelector('.draft-diagram')?.scrollIntoView({ block: 'end' })`,
     );
-    await sleep(SETTLE);
+    const draftMoving = await settle('.draft-diagram');
     const c = await page.evaluate(controls('.draft-diagram'));
     await step(`${theme}-controls-draft-${height}`, [
       ...shownDraft,
+      ...draftMoving,
       ...(c.count === 5 ? [] : [`${c.count} zoom buttons on the draft's map, not 5`]),
       ...(c.more ? [] : ['no "more of the map" bar at the bottom of the draft\'s map']),
       ...c.problems,
