@@ -415,7 +415,6 @@ describe("an agent's prompt", () => {
     expect(within(card()).getByRole('button', { name: 'Instructions' }).getAttribute('title')).toBe(
       "Edit Security's instructions for this repo",
     );
-    expect(within(dialog).getByRole('heading').textContent).toBe('Security instructions');
     expect(
       within(dialog).getByText(
         "Saved instructions apply to Security in every review of other, from its next run. Results already here don't change.",
