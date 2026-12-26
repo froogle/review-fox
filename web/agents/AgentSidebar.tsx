@@ -109,6 +109,7 @@ export function AgentSidebar({
       {error !== null && <p role="alert">{error}</p>}
       {promptOf && (
         <PromptDialog
+          key={promptOf.agentKey}
           sessionId={sessionId}
           agentKey={promptOf.agentKey}
           name={promptOf.name}
@@ -136,6 +137,7 @@ export function AgentSidebar({
             ✕
           </button>
           <AgentDetail
+            key={open.agentKey}
             sessionId={sessionId}
             run={open}
             live={live[open.id] ?? []}

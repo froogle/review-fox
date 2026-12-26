@@ -545,3 +545,99 @@ describe("an agent's prompt", () => {
     expect(within(dialog).getByRole('button', { name: 'Reset to default' })).toBeTruthy();
   });
 });
+
+describe('switching to another agent (#54)', () => {
+  const security = aRun({ id: 1, status: 'done', verdict: 'clean' });
+  const tests = aRun({ id: 2, agentKey: 'tests', name: 'Tests', status: 'done', verdict: 'clean' });
+  const promptOf = (text: string) => ({
+    before: 'Read-only intro.\n',
+    text,
+    after: '',
+    overridden: false,
+    editable: true,
+  });
+
+  function showBoth() {
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [security, tests]);
+  }
+
+  const promptButton = (name: string) =>
+    within(screen.getByRole('article', { name })).getByRole('button', { name: 'Prompt' });
+
+  it("shows another agent's details without the last one's extra instructions or re-run error", async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/sessions/1/agents/security/run'
+        ? Response.json({ error: 'agent is busy' }, { status: 409 })
+        : new Response('not found', { status: 404 }),
+    );
+    showBoth();
+    await userEvent.click(screen.getByRole('article', { name: 'Security' }));
+    const first = screen.getByRole('region', { name: 'Security details' });
+    await userEvent.type(
+      within(first).getByRole('textbox', { name: 'Extra instructions' }),
+      'Look at the orders table',
+    );
+    await userEvent.click(
+      within(first).getByRole('button', { name: 'Re-run with extra instructions' }),
+    );
+    expect(await within(first).findByText(/Re-run failed/)).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('article', { name: 'Tests' }));
+    const second = screen.getByRole('region', { name: 'Tests details' });
+    expect(
+      within(second).getByRole<HTMLTextAreaElement>('textbox', { name: 'Extra instructions' })
+        .value,
+    ).toBe('');
+    expect(within(second).queryByText(/Re-run failed/)).toBeNull();
+  });
+
+  it("opens another agent's prompt without the last one's save error", async () => {
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (url === '/api/sessions/1/agents/security/prompt')
+        return init?.method === 'PUT'
+          ? Response.json({ error: 'Could not save the prompt' }, { status: 500 })
+          : Response.json(promptOf('Security focus'));
+      if (url === '/api/sessions/1/agents/tests/prompt')
+        return Response.json(promptOf('Tests focus'));
+      return new Response('not found', { status: 404 });
+    });
+    showBoth();
+    await userEvent.click(promptButton('Security'));
+    const first = await screen.findByRole('dialog', { name: 'Security prompt' });
+    await within(first).findByRole('textbox', { name: 'Focus' });
+    await userEvent.click(within(first).getByRole('button', { name: 'Save' }));
+    expect((await within(first).findByRole('alert')).textContent).toContain(
+      'Could not save the prompt',
+    );
+
+    await userEvent.click(promptButton('Tests'));
+    const second = await screen.findByRole('dialog', { name: 'Tests prompt' });
+    const focus = await within(second).findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Focus',
+    });
+    expect(focus.value).toBe('Tests focus');
+    expect(within(second).queryByRole('alert')).toBeNull();
+  });
+
+  it("keeps another agent's prompt when the last one's answers late", async () => {
+    const securityAnswer = Promise.withResolvers<Response>();
+    fetchMock.mockImplementation(async (url: string) => {
+      if (url === '/api/sessions/1/agents/security/prompt') return securityAnswer.promise;
+      if (url === '/api/sessions/1/agents/tests/prompt')
+        return Response.json(promptOf('Tests focus'));
+      return new Response('not found', { status: 404 });
+    });
+    showBoth();
+    await userEvent.click(promptButton('Security'));
+    await userEvent.click(promptButton('Tests'));
+    const dialog = await screen.findByRole('dialog', { name: 'Tests prompt' });
+    const focus = await within(dialog).findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Focus',
+    });
+
+    await act(async () => securityAnswer.resolve(Response.json(promptOf('Security focus'))));
+    expect(focus.isConnected).toBe(true);
+    expect(focus.value).toBe('Tests focus');
+  });
+});
