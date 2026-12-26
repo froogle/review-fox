@@ -293,6 +293,13 @@ const CASES = [
     after: rerunConfirmCheck,
   },
   {
+    name: '1024-rerun-confirm-over-details',
+    width: 1024,
+    clicks: ['Security', RERUN],
+    expect: CONFIRM,
+    after: rerunConfirmCheck,
+  },
+  {
     name: '640-rerun-confirm',
     width: 640,
     clicks: [RERUN],

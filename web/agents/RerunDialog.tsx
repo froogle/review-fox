@@ -36,7 +36,12 @@ export function RerunDialog({
       className="panel drawer rerun-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onCancel()}
     >
-      <button className="btn-subtle agent-drawer-close" title="Close (Esc)" onClick={onCancel}>
+      <button
+        className="btn-subtle agent-drawer-close"
+        aria-label="Close Re-run everything"
+        title="Close (Esc)"
+        onClick={onCancel}
+      >
         ✕
       </button>
       <h3>Re-run everything</h3>

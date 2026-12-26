@@ -1,13 +1,13 @@
 import '../styles/index.css';
 import '../styles/themes.css';
 
-import type { JSX, ReactNode } from 'react';
+import { type JSX, type ReactNode, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { AgentDetail } from '../agents/AgentDetail';
 import { AgentSidebar } from '../agents/AgentSidebar';
 import { RerunAll } from '../agents/RerunAll';
-import type { AgentRun, PostedReview, ReviewPreview } from '../api';
+import type { AgentRun, PostedReview, ReviewPreview, Session } from '../api';
 import { AgentProgress } from '../ask/AgentProgress';
 import { DiagramSteps } from '../diagram/DiagramSteps';
 import { Home } from '../home/Home';
@@ -123,6 +123,13 @@ function Placement({ name, children }: { name: string; children: ReactNode }): J
   );
 }
 
+function RerunAllAlone({ session }: { session: Session }): JSX.Element {
+  const [asking, setAsking] = useState(false);
+  return (
+    <RerunAll session={session} rebase={aRebase()} runs={runs} asking={asking} onAsk={setAsking} />
+  );
+}
+
 function Gallery(): JSX.Element {
   const session = aSession({ prNumber: 128, title: 'Show the cheapest delivery option first' });
   return (
@@ -200,7 +207,7 @@ function Gallery(): JSX.Element {
           />
         </Placement>
         <Placement name="shake">
-          <RerunAll session={session} rebase={aRebase()} runs={runs} />
+          <RerunAllAlone session={session} />
         </Placement>
         <Placement name="agents">
           <AgentSidebar session={session} drafts={aDraftsApi()} rebase={aRebase()} />

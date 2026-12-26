@@ -545,3 +545,80 @@ describe("an agent's prompt", () => {
     expect(within(dialog).getByRole('button', { name: 'Reset to default' })).toBeTruthy();
   });
 });
+
+describe('one panel over the main area at a time', () => {
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/sessions/1/agents/security/prompt'
+        ? Response.json({ before: '', text: 'Look.', after: '', overridden: false, editable: true })
+        : new Response('not found', { status: 404 }),
+    );
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
+  });
+
+  const rerunButton = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Re-run everything' });
+  const confirm = () => screen.queryByRole('dialog', { name: 'Re-run everything' });
+  const details = () => screen.queryByRole('button', { name: 'Close Security details' });
+  const promptDialog = () => screen.queryByRole('dialog', { name: 'Security prompt' });
+  const openPromptDialog = async () => {
+    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
+    await screen.findByRole('dialog', { name: 'Security prompt' });
+  };
+
+  it("closes an agent's details when the re-run confirm opens", async () => {
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    expect(details()).toBeNull();
+    expect(card().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it("closes an agent's prompt when the re-run confirm opens", async () => {
+    await openPromptDialog();
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    expect(promptDialog()).toBeNull();
+  });
+
+  it("closes the re-run confirm when an agent's details open", async () => {
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    expect(confirm()).toBeNull();
+    expect(rerunButton().disabled).toBe(false);
+  });
+
+  it("closes the re-run confirm when an agent's prompt opens", async () => {
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    await openPromptDialog();
+    expect(confirm()).toBeNull();
+    expect(rerunButton().disabled).toBe(false);
+  });
+
+  it("closes the re-run confirm from its ✕, named 'Close Re-run everything', running nothing", async () => {
+    await userEvent.click(rerunButton());
+    const dialog = screen.getByRole('dialog', { name: 'Re-run everything' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close Re-run everything' }));
+    expect(confirm()).toBeNull();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+  });
+
+  it("closes an agent's details when its prompt opens", async () => {
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    await openPromptDialog();
+    expect(details()).toBeNull();
+  });
+
+  it("closes an agent's prompt when its details open", async () => {
+    await openPromptDialog();
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    expect(promptDialog()).toBeNull();
+  });
+});
