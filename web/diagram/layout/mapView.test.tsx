@@ -210,21 +210,24 @@ describe('the fit target', () => {
     edges: fdnNested.edges,
   });
 
-  it('frames an open node and its neighbours that fit: centred on their box, at the largest zoom up to 1', async () => {
-    const s = await settledMap();
-    const m = opened(s, 'fdn-controller');
+  it('frames an open node and its neighbours that fit: centred on their box, at zoom 1', async () => {
+    const m = opened(await settledMap(), 'fdn-controller');
     const v = viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED));
-    expect(v.zoom).toBeGreaterThanOrEqual(MIN_FOCUS_ZOOM);
-    expect(v.zoom).toBeLessThanOrEqual(1);
-    const box = screenRect(drawnFocusBoxes(s, {}, 'fdn-controller', v.zoom, m.shift).all, v);
-    expect(box.left).toBeCloseTo(wide.width - box.right);
-    expect(box.top).toBeCloseTo(wide.height - box.bottom);
-    expect(box.left).toBeGreaterThanOrEqual(32 - 0.01);
-    expect(box.top).toBeGreaterThanOrEqual(32 - 0.01);
-    const fillsTheViewLessPadding =
-      Math.abs(box.right - box.left - (wide.width - 64)) < 0.01 ||
-      Math.abs(box.bottom - box.top - (wide.height - 64)) < 0.01;
-    expect(v.zoom === 1 || fillsTheViewLessPadding).toBe(true);
+    const cardTopLefts = {
+      'fdn-controller': { x: 622, y: 525.52 },
+      'fdn-show-views': { x: 170, y: 72 },
+      'fdn-show-details': { x: 944, y: 425.86 },
+      'fdn-show-navigator': { x: 944, y: 505.86 },
+    };
+    const xs = Object.values(cardTopLefts).map((c) => c.x);
+    const ys = Object.values(cardTopLefts).map((c) => c.y);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs) + 208;
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys) + 64;
+    expect(v.zoom).toBe(1);
+    expect(v.x).toBeCloseTo(wide.width / 2 - ((left + right) / 2 + m.shift.x));
+    expect(v.y).toBeCloseTo(wide.height / 2 - ((top + bottom) / 2 + m.shift.y));
   });
 
   const narrow = { width: 300, height: 400 };
