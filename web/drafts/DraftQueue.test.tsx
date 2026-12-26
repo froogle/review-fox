@@ -92,7 +92,10 @@ describe('scrolling the current draft into view', () => {
     measured(card, list);
     const [first = null, ...rest] = steps;
     const { rerender, unmount } = render(shown(first));
-    for (const step of rest) rerender(shown(step));
+    for (const step of rest) {
+      scrollIntoView.mockClear();
+      rerender(shown(step));
+    }
     unmount();
     vi.restoreAllMocks();
     return scrollIntoView.mock.contexts.map((el: unknown, n) => ({
@@ -125,7 +128,7 @@ describe('scrolling the current draft into view', () => {
       behavior: 'smooth',
     });
     const switched = scrolls(900, 600, code, diagram);
-    expect(switched.length).toBeGreaterThan(scrolls(900, 600, code).length);
+    expect(switched.length).toBeGreaterThan(0);
     expect(switched.at(-1)).toEqual({ on: 'expansion row', block: 'start', behavior: 'smooth' });
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     expect(scrolls(900, 600, code).at(-1)).toEqual({
