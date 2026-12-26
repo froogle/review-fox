@@ -7,10 +7,10 @@ const SETTLE = 2500;
 
 const page = await openSmokePage('mapCanvas');
 
-const view = String.raw`(() => {
+const viewOf = (round) => String.raw`(() => {
   const t = document.querySelector('.react-flow__viewport')?.style.transform ?? '';
   const zoom = Math.round(Number(/scale\(([^)]+)\)/.exec(t)?.[1]) * 1000) / 1000;
-  const half = (v) => Math.round(v * 2) / 2;
+  const half = ${round} ? (v) => Math.round(v * 2) / 2 : (v) => v;
   const cards = [...document.querySelectorAll('.react-flow__node-component, .react-flow__node-summary')]
     .map((n) => {
       const r = n.getBoundingClientRect();
@@ -19,6 +19,8 @@ const view = String.raw`(() => {
     .toSorted();
   return ['zoom ' + zoom, ...cards];
 })()`;
+const view = viewOf(true);
+const exactView = viewOf(false);
 
 const moved = (views) =>
   views
@@ -282,14 +284,29 @@ async function pan() {
     : [];
 }
 
-const near = (slack) => (a, b) => {
+const near = (a, b) => {
   const [p, q] = [a, b].map((c) => /^(\S+) at ([^,]+),(.+)$/.exec(String(c)));
   if (!p || !q) return a === b;
-  return p[1] === q[1] && Math.abs(p[2] - q[2]) <= slack && Math.abs(p[3] - q[3]) <= slack;
+  return p[1] === q[1] && Math.abs(p[2] - q[2]) <= 0.5 && Math.abs(p[3] - q[3]) <= 0.5;
 };
 
-async function fitBack(name, before, slack = 0) {
-  const same = near(slack);
+const ROUTER_IN_VIEW = `(() => {
+  const flow = document.querySelector('${DIAGRAM} .diagram-flow')?.getBoundingClientRect();
+  const card = document.querySelector('${DIAGRAM} .react-flow__node[data-id="router"]')?.getBoundingClientRect();
+  if (!flow || !card) return { flow: !!flow, card: !!card };
+  return { flow: true, card: true, out: { left: flow.left - card.left, right: card.right - flow.right, top: flow.top - card.top, bottom: card.bottom - flow.bottom } };
+})()`;
+
+async function routerInView(when) {
+  const r = await page.evaluate(ROUTER_IN_VIEW);
+  if (!r.flow) return [`${when} there is no .diagram-flow`];
+  if (!r.card) return [`${when} there is no Router card on the map`];
+  return Object.entries(r.out)
+    .filter(([, px]) => px > 0.5)
+    .map(([side, px]) => `${when} Router's card is ${px.toFixed(1)}px past the ${side} of the map`);
+}
+
+async function fitBack(name, before) {
   const label = await page.evaluate(
     `[...document.querySelectorAll('${DIAGRAM} .react-flow__controls-button')].map((b) => b.getAttribute('aria-label')).find((l) => l?.toLowerCase() === 'fit view') ?? null`,
   );
@@ -301,12 +318,12 @@ async function fitBack(name, before, slack = 0) {
     await sleep(SETTLE);
   }
   const panned = await pan();
-  const moved = await page.evaluate(view);
+  const moved = await page.evaluate(exactView);
   await press(label);
   await sleep(SETTLE);
-  const after = await page.evaluate(view);
+  const after = await page.evaluate(exactView);
   const zoom = Number(after[0].slice('zoom '.length));
-  const differ = after.findIndex((c, i) => !same(c, before[i]));
+  const differ = after.findIndex((c, i) => !near(c, before[i]));
   return [
     ...(label === 'Fit view' ? [] : [`the fit button is named "${label}", not "Fit view"`]),
     ...panned,
@@ -330,25 +347,37 @@ for (const theme of ['navy', 'sand']) {
     const name = `${theme}-fit-${width}`;
     await openAt(name, theme, width, height);
     const opened = await showDiagram();
-    const before = await page.evaluate(view);
+    const before = await page.evaluate(exactView);
     await step(name, [...opened, ...(await fitBack(name, before))], before[0]);
   }
 
-  await openAt(`${theme}-fit-open-node`, theme, 1280, 800);
-  const shownMap = await showDiagram();
-  await press('Open Router');
-  await sleep(SETTLE);
-  const beside = await page.evaluate(`!!document.querySelector('section[aria-label^="Code of "]')`);
-  const framed = await page.evaluate(view);
-  await step(
-    `${theme}-fit-open-node`,
-    [
-      ...shownMap,
-      ...(beside ? [] : ['the code pane is not open beside the map']),
-      ...(await fitBack('with Router open', framed, 2)),
-    ],
-    framed[0],
-  );
+  const framings = [];
+  const openNode = [];
+  for (let run = 1; run <= 3; run++) {
+    await openAt(`${theme}-fit-open-node`, theme, 1280, 800);
+    openNode.push(...(await showDiagram()));
+    await press('Open Router');
+    await sleep(SETTLE);
+    const beside = await page.evaluate(
+      `!!document.querySelector('section[aria-label^="Code of "]')`,
+    );
+    const framed = await page.evaluate(exactView);
+    framings.push(framed);
+    openNode.push(
+      ...(beside ? [] : [`run ${run}: the code pane is not open beside the map`]),
+      ...(await routerInView(`run ${run}, just after opening Router,`)),
+      ...(await fitBack(`run ${run} with Router open`, framed)),
+      ...(await routerInView(`run ${run}, after Fit view,`)),
+    );
+  }
+  for (const [i, f] of framings.entries()) {
+    const j = f.findIndex((c, k) => !near(c, framings[0][k]));
+    if (j !== -1 || f.length !== framings[0].length)
+      openNode.push(
+        `opening Router in run ${i + 1} shows ${f[j] ?? 'fewer cards'}, in run 1 ${framings[0][j] ?? 'fewer cards'}`,
+      );
+  }
+  await step(`${theme}-fit-open-node`, openNode, framings[0][0]);
 
   const views = [];
   const opened = [];
