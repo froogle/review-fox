@@ -45,6 +45,7 @@ export function SessionHeader({
         title={`${showRail ? 'Hide' : 'Show'} the agents and changed files ([)`}
       >
         <PanelIcon />
+        <span className="panel-words">Agents &amp; files</span>
       </button>
       <SessionTitle session={session} />
       {session.kind === 'local' && <RefreshSnapshotButton rebase={rebase} />}

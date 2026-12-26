@@ -62,6 +62,12 @@ describe('side panels (#38)', () => {
     expect(rail()).toBeNull();
   });
 
+  it('the header toggle shows the words "Agents & files" and keeps its name', () => {
+    show();
+    expect(railToggle().textContent.trim()).toBe('Agents & files');
+    expect(railToggle().getAttribute('aria-label')).toBe('Agents and files');
+  });
+
   it('[ toggles the rail, but not while typing', async () => {
     show();
     await userEvent.keyboard('[[');

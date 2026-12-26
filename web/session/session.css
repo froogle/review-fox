@@ -124,10 +124,21 @@ ul.file-rows > li > button small:last-child {
     white-space: nowrap;
   }
 }
-/* Header rail toggle: an icon button. */
 .session-header > .panel-toggle {
-  padding: var(--sp-1);
-  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  white-space: nowrap;
+}
+@container (width < 48em) {
+  .session-header > .panel-toggle {
+    padding: var(--sp-1);
+    line-height: 0;
+  }
+  .panel-words {
+    display: none;
+  }
 }
 /* A closed rail leaves a slim tab on its edge of the main area that opens it again. */
 .panel-tab {
