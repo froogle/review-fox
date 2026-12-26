@@ -1943,104 +1943,6 @@ describe('suppressing duplicate findings (#22)', () => {
   });
 });
 
-describe('a reviewer retried after a start-up refusal (#70)', () => {
-  const REFUSAL = 'Refusing to run: unexpected tools: x';
-
-  function retriedOnce(second: 'runs' | { error: string } = 'runs') {
-    const forwarded: TranscriptEntry[] = [];
-    let firstRunEntries = 0;
-    const wrap = (inner: AgentRunner): AgentRunner => ({
-      start<T>(spec: AgentSpec<T>, input: AgentInput) {
-        if (spec.key !== 'security') return inner.start(spec, input);
-        const queue = new EventQueue<AgentEvent<T>>();
-        const pass = (e: AgentEvent<T>) => {
-          if (e.type === 'transcript') forwarded.push(e.entry);
-          queue.push(e);
-        };
-        void (async () => {
-          for await (const e of inner.start(spec, input).events)
-            if (e.type === 'transcript' || e.type === 'usage') pass(e);
-          firstRunEntries = forwarded.length;
-          queue.push({ type: 'retried', reason: REFUSAL });
-          forwarded.push({ kind: 'retried', reason: REFUSAL });
-          if (second === 'runs') for await (const e of inner.start(spec, input).events) pass(e);
-          else queue.push({ type: 'status', status: 'error', error: second.error });
-          queue.end();
-        })();
-        return { events: queue };
-      },
-      cancel: (handle) => {
-        inner.cancel(handle);
-      },
-    });
-    return { wrap, forwarded, firstRunEntries: () => firstRunEntries };
-  }
-
-  const reviewingOne = {
-    events: withResult(sample, {
-      structured_output: {
-        summary: 'S.',
-        findings: [
-          { severity: 'major', file: 'auth.js', line: 2, title: 'One', body: 'One: details.' },
-        ],
-        rulesUsed: [],
-      },
-    }),
-  };
-
-  async function runSecurity(app: App, sessionId: number, status: string) {
-    await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/agents/security/run` });
-    const [run] = await waitFor(app, sessionId, status);
-    return run;
-  }
-
-  it('ends done with a "Retried once" note, storing both runs\' transcripts around the retried entry', async () => {
-    const fake = retriedOnce();
-    const { app, session } = await openWrappedSession({ wrap: fake.wrap }, () => [], {
-      events: sample,
-    });
-    const run = await runSecurity(app, session.id, 'done');
-
-    expect(run.error).toBe(`Retried once: ${REFUSAL}`);
-    const url = `/api/sessions/${session.id}/runs/${run.id}/transcript`;
-    const entries = (await app.inject({ method: 'GET', url })).json<StoredEntry[]>();
-    expect(entries.slice(0, fake.forwarded.length).map((e) => e.entry)).toEqual(fake.forwarded);
-    expect(entries.map((e) => e.seq)).toEqual(entries.map((_, i) => i + 1));
-    const at = fake.firstRunEntries();
-    expect(at).toBeGreaterThan(0);
-    expect(entries[at]?.entry).toEqual({ kind: 'retried', reason: REFUSAL });
-    expect(entries.length).toBeGreaterThan(at + 1);
-    await app.close();
-  });
-
-  it('keeps both notes when the duplicate check also fails', async () => {
-    const fake = retriedOnce();
-    const { app, session } = await openWrappedSession(
-      { wrap: fake.wrap },
-      () => null,
-      reviewingOne,
-    );
-    const run = await runSecurity(app, session.id, 'done');
-
-    expect(run.error).toMatch(
-      new RegExp(`^Retried once: ${REFUSAL} Duplicate check failed, so no finding was held back`),
-    );
-    await app.close();
-  });
-
-  it('stores an error after the retry exactly as the event gave it', async () => {
-    const error = `Timed out after 15 min (retried once after: ${REFUSAL})`;
-    const fake = retriedOnce({ error });
-    const { app, session } = await openWrappedSession({ wrap: fake.wrap }, () => [], {
-      events: sample,
-    });
-    const run = await runSecurity(app, session.id, 'error');
-
-    expect(run.error).toBe(error);
-    await app.close();
-  });
-});
-
 describe('the app retries a run refused at start-up (#70)', () => {
   const REFUSAL = 'Refusing to run: unexpected tools: mcp__easel__chart';
   const BEFORE_REFUSAL: TranscriptEntry[] = [
@@ -2050,11 +1952,18 @@ describe('the app retries a run refused at start-up (#70)', () => {
 
   function refusesFirstStart() {
     const names: (string | undefined)[] = [];
+    const secondRun: TranscriptEntry[] = [];
+    async function* recording<T>(events: AsyncIterable<AgentEvent<T>>) {
+      for await (const e of events) {
+        if (e.type === 'transcript') secondRun.push(e.entry);
+        yield e;
+      }
+    }
     const wrap = (inner: AgentRunner): AgentRunner => ({
       start<T>(spec: AgentSpec<T>, input: AgentInput) {
         if (spec.key !== 'security') return inner.start(spec, input);
         names.push(input.name);
-        if (names.length > 1) return inner.start(spec, input);
+        if (names.length > 1) return { events: recording(inner.start(spec, input).events) };
         const queue = new EventQueue<AgentEvent<T>>();
         queue.push({ type: 'status', status: 'working' });
         for (const entry of BEFORE_REFUSAL) queue.push({ type: 'transcript', entry });
@@ -2066,7 +1975,7 @@ describe('the app retries a run refused at start-up (#70)', () => {
         inner.cancel(handle);
       },
     });
-    return { wrap, names };
+    return { wrap, names, secondRun };
   }
 
   const reviewingOne = {
@@ -2099,9 +2008,27 @@ describe('the app retries a run refused at start-up (#70)', () => {
       ...BEFORE_REFUSAL,
       { kind: 'retried', reason: REFUSAL },
     ]);
-    expect(entries.length).toBeGreaterThan(3);
+    expect(fake.secondRun.length).toBeGreaterThan(0);
+    expect(entries.slice(3, 3 + fake.secondRun.length).map((e) => e.entry)).toEqual(fake.secondRun);
+    expect(entries.map((e) => e.seq)).toEqual(entries.map((_, i) => i + 1));
     expect(fake.names).toHaveLength(2);
     expect(fake.names[1]).toBe(`${fake.names[0]}-retry`);
+    await app.close();
+  });
+
+  it('keeps both notes when the duplicate check also fails', async () => {
+    const fake = refusesFirstStart();
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait: async () => {} },
+      () => null,
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+
+    expect(run.error).toMatch(
+      new RegExp(`^Retried once: ${REFUSAL} Duplicate check failed, so no finding was held back`),
+    );
     await app.close();
   });
 
