@@ -155,6 +155,31 @@ describe('demoEnv', () => {
     });
     expect(global.stdout).toBe('');
   });
+
+  it('passes on only locale, terminal, temp folder and node settings from the parent', () => {
+    const kept = {
+      LANG: 'en_GB.UTF-8',
+      LC_ALL: 'en_GB.UTF-8',
+      TERM: 'xterm-256color',
+      TMPDIR: '/var/tmp',
+      NODE_OPTIONS: '--max-old-space-size=4096',
+    };
+
+    const dropped = {
+      ANTHROPIC_API_KEY: 'sk-secret',
+      GH_TOKEN: 'gh-secret',
+      GITHUB_TOKEN: 'github-secret',
+      SSH_AUTH_SOCK: '/run/agent.sock',
+      AWS_SECRET_ACCESS_KEY: 'aws-secret',
+      USER: 'real-person',
+      NODE_AUTH_TOKEN: 'npm-secret',
+    };
+
+    const demo = demoEnv(root, 4319, { ...kept, ...dropped, PATH: '/usr/bin' });
+
+    expect(demo).toMatchObject(kept);
+    expect(Object.keys(demo).filter((k) => Object.hasOwn(dropped, k))).toEqual([]);
+  });
 });
 
 describe('the stubs', () => {

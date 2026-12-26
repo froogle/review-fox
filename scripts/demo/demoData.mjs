@@ -77,7 +77,7 @@ exec sleep 2147483647
 export function demoEnv(root, port, parentEnv) {
   const kept = Object.fromEntries(
     Object.entries(parentEnv).filter(
-      ([key]) => !key.startsWith('GIT_') && !key.startsWith('REVIEW_FOX_'),
+      ([key]) => ['LANG', 'TERM', 'TMPDIR', 'NODE_OPTIONS'].includes(key) || key.startsWith('LC_'),
     ),
   );
   const home = join(root, 'home');
