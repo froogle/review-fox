@@ -85,9 +85,7 @@ export function AgentSidebar({
   }
 
   const open = runs?.find((r) => r.agentKey === openKey);
-  const tileInitials = distinctInitials(
-    (runs ?? []).filter((r) => tileState(r) !== 'blocker').map((r) => r.name),
-  );
+  const tileInitials = distinctInitials((runs ?? []).map((r) => [r.agentKey, r.name]));
 
   return (
     <aside aria-label="Agents" className="stack">
@@ -118,7 +116,7 @@ export function AgentSidebar({
         <AgentCard
           key={run.agentKey}
           run={run}
-          initial={tileInitials.get(run.name) ?? ''}
+          initial={tileInitials.get(run.agentKey) ?? ''}
           customised={customised.has(run.agentKey)}
           terminals={runner?.terminals === true}
           open={openKey === run.agentKey}
@@ -314,26 +312,28 @@ const letters = (name: string): string => name.replaceAll(/[^\p{L}]/gu, '');
 function clashing(shown: Map<string, string>): string[] {
   const counts = new Map<string, number>();
   for (const initial of shown.values()) counts.set(initial, (counts.get(initial) ?? 0) + 1);
-  return [...shown].filter(([, initial]) => (counts.get(initial) ?? 0) > 1).map(([name]) => name);
+  return [...shown].filter(([, initial]) => (counts.get(initial) ?? 0) > 1).map(([key]) => key);
 }
 
-function distinctInitials(names: string[]): Map<string, string> {
-  const shown = new Map(names.map((name) => [name, initials(name)]));
-  for (const name of clashing(shown)) shown.set(name, letters(name).slice(0, 2));
+function distinctInitials(agents: [key: string, name: string][]): Map<string, string> {
+  const names = new Map(agents);
+  const nameOf = (key: string): string => names.get(key) ?? '';
+  const shown = new Map(agents.map(([key, name]) => [key, initials(name)]));
+  for (const key of clashing(shown)) shown.set(key, letters(nameOf(key)).slice(0, 2));
   const still = clashing(shown);
-  const taken = new Set(names.filter((name) => !still.includes(name)).map((n) => shown.get(n)));
-  for (const name of still) {
-    const [first = '', second = '', ...rest] = letters(name);
+  const taken = new Set([...shown].filter(([key]) => !still.includes(key)).map(([, s]) => s));
+  for (const key of still) {
+    const [first = '', second = '', ...rest] = letters(nameOf(key));
     const pick = rest.map((c) => first + second + c).find((s) => !taken.has(s)) ?? first + second;
     taken.add(pick);
-    shown.set(name, pick);
+    shown.set(key, pick);
   }
   return shown;
 }
 
 function AgentTile({ run, initial }: { run: AgentRun; initial: string }): JSX.Element {
   const state = tileState(run);
-  if (state === 'blocker') return <span className="card-icon">{run.name[0]}</span>;
+  if (state === 'blocker') return <span className="card-icon">{initial}</span>;
   return (
     <span className="card-icon agent-tile" data-state={state}>
       {state === 'queued' ? <Spinner /> : <Fox sprite={TILE_FOX[state]} />}

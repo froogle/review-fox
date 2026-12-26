@@ -257,7 +257,7 @@ describe('agent sidebar', () => {
       }),
       aRun({ id: 5, agentKey: 'performance', name: 'Performance', status: 'error' }),
       aRun({ id: 6, agentKey: 'follow-up', name: 'Follow-up', status: 'done', verdict: null }),
-      aRun({ id: 7, agentKey: 'perf', name: 'Perf', status: 'done', verdict: 'blocker' }),
+      aRun({ id: 7, agentKey: 'tests', name: 'Tests', status: 'done', verdict: 'blocker' }),
     ]);
     const initial = (name: string) => tile(name)?.querySelector('.agent-initial')?.textContent;
     const names = ['Security', 'Code Quality / Standards', 'Domain Rules', 'Cartographer'];
@@ -269,7 +269,7 @@ describe('agent sidebar', () => {
       'P',
       'F',
     ]);
-    expect(tile('Perf')?.textContent).toBe('P');
+    expect(tile('Tests')?.textContent).toBe('T');
     expect(
       ['Security', 'Code Quality / Standards', 'Domain Rules', 'Performance'].map(
         (n) => tile(n)?.dataset['state'],
@@ -306,6 +306,36 @@ describe('agent sidebar', () => {
       const shown = initialsOf(['Security', 'Secrets']);
       expect(new Set(shown).size).toBe(2);
       expect(shown.every((s) => s !== undefined && s.length <= 3)).toBe(true);
+    });
+
+    it('keeps the same initials when an agent finishes with a blocker, on its blocker tile too', () => {
+      renderSidebar();
+      const tile = (name: string) =>
+        screen.getByRole('article', { name }).querySelector<HTMLElement>('.card-icon');
+      const style = aRun({ id: 2, agentKey: 'style', name: 'Style', status: 'working' });
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+        style,
+      ]);
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'done', verdict: 'blocker' }),
+        style,
+      ]);
+      expect(tile('Security')?.textContent).toBe('Se');
+      expect(tile('Style')?.querySelector('.agent-initial')?.textContent).toBe('St');
+    });
+
+    it('tells apart two agents with the same name by their agent keys', () => {
+      renderSidebar();
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+        aRun({ id: 2, agentKey: 'security-strict', name: 'Security', status: 'working' }),
+      ]);
+      expect(
+        screen
+          .getAllByRole('article', { name: 'Security' })
+          .map((a) => a.querySelector('.agent-initial')?.textContent),
+      ).toEqual(['Sec', 'Seu']);
     });
   });
 
