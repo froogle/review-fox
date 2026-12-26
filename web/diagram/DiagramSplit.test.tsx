@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEventLib from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn, Diagram, LineRange } from '../api';
 import { SessionView } from '../session/SessionView';
@@ -8,6 +8,7 @@ import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { callsTo, sentJson } from '../testing/fetchCalls';
+import { warmMap } from '../testing/warmMap';
 
 vi.hoisted(() => {
   vi.useFakeTimers({
@@ -174,6 +175,10 @@ function stubApi() {
   return fetchMock;
 }
 
+beforeAll(async () => {
+  await stepUntil(warmMap());
+});
+
 beforeEach(() => {
   userEvent = userEventLib.setup({ advanceTimers });
   FakeEventSource.instances = [];
@@ -190,7 +195,7 @@ async function showDiagram(shown = diagram.nodes[0]?.label ?? '') {
   const fetchMock = stubApi();
   renderSession();
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer]);
-  await screen.findByText(shown, {}, { timeout: 10_000 });
+  await screen.findByText(shown, {}, { timeout: 5000 });
   return fetchMock;
 }
 
@@ -209,7 +214,7 @@ async function askAbout(label: string, question: string) {
   return pane;
 }
 
-describe('diagram click-to-split (spec §7 Interaction)', { timeout: 15_000 }, () => {
+describe('diagram click-to-split (spec §7 Interaction)', () => {
   it('opens a changed node as diffs of its changed files, one tab each, next to the diagram', async () => {
     await showDiagram();
 
@@ -891,6 +896,14 @@ const viewport = () => {
 };
 const sleep = async (ms: number) => {
   for (let t = 0; t < ms; t += 16) await act(async () => vi.advanceTimersByTime(16));
+};
+const stepUntil = async <T,>(promise: Promise<T>) => {
+  const state = { done: false };
+  const finishing = promise.finally(() => {
+    state.done = true;
+  });
+  while (!state.done) await act(async () => vi.advanceTimersByTime(16));
+  return finishing;
 };
 // Waits until the viewport (and whatever else `read` shows) has stopped moving, and returns it.
 // Still for 300 ms: a fit on nodes pauses for over 100 ms before it frames them again (useFit).

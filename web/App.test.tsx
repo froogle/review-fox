@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChangedFile, Session } from './api';
 import { App } from './App';
@@ -20,6 +20,7 @@ import {
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
+import { warmMap } from './testing/warmMap';
 
 vi.mock('./code/DiffEditor', async () => {
   const { useEffect, useState } = await import('react');
@@ -50,6 +51,10 @@ vi.mock('./code/DiffEditor', async () => {
     );
   };
   return { DiffEditor: Fake, CodeEditor: Fake };
+});
+
+beforeAll(async () => {
+  await warmMap();
 });
 
 const LABELS = [
