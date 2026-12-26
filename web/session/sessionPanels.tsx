@@ -22,7 +22,7 @@ export interface SessionPanels {
 }
 
 const MIN_MAIN = 480;
-const MIN_RAIL = 200;
+const MIN_RAIL = 210;
 
 export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels {
   const [railOpen, setRailOpen] = useStoredFlag('review-fox.railOpen', true);
