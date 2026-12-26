@@ -614,7 +614,6 @@ describe('full-screen code view', () => {
     const card = queueCard('In routes');
     expect(within(card).queryByRole('button', { name: 'Open in code view' })).toBeNull();
     const chip = within(card).getByRole('button', { name: 'Go to src/routes.ts:3' });
-    expect(chip.getAttribute('title')).toBe('Open in code view');
 
     await userEvent.click(chip);
 

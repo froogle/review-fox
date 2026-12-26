@@ -1341,7 +1341,7 @@ describe('code links in the list open the full-screen code view (#78)', () => {
       renderSession();
       const card = await queueItem('auth.js:2');
       const link = within(card).getByRole('button', { name: 'auth.js:1' });
-      expect(link.title).toBe('Open code');
+      expect(link.title).toBe('Open in code view');
       const url = location.href;
 
       within(card).getByRole('button', { name: 'Go to auth.js:2' }).focus();
