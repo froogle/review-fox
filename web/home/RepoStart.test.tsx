@@ -224,21 +224,7 @@ describe('repo page lists', () => {
       expectCalmNote();
     });
 
-    it('shows the note once for a pasted PR URL, and starts nothing', async () => {
-      const fetchMock = await openRepo({ lists: noRemote, search: noRemote });
-      await screen.findByText(NO_REMOTE);
-
-      await searchFor('https://github.com/a/b/pull/3');
-      await waitFor(() => expect(callsTo(fetchMock, /^\/api\/prs\?/, 'GET')).toHaveLength(1));
-      await waitFor(() =>
-        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
-      );
-      expectCalmNote();
-      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
-      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
-    });
-
-    it('drops an earlier search for the note when a PR URL is pasted', async () => {
+    it('shows the note once for a pasted PR URL, drops the earlier search, and starts nothing', async () => {
       const fetchMock = await openRepo({ lists: noRemote, search: noRemote });
       await screen.findByText(NO_REMOTE);
       await searchFor('fix');
@@ -247,10 +233,13 @@ describe('repo page lists', () => {
       await searchFor('https://github.com/a/b/pull/3');
       await waitFor(() => expect(window.location.hash).not.toContain('q='));
       await waitFor(() =>
+        expect(callsTo(fetchMock, /^\/api\/prs\?.*github\.com/, 'GET')).toHaveLength(1),
+      );
+      await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
       );
-      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
       expectCalmNote();
+      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
       expect(posted(fetchMock, '/api/sessions')).toEqual([]);
     });
   });
@@ -469,20 +458,14 @@ describe('Review my changes', () => {
     return (await screen.findByText(/Diffs against the merge-base/)).textContent;
   };
 
-  it("calls an origin/ default origin's default branch", async () => {
-    expect(await baseHint('origin/main')).toContain(
-      "(default: origin/main, origin's default branch)",
-    );
-  });
-
-  it("calls a local default this repo's main branch, without mentioning origin", async () => {
-    const hint = await baseHint('master');
-    expect(hint).toContain("(default: master, this repo's main branch)");
-    expect(hint).not.toContain('origin');
-  });
-
-  it('asks for a base when no default branch was found', async () => {
-    expect(await baseHint(null)).toContain('no default branch found, so pick one');
+  it.each([
+    ['origin/main', "(default: origin/main, origin's default branch)", "this repo's main branch"],
+    ['master', "(default: master, this repo's main branch)", 'origin'],
+    [null, 'no default branch found, so pick one', '(default:'],
+  ])('a %s default branch gives the hint %s', async (defaultBase, expected, absent) => {
+    const hint = await baseHint(defaultBase);
+    expect(hint).toContain(expected);
+    expect(hint).not.toContain(absent);
   });
 
   const openReview = aSession({
