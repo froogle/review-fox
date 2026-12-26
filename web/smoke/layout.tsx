@@ -26,6 +26,7 @@ import {
   pageProblems,
   press,
   rerunConfirmProblems,
+  rerunProgressProblems,
   SLACK,
   slideOverflowProblems,
   wait,
@@ -351,6 +352,11 @@ const run = (id: number, agentKey: string, name: string): AgentRun =>
     summary: 'Nothing else stands out.',
   });
 
+const RERUN_STARTED: AgentRun[] = [
+  run(101, 'cartographer', 'Cartographer'),
+  run(102, 'security', 'Security'),
+].map((r) => ({ ...r, status: 'working', finishedAt: null }));
+
 const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: 'navy',
@@ -384,6 +390,7 @@ const replies: Record<string, unknown> = {
     stale: false,
   } satisfies SessionDiagram,
   '/api/sessions/1/diagram/chat': { nodeIds: [] },
+  '/api/sessions/1/rerun-all': RERUN_STARTED,
   ...(newCommits && {
     '/api/sessions/1/remote-head': { headSha: 'b'.repeat(40), changed: true },
   }),
@@ -450,6 +457,7 @@ declare global {
     smokeRebaseBoxes?: () => Promise<string[]>;
     smokeSlideOverflow?: (name: string) => Promise<string[]>;
     smokeRerunConfirm?: () => Promise<string[]>;
+    smokeRerunProgress?: (runs: number) => Promise<string[]>;
   }
 }
 
@@ -491,6 +499,7 @@ Object.assign(window, {
   smokeRebaseBoxes: rebaseBoxProblems,
   smokeSlideOverflow: slideOverflowProblems,
   smokeRerunConfirm: rerunConfirmProblems,
+  smokeRerunProgress: rerunProgressProblems,
 });
 
 localStorage.clear();

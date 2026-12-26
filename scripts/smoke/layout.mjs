@@ -15,6 +15,8 @@ const RERUN = 'Re-run everything';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
+const RERUN_STARTED = 2;
+const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
 
 const LIST = { list: true, map: 'hidden' };
 const CONFIRM = { ...LIST, confirm: true };
@@ -305,6 +307,21 @@ const CASES = [
     clicks: [RERUN],
     expect: { ...CONFIRM, scrolls: true },
     after: rerunConfirmCheck,
+  },
+  {
+    name: '1024-rerun-progress',
+    width: 1024,
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunProgressCheck,
+  },
+  {
+    name: '1024-rerun-progress-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunProgressCheck,
   },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true },

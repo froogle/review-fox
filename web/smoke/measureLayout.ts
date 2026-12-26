@@ -145,6 +145,57 @@ export async function rerunConfirmProblems(): Promise<string[]> {
   return problems;
 }
 
+const REBASE_FIRST = 'Rebase onto the new commits first';
+
+async function confirmRerun(): Promise<string | null> {
+  const dialog = find(RERUN_DIALOG);
+  if (!dialog) return 'the re-run confirm is not open';
+  const rebaseBox = findAll('label', dialog)
+    .find((l) => l.textContent.includes(REBASE_FIRST))
+    ?.querySelector('input');
+  if (rebaseBox?.checked) rebaseBox.click();
+  const primary = need('.btn-primary', dialog);
+  for (let i = 0; i < 50 && primary.matches(':disabled'); i++) await wait(100);
+  primary.click();
+  await wait(1000);
+  return null;
+}
+
+export async function rerunProgressProblems(runs: number): Promise<string[]> {
+  const notOpen = await confirmRerun();
+  if (notOpen !== null) return [notOpen];
+  const box = find('.rerun-progress');
+  const bar = box && find('progress', box);
+  const count = `0 of ${runs} agents finished`;
+  const wrongState = [
+    ...(bar ? [] : ['the re-run progress has no progress bar']),
+    ...(box?.textContent.includes(count) ? [] : [`the re-run progress does not say "${count}"`]),
+    ...(box && find('[role=alert]', box) ? ['the re-run progress shows an error'] : []),
+  ];
+  if (!box || !bar || wrongState.length > 0) return wrongState;
+  const rail = need('.session-rail');
+  const railBox = rail.getBoundingClientRect();
+  const inner = railBox.right - pixels(getComputedStyle(rail).paddingRight);
+  return [
+    ...[box, ...findAll('*', box)]
+      .filter((el) => el.getBoundingClientRect().right > inner + SLACK)
+      .map(
+        (el) =>
+          `the re-run progress's ${el.tagName.toLowerCase()} "${nameOf(el).slice(0, 40)}" ends ${px(
+            el.getBoundingClientRect().right - inner,
+          )} past the rail's content`,
+      ),
+    ...(rail.scrollWidth > rail.clientWidth + SLACK
+      ? [`the rail scrolls sideways by ${px(rail.scrollWidth - rail.clientWidth)}`]
+      : []),
+    ...(bar.getBoundingClientRect().width > railBox.width + SLACK
+      ? [
+          `the re-run progress bar is ${px(bar.getBoundingClientRect().width)} wide, wider than the rail`,
+        ]
+      : []),
+  ];
+}
+
 export async function waitForFinished(): Promise<void> {
   for (let i = 0; i < 100 && !shown(find(FINISHED)); i++) await wait(100);
 }
