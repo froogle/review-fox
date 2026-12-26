@@ -10,6 +10,7 @@ import { aChangedFile, aChangedFileAt, aDraft, aRun, aSession } from '../testing
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
 import { callsTo, sentJson } from '../testing/fetchCalls';
+import { warmMap } from '../testing/warmMap';
 
 const LINE = 20;
 let geometry: FakeGeometry;
@@ -67,10 +68,11 @@ vi.mock('./DiffEditor', async () => {
 });
 
 const scrolled = vi.fn();
-beforeAll(() => {
+beforeAll(async () => {
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled(this);
   };
+  await warmMap();
 });
 
 beforeEach(() => {
