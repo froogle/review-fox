@@ -218,6 +218,8 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
   margin: 0;
 }
 .home-brand {
+  display: flex;
+  align-items: center;
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-lg);
 }

@@ -1043,6 +1043,53 @@ export function pageProblems(): string[] {
     ...findAll('.session-card .badge', main)
       .filter((b) => b.offsetWidth > (b.closest('button')?.offsetWidth ?? 0) / 2)
       .map((b) => `the open session's "${b.textContent}" stretches across its card`),
+    ...gearProblems(main),
+  ];
+}
+
+const GEAR_ALIGN = 4;
+const BANNER = '.update-banner';
+
+function bannerProblems(gear: DOMRect): string[] {
+  const banner = find(BANNER);
+  if (!shown(banner)) return [];
+  const box = banner.getBoundingClientRect();
+  const style = getComputedStyle(banner);
+  const text = new DOMRect(
+    box.left + pixels(style.paddingLeft),
+    box.top,
+    box.width - pixels(style.paddingLeft) - pixels(style.paddingRight),
+    box.height,
+  );
+  return overlap(gear, text) ? ["the settings gear sits over the update banner's text"] : [];
+}
+const middle = (r: DOMRect) => (r.top + r.bottom) / 2;
+
+function gearProblems(main: HTMLElement): string[] {
+  const gear = need('.settings-gear').getBoundingClientRect();
+  const page = main.getBoundingClientRect();
+  const innerRight = page.right - pixels(getComputedStyle(main).paddingRight);
+  const brand = need('.home-brand', main).getBoundingClientRect();
+  const windowRight = document.documentElement.clientWidth;
+  const covered = findAll('button, a, input, select, textarea, summary', main)
+    .filter(shown)
+    .filter((c) => overlap(gear, c.getBoundingClientRect()));
+  return [
+    ...(gear.left < -SLACK || gear.top < -SLACK || gear.right > windowRight + SLACK
+      ? ['the settings gear is outside the window']
+      : []),
+    ...(gear.right > page.right + SLACK || gear.right < innerRight - SLACK
+      ? [
+          `the settings gear ends ${px(gear.right)} from the left, not at the page's right edge (${px(innerRight)} to ${px(page.right)})`,
+        ]
+      : []),
+    ...bannerProblems(gear),
+    ...(!shown(find(BANNER)) && Math.abs(middle(gear) - middle(brand)) > GEAR_ALIGN
+      ? [
+          `the settings gear's middle is ${px(Math.abs(middle(gear) - middle(brand)))} off the brand line's`,
+        ]
+      : []),
+    ...covered.map((c) => `the settings gear covers "${nameOf(c)}"`),
   ];
 }
 

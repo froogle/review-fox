@@ -356,8 +356,10 @@ const CASES = [
   { name: '1024-home', width: 1024, query: 'home', page: true },
   { name: '1600-home', width: 1600, query: 'home', page: true },
   { name: '2560-home', width: 2560, query: 'home', page: true },
+  { name: '2560-home-update', width: 2560, query: 'home&update', page: true },
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
+  { name: '2560-repo', width: 2560, query: 'repo', page: true },
   { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
 ];
 

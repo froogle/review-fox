@@ -13,6 +13,7 @@ import type {
   ReviewThreadList,
   SessionConfig,
   SessionDiagram,
+  UpdateStatus,
 } from '../api';
 import { Home } from '../home/Home';
 import { RepoStart } from '../home/RepoStart';
@@ -21,6 +22,7 @@ import { SettingsButton } from '../settings/Settings';
 import { useSettings } from '../settings/useSettings';
 import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../testing/builders';
 import { pr82BoxOverlapReport } from '../testing/diagramFixtures';
+import { UpdateBanner } from '../update/UpdateBanner';
 import {
   type Expected,
   find,
@@ -374,6 +376,15 @@ const replies: Record<string, unknown> = {
     checkForUpdates: false,
     version: '0.0.0',
   },
+  '/api/update': {
+    current: '1.2.0',
+    latest: { version: '1.3.0', url: 'https://example.com/releases/v1.3.0' },
+    available: true,
+    canApply: true,
+    reason: null,
+    agentsRunning: false,
+    lastResult: null,
+  } satisfies UpdateStatus,
   '/api/runner': { fallback: null },
   '/api/repo-prs': aRepoPrs(),
   '/api/sessions/1/files': files,
@@ -535,41 +546,49 @@ const repos = Array.from({ length: 12 }, (_, i) => ({
 
 function Harness() {
   const settings = useSettings();
+  const gear = <SettingsButton {...settings} onRepos={noop} />;
   if (query.has('repo'))
     return (
-      <RepoStart
-        repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
-        sessions={[session]}
-        search={null}
-        onSearch={noop}
-        onSession={noop}
-        onHome={noop}
-      />
+      <>
+        <RepoStart
+          repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
+          sessions={[session]}
+          search={null}
+          onSearch={noop}
+          onSession={noop}
+          onHome={noop}
+        />
+        {gear}
+      </>
     );
   if (query.has('home'))
     return (
-      <Home
-        home={{
-          repos,
-          reposError: null,
-          refreshing: false,
-          sessions: [session],
-          sessionsError: null,
-          reload: noop,
-          reloadRepos: noop,
-          showRepos: noop,
-          removeSession: noop,
-        }}
-        settings={null}
-        onSettings={noop}
-        onRepo={noop}
-        onSession={noop}
-      />
+      <>
+        <UpdateBanner checkForUpdates={query.has('update')} />
+        <Home
+          home={{
+            repos,
+            reposError: null,
+            refreshing: false,
+            sessions: [session],
+            sessionsError: null,
+            reload: noop,
+            reloadRepos: noop,
+            showRepos: noop,
+            removeSession: noop,
+          }}
+          settings={null}
+          onSettings={noop}
+          onRepo={noop}
+          onSession={noop}
+        />
+        {gear}
+      </>
     );
   return (
     <SessionView
       session={session}
-      settings={<SettingsButton {...settings} onRepos={noop} />}
+      settings={gear}
       onLeave={noop}
       onClosed={noop}
       onSession={noop}
