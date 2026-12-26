@@ -5,40 +5,35 @@ import { Markdown } from '../ui/Markdown';
 import { AgentProgress } from './AgentProgress';
 import type { ChatTurns, Turn } from './chatTurns';
 
-// The code pane's Chat tab (#42): ask Claude about one diagram node. Shows the node's stored
-// thread, then one question at a time: progress with Stop, then the Markdown answer, or the
-// error with Retry. The question belongs to the session (`chat`), so it keeps running when the
-// tab goes away; Stop aborts it, which cancels the agent. Clear deletes the thread; a divider
-// marks where the PR head moved between two turns (#44).
-
-export function NodeChat({
-  nodeId,
+export function ChatThread({
+  threadKey,
   label,
+  placeholder,
   chat,
 }: {
-  nodeId: string;
+  threadKey: string;
   label: string;
+  placeholder: string;
   chat: ChatTurns;
 }): JSX.Element {
-  const { turns, head, loading, loadError, asking } = chat.thread(nodeId);
+  const { turns, head, loading, loadError, asking } = chat.thread(threadKey);
   const [clearError, setClearError] = useState<string | null>(null);
   const [text, setText] = useState('');
-  const busy = asking?.kind === 'loading'; // one question at a time (#43)
+  const busy = asking?.kind === 'loading';
   const { open } = chat;
 
-  useEffect(() => open(nodeId), [open, nodeId]);
+  useEffect(() => open(threadKey), [open, threadKey]);
 
   const clear = () => {
     setClearError(null);
-    chat.clear(nodeId).catch((e: unknown) => setClearError(errorMessage(e)));
+    chat.clear(threadKey).catch((e: unknown) => setClearError(errorMessage(e)));
   };
 
   const stop = () => {
     if (asking) setText(asking.question);
-    chat.stop(nodeId);
+    chat.stop(threadKey);
   };
 
-  // The question being asked shows as the thread's next turn, on the current head.
   const shown = asking
     ? [...turns, { role: 'user', text: asking.question, headSha: head } as const]
     : turns;
@@ -78,7 +73,7 @@ export function NodeChat({
       {asking?.kind === 'error' && (
         <div role="alert" className="node-chat-error">
           <p>Could not answer: {asking.message}</p>
-          <button type="button" onClick={() => chat.send(nodeId, asking.question)}>
+          <button type="button" onClick={() => chat.send(threadKey, asking.question)}>
             Retry
           </button>
         </div>
@@ -90,12 +85,12 @@ export function NodeChat({
           const question = text.trim();
           if (question === '' || busy || loading) return;
           setText('');
-          chat.send(nodeId, question);
+          chat.send(threadKey, question);
         }}
       >
         <textarea
           aria-label={`Ask about ${label}`}
-          placeholder="What it does, how it talks to its neighbours, what could break…"
+          placeholder={placeholder}
           value={text}
           disabled={busy}
           onChange={(e) => setText(e.target.value)}
