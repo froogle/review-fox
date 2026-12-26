@@ -54,6 +54,7 @@ export function ExportReview({
 
   async function copy() {
     setCopied(null);
+    setError(null);
     try {
       await navigator.clipboard.writeText(markdown);
       setCopied('Copied to the clipboard');

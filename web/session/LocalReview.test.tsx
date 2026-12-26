@@ -239,4 +239,43 @@ describe('reviewing local changes', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Download .md' }));
     expect(createObjectURL).toHaveBeenCalledTimes(1);
   });
+
+  async function openExport(writeText: () => Promise<void>) {
+    await openLocalSession();
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await userEvent.click(screen.getByRole('button', { name: 'Export review…' }));
+    await screen.findByRole('textbox', { name: 'Exported review' });
+  }
+
+  it('clears the last copy error when a copy works', async () => {
+    await openExport(
+      vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValueOnce(new Error('denied'))
+        .mockResolvedValue(undefined),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not copy: denied');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(await screen.findByText('Copied to the clipboard')).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows the error and no Copied when a copy fails after one that worked', async () => {
+    await openExport(
+      vi
+        .fn<() => Promise<void>>()
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValue(new Error('denied')),
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    await screen.findByText('Copied to the clipboard');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Could not copy: denied');
+    expect(screen.queryByText('Copied to the clipboard')).toBeNull();
+  });
 });
