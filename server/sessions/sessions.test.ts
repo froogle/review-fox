@@ -10,10 +10,12 @@ import { type FakeGitHub, fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
   type FixtureRepo,
+  listAgents,
   makeFixtureRepo,
   makeTempHome,
   runGit,
   settleSession,
+  waitUntil,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
 import type { Session } from './session';
@@ -318,6 +320,185 @@ describe('interrupted creation', () => {
     expect(closed.statusCode).toBe(200);
     expect(existsSync(created.worktreePath)).toBe(false);
     expect(await createAndWait(app, 7)).toMatchObject({ status: 'open', worktreeOk: true });
+    await app.close();
+  });
+});
+
+describe('POST /api/sessions/:id/worktree', () => {
+  const MISSING_SHA = '1234567890123456789012345678901234567890';
+
+  function recordingExec() {
+    const calls: string[][] = [];
+    const exec: Exec = (cmd, args, opts) => {
+      if (cmd === 'git') calls.push(args);
+      return realExec(cmd, args, opts);
+    };
+    const ran = (...prefix: string[]) =>
+      calls.some((args) => prefix.every((p, i) => args[i] === p));
+    return { exec, calls, ran };
+  }
+
+  const rebuild = (app: App, id: number) =>
+    app.inject({ method: 'POST', url: `/api/sessions/${id}/worktree` });
+  const get = async (app: App, id: number) =>
+    (await app.inject({ method: 'GET', url: `/api/sessions/${id}` })).json<Session>();
+
+  function setHead(id: number, headSha: string) {
+    const db = openDb(home);
+    db.prepare('UPDATE sessions SET head_sha = ? WHERE id = ?').run(headSha, id);
+    db.close();
+  }
+
+  async function pushUnfetchedCommit() {
+    const seed = join(tmp, 'seed');
+    await runGit(seed, 'checkout', 'feature');
+    writeFileSync(join(seed, 'feature.ts'), 'export const x = 2;\n');
+    await runGit(seed, 'commit', '-am', 'more');
+    const sha = await runGit(seed, 'rev-parse', 'HEAD');
+    await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature:refs/pull/70/head');
+    return sha;
+  }
+
+  async function createLocalSession(app: App) {
+    writeFileSync(join(fixture.path, 'local.ts'), 'export const mine = 1;\n');
+    const res = await app.inject({
+      method: 'POST',
+      url: '/api/local-sessions',
+      payload: { repo: fixture.path },
+    });
+    expect(res.statusCode).toBe(200);
+    return settle(app, res.json<Session>().id);
+  }
+
+  it('rebuilds a deleted worktree at the head, keeping the session, its drafts and its runs', async () => {
+    const { app } = await openApp();
+    const created = await createAndWait(app, 7);
+    await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${created.id}/drafts`,
+      payload: { file: 'feature.ts', line: 1, body: 'Hm' },
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${created.id}/agents/security/run` });
+    await waitUntil(async () =>
+      (await listAgents(app, created.id)).every(
+        (r) => r.status !== 'queued' && r.status !== 'working',
+      ),
+    );
+    const drafts = (
+      await app.inject({ method: 'GET', url: `/api/sessions/${created.id}/drafts` })
+    ).json<unknown[]>();
+    const runs = await listAgents(app, created.id);
+    expect([drafts.length, runs.length]).toEqual([1, 1]);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: created.id, status: 'open', worktreeOk: true });
+    expect(await runGit(created.worktreePath, 'rev-parse', 'HEAD')).toBe(fixture.headSha);
+    expect(
+      (await app.inject({ method: 'GET', url: `/api/sessions/${created.id}/drafts` })).json(),
+    ).toEqual(drafts);
+    expect(await listAgents(app, created.id)).toEqual(runs);
+    await app.close();
+  });
+
+  it('fetches a PR head missing from the repo, then rebuilds at it', async () => {
+    const { app } = await openApp();
+    const created = await createAndWait(app, 7);
+    const head = await pushUnfetchedCommit();
+    setHead(created.id, head);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: created.id, worktreeOk: true, headSha: head });
+    expect(await runGit(created.worktreePath, 'rev-parse', 'HEAD')).toBe(head);
+    await app.close();
+  });
+
+  it('answers 409 and changes nothing when a PR head is gone from the repo and the remote', async () => {
+    const { app } = await openApp();
+    const created = await createAndWait(app, 7);
+    setHead(created.id, MISSING_SHA);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    const before = await get(app, created.id);
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(409);
+    expect(res.json<{ error: string }>().error).toBeTruthy();
+    expect(await get(app, created.id)).toEqual(before);
+    expect(existsSync(created.worktreePath)).toBe(false);
+    await app.close();
+  });
+
+  it('answers 409 for a local session whose head is gone, without trying a fetch', async () => {
+    const git = recordingExec();
+    const { app } = await openApp(prGitHub(), git.exec);
+    const created = await createLocalSession(app);
+    setHead(created.id, MISSING_SHA);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+    git.calls.length = 0;
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(409);
+    expect(git.ran('fetch')).toBe(false);
+    expect(existsSync(created.worktreePath)).toBe(false);
+    await app.close();
+  });
+
+  it('rebuilds a local session too', async () => {
+    const { app } = await openApp();
+    const created = await createLocalSession(app);
+    rmSync(created.worktreePath, { recursive: true, force: true });
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: created.id, worktreeOk: true });
+    expect(await runGit(created.worktreePath, 'rev-parse', 'HEAD')).toBe(created.headSha);
+    await app.close();
+  });
+
+  it('cleans up a half-made worktree before rebuilding it', async () => {
+    const { app } = await openApp();
+    const created = await createAndWait(app, 7);
+    rmSync(join(created.worktreePath, '.git'));
+    writeFileSync(join(created.worktreePath, 'leftover.txt'), 'x');
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ worktreeOk: true });
+    expect(existsSync(join(created.worktreePath, 'leftover.txt'))).toBe(false);
+    expect(await runGit(created.worktreePath, 'rev-parse', 'HEAD')).toBe(fixture.headSha);
+    await app.close();
+  });
+
+  it('does no git work for a healthy worktree', async () => {
+    const git = recordingExec();
+    const { app } = await openApp(prGitHub(), git.exec);
+    const created = await createAndWait(app, 7);
+    git.calls.length = 0;
+
+    const res = await rebuild(app, created.id);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toMatchObject({ id: created.id, worktreeOk: true });
+    expect(git.ran('worktree', 'add')).toBe(false);
+    await app.close();
+  });
+
+  it('answers 404 for a closed session and for an unknown one', async () => {
+    const { app } = await openApp();
+    const created = await createAndWait(app, 7);
+    await app.inject({ method: 'POST', url: `/api/sessions/${created.id}/close` });
+
+    expect((await rebuild(app, created.id)).statusCode).toBe(404);
+    expect((await rebuild(app, 999)).statusCode).toBe(404);
     await app.close();
   });
 });

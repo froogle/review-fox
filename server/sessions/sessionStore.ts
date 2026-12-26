@@ -85,6 +85,8 @@ export interface SessionStoreDeps {
 
 const gitHubUnreachable = (): null => null;
 
+export class HeadGone extends Error {}
+
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
@@ -260,6 +262,32 @@ export class SessionStore {
       this.at(),
       id,
     );
+  }
+
+  private async hasCommit(repo: string, sha: string): Promise<boolean> {
+    try {
+      await this.deps.exec('git', ['cat-file', '-e', `${sha}^0`], { cwd: repo });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async fetchHead({ kind, repo, headSha }: Session): Promise<boolean> {
+    if (kind !== 'pr') return false;
+    await this.deps.exec('git', ['fetch', 'origin', headSha], { cwd: repo }).catch(() => undefined);
+    return this.hasCommit(repo, headSha);
+  }
+
+  async rebuildWorktree(session: Session): Promise<Session> {
+    if (session.worktreeOk) return session;
+    const { exec, db } = this.deps;
+    const { repo, worktreePath, headSha } = session;
+    if (!(await this.hasCommit(repo, headSha)) && !(await this.fetchHead(session)))
+      throw new HeadGone("This review's head commit is no longer in the repo");
+    await removeWorktree(exec, repo, worktreePath);
+    await exec('git', ['worktree', 'add', '--detach', worktreePath, headSha], { cwd: repo });
+    return savedSession(db, session.id);
   }
 
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {
