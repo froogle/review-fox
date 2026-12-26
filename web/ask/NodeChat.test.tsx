@@ -67,9 +67,12 @@ const items = () =>
     li.getAttribute('role') === 'separator' ? 'DIVIDER' : li.textContent,
   );
 
+const nodeChatUrl = (nodeId: string) =>
+  `/api/sessions/3/diagram/chat/${encodeURIComponent(nodeId)}`;
+
 // The Chat tab of node `nodeId`, shown or not, in session 3, whose chats the harness owns.
 function Session({ nodeId = 'api', shown = true }: { nodeId?: string; shown?: boolean }) {
-  const chat = useChatTurns(3, () => {});
+  const chat = useChatTurns(nodeChatUrl);
   return shown ? <NodeChat nodeId={nodeId} label="API routes" chat={chat} /> : null;
 }
 const show = () => render(<Session />);

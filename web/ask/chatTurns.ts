@@ -13,7 +13,7 @@ export type Asking =
   | { kind: 'loading'; question: string; step: 'starting' | AgentStep; startedAt: number }
   | { kind: 'error'; question: string; message: string };
 
-export type NodeThread = {
+export type ChatThreadState = {
   turns: Turn[];
   head: string; // the session head new turns run against
   loading: boolean; // the stored thread is on its way: nothing can be sent yet
@@ -22,14 +22,14 @@ export type NodeThread = {
 };
 
 export type ChatTurns = {
-  thread: (nodeId: string) => NodeThread;
+  thread: (nodeId: string) => ChatThreadState;
   open: (nodeId: string) => void; // (re)loads the stored thread, unless a question runs on it
   send: (nodeId: string, question: string) => void;
   stop: (nodeId: string) => void;
   clear: (nodeId: string) => Promise<void>; // rejects when the server keeps the thread
 };
 
-const NOT_LOADED: NodeThread = {
+const NOT_LOADED: ChatThreadState = {
   turns: [],
   head: '',
   loading: true,
@@ -38,14 +38,14 @@ const NOT_LOADED: NodeThread = {
 };
 
 export function useChatTurns(
-  sessionId: number,
-  onThreadChange: (nodeId: string, has: boolean) => void, // an answer was stored, or Clear
+  threadUrl: (key: string) => string,
+  onThreadChange?: (key: string, has: boolean) => void,
 ): ChatTurns {
-  const [threads, setThreads] = useState<ReadonlyMap<string, NodeThread>>(() => new Map());
+  const [threads, setThreads] = useState<ReadonlyMap<string, ChatThreadState>>(() => new Map());
   const running = useRef(new Map<string, AbortController>());
   const loads = useRef(new Map<string, number>()); // a load that is no longer the latest is dropped
 
-  const update = useCallback((nodeId: string, change: (t: NodeThread) => NodeThread) => {
+  const update = useCallback((nodeId: string, change: (t: ChatThreadState) => ChatThreadState) => {
     setThreads((old) => new Map(old).set(nodeId, change(old.get(nodeId) ?? NOT_LOADED)));
   }, []);
 
@@ -67,7 +67,7 @@ export function useChatTurns(
       loads.current.set(nodeId, load);
       update(nodeId, (t) => ({ ...t, turns: [], loading: true, loadError: null }));
       const latest = () => loads.current.get(nodeId) === load;
-      getJson<{ turns: ChatTurn[]; headSha: string }>(threadUrl(sessionId, nodeId)).then(
+      getJson<{ turns: ChatTurn[]; headSha: string }>(threadUrl(nodeId)).then(
         (stored) => {
           if (latest())
             update(nodeId, (t) => ({
@@ -83,7 +83,7 @@ export function useChatTurns(
         },
       );
     },
-    [sessionId, update],
+    [threadUrl, update],
   );
 
   const send = useCallback(
@@ -94,18 +94,13 @@ export function useChatTurns(
         ...t,
         asking: { kind: 'loading', question, step: 'starting', startedAt: Date.now() },
       }));
-      streamReply<{ answer: string }>(
-        threadUrl(sessionId, nodeId),
-        { message: question },
-        'answer',
-        {
-          signal: abort.signal,
-          onStep: (step) =>
-            update(nodeId, (t) =>
-              t.asking?.kind === 'loading' ? { ...t, asking: { ...t.asking, step } } : t,
-            ),
-        },
-      ).then(
+      streamReply<{ answer: string }>(threadUrl(nodeId), { message: question }, 'answer', {
+        signal: abort.signal,
+        onStep: (step) =>
+          update(nodeId, (t) =>
+            t.asking?.kind === 'loading' ? { ...t, asking: { ...t.asking, step } } : t,
+          ),
+      }).then(
         ({ answer }) => {
           running.current.delete(nodeId);
           update(nodeId, (t) => ({
@@ -117,7 +112,7 @@ export function useChatTurns(
             ],
             asking: null,
           }));
-          onThreadChange(nodeId, true);
+          onThreadChange?.(nodeId, true);
         },
         (e: unknown) => {
           if (abort.signal.aborted) return;
@@ -129,7 +124,7 @@ export function useChatTurns(
         },
       );
     },
-    [sessionId, update, onThreadChange],
+    [threadUrl, update, onThreadChange],
   );
 
   const stop = useCallback(
@@ -143,16 +138,13 @@ export function useChatTurns(
 
   const clear = useCallback(
     (nodeId: string) =>
-      del(threadUrl(sessionId, nodeId)).then(() => {
+      del(threadUrl(nodeId)).then(() => {
         update(nodeId, (t) => ({ ...t, turns: [], asking: null })); // a failed question goes too
-        onThreadChange(nodeId, false);
+        onThreadChange?.(nodeId, false);
       }),
-    [sessionId, update, onThreadChange],
+    [threadUrl, update, onThreadChange],
   );
 
   const thread = useCallback((nodeId: string) => threads.get(nodeId) ?? NOT_LOADED, [threads]);
   return useMemo(() => ({ thread, open, send, stop, clear }), [thread, open, send, stop, clear]);
 }
-
-const threadUrl = (sessionId: number, nodeId: string) =>
-  `/api/sessions/${sessionId}/diagram/chat/${encodeURIComponent(nodeId)}`;

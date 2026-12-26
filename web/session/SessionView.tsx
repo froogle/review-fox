@@ -221,7 +221,11 @@ function SessionMain({
   );
   const chatNode = useCallback((node: DiagramNode) => openNode(node, true), [openNode]);
   const chatNodes = useChatNodeIds(sessionId);
-  const chat = useChatTurns(sessionId, chatNodes.changed);
+  const nodeChatUrl = useCallback(
+    (nodeId: string) => `/api/sessions/${sessionId}/diagram/chat/${encodeURIComponent(nodeId)}`,
+    [sessionId],
+  );
+  const chat = useChatTurns(nodeChatUrl, chatNodes.changed);
   // The diagram leaves out findings whose draft was suppressed (#22), so it sees those drafts too.
   const diagramDrafts = useMemo(
     () => [...drafts.drafts, ...drafts.suppressed],
