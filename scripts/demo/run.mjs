@@ -67,7 +67,7 @@ const api = async (base, path, body) => {
 
 const until = async (what, check) => {
   for (const deadline = Date.now() + 60_000; Date.now() < deadline; await sleep(250)) {
-    const found = await check().catch(() => undefined);
+    const found = await check();
     if (found) return found;
   }
   throw new Error(`timed out waiting for ${what}`);
@@ -122,10 +122,11 @@ const startServer = (env) => {
 };
 
 const seedSession = async (base) => {
-  const repo = await until('the widgets repo', async () => {
-    const repos = await api(base, '/api/repos');
-    return repos.find((r) => r.path.startsWith(`${state.demo}/`));
-  });
+  const repo = await until('the widgets repo', async () =>
+    (await api(base, '/api/repos').catch(() => [])).find((r) =>
+      r.path.startsWith(`${state.demo}/`),
+    ),
+  );
   await api(base, '/api/repos/open', { path: repo.path });
   const created = await api(base, '/api/local-sessions', { repo: repo.path, base: 'main' });
   const session = await until('the session to open', async () => {
