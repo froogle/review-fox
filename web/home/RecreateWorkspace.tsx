@@ -1,9 +1,12 @@
-import { type JSX, useEffect, useRef } from 'react';
+import { type JSX, useEffect, useRef, useState } from 'react';
 
-import { postJson, type Session } from '../api';
+import { errorMessage } from '../../shared/errors';
+import { ApiError, type Draft, postJson, type Session } from '../api';
 import { sessionTitle } from '../sessionState/sessionWords';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
+import { useJson } from '../ui/useJson';
+import { CreationProgress, useSessionCreation } from './SessionCreation';
 
 export function RecreateWorkspace({
   session,
@@ -21,33 +24,107 @@ export function RecreateWorkspace({
       shown.current = false;
     };
   }, []);
+  const [headGone, setHeadGone] = useState(false);
   const rebuild = useAction(async () => {
-    const rebuilt = await postJson<Session>(`/api/sessions/${session.id}/worktree`);
-    if (shown.current) onSession(rebuilt);
+    try {
+      const rebuilt = await postJson<Session>(`/api/sessions/${session.id}/worktree`);
+      if (shown.current) onSession(rebuilt);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409)) throw e;
+      setHeadGone(true);
+    }
   });
 
+  const creation = useSessionCreation(onSession);
+  const [closing, setClosing] = useState(false);
+  const [closeError, setCloseError] = useState<string | null>(null);
+
+  async function startOver() {
+    setClosing(true);
+    setCloseError(null);
+    try {
+      await postJson<Session>(`/api/sessions/${session.id}/close`);
+    } catch (e) {
+      setCloseError(errorMessage(e));
+      return;
+    } finally {
+      setClosing(false);
+    }
+    if (session.kind === 'local') await creation.startLocal(session.repo, session.baseRef ?? '');
+    else await creation.start(session.repo, session.prNumber);
+  }
+
+  const started = creation.session !== null || creation.busy || creation.error !== null;
   return (
     <main>
       <button
         className="btn-subtle"
         onClick={onLeave}
-        title="Leave this session open without rebuilding its workspace"
+        title={
+          started || closing
+            ? undefined
+            : 'Leave this session open without rebuilding its workspace'
+        }
       >
         ← Back
       </button>
       <h1>{sessionTitle(session)}</h1>
-      <div role="alert" className="error-state">
-        The workspace for this session is missing or broken:{' '}
-        <span className="mono">{session.worktreePath}</span>
-        <p>Rebuilding it keeps this review: its drafts, agent results and map are kept.</p>
-        {rebuild.error !== null && <pre>{rebuild.error}</pre>}
-        <p>
-          <button onClick={() => void rebuild.run()} disabled={rebuild.pending}>
-            {rebuild.pending && <Spinner />}
-            Rebuild workspace
-          </button>
-        </p>
-      </div>
+      {!headGone && (
+        <div role="alert" className="error-state">
+          The workspace for this session is missing or broken:{' '}
+          <span className="mono">{session.worktreePath}</span>
+          <p>Rebuilding it keeps this review: its drafts, agent results and map are kept.</p>
+          {rebuild.error !== null && <pre>{rebuild.error}</pre>}
+          <p>
+            <button onClick={() => void rebuild.run()} disabled={rebuild.pending}>
+              {rebuild.pending && <Spinner />}
+              Rebuild workspace
+            </button>
+          </p>
+        </div>
+      )}
+      {headGone && !started && (
+        <HeadGone
+          session={session}
+          closing={closing}
+          closeError={closeError}
+          onStartOver={() => void startOver()}
+        />
+      )}
+      <CreationProgress creation={creation} />
     </main>
   );
+}
+
+function HeadGone({
+  session,
+  closing,
+  closeError,
+  onStartOver,
+}: {
+  session: Session;
+  closing: boolean;
+  closeError: string | null;
+  onStartOver: () => void;
+}): JSX.Element {
+  const drafts = useJson<Draft[]>(`/api/sessions/${session.id}/drafts`);
+  return (
+    <div role="alert" className="error-state">
+      This review&apos;s head commit is no longer in the repo, so its workspace can&apos;t be
+      rebuilt. Starting over closes this session: its {draftWords(drafts.data?.length)}, its agent
+      results and its map stay with it and are not carried over.
+      {closeError !== null && <pre>{closeError}</pre>}
+      <p>
+        <button onClick={onStartOver} disabled={closing}>
+          {closing && <Spinner />}
+          Start over
+        </button>
+      </p>
+    </div>
+  );
+}
+
+function draftWords(count: number | undefined): string {
+  if (count === undefined) return 'drafts';
+  return count === 1 ? '1 draft' : `${count} drafts`;
 }

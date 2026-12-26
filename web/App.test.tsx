@@ -733,6 +733,131 @@ describe('sessions', () => {
     expect(window.location.hash).not.toBe('#/session/1');
     expect(closeRequests(fetchMock)).toEqual([]);
   });
+
+  describe('when the head commit is gone, starting over (#32)', () => {
+    const headGone = () =>
+      Response.json({ error: 'head commit is not in the repo' }, { status: 409 });
+    const draftsAre = (count: number) => () =>
+      Response.json(Array.from({ length: count }, (_, i) => aDraft({ id: i + 1 })));
+
+    function stubHeadGone({ more = {}, held = {} }: Pick<Api, 'more' | 'held'> = {}) {
+      return stubApi({
+        sessions: [broken],
+        created: [{ ...session, id: 2 }],
+        held,
+        more: {
+          'POST /api/sessions/1/worktree': headGone,
+          'GET /api/sessions/1/drafts': draftsAre(3),
+          ...more,
+        },
+      });
+    }
+
+    async function rebuildFindsHeadGone() {
+      render(<App />);
+      await resume(/^PR #7 Add feature/);
+      await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
+      return screen.findByRole('button', { name: 'Start over' });
+    }
+
+    const warning = () => screen.getByRole('alert').textContent;
+
+    it('a workspace whose head is gone says what starting over loses, then starts over', async () => {
+      const fetchMock = stubHeadGone();
+      const startOver = await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its 3 drafts'));
+      expect(warning()).toContain('head commit is no longer in the repo');
+      expect(warning()).toContain(
+        'its 3 drafts, its agent results and its map stay with it and are not carried over',
+      );
+      expect(closeRequests(fetchMock)).toEqual([]);
+      expect(postedSession(fetchMock)).toEqual([]);
+
+      await userEvent.click(startOver);
+
+      await waitFor(() => expect(window.location.hash).toBe('#/session/2'));
+      expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+      expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
+      const urls = fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}`);
+      expect(urls.indexOf('POST /api/sessions/1/close')).toBeGreaterThan(-1);
+      expect(urls.indexOf('POST /api/sessions/1/close')).toBeLessThan(
+        urls.indexOf('POST /api/sessions'),
+      );
+    });
+
+    it('one draft reads "1 draft"', async () => {
+      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre(1) } });
+      await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its 1 draft,'));
+    });
+
+    it('drafts that fail to load leave the number out and still offer Start over', async () => {
+      stubHeadGone({
+        more: { 'GET /api/sessions/1/drafts': () => new Response('boom', { status: 500 }) },
+      });
+      const startOver = await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its drafts, its agent results and its map'));
+      expect(warning()).not.toMatch(/\d draft/);
+      expect(startOver.hasAttribute('disabled')).toBe(false);
+    });
+
+    it('Back from the warning closes nothing', async () => {
+      const fetchMock = stubHeadGone();
+      await rebuildFindsHeadGone();
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+      expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(closeRequests(fetchMock)).toEqual([]);
+      expect(postedSession(fetchMock)).toEqual([]);
+    });
+
+    it('Back while the old session is closing still starts over, without opening the new session', async () => {
+      const close = heldResponse();
+      const fetchMock = stubHeadGone({ held: { 'POST /api/sessions/1/close': close } });
+      await userEvent.click(await rebuildFindsHeadGone());
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+      await screen.findByRole('heading', { name: 'other' });
+      expect(postedSession(fetchMock)).toEqual([]);
+
+      await close.answer({ ...broken, status: 'closed' });
+
+      expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
+      expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    });
+
+    it('a session started over after Back does not open itself', async () => {
+      const creation = heldResponse();
+      const fetchMock = stubHeadGone({ held: { 'POST /api/sessions': creation } });
+      await userEvent.click(await rebuildFindsHeadGone());
+      await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+      await screen.findByRole('heading', { name: 'other' });
+
+      await creation.answer({ ...session, id: 2 });
+
+      expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    });
+
+    it('Back says the session stays open, except once Start over has begun', async () => {
+      const close = heldResponse();
+      stubHeadGone({ held: { 'POST /api/sessions/1/close': close } });
+      const startOver = await rebuildFindsHeadGone();
+      const tooltip = () => screen.getByRole('button', { name: '← Back' }).getAttribute('title');
+      expect(tooltip()).toMatch(/^Leave this session open/);
+
+      await userEvent.click(startOver);
+      expect(tooltip()).toBeNull();
+
+      await close.answer({ error: 'disk full' }, 500);
+      expect(screen.getByRole('alert').textContent).toContain('disk full');
+      expect(tooltip()).toMatch(/^Leave this session open/);
+    });
+  });
 });
 
 describe('open sessions stay current (#160)', () => {
