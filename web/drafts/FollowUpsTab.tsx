@@ -273,11 +273,16 @@ function ThreadBox({
         value={text}
         onChange={(e) => update({ text: e.target.value })}
       />
+      <button
+        type="button"
+        className="btn-primary"
+        disabled={blocked}
+        onClick={() => void resolve()}
+      >
+        Accept
+      </button>
       <button type="button" disabled={blocked || text.trim() === ''} onClick={() => void comment()}>
         Comment
-      </button>
-      <button type="button" disabled={blocked} onClick={() => void resolve()}>
-        Resolve
       </button>
       {waiting && <span className="muted"> Waiting for agents to finish</span>}
       {warning !== null && <p role="alert">{warning}</p>}
