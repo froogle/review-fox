@@ -481,6 +481,17 @@ describe('SystemDiagram', () => {
       expect(document.querySelectorAll('.diagram-lane.separated')).toHaveLength(2);
     });
 
+    it("gives a group's label its full name as a title, to read when the label is cut (#124)", async () => {
+      serve(layered);
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
+      await screen.findByText('FDN show', {}, { timeout: 5000 });
+      expect(screen.getByText('FDN page', { selector: '.diagram-group-label' })).toHaveProperty(
+        'title',
+        'FDN page',
+      );
+    });
+
     const resetLayout = () => screen.getByRole('button', { name: /Reset layout/ });
     const nothingMoved = 'Drag boxes to rearrange the map. This puts them back.';
 

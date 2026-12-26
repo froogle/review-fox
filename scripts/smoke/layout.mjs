@@ -18,6 +18,21 @@ const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
 const RERUN_STARTED = 2;
 const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
 const promptCheck = (page) => page.evaluate('window.smokePrompt()');
+const boxOverlapCheck = (page) =>
+  page.evaluate(`(() => {
+    const boxes = [...document.querySelectorAll('.react-flow__node-component, .react-flow__node-summary')]
+      .map((el) => ({ name: el.textContent.trim().slice(0, 40), r: el.getBoundingClientRect() }));
+    const overlap = (a, b) =>
+      Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left),
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    const problems = boxes.length ? [] : ['no boxes drawn'];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      const by = overlap(a.r, b.r);
+      if (by > 1) problems.push(\`"\${a.name}" and "\${b.name}" overlap by \${Math.round(by)}px\`);
+    }));
+    return problems;
+  })()`);
+const PR82_MAP = { query: 'pr82map', expect: { map: 'alone' }, after: boxOverlapCheck };
 
 const LIST = { list: true, map: 'hidden' };
 const CONFIRM = { ...LIST, confirm: true };
@@ -112,6 +127,10 @@ const CASES = [
     clicks: [DRAFT_MAP],
     expect: LIST,
   },
+  { name: '1024-pr82-map', width: 1024, clicks: [MAP], ...PR82_MAP },
+  { name: '1600-pr82-map', width: 1600, clicks: [MAP], ...PR82_MAP },
+  { name: '2560-pr82-map', width: 2560, clicks: [MAP], ...PR82_MAP },
+  { name: '1600-pr82-map-expanded', width: 1600, clicks: [MAP, 'Expand all'], ...PR82_MAP },
   {
     name: '1024-map-code',
     width: 1024,

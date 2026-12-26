@@ -20,6 +20,7 @@ import { SessionView } from '../session/SessionView';
 import { SettingsButton } from '../settings/Settings';
 import { useSettings } from '../settings/useSettings';
 import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../testing/builders';
+import { pr82BoxOverlapReport } from '../testing/diagramFixtures';
 import {
   type Expected,
   find,
@@ -337,6 +338,7 @@ const wideGraph: Diagram = {
 function shownGraph(): Diagram {
   if (query.has('widemap')) return wideGraph;
   if (query.has('groupedmap')) return groupedGraph;
+  if (query.has('pr82map')) return pr82BoxOverlapReport;
   return graph;
 }
 

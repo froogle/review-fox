@@ -1,3 +1,5 @@
+import { MAX_TEXT_SCALE } from '../diagram/layout/edgeLabels';
+
 export interface Expected {
   list?: boolean;
   code?: boolean;
@@ -978,6 +980,11 @@ const fontScale = () =>
   Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale'));
 const largeText = () => fontScale() >= LARGE_TEXT;
 
+const atLargestMapText = (canvas: HTMLElement) =>
+  Number(need('.diagram-flow', canvas).style.getPropertyValue('--far')) >= MAX_TEXT_SCALE;
+const nameOnHover = (label: Element) =>
+  label.closest('.diagram-node')?.getAttribute('title')?.startsWith(label.textContent) ?? false;
+
 const overlap = (a: DOMRect, b: DOMRect) =>
   a.left < b.right - SLACK &&
   b.left < a.right - SLACK &&
@@ -1006,6 +1013,7 @@ function diagramProblems(): string[] {
           : []),
         ...findAll('.diagram-lane-label, .diagram-node .card-label', canvas)
           .filter((el) => !largeText() && el.scrollHeight > el.clientHeight + SLACK)
+          .filter((el) => !(atLargestMapText(canvas) && nameOnHover(el)))
           .map((el) => `the map cuts off "${el.textContent}"`),
         ...labels.flatMap((a, i) =>
           labels
@@ -1139,10 +1147,14 @@ function groupLabelProblems(canvas: HTMLElement): string[] {
       const under = node !== null && Number(getComputedStyle(node).zIndex) < 0;
       const onBorder = groups.some(
         (g) =>
-          r.left < g.right &&
-          g.left < r.right &&
-          ((r.top < g.top + SLACK && r.bottom > g.top - SLACK) ||
-            (r.left < g.left + SLACK && r.right > g.left - SLACK)),
+          (r.left < g.right &&
+            g.left < r.right &&
+            r.top < g.top + SLACK &&
+            r.bottom > g.top - SLACK) ||
+          (r.top < g.bottom &&
+            g.top < r.bottom &&
+            r.left < g.left + SLACK &&
+            r.right > g.left - SLACK),
       );
       return [
         ...(under ? [`the group label "${label.textContent}" is drawn under the links`] : []),

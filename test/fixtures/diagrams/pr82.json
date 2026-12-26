@@ -1,0 +1,770 @@
+{
+ "layers": [
+  {
+   "id": "web",
+   "label": "Web UI"
+  },
+  {
+   "id": "api",
+   "label": "HTTP API"
+  },
+  {
+   "id": "core",
+   "label": "Server services"
+  },
+  {
+   "id": "infra",
+   "label": "Storage & integrations"
+  },
+  {
+   "id": "ext",
+   "label": "External systems"
+  },
+  {
+   "id": "shared",
+   "label": "Shared & config"
+  }
+ ],
+ "groups": [
+  {
+   "id": "g-home",
+   "label": "Home & settings",
+   "layer": "web"
+  },
+  {
+   "id": "g-session",
+   "label": "Session screen",
+   "layer": "web"
+  },
+  {
+   "id": "g-diagram-ui",
+   "label": "Diagram",
+   "layer": "web"
+  },
+  {
+   "id": "g-code",
+   "label": "Code pane",
+   "layer": "web"
+  },
+  {
+   "id": "g-drafts-ui",
+   "label": "Drafts & posting",
+   "layer": "web"
+  },
+  {
+   "id": "g-agents-ui",
+   "label": "Agents & ask",
+   "layer": "web"
+  },
+  {
+   "id": "g-routes",
+   "label": "Routes",
+   "layer": "api"
+  },
+  {
+   "id": "g-agents",
+   "label": "Agent runners",
+   "layer": "core"
+  },
+  {
+   "id": "g-review",
+   "label": "Review",
+   "layer": "core"
+  },
+  {
+   "id": "g-diagram",
+   "label": "Diagram services",
+   "layer": "core"
+  },
+  {
+   "id": "g-drafts",
+   "label": "Drafts services",
+   "layer": "core"
+  },
+  {
+   "id": "g-sessions",
+   "label": "Session services",
+   "layer": "core"
+  },
+  {
+   "id": "g-gh",
+   "label": "GitHub & git",
+   "layer": "infra"
+  }
+ ],
+ "nodes": [
+  {
+   "id": "web-app",
+   "label": "App shell & API client",
+   "kind": "ui",
+   "layer": "web",
+   "files": [
+    "web/App.tsx",
+    "web/api.ts",
+    "web/ui/route.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-home",
+   "label": "Home & PR picker",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-home",
+   "files": [
+    "web/home/PrPicker.tsx",
+    "web/home/RepoStart.tsx",
+    "web/home/PrFilters.tsx",
+    "web/home/home.css"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-session",
+   "label": "Session view",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-session",
+   "files": [
+    "web/session/SessionView.tsx",
+    "web/session/SessionHeader.tsx",
+    "web/session/SessionRail.tsx",
+    "web/session/sessionPanels.tsx",
+    "web/session/DraftsList.tsx",
+    "web/session/ExpandedDraft.tsx",
+    "web/session/ViewSwitch.tsx",
+    "web/session/codeViewUrl.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-state",
+   "label": "Session state",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-session",
+   "files": [
+    "web/sessionState/reviewFocus.tsx",
+    "web/sessionState/expandedBody.tsx",
+    "web/sessionState/replyBoxes.tsx"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-diagram",
+   "label": "System diagram",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-diagram-ui",
+   "files": [
+    "web/diagram/SystemDiagram.tsx",
+    "web/diagram/DiagramCanvas.tsx",
+    "web/diagram/diagramFit.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-draft-diagram",
+   "label": "Draft diagram & session map",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-diagram-ui",
+   "files": [
+    "web/diagram/DraftDiagram.tsx",
+    "web/diagram/sessionMap.tsx"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-layout",
+   "label": "Diagram layout (ELK)",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-diagram-ui",
+   "files": [
+    "web/diagram/layout/diagramLayout.ts"
+   ],
+   "changed": false
+  },
+  {
+   "id": "web-code",
+   "label": "Code pane & diff editor",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-code",
+   "files": [
+    "web/code/CodePane.tsx",
+    "web/code/CodeFileView.tsx",
+    "web/code/DraftMargin.tsx",
+    "web/code/DraftCode.tsx",
+    "web/code/code.css"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-drafts",
+   "label": "Draft queue & follow-ups",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-drafts-ui",
+   "files": [
+    "web/drafts/DraftQueue.tsx",
+    "web/drafts/DraftCard.tsx",
+    "web/drafts/DraftControls.tsx",
+    "web/drafts/FollowUpsTab.tsx"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-posting",
+   "label": "Post review form",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-drafts-ui",
+   "files": [
+    "web/posting/PostReview.tsx"
+   ],
+   "changed": true
+  },
+  {
+   "id": "web-agents",
+   "label": "Agent sidebar & rerun",
+   "kind": "ui",
+   "layer": "web",
+   "group": "g-agents-ui",
+   "files": [
+    "web/agents/AgentSidebar.tsx",
+    "web/agents/RerunAll.tsx",
+    "web/agents/RerunDialog.tsx"
+   ],
+   "changed": true
+  },
+  {
+   "id": "r-sessions",
+   "label": "Session routes",
+   "kind": "controller",
+   "layer": "api",
+   "group": "g-routes",
+   "files": [
+    "server/routes/repos.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "r-agents",
+   "label": "Agent routes",
+   "kind": "controller",
+   "layer": "api",
+   "group": "g-routes",
+   "files": [
+    "server/routes/agents.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "r-diagram",
+   "label": "Diagram routes",
+   "kind": "controller",
+   "layer": "api",
+   "group": "g-routes",
+   "files": [
+    "server/routes/diagram.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "r-drafts",
+   "label": "Draft & posting routes",
+   "kind": "controller",
+   "layer": "api",
+   "group": "g-routes",
+   "files": [
+    "server/routes/drafts.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "api-app",
+   "label": "Fastify app & startup",
+   "kind": "controller",
+   "layer": "api",
+   "files": [
+    "server/app.ts",
+    "server/main.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "agent-core",
+   "label": "Runner seam & concurrency",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-agents",
+   "files": [
+    "server/agents/limit.ts",
+    "server/agents/reviewerPolicy.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "cli-runner",
+   "label": "claude -p runner",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-agents",
+   "files": [
+    "server/agents/cliRunner.ts",
+    "server/agents/spawn.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "review-plan",
+   "label": "Review plan, prompts & rules",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-review",
+   "files": [
+    "server/review/plan.ts",
+    "server/review/context.ts",
+    "server/review/prompt.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "review-runs",
+   "label": "Agent runs & drivers",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-review",
+   "files": [
+    "server/review/runs/agentRuns.ts",
+    "server/review/runs/reviewerRun.ts",
+    "server/review/runs/storedRuns.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "later-review",
+   "label": "Later review & place rule",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-review",
+   "files": [
+    "server/review/laterReview.ts",
+    "server/review/placeRule.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "review-match",
+   "label": "Matching, follow-up, large PR",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-review",
+   "files": [
+    "server/review/matching.ts",
+    "server/review/largePr.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "expand",
+   "label": "Node expansion",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-diagram",
+   "files": [
+    "server/diagram/expand.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "arch-map",
+   "label": "Architecture map cache",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-diagram",
+   "files": [
+    "server/diagram/architectureMap.ts"
+   ],
+   "changed": false
+  },
+  {
+   "id": "drafts-svc",
+   "label": "Drafts",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-drafts",
+   "files": [
+    "server/drafts/drafts.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "sessions-svc",
+   "label": "Sessions & store",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-sessions",
+   "files": [
+    "server/sessions/sessionStore.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "rebase",
+   "label": "Rebase onto new commits",
+   "kind": "service",
+   "layer": "core",
+   "group": "g-sessions",
+   "files": [
+    "server/sessions/rebase.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "github-svc",
+   "label": "GitHub client",
+   "kind": "service",
+   "layer": "infra",
+   "group": "g-gh",
+   "files": [
+    "server/github/github.ts",
+    "server/github/ghGitHub.ts",
+    "server/github/reviewThreads.ts",
+    "server/github/repoPrs.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "git-svc",
+   "label": "Git & worktrees",
+   "kind": "service",
+   "layer": "infra",
+   "group": "g-gh",
+   "files": [
+    "server/git/git.ts",
+    "server/git/diff.ts"
+   ],
+   "changed": false
+  },
+  {
+   "id": "db",
+   "label": "SQLite database",
+   "kind": "db",
+   "layer": "infra",
+   "files": [
+    "server/infra/db.ts"
+   ],
+   "changed": true
+  },
+  {
+   "id": "x-claude",
+   "label": "claude CLI",
+   "kind": "external",
+   "layer": "ext",
+   "files": [],
+   "changed": false
+  },
+  {
+   "id": "x-github",
+   "label": "GitHub (gh)",
+   "kind": "external",
+   "layer": "ext",
+   "files": [],
+   "changed": false
+  },
+  {
+   "id": "shared-lib",
+   "label": "Shared code",
+   "kind": "service",
+   "layer": "shared",
+   "files": [
+    "shared/nodeFindings.ts"
+   ],
+   "changed": true
+  }
+ ],
+ "edges": [
+  {
+   "from": "web-app",
+   "to": "web-home",
+   "label": "renders",
+   "why": "App routes to the repo-first home by hash URL."
+  },
+  {
+   "from": "web-app",
+   "to": "web-session",
+   "label": "renders",
+   "why": "App mounts the session screen from the session URL."
+  },
+  {
+   "from": "web-session",
+   "to": "web-drafts",
+   "label": "main view",
+   "why": "The drafts list now fills the session main area."
+  },
+  {
+   "from": "web-session",
+   "to": "web-code",
+   "label": "full-file view",
+   "why": "Open full file shows the code view with the draft margin."
+  },
+  {
+   "from": "web-session",
+   "to": "web-diagram",
+   "label": "full map",
+   "why": "The Comments | Diagram switch shows the whole map."
+  },
+  {
+   "from": "web-session",
+   "to": "web-draft-diagram",
+   "label": "draft diagram",
+   "why": "An expanded draft can show the map boxes around its file."
+  },
+  {
+   "from": "web-session",
+   "to": "web-agents",
+   "label": "rail",
+   "why": "Rail lists agent cards and Re-run everything."
+  },
+  {
+   "from": "web-session",
+   "to": "web-state",
+   "label": "shares state",
+   "why": "Review focus tracks the expanded draft and code view file."
+  },
+  {
+   "from": "web-drafts",
+   "to": "web-code",
+   "label": "expanded code",
+   "why": "An expanded draft renders its code in place via DraftCode."
+  },
+  {
+   "from": "web-drafts",
+   "to": "web-posting",
+   "label": "post",
+   "why": "Drafts footer posts the review."
+  },
+  {
+   "from": "web-draft-diagram",
+   "to": "web-layout",
+   "label": "lays out",
+   "why": "Draft diagram is laid out in the browser with ELK."
+  },
+  {
+   "from": "web-draft-diagram",
+   "to": "shared-lib",
+   "label": "file match",
+   "why": "Boxes are matched to the draft's file by shared nodeFindings."
+  },
+  {
+   "from": "web-diagram",
+   "to": "web-layout",
+   "label": "lays out",
+   "why": "Full map uses the same ELK layout."
+  },
+  {
+   "from": "web-app",
+   "to": "api-app",
+   "label": "HTTP",
+   "why": "UI calls the server through web/api.ts."
+  },
+  {
+   "from": "web-home",
+   "to": "r-sessions",
+   "label": "PR lists",
+   "why": "Home loads feedback, review-requested and my PRs lists plus search."
+  },
+  {
+   "from": "web-agents",
+   "to": "r-agents",
+   "label": "rerun",
+   "why": "Rerun dialog can force a full review of the whole PR."
+  },
+  {
+   "from": "api-app",
+   "to": "r-sessions",
+   "label": "registers"
+  },
+  {
+   "from": "api-app",
+   "to": "r-agents",
+   "label": "registers"
+  },
+  {
+   "from": "api-app",
+   "to": "r-diagram",
+   "label": "registers"
+  },
+  {
+   "from": "api-app",
+   "to": "r-drafts",
+   "label": "registers"
+  },
+  {
+   "from": "api-app",
+   "to": "sessions-svc",
+   "label": "auto-start",
+   "why": "App wiring gives the session store what it needs to start reviews on open."
+  },
+  {
+   "from": "r-sessions",
+   "to": "github-svc",
+   "label": "PR lists",
+   "why": "Repo routes call the new search for PR lists and totals."
+  },
+  {
+   "from": "r-sessions",
+   "to": "sessions-svc",
+   "label": "sessions"
+  },
+  {
+   "from": "r-agents",
+   "to": "review-runs",
+   "label": "start runs",
+   "why": "Agent routes start reviews, reruns and full-PR reviews."
+  },
+  {
+   "from": "r-diagram",
+   "to": "expand",
+   "label": "expand node"
+  },
+  {
+   "from": "r-drafts",
+   "to": "drafts-svc",
+   "label": "drafts",
+   "why": "Draft routes refuse deleting discarded agent drafts."
+  },
+  {
+   "from": "sessions-svc",
+   "to": "review-runs",
+   "label": "starts review",
+   "why": "A new or reopened session starts its review itself."
+  },
+  {
+   "from": "sessions-svc",
+   "to": "rebase",
+   "label": "rebase on reopen",
+   "why": "Reopening a session with new commits rebases it first."
+  },
+  {
+   "from": "sessions-svc",
+   "to": "db",
+   "label": "sessions"
+  },
+  {
+   "from": "rebase",
+   "to": "drafts-svc",
+   "label": "re-anchor drafts"
+  },
+  {
+   "from": "rebase",
+   "to": "git-svc",
+   "label": "compares heads"
+  },
+  {
+   "from": "review-runs",
+   "to": "review-plan",
+   "label": "briefs"
+  },
+  {
+   "from": "review-runs",
+   "to": "later-review",
+   "label": "diff since head",
+   "why": "Runs choose the diff since the last reviewed head."
+  },
+  {
+   "from": "review-runs",
+   "to": "agent-core",
+   "label": "start agents"
+  },
+  {
+   "from": "review-runs",
+   "to": "review-match",
+   "label": "second phase"
+  },
+  {
+   "from": "review-runs",
+   "to": "drafts-svc",
+   "label": "suggested drafts",
+   "why": "Findings become drafts, replacing only suggestions from runs at their own head."
+  },
+  {
+   "from": "review-runs",
+   "to": "db",
+   "label": "agent_runs.head_sha",
+   "why": "Each run records its head_sha."
+  },
+  {
+   "from": "review-runs",
+   "to": "arch-map",
+   "label": "base map"
+  },
+  {
+   "from": "later-review",
+   "to": "git-svc",
+   "label": "diff between heads"
+  },
+  {
+   "from": "later-review",
+   "to": "review-match",
+   "label": "large-PR rule"
+  },
+  {
+   "from": "later-review",
+   "to": "drafts-svc",
+   "label": "discarded drafts",
+   "why": "The place rule holds back findings overlapping discarded drafts."
+  },
+  {
+   "from": "review-plan",
+   "to": "github-svc",
+   "label": "threads & PR"
+  },
+  {
+   "from": "review-match",
+   "to": "drafts-svc",
+   "label": "holds back"
+  },
+  {
+   "from": "expand",
+   "to": "arch-map",
+   "label": "cached neighbours"
+  },
+  {
+   "from": "expand",
+   "to": "agent-core",
+   "label": "Haiku run"
+  },
+  {
+   "from": "drafts-svc",
+   "to": "db",
+   "label": "drafts"
+  },
+  {
+   "from": "agent-core",
+   "to": "cli-runner",
+   "label": "backend"
+  },
+  {
+   "from": "cli-runner",
+   "to": "x-claude",
+   "label": "spawns",
+   "why": "Prompt now goes to claude -p on stdin; a spawn failure fails only that run."
+  },
+  {
+   "from": "github-svc",
+   "to": "x-github",
+   "label": "gh CLI/API",
+   "why": "Uses advanced search and a GraphQL search for my PRs with threads."
+  },
+  {
+   "from": "arch-map",
+   "to": "git-svc",
+   "label": "base worktree"
+  }
+ ],
+ "version": 3
+}

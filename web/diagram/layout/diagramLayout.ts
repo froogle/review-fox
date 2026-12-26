@@ -11,7 +11,7 @@ const LANE_PAD = 24;
 const LANE_HEADER = 80;
 const LANE_FOOT = 32;
 export const GROUP_PAD = 14;
-export const GROUP_HEADER = 30;
+export const GROUP_HEADER = 36;
 const GROUP_GAP = 16; // between a user-placed card and one pushed below it
 const DROP_INSET = 8; // a dropped card stays this far inside an inner separator
 
