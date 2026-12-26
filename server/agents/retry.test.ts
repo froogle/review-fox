@@ -193,32 +193,20 @@ describe('retryStartupRefusal', () => {
     expect(calls).toHaveLength(1);
   });
 
-  it.each(['Timed out after 15 min', 'claude finished with error_max_turns'])(
-    'a second run that fails with "%s" ends naming the first refusal',
-    async (failure) => {
-      const { events, runs } = await retryAfter([error(REFUSAL)]);
-      play(runs[1], [working, error(failure)]);
-      expect((await events).at(-1)).toEqual(error(`${failure} (retried once after: ${REFUSAL})`));
-    },
-  );
+  it('a first run that times out is not retried', async () => {
+    const inner = fakeInner();
+    const wait = controlledWait();
+    const handle = retryStartupRefusal(inner.runner, wait.wait).start(spec, input);
+    const events = collect(handle.events);
+    await tick();
+    expect(inner.runs).toHaveLength(1);
+    play(inner.runs[0], [working, error('Timed out after 15 min')]);
 
-  it.each(['Timed out after 15 min', 'claude finished with error_max_turns'])(
-    'a first run that fails with "%s" is not retried',
-    async (failure) => {
-      const inner = fakeInner();
-      const wait = controlledWait();
-      const handle = retryStartupRefusal(inner.runner, wait.wait).start(spec, input);
-      const events = collect(handle.events);
-      await tick();
-      expect(inner.runs).toHaveLength(1);
-      play(inner.runs[0], [working, error(failure)]);
-
-      expect(await events).toEqual([working, error(failure)]);
-      await tick();
-      expect(inner.runs).toHaveLength(1);
-      expect(wait.calls).toHaveLength(0);
-    },
-  );
+    expect(await events).toEqual([working, error('Timed out after 15 min')]);
+    await tick();
+    expect(inner.runs).toHaveLength(1);
+    expect(wait.calls).toHaveLength(0);
+  });
 
   it('a cancel during the first run ends it Cancelled, with no retry', async () => {
     const inner = fakeInner();

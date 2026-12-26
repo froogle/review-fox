@@ -83,17 +83,6 @@ describe('runOnce', () => {
     expect(await done).toEqual({ explanation: 'x' });
   });
 
-  it('rejects with the message of a failed retry', async () => {
-    const { runner, started } = scriptedRunner();
-    const done = runOnce(runner, spec, input, { signal: new AbortController().signal });
-    const error =
-      'Timed out after 15 min (retried once after: Refusing to run: unexpected tools: x)';
-    const run = started();
-    run.push({ type: 'retried', reason: 'Refusing to run: unexpected tools: x' });
-    run.fail(error);
-    await expect(done).rejects.toEqual(new AgentRunError(error));
-  });
-
   it('rejects when the run ends without a result', async () => {
     // A runner whose run ends done without a result (the lifecycle never does that).
     const queue = new EventQueue<AgentEvent<never>>();

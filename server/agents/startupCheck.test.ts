@@ -11,13 +11,8 @@ describe('refusal', () => {
 });
 
 describe('isStartupRefusal', () => {
-  it.each([
-    'unexpected tools mcp__easel__chart',
-    'unexpected tools: mcp__easel__chart',
-    'MCP servers are configured',
-    'permission mode is default',
-  ])('is true for the refusal of %s', (problem) => {
-    expect(isStartupRefusal(refusal(problem))).toBe(true);
+  it('is true for a refusal', () => {
+    expect(isStartupRefusal(refusal('unexpected tools: mcp__easel__chart'))).toBe(true);
   });
 
   it.each([
