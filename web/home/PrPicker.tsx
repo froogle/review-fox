@@ -75,8 +75,15 @@ export function PrPicker({
       onQuery(null);
       return;
     }
-    if (PR_URL.test(typed)) void pasted.lookUp(typed);
-    else onQuery(typed);
+    if (!PR_URL.test(typed)) {
+      onQuery(typed);
+      return;
+    }
+    if (query !== null) {
+      setShownQuery(null);
+      onQuery(null);
+    }
+    void pasted.lookUp(typed);
   }
 
   function clear() {
@@ -107,7 +114,7 @@ export function PrPicker({
         )}
       </form>
       {hint && <p className="muted">Type an author, title or PR number, or paste a PR URL.</p>}
-      {pasted.error !== null && <ErrorState title="Could not open that PR" error={pasted.error} />}
+      {pasted.error !== null && <p role="alert">Could not open that PR: {pasted.error}</p>}
       <CreationProgress creation={creation} />
       {asked && (
         <StartReviewDialog

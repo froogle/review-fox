@@ -232,6 +232,22 @@ describe('repo page lists', () => {
       expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
       expect(posted(fetchMock, '/api/sessions')).toEqual([]);
     });
+
+    it('drops an earlier search for the note when a PR URL is pasted', async () => {
+      const fetchMock = await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+
+      await searchFor('https://github.com/a/b/pull/3');
+      await waitFor(() => expect(window.location.hash).not.toContain('q='));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
+      );
+      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
+      expectCalmNote();
+      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    });
   });
 });
 
@@ -352,17 +368,38 @@ describe('repo page search', () => {
     [
       'the lookup fails',
       () => Response.json({ error: 'PR URL is for evil/x, not acme/other' }, { status: 400 }),
-      'PR URL is for evil/x, not acme/other',
+      'Could not open that PR: PR URL is for evil/x, not acme/other',
     ],
-    ['there is no open PR there', () => Response.json(page([])), 'No open PR at that URL.'],
-  ])('says so, and starts nothing, when %s', async (_, search, message) => {
-    const fetchMock = await openRepo({ search });
+    [
+      'there is no open PR there',
+      () => Response.json(page([])),
+      'Could not open that PR: No open PR at that URL.',
+    ],
+  ])(
+    'says so plainly when %s, drops the earlier search for the lists, keeps the URL and starts nothing',
+    async (_, lookUp, message) => {
+      const url = 'https://github.com/evil/x/pull/42';
+      const fetchMock = await openRepo({
+        search: (q) =>
+          q === url
+            ? lookUp()
+            : Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })])),
+      });
+      await searchFor('fix');
+      await list('Search results');
 
-    await searchFor('https://github.com/acme/other/pull/42');
-    expect(await screen.findByText(message, { exact: false })).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
-    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
-  });
+      await searchFor(url);
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(message);
+      expect(alert.closest('.error-state')).toBeNull();
+      expect(alert.querySelector('pre')).toBeNull();
+      expect(await list('My open PRs')).toBeTruthy();
+      expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull();
+      expect(searchBox()).toHaveProperty('value', url);
+      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    },
+  );
 
   it('says plainly what to type for an empty search, without searching', async () => {
     const fetchMock = await openRepo();
