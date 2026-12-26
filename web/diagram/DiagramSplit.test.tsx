@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import userEventLib from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn, Diagram, LineRange } from '../api';
@@ -8,6 +8,24 @@ import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { callsTo, sentJson } from '../testing/fetchCalls';
+
+vi.hoisted(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+  Object.assign(globalThis, { jest: { advanceTimersByTime: vi.advanceTimersByTime } });
+});
+const advanceTimers = async (ms: number) => {
+  vi.advanceTimersByTime(ms);
+  await new Promise((r) => setImmediate(r));
+};
+let userEvent: ReturnType<typeof userEventLib.setup>;
 
 // Monaco doesn't run in jsdom: the fakes show what each editor was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -157,6 +175,7 @@ function stubApi() {
 }
 
 beforeEach(() => {
+  userEvent = userEventLib.setup({ advanceTimers });
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   Element.prototype.scrollIntoView = vi.fn();
@@ -870,22 +889,22 @@ const viewport = () => {
   const [x = 0, y = x] = px(m[1] ?? '');
   return { x, y, k: Number(m[2]), raw: t };
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = async (ms: number) => {
+  for (let t = 0; t < ms; t += 16) await act(async () => vi.advanceTimersByTime(16));
+};
 // Waits until the viewport (and whatever else `read` shows) has stopped moving, and returns it.
 // Still for 300 ms: a fit on nodes pauses for over 100 ms before it frames them again (useFit).
 async function settled(read = () => '') {
   let last = '';
-  let since = 0;
-  await vi.waitFor(
-    () => {
-      const now = viewport().raw + read();
-      if (now !== last) since = performance.now();
-      last = now;
-      if (performance.now() - since < 300) throw new Error('still moving');
-    },
-    { timeout: 3000, interval: 50 },
-  );
-  return viewport();
+  let still = 0;
+  for (let t = 0; t < 3000; t += 16) {
+    await act(async () => vi.advanceTimersByTime(16));
+    const now = viewport().raw + read();
+    still = now === last ? still + 16 : 0;
+    last = now;
+    if (still >= 300) return viewport();
+  }
+  throw new Error('still moving');
 }
 // Where a node is drawn on the map.
 const boxOf = (node: HTMLElement | null, id: string) => {
