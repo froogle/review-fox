@@ -166,6 +166,17 @@ const requests = (fetchMock: ReturnType<typeof stubApi>, url: string) =>
 const closeRequests = (fetchMock: ReturnType<typeof stubApi>) =>
   fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/close'));
 
+type Answer = () => Response | Promise<Response>;
+
+function answersInTurn(first: Answer, ...rest: Answer[]) {
+  let next = first;
+  return () => {
+    const answer = next;
+    next = rest.shift() ?? next;
+    return answer();
+  };
+}
+
 // A response that waits until the test answers it.
 function heldResponse() {
   let resolve = (_: Response) => {};
@@ -467,7 +478,12 @@ describe('sessions', () => {
     const fetchMock = stubApi({
       sessions: [session],
       created: [rebasing],
-      held: { 'GET /api/sessions/1': poll },
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json(session),
+          () => poll.response,
+        ),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
@@ -558,10 +574,18 @@ describe('sessions', () => {
       },
     };
     const poll = heldResponse();
-    const fetchMock = stubApi({ sessions: [rebasing], held: { 'GET /api/sessions/1': poll } });
+    const fetchMock = stubApi({
+      sessions: [rebasing],
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json(rebasing),
+          () => poll.response,
+        ),
+      },
+    });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(1));
+    await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(2));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
     await screen.findByRole('heading', { name: 'other' });
 
@@ -577,6 +601,7 @@ describe('sessions', () => {
     const fetchMock = stubApi({
       sessions: [session, other],
       held: { 'POST /api/sessions/1/close': close },
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
@@ -738,17 +763,6 @@ describe('open sessions stay current (#160)', () => {
     Reflect.deleteProperty(document, 'visibilityState');
   });
 
-  type Answer = () => Response | Promise<Response>;
-
-  function answersInTurn(first: Answer, ...rest: Answer[]) {
-    let next = first;
-    return () => {
-      const answer = next;
-      next = rest.shift() ?? next;
-      return answer();
-    };
-  }
-
   function becomes(state: DocumentVisibilityState) {
     Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
     fireEvent(document, new Event('visibilitychange'));
@@ -878,6 +892,78 @@ describe('open sessions stay current (#160)', () => {
 
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
     expect(openSessions()).toBeNull();
+  });
+
+  it('clicking a PR card closed elsewhere says so and starts nothing', async () => {
+    const fetchMock = stubApi({
+      polls: [{ ...session, status: 'closed' }],
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    await expectAlert('Session 1 was closed.');
+    expect(postedSession(fetchMock)).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await waitFor(() => expect(openSessions()).toBeNull());
+  });
+
+  it('clicking a PR card for a session that no longer exists says so and starts nothing', async () => {
+    const fetchMock = stubApi({
+      sessions: [session],
+      more: { 'GET /api/sessions/1': () => new Response('not found', { status: 404 }) },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    await expectAlert('There is no session 1.');
+    expect(postedSession(fetchMock)).toEqual([]);
+  });
+
+  it('clicking a PR card still opens it on the server when its state cannot be read', async () => {
+    const fetchMock = stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json({ error: 'database locked' }, { status: 500 }),
+          () => Response.json(session),
+        ),
+      },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(postedSession(fetchMock)).toEqual([{ repo: session.repo, pr: 7 }]);
+  });
+
+  it("a slow check of an earlier card does not override a later card's session", async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const check = heldResponse();
+    stubApi({
+      sessions: [session, other],
+      held: { 'GET /api/sessions/1': check },
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await resume(/^PR #8 Fix bug/);
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+
+    await check.answer({ ...session, status: 'closed' });
+
+    expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(screen.queryByText('Session 1 was closed.')).toBeNull();
+    expect(window.location.hash).toBe('#/session/2');
   });
 });
 
@@ -1248,11 +1334,12 @@ describe('URLs', () => {
     await resume(/^PR #7 Add feature/);
     await screen.findByRole('heading', { name: '#7 Add feature' });
     expect(window.location.hash).toBe('#/session/1');
+    const loads = requests(fetchMock, '/api/sessions/1');
 
     reload();
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
-    expect(requests(fetchMock, '/api/sessions/1')).toBe(1);
+    expect(requests(fetchMock, '/api/sessions/1')).toBe(loads + 1);
   });
 
   it('Back goes to the previous screen in the app: from a session to its repo, then home', async () => {
@@ -1614,14 +1701,19 @@ describe('URLs', () => {
   it('a session the list still shows open says it was closed when its stream says so on connect', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
+    let closed = false;
     stubApi({
       sessions: [session],
-      more: { 'GET /api/sessions/1': () => Response.json({ ...session, status: 'closed' }) },
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     await screen.findByRole('heading', { name: '#7 Add feature' });
 
+    closed = true;
     FakeEventSource.all.emit('runs', []);
     FakeEventSource.all.emit('closed', null);
 
@@ -1632,14 +1724,20 @@ describe('URLs', () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     const close = heldResponse();
+    let closed = false;
     stubApi({
       sessions: [session],
-      polls: [{ ...session, status: 'closed' }],
       held: { 'POST /api/sessions/1/close': close },
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    const closeButton = await screen.findByRole('button', { name: 'Close session' });
+    closed = true;
+    await userEvent.click(closeButton);
 
     FakeEventSource.all.emit('closed', null);
     await act(() => new Promise((r) => setTimeout(r, 0)));
