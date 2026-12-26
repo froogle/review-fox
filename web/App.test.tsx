@@ -853,6 +853,41 @@ describe('URLs', () => {
     expect(window.history).toHaveLength(before);
   });
 
+  it.each<[string, string, Api, [string, ...string[]]]>([
+    [
+      'a repo not under the repo folders',
+      `#/repo/${encodeURIComponent('/gone')}`,
+      {},
+      ['All repos'],
+    ],
+    [
+      'a session that fails to load',
+      '#/session/1',
+      {
+        more: {
+          'GET /api/sessions/1': () => Response.json({ error: 'database locked' }, { status: 500 }),
+        },
+      },
+      ['Retry', 'All repos'],
+    ],
+    [
+      'a closed session',
+      '#/session/1',
+      { polls: [{ ...session, status: 'closed' }] },
+      ['All repos', 'Back to other'],
+    ],
+  ])('the not-available page for %s puts its buttons in one row', async (_, hash, api, names) => {
+    window.history.replaceState(null, '', hash);
+    stubApi(api);
+    render(<App />);
+
+    const first = await screen.findByRole('button', { name: names[0] });
+    const row = first.parentElement;
+    expect(row?.className).toBe('row');
+    expect(row?.textContent).toBe(names.join(''));
+    expect([...(row?.children ?? [])].map((b) => b.textContent)).toEqual(names);
+  });
+
   it.each([
     ['session', '#/session/99', 'There is no session 99.'],
     [

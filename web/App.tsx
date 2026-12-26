@@ -295,14 +295,13 @@ function Placeholder({
         <h1>{noun} not available</h1>
       )}
       <p role="alert">{announced}</p>
-      {onRetry && <button onClick={onRetry}>Retry</button>}
-      {says !== null && <button onClick={onHome}>All repos</button>}
-      {says !== null && repo !== null && onRepo && (
-        <>
-          {' '}
+      <div className="row">
+        {onRetry && <button onClick={onRetry}>Retry</button>}
+        {says !== null && <button onClick={onHome}>All repos</button>}
+        {says !== null && repo !== null && onRepo && (
           <button onClick={() => onRepo(repo)}>Back to {baseName(repo)}</button>
-        </>
-      )}
+        )}
+      </div>
     </main>
   );
 }
