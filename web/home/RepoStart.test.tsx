@@ -196,6 +196,13 @@ describe('repo page lists', () => {
     const NO_REMOTE =
       'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.';
     const noRemote = () => Response.json({ noGitHubRemote: NO_REMOTE });
+    const CANT_OPEN = "That PR can't be opened here: this repo has no GitHub remote.";
+    const paste = async () => {
+      await searchFor('https://github.com/a/b/pull/3');
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
+      );
+    };
     const expectCalmNote = () => {
       expect(screen.getAllByText(NO_REMOTE)).toHaveLength(1);
       expect(screen.queryByRole('alert')).toBeNull();
@@ -238,9 +245,59 @@ describe('repo page lists', () => {
       await waitFor(() =>
         expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
       );
+      expect(screen.getAllByText(CANT_OPEN)).toHaveLength(1);
       expectCalmNote();
       expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
       expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    });
+
+    it('says a pasted PR URL cannot be opened here, under the lists already showing', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+
+      await paste();
+      expect(await screen.findByText(CANT_OPEN)).toBeTruthy();
+      expect(screen.getAllByText(CANT_OPEN)).toHaveLength(1);
+      expectCalmNote();
+    });
+
+    it('drops that line on the next text search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await paste();
+      await screen.findByText(CANT_OPEN);
+
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      await screen.findByText(NO_REMOTE);
+      expect(screen.queryByText(CANT_OPEN)).toBeNull();
+    });
+
+    it('drops that line on Clear search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      await paste();
+      await screen.findByText(CANT_OPEN);
+      window.history.back();
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
+      await waitFor(() => expect(window.location.hash).not.toContain('q='));
+      expect(screen.queryByText(CANT_OPEN)).toBeNull();
+    });
+
+    it('says a pasted PR URL cannot be opened here when the lists failed to load', async () => {
+      await openRepo({
+        lists: () => Response.json({ error: 'gh: not logged in' }, { status: 500 }),
+        search: noRemote,
+      });
+      await screen.findByText(/gh: not logged in/);
+
+      await paste();
+      expect(await screen.findByText(CANT_OPEN)).toBeTruthy();
+      expect(screen.getByText(/gh: not logged in/)).toBeTruthy();
     });
   });
 });
@@ -342,6 +399,7 @@ describe('repo page search', () => {
     expect(ask.textContent).toContain('hubot · +1 −2 · 3 files');
     expect(posted(fetchMock, '/api/sessions')).toEqual([]);
     expect(await list('My open PRs')).toBeTruthy();
+    expect(screen.queryByText(/can't be opened here/)).toBeNull();
 
     await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
