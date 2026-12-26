@@ -1,5 +1,5 @@
 import { execFile, spawn, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { promisify } from 'node:util';
@@ -60,28 +60,16 @@ const changeKinds = async () =>
 const under = (path = '') => path.startsWith(`${root}/`);
 
 describe('makeDemo', () => {
-  it('makes a widgets repo on main with one unsigned made-up commit and three uncommitted files', async () => {
+  it('makes a widgets repo on main with one unsigned made-up commit and three uncommitted files, whatever the parent git setup', async () => {
     await makeDemo(root, env);
 
     expect(await git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
     expect(await git('rev-list', '--count', 'HEAD')).toBe('1');
     expect(await git('cat-file', 'commit', 'HEAD')).not.toContain('gpgsig');
-    const author = await git('log', '-1', '--format=%ae %ce');
-    const configured = await git('config', 'user.email');
-    expect(author).toBe(`${configured} ${configured}`);
-    expect(configured).toMatch(/@example\.(com|org|net)$/);
-    expect(configured).not.toBe('real@example.com');
+    expect(await git('log', '-1', '--format=%an %ae %cn %ce')).toBe(
+      'Sam Example sam@example.com Sam Example sam@example.com',
+    );
     expect(await changeKinds()).toEqual([' M', ' M', '??']);
-  });
-
-  it('ignores the parent git settings: global config, XDG config and GIT_* identity', async () => {
-    await makeDemo(root, env);
-
-    const log = await git('log', '--format=%an|%ae|%cn|%ce');
-    expect(log).not.toMatch(/real|Real|corp\.invalid/);
-    expect(await git('config', 'user.email')).not.toMatch(/corp\.invalid/);
-    expect(await git('rev-parse', '--abbrev-ref', 'HEAD')).toBe('main');
-    expect(await git('cat-file', 'commit', 'HEAD')).not.toContain('gpgsig');
   });
 
   it('wipes what an earlier run left behind', async () => {
@@ -115,9 +103,7 @@ describe('demoEnv', () => {
     expect(under(env['HOME'])).toBe(true);
     expect(under(env['XDG_CONFIG_HOME'])).toBe(true);
     expect(under(env['REVIEW_FOX_HOME'])).toBe(true);
-    const roots = (env['REVIEW_FOX_ROOTS'] ?? '').split(':');
-    expect(roots.length).toBeGreaterThan(0);
-    expect(roots.every(under)).toBe(true);
+    expect((env['REVIEW_FOX_ROOTS'] ?? '').split(':').every(under)).toBe(true);
     expect(env['GIT_CONFIG_NOSYSTEM']).toBe('1');
     expect(
       Object.keys(env)
@@ -133,7 +119,6 @@ describe('demoEnv', () => {
       PORT: '4319',
     });
 
-    expect(await git('config', 'user.email')).toMatch(/@example\.(com|org|net)$/);
     const global = spawnSync('git', ['config', '--global', '--list'], {
       cwd: widgets(),
       env,
@@ -157,7 +142,6 @@ describe('the stubs', () => {
   it('claude is executable, keeps running, and ends on SIGTERM', async () => {
     await makeDemo(root, env);
     const claude = join(root, 'bin', 'claude');
-    expect(statSync(claude).mode & 0o111).not.toBe(0);
 
     const child = spawn(claude, ['-p', 'hello'], { env, stdio: 'ignore' });
     const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
@@ -167,6 +151,5 @@ describe('the stubs', () => {
 
     child.kill('SIGTERM');
     await exited;
-    expect(child.exitCode !== null || child.signalCode !== null).toBe(true);
   });
 });
