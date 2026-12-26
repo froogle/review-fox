@@ -14,7 +14,7 @@ export interface Expected {
 }
 
 export const SLACK = 1;
-const MIN = { rail: 200, main: 480, map: 240, code: 360 };
+const MIN = { rail: 210, main: 480, map: 240, code: 360 };
 const MAX_DRAFTS = 1600;
 export const wait = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 
@@ -70,6 +70,25 @@ export async function press(name: string): Promise<void> {
     await wait(100);
   for (let i = 0; i < 100 && shown(find(MAP)) && !find(MAP_NODES); i++) await wait(100);
   if (shown(find(MAP))) await wait(500);
+}
+
+export async function slideOverflowProblems(name: string): Promise<string[]> {
+  const body = need('.session-body');
+  const control = findAll('[aria-label], button').find(
+    (el) => el.getAttribute('aria-label') === name || el.textContent.trim() === name,
+  );
+  if (!control) return [`no control named ${name}`];
+  control.click();
+  let widest = 0;
+  const until = performance.now() + 300;
+  while (performance.now() < until) {
+    widest = Math.max(widest, body.scrollWidth - body.clientWidth);
+    await new Promise(requestAnimationFrame);
+  }
+  if (!find(CODE)) return ['the code pane did not open'];
+  return widest > 0
+    ? [`the area under the header overflows ${px(widest)} sideways as the code pane slides in`]
+    : [];
 }
 
 export async function waitForFinished(): Promise<void> {
@@ -178,7 +197,7 @@ function railProblems(): string[] {
       );
       return [
         ...under.map((b) => `the ${name} card's "${nameOf(b)}" drops under its name`),
-        ...(body.getBoundingClientRect().width < MIN_AGENT_NAME
+        ...(body.getBoundingClientRect().width < MIN_AGENT_NAME * fontScale()
           ? [`the ${name} card has ${px(body.getBoundingClientRect().width)} for its name`]
           : []),
         ...cut.map((el) => `the ${name} card cuts off "${el.textContent.slice(0, 40)}"`),
@@ -226,7 +245,7 @@ function panelWidthProblems(expected: Expected): string[] {
     const { left, right, width } = el.getBoundingClientRect();
     if (left < edge - SLACK) problems.push(`the ${name} overlaps the panel before it`);
     edge = right;
-    const least = MIN[name === 'rail' ? 'rail' : 'main'];
+    const least = name === 'rail' ? MIN.rail * fontScale() : MIN.main;
     if (width < least - SLACK) problems.push(`the ${name} is ${px(width)} wide (want ${least})`);
   }
   return [...problems, ...problem('the rail', railWidth(panels.rail, expected.rail))];
@@ -814,8 +833,9 @@ const wraps = (el: Element) =>
   el.getBoundingClientRect().height > 1.5 * pixels(getComputedStyle(el).lineHeight);
 
 const LARGE_TEXT = 1.25;
-const largeText = () =>
-  Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) >= LARGE_TEXT;
+const fontScale = () =>
+  Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale'));
+const largeText = () => fontScale() >= LARGE_TEXT;
 
 const overlap = (a: DOMRect, b: DOMRect) =>
   a.left < b.right - SLACK &&
