@@ -53,7 +53,7 @@ jobs:
   smoke:
     name: Browser checks
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -89,6 +89,11 @@ jobs:
 
       - name: Call sites check
         run: npm run smoke:call-sites -- screenshots
+        env:
+          CHROME: google-chrome
+
+      - name: Map canvas check
+        run: npm run smoke:map-canvas -- screenshots
         env:
           CHROME: google-chrome
 
