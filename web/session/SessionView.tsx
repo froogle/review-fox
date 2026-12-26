@@ -226,6 +226,11 @@ function SessionMain({
     [sessionId],
   );
   const chat = useChatTurns(nodeChatUrl, chatNodes.changed);
+  const draftChatUrl = useCallback(
+    (draftId: string) => `/api/sessions/${sessionId}/drafts/${draftId}/chat`,
+    [sessionId],
+  );
+  const draftChat = useChatTurns(draftChatUrl);
   // The diagram leaves out findings whose draft was suppressed (#22), so it sees those drafts too.
   const diagramDrafts = useMemo(
     () => [...drafts.drafts, ...drafts.suppressed],
@@ -242,9 +247,10 @@ function SessionMain({
         sessionId={sessionId}
         files={files ?? NO_FILES}
         threads={threads}
+        chat={draftChat}
       />
     ),
-    [diagramDrafts, sessionId, files, threads, drafts],
+    [diagramDrafts, sessionId, files, threads, drafts, draftChat],
   );
   return (
     <main
