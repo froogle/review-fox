@@ -472,6 +472,24 @@ describe('how a draft reads in the queue', () => {
     expect(block?.textContent).toBe(`${code}\n`);
   });
 
+  it('shows a suggested fix that is one fenced block as one code block in the file language', async () => {
+    stubApi([draft({ suggestedFix: '```ts\nconst x = db.query(sql, [name]);\n```' })]);
+    renderSession();
+    const fix = within(await queueItem('auth.js:2')).getByRole('figure', { name: 'Suggested fix' });
+    const blocks = fix.querySelectorAll(':scope pre code');
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0]?.className).toContain('language-javascript');
+    expect(blocks[0]?.textContent).toBe('const x = db.query(sql, [name]);\n');
+  });
+
+  it('shows no suggested fix when the fix is an empty fenced block', async () => {
+    stubApi([draft({ suggestedFix: '```\n```' })]);
+    renderSession();
+    expect(
+      within(await queueItem('auth.js:2')).queryByRole('figure', { name: 'Suggested fix' }),
+    ).toBeNull();
+  });
+
   it('keeps a suggested fix written as prose as prose', async () => {
     stubApi([draft({ suggestedFix: 'Compute `stdio` once, then call `spawn` once.' })]);
     renderSession();
@@ -603,6 +621,17 @@ describe('how a draft reads in the queue', () => {
     item = await draftItem('auth.js:2');
     await userEvent.click(within(item).getByRole('heading'));
     expect(within(item).queryByRole('textbox', { name: 'Edit draft' })).toBeNull();
+  });
+
+  it('tells you under the fix box to write only the replacement code (#96)', async () => {
+    const hint = 'Only the code that replaces the flagged lines. Put advice in the comment.';
+    stubApi([draft({ suggestedFix: 'old()' })]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    expect(
+      within(item).getByRole('textbox', { name: 'Edit suggested fix', description: hint }),
+    ).toBe(fixBox(item));
   });
 
   it('keeps a fix edit in progress across a reload, and saves it', async () => {

@@ -90,6 +90,7 @@ function stubApi(initial: Draft[] = []) {
       return Response.json({
         comments,
         body: '',
+        outsideDiff: '',
         summaryDraftIds: [],
         followUps: [],
         ownPr: false,
@@ -275,7 +276,7 @@ describe('draft comments', () => {
     );
     expect(item.textContent).toContain('other.ts:40');
     expect(within(item).getByText('off-diff').title).toBe(
-      "On lines the PR didn't change, so it goes in the review summary",
+      "On lines the PR didn't change, so it is posted under the review summary",
     );
   });
 

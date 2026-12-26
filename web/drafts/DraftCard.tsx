@@ -120,7 +120,7 @@ function DraftMeta({ draft: d, inCodeView }: { draft: Draft; inCodeView: boolean
       ) : (
         <span
           className="badge off-diff"
-          title="On lines the PR didn't change, so it goes in the review summary"
+          title="On lines the PR didn't change, so it is posted under the review summary"
         >
           off-diff
         </span>
