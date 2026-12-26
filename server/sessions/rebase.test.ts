@@ -306,6 +306,58 @@ describe('POST /api/sessions/:id/rebase', () => {
     await app.close();
   });
 
+  it('marks the rebase failed when its last save fails, and lets it be tried again', async () => {
+    const { app, session } = await openSession();
+    await pushToPr({ 'feature.ts': 'changed\n' + v1 });
+    const db = openDb(home);
+    db.exec(`CREATE TRIGGER no_new_head BEFORE UPDATE OF head_sha ON sessions
+             BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+
+    const after = await rebaseAndWait(app, session.id);
+
+    expect(after.rebase.status).toBe('failed');
+    expect(after.rebase.error).toContain('disk full');
+    expect(after.headSha).toBe(fixture.headSha);
+    expect(await runGit(session.worktreePath, 'rev-parse', 'HEAD')).toBe(fixture.headSha);
+    db.exec('DROP TRIGGER no_new_head');
+    expect((await rebaseAndWait(app, session.id)).rebase.status).toBe('done');
+    await app.close();
+  }, 20_000);
+
+  it('keeps the server up when even the failed rebase cannot be saved', async () => {
+    const rejections: unknown[] = [];
+    const onRejection = (reason: unknown) => {
+      rejections.push(reason);
+    };
+    process.on('unhandledRejection', onRejection);
+    try {
+      const { app, session } = await openSession();
+      const db = openDb(home);
+      db.exec(`CREATE TRIGGER no_rebase_saves BEFORE UPDATE ON sessions
+               WHEN json_extract(OLD.rebase, '$.status') = 'running'
+               BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
+
+      const res = await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/rebase` });
+      expect(res.statusCode).toBe(200);
+      await new Promise((r) => setTimeout(r, 100));
+      const get = await app.inject({ method: 'GET', url: `/api/sessions/${session.id}` });
+      expect(get.statusCode).toBe(200);
+      await app.close();
+      await new Promise((r) => setImmediate(r));
+
+      expect(rejections).toEqual([]);
+      expect(
+        db
+          .prepare<[number], { status: string }>(
+            `SELECT json_extract(rebase, '$.status') AS status FROM sessions WHERE id = ?`,
+          )
+          .get(session.id),
+      ).toEqual({ status: 'running' });
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+  });
+
   describe('call sites in the stored map', () => {
     const link = (from: string, file: string) => ({
       from,

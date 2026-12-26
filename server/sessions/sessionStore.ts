@@ -213,7 +213,12 @@ export class SessionStore {
           // Best effort: the rebase is reported failed either way.
         });
       Object.assign(state, { status: 'failed', error: errorMessage(e) });
-      fail();
+      try {
+        fail();
+        this.saveRebase(session.id, state);
+      } catch (saveError) {
+        console.error(`Could not save the failed rebase: ${errorMessage(saveError)}`);
+      }
     }
     if (rebased && review)
       await this.deps.agents.reviewOnOpen(await savedSession(this.deps.db, session.id));
