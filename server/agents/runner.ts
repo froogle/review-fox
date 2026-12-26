@@ -63,7 +63,8 @@ export type AgentEvent<T = unknown> =
   | { type: 'status'; status: AgentStatus; error?: string }
   | { type: 'transcript'; entry: TranscriptEntry }
   | { type: 'usage'; usage: Usage }
-  | { type: 'result'; output: T; usage: Usage; model: string | null };
+  | { type: 'result'; output: T; usage: Usage; model: string | null }
+  | { type: 'retried'; reason: string };
 
 export interface AgentHandle<T = unknown> {
   // Single consumer. Ends after the terminal status ('done' or 'error').

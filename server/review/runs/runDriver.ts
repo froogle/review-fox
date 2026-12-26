@@ -57,6 +57,8 @@ export const NO_USAGE: Usage = {
 // (reviewerRun.ts, cartographerRun.ts, followUpRun.ts) share. It writes nothing once the server
 // stops or the run's session is closed.
 export class RunDriver {
+  private retriedAfter: string | null = null;
+
   constructor(
     private readonly control: RunControl,
     readonly id: number,
@@ -101,6 +103,11 @@ export class RunDriver {
         }
         case 'result': {
           result = { output: e.output, model: e.model, usage: addUsage(prior, e.usage) };
+          continue;
+        }
+        case 'retried': {
+          record({ kind: 'retried', reason: e.reason });
+          this.retriedAfter = e.reason;
           continue;
         }
       }
@@ -155,9 +162,10 @@ export class RunDriver {
 
   // `note`: what went wrong in a run that still finished, e.g. a failed duplicate check (#22).
   finish(note: string | null = null): void {
+    const retried = this.retriedAfter === null ? null : `Retried once: ${this.retriedAfter}`;
     this.update(
       `status = 'done', error = ?, finished_at = ?`,
-      note,
+      [retried, note].filter((n) => n !== null).join(' ') || null,
       this.control.deps.now().toISOString(),
     );
   }
