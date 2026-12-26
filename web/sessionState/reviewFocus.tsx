@@ -233,7 +233,7 @@ export function useReviewFocusState(
       expanded,
       expand(to) {
         setExpanded(to);
-        if (to) setCurrent(to.draftId);
+        if (to && to.show !== 'chat') setCurrent(to.draftId);
       },
       canJump,
       select,

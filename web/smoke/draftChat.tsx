@@ -3,6 +3,7 @@ import '../styles/themes.css';
 
 import { createRoot } from 'react-dom/client';
 
+import { parseApiJson } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aChangedFile, aDraft, aRepoPrs, aRun, aSession } from '../testing/builders';
 
@@ -31,6 +32,17 @@ const drafts = [
     body: '**Name the constant**\n\nThe 40 here is the free delivery threshold.',
     anchoredSha: session.headSha,
   }),
+  ...[44, 48, 52].map((line, i) =>
+    aDraft({
+      id: 3 + i,
+      severity: 'nit',
+      file: FILE,
+      line,
+      endLine: line,
+      body: `**Spell out the name**\n\nThe \`line${line}\` export could say what it holds.`,
+      anchoredSha: session.headSha,
+    }),
+  ),
 ];
 
 const replies: Record<string, unknown> = {
@@ -57,12 +69,50 @@ const replies: Record<string, unknown> = {
   '/api/sessions/1/diagram': null,
 };
 
+const turn = (role: 'user' | 'assistant', said: string) => ({
+  role,
+  text: said,
+  headSha: session.headSha,
+  createdAt: '2026-12-20T10:00:00.000Z',
+});
+
+const threads: Record<string, ReturnType<typeof turn>[]> = {
+  '2': [
+    turn('user', 'Is 40 used anywhere else?'),
+    turn('assistant', 'Only here. `FREE_DELIVERY_OVER` would say what it is.'),
+  ],
+};
+
+const ANSWER = 'No. The **first** lookup is already in `rate`, so line 20 can use it.';
+
+function answerShortlyAfter(key: string, init: RequestInit | undefined): Promise<Response> {
+  const thread = (threads[key] ??= []);
+  const { message } = parseApiJson<{ message: string }>(
+    typeof init?.body === 'string' ? init.body : '{}',
+  );
+  thread.push(turn('user', message));
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      setTimeout(() => {
+        thread.push(turn('assistant', ANSWER));
+        c.enqueue(new TextEncoder().encode(`${JSON.stringify({ answer: ANSWER })}\n`));
+        c.close();
+      }, 400);
+    },
+  });
+  return Promise.resolve(new Response(body, { status: 200 }));
+}
+
 // eslint-disable-next-line unicorn/no-global-object-property-assignment -- the page has no server: this stands in for it
-window.fetch = (input) => {
+window.fetch = (input, init) => {
   const { pathname, searchParams } = new URL(
     input instanceof Request ? input.url : input,
     location.href,
   );
+  const chat = /^\/api\/sessions\/1\/drafts\/(\d+)\/chat$/.exec(pathname)?.[1];
+  if (chat !== undefined && init?.method === 'POST') return answerShortlyAfter(chat, init);
+  if (chat !== undefined)
+    return Promise.resolve(Response.json({ turns: threads[chat] ?? [], headSha: session.headSha }));
   if (pathname === '/api/sessions/1/diff')
     return Promise.resolve(
       Response.json({
