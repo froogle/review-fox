@@ -11,6 +11,7 @@ const DRAFT = 'The delivery options are sorted again on every render';
 const LAST_DRAFT = 'The price limit is inclusive';
 const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const CLOSE_DRAFT = 'Code';
+const FOLLOW_UPS = 'Follow-ups (1)';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const LIST = { list: true, map: 'hidden' };
@@ -55,6 +56,13 @@ const CASES = [
     name: '1600-draft-closed',
     width: 1600,
     clicks: [DRAFT, CLOSE_DRAFT],
+    expect: LIST,
+  },
+  {
+    name: '1600-follow-ups',
+    width: 1600,
+    query: 'toanswer',
+    clicks: [FOLLOW_UPS],
     expect: LIST,
   },
   {

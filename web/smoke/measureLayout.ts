@@ -39,6 +39,8 @@ const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 export const CODE = 'section[aria-label^="Code of "]';
 export const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
+const THREADS = `${DRAFTS} li.review-card[aria-label^="Thread by"]`;
+const FOLLOW_UP_DRAFTS = 'ul[aria-label="Follow-up drafts"] > [data-draft-id]';
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
 const POST_ROW = '.session-drafts-footer > .stack';
@@ -538,25 +540,52 @@ function draftsWidthProblems(): string[] {
   const count = findAll('p', body).find((p) => p.textContent.includes('drafts will be'));
   return [
     ...findAll(CARDS)
+      .filter((card) => shown(card) && !card.matches(FOLLOW_UP_DRAFTS))
+      .flatMap((card, i) => [
+        ...fillsBody(`draft card ${i + 1}`, card, { start, end, room }),
+        ...problem(`draft card ${i + 1}'s text`, proseWidth(card)),
+      ]),
+    ...findAll(THREADS)
       .filter(shown)
-      .flatMap((card, i) => {
-        const name = `draft card ${i + 1}`;
-        const { left, right, width } = card.getBoundingClientRect();
-        const off = (left - start - (end - right)) / 2;
-        return [
-          ...(Math.abs(width - room) > SLACK
-            ? [`${name} is ${px(width)} wide (want ${px(room)})`]
-            : []),
-          ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
-          ...problem(`${name}'s text`, proseWidth(card)),
-        ];
-      }),
+      .flatMap((card, i) => fillsBody(`thread card ${i + 1}`, card, { start, end, room })),
+    ...followUpWidthProblems(),
     ...fillsRoom('the count line', count, room),
     ...fillsRoom('the tab bar', find('[role=tablist]', body), room),
     ...(footer
       ? fillsRoom('the footer row', find(POST_ROW), footer.clientWidth - padding(footer))
       : []),
   ];
+}
+
+function fillsBody(
+  name: string,
+  card: HTMLElement,
+  { start, end, room }: { start: number; end: number; room: number },
+): string[] {
+  const { left, right, width } = card.getBoundingClientRect();
+  const off = (left - start - (end - right)) / 2;
+  return [
+    ...(Math.abs(width - room) > SLACK ? [`${name} is ${px(width)} wide (want ${px(room)})`] : []),
+    ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
+  ];
+}
+
+function followUpWidthProblems(): string[] {
+  return findAll(THREADS)
+    .filter(shown)
+    .flatMap((thread) => {
+      const room = thread.clientWidth - padding(thread);
+      return findAll(FOLLOW_UP_DRAFTS, thread).flatMap((card, i) => {
+        const name = `follow-up draft ${i + 1}`;
+        const { width } = card.getBoundingClientRect();
+        return [
+          ...(Math.abs(width - room) > SLACK
+            ? [`${name} is ${px(width)} wide (want ${px(room)})`]
+            : []),
+          ...problem(name, sticksOut(card, thread.getBoundingClientRect())),
+        ];
+      });
+    });
 }
 
 function fillsRoom(name: string, el: HTMLElement | null | undefined, room: number): string[] {
