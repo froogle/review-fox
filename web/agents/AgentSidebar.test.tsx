@@ -498,7 +498,17 @@ describe("an agent's prompt", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows why the prompt could not be read', async () => {
+  it('says it is loading the instructions while they are read', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [run]);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = screen.getByRole('dialog', { name: 'Security instructions' });
+    expect(within(dialog).getByText('Loading the instructions')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/prompt/i);
+  });
+
+  it('shows why the instructions could not be read', async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ error: 'config.json is not valid JSON' }, { status: 409 }),
     );
@@ -506,12 +516,13 @@ describe("an agent's prompt", () => {
     FakeEventSource.at(0).emit('runs', [run]);
     await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
     const dialog = screen.getByRole('dialog', { name: 'Security instructions' });
-    expect((await within(dialog).findByRole('alert')).textContent).toContain(
-      'config.json is not valid JSON',
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Could not read the instructions: config.json is not valid JSON',
     );
+    expect(dialog.textContent).not.toMatch(/prompt/i);
   });
 
-  it("shows an extra reviewer's whole prompt read-only, pointing to its file in the repo", async () => {
+  it("shows an extra reviewer's whole instructions read-only, pointing to its file in the repo", async () => {
     fetchMock.mockImplementation(async (url: string) =>
       url === '/api/sessions/1/agents/a11y/prompt'
         ? Response.json({
@@ -533,8 +544,9 @@ describe("an agent's prompt", () => {
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
     expect(within(dialog).queryByText(/Saved instructions/)).toBeNull();
     expect(dialog.textContent).toMatch(
-      /\.pr-review\/reviewers\/a11y\.md.*edited in that file in the repo/,
+      /\.pr-review\/reviewers\/a11y\.md; its instructions are edited in that file in the repo/,
     );
+    expect(dialog.textContent).not.toMatch(/prompt/i);
   });
 
   it("opens the Cartographer's guidance editable from its card", async () => {

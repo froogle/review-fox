@@ -62,10 +62,12 @@ export function PromptDialog({
       <h3>{name} instructions</h3>
       {loaded.state === 'loading' && (
         <p className="muted">
-          <Spinner /> Loading the prompt
+          <Spinner /> Loading the instructions
         </p>
       )}
-      {loaded.state === 'error' && <p role="alert">Could not read the prompt: {loaded.error}</p>}
+      {loaded.state === 'error' && (
+        <p role="alert">Could not read the instructions: {loaded.error}</p>
+      )}
       {loaded.state === 'ready' && (
         <PromptText
           view={loaded.view}
@@ -122,8 +124,8 @@ function PromptText({
     return (
       <div className="stack grow">
         <p className="muted">
-          This reviewer is defined by <code>{view.file}</code>; its prompt is edited in that file in
-          the repo.
+          This reviewer is defined by <code>{view.file}</code>; its instructions are edited in that
+          file in the repo.
         </p>
         <pre className="prompt-fixed">{view.before + view.text + view.after}</pre>
       </div>
