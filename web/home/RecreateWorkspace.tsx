@@ -110,9 +110,11 @@ function HeadGone({
   const drafts = useJson<Draft[]>(`/api/sessions/${session.id}/drafts`);
   return (
     <div role="alert" className="error-state">
-      This review&apos;s head commit is no longer in the repo, so its workspace can&apos;t be
-      rebuilt. Starting over closes this session: its {draftWords(drafts.data?.length)}, its agent
-      results and its map stay with it and are not carried over.
+      <p>
+        This review&apos;s head commit is no longer in the repo, so its workspace can&apos;t be
+        rebuilt. Starting over closes this session: its {draftWords(drafts.data?.length)}, its agent
+        results and its map stay with it and are not carried over.
+      </p>
       {closeError !== null && <pre>{closeError}</pre>}
       <p>
         <button onClick={onStartOver} disabled={closing}>
