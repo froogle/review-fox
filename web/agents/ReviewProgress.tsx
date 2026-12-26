@@ -1,4 +1,4 @@
-import { type JSX, type ReactNode, useState } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 import { FOX_HAPPY, FOX_SNIFF } from '../../shared/foxSprites';
 import type { AgentRun } from '../api';
@@ -30,13 +30,11 @@ export function ReviewFinished({
   drafts,
 }: {
   runs: AgentRun[] | null;
-  drafts: number;
+  drafts: number | null;
 }): ReactNode {
-  const running = runs?.some(isActive) ?? false;
-  const [seenRunning, setSeenRunning] = useState(running);
-  if (running && !seenRunning) setSeenRunning(true);
-  if (!seenRunning || running || runs === null) return null;
+  if (runs === null || drafts === null || runs.some(isActive)) return null;
   const reviewers = runs.filter((r) => r.agentKey !== 'cartographer').length;
+  if (reviewers === 0) return null;
   return (
     <p className="review-finished" aria-live="polite">
       <Fox sprite={FOX_HAPPY} scale={1} />
