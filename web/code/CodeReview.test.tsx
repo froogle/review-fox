@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ChangedFile, type Diagram, type Draft, type LineRange, parseApiJson } from '../api';
+import { layoutDiagram } from '../diagram/layout/diagramLayout';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
@@ -65,6 +66,10 @@ vi.mock('./DiffEditor', async () => {
   };
   return { DiffEditor: Fake, CodeEditor: Fake };
 });
+
+const loadLazyCode = () =>
+  Promise.all([import('../diagram/DiagramCanvas'), layoutDiagram(graph), import('./DiffEditor')]);
+beforeAll(loadLazyCode);
 
 const scrolled = vi.fn();
 beforeAll(() => {

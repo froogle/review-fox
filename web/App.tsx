@@ -59,9 +59,13 @@ export function App(): JSX.Element {
   }
 
   function openSession(s: Session) {
-    startOpen();
     setSession(s);
-    open({ screen: 'session', id: s.id }, route.screen === 'repo' ? route : HOME);
+    showSession(s.id);
+  }
+
+  function showSession(id: number) {
+    startOpen();
+    open({ screen: 'session', id }, route.screen === 'repo' ? route : HOME);
   }
 
   async function resumeSession(s: Session) {
@@ -70,6 +74,16 @@ export function App(): JSX.Element {
       return;
     }
     const latest = startOpen();
+    const gone = await getJson<Session>(`/api/sessions/${s.id}`).then(
+      (now) => now.status !== 'open',
+      (e: unknown) => e instanceof ApiError && e.status === 404,
+    );
+    if (!latest()) return;
+    if (gone) {
+      home.removeSession(s.id);
+      showSession(s.id);
+      return;
+    }
     const opened = await postJson<Session>('/api/sessions', { repo: s.repo, pr: s.prNumber }).catch(
       () => s,
     );

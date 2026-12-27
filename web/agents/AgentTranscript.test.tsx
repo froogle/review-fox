@@ -1,6 +1,6 @@
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentRun } from '../api';
 import { aDraftsApi, aRebase, aRun, aSession } from '../testing/builders';
@@ -32,22 +32,26 @@ const stored = [
 ];
 
 let fetchMock: ReturnType<typeof vi.fn>;
+let transcriptAnswer: () => Promise<Response>;
 let rerun: () => Promise<Response>;
-let run5Transcript: unknown[];
 
 beforeEach(() => {
   FakeEventSource.instances = [];
-  run5Transcript = stored;
   vi.stubGlobal('EventSource', FakeEventSource);
+  transcriptAnswer = async () => Response.json(stored);
   rerun = async () =>
     Response.json({ ...run, id: 6, status: 'queued', extraInstructions: 'Check sessions.' });
   fetchMock = vi.fn(async (url: string) => {
-    if (url === '/api/sessions/1/runs/5/transcript') return Response.json(run5Transcript);
+    if (url === '/api/sessions/1/runs/5/transcript') return transcriptAnswer();
     if (url === '/api/sessions/1/runs/6/transcript') return Response.json([]);
     if (url === '/api/sessions/1/agents/security/run') return rerun();
     return new Response('not found', { status: 404 });
   });
   vi.stubGlobal('fetch', fetchMock);
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 async function openDetail(r: AgentRun = run) {
@@ -106,11 +110,12 @@ describe('agent transcript', () => {
   });
 
   it('marks where a retried run begins, between the two runs’ entries', async () => {
-    run5Transcript = [
-      { seq: 1, entry: { kind: 'text', text: 'First run.' } },
-      { seq: 2, entry: { kind: 'retried', reason: 'Refusing to run: unexpected tools: x' } },
-      { seq: 3, entry: { kind: 'text', text: 'Second run.' } },
-    ];
+    transcriptAnswer = async () =>
+      Response.json([
+        { seq: 1, entry: { kind: 'text', text: 'First run.' } },
+        { seq: 2, entry: { kind: 'retried', reason: 'Refusing to run: unexpected tools: x' } },
+        { seq: 3, entry: { kind: 'text', text: 'Second run.' } },
+      ]);
     const { detail } = await openDetail();
     await userEvent.click(within(detail).getByText(/^Transcript/));
 
@@ -120,6 +125,59 @@ describe('agent transcript', () => {
         .getAllByRole('listitem')
         .map((li) => li.textContent),
     ).toEqual(['First run.', 'Retried after: Refusing to run: unexpected tools: x', 'Second run.']);
+  });
+});
+
+describe('agent transcript after the stream drops', () => {
+  const entry = (seq: number) => ({ seq, entry: { kind: 'text', text: `Entry ${seq}.` } });
+  const transcriptGets = () =>
+    fetchMock.mock.calls.filter(([url]) => url === '/api/sessions/1/runs/5/transcript').length;
+  const shown = () =>
+    within(transcript())
+      .getAllByRole('listitem')
+      .map((li) => li.textContent);
+
+  const browserReconnects = (es: FakeEventSource) => {
+    es.readyState = 0;
+    es.emit('error', null);
+    expect(transcriptGets()).toBe(1);
+    es.readyState = 1;
+    es.emit('runs', [run]);
+  };
+  async function openTranscript() {
+    transcriptAnswer = async () => Response.json([entry(1), entry(2)]);
+    const { es, detail } = await openDetail();
+    await userEvent.click(within(detail).getByText(/^Transcript/));
+    await vi.waitFor(() => expect(shown()).toEqual(['Entry 1.', 'Entry 2.']));
+    return es;
+  }
+
+  it('an open transcript catches up on entries sent while the stream was down', async () => {
+    const es = await openTranscript();
+    es.emit('transcript', { runId: 5, agentKey: 'security', ...entry(3) });
+    transcriptAnswer = async () => Response.json([entry(1), entry(2), entry(3), entry(4)]);
+    expect(transcriptGets()).toBe(1);
+
+    browserReconnects(es);
+
+    await vi.waitFor(() =>
+      expect(shown()).toEqual(['Entry 1.', 'Entry 2.', 'Entry 3.', 'Entry 4.']),
+    );
+    expect(transcriptGets()).toBe(2);
+  });
+
+  it('keeps the live entries and says so when the catch-up fails', async () => {
+    const es = await openTranscript();
+    es.emit('transcript', { runId: 5, agentKey: 'security', ...entry(3) });
+    transcriptAnswer = async () => Response.json({ error: 'Database locked' }, { status: 500 });
+
+    browserReconnects(es);
+
+    const detail = screen.getByRole('region', { name: 'Security details' });
+    expect((await within(detail).findByRole('alert')).textContent).toMatch(
+      /Could not load the transcript/,
+    );
+    expect(shown()).toContain('Entry 3.');
   });
 });
 

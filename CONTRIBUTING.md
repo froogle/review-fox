@@ -18,6 +18,7 @@ Use the Node.js version in `.nvmrc` (any Node.js >= 22.20 works).
 npm ci
 npm start        # builds the UI, starts the server on port 4317 (all interfaces), opens the browser
 npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API under `tsx watch` on 127.0.0.1:4318 (API_PORT overrides; proxied)
+npm run demo [-- --shots <dir> [--width <px>]]  # the app on made-up data in its own /tmp folder; --shots saves home, repo and session screenshots, then stops
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
 npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots

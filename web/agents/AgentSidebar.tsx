@@ -33,7 +33,7 @@ export function AgentSidebar({
   rebase: Rebase;
 }): JSX.Element {
   const sessionId = session.id;
-  const { runs, live } = useSessionEvents();
+  const { runs, live, reopened } = useSessionEvents();
   const [error, setError] = useState<string | null>(null);
   const [configError, setConfigError] = useState<string | null>(null);
   const [reviewerErrors, setReviewerErrors] = useState<string[]>([]);
@@ -141,6 +141,7 @@ export function AgentSidebar({
             sessionId={sessionId}
             run={open}
             live={live[open.id] ?? []}
+            reopened={reopened}
             drafts={drafts}
           />
         </div>
