@@ -81,6 +81,7 @@ function stubApi(
       );
     }
     if (route === 'GET /api/sessions') return Response.json(sessions);
+    if (route === `GET /api/sessions/${prSession.id}`) return Response.json(prSession);
     if (route.startsWith('GET /api/repo-prs')) return Response.json(aRepoPrs());
     if (route === 'POST /api/repos/open') return Response.json({ ok: true });
     return new Response('not found', { status: 404 });

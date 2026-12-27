@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type ChangedFile, type Diagram, type Draft, type LineRange, parseApiJson } from '../api';
+import { layoutDiagram } from '../diagram/layout/diagramLayout';
 import { SessionView } from '../session/SessionView';
 import type { Reveal } from '../sessionState/reviewFocus';
 import { unloadBlocked } from '../testing/beforeUnload';
@@ -10,7 +11,6 @@ import { aChangedFile, aChangedFileAt, aDraft, aRun, aSession } from '../testing
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
 import { callsTo, sentJson } from '../testing/fetchCalls';
-import { warmMap } from '../testing/warmMap';
 
 const LINE = 20;
 let geometry: FakeGeometry;
@@ -67,12 +67,15 @@ vi.mock('./DiffEditor', async () => {
   return { DiffEditor: Fake, CodeEditor: Fake };
 });
 
+const loadLazyCode = () =>
+  Promise.all([import('../diagram/DiagramCanvas'), layoutDiagram(graph), import('./DiffEditor')]);
+beforeAll(loadLazyCode);
+
 const scrolled = vi.fn();
-beforeAll(async () => {
+beforeAll(() => {
   Element.prototype.scrollIntoView = function (this: Element) {
     scrolled(this);
   };
-  await warmMap();
 });
 
 beforeEach(() => {

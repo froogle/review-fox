@@ -259,6 +259,18 @@ const CASES = [
   { name: '2560-home', width: 2560, query: 'home', page: true },
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
+  {
+    name: '1024-broken-workspace',
+    width: 1024,
+    query: 'broken',
+    screen: { clicks: [], says: 'Rebuild workspace' },
+  },
+  {
+    name: '1024-broken-workspace-head-gone',
+    width: 1024,
+    query: 'broken',
+    screen: { clicks: ['Rebuild workspace'], says: 'its 3 unposted drafts' },
+  },
   { name: '1280-repo-no-remote', width: 1280, query: 'repo&noremote', page: true },
   {
     name: '1280-repo-pasted-other-repo',
@@ -331,6 +343,7 @@ for (const {
   drag,
   page: plain,
   edit,
+  screen,
   rebase,
   after,
   leave,
@@ -344,6 +357,14 @@ for (const {
     await page.waitFor('!!document.querySelector("main")');
     if (steps) await page.evaluate(steps);
     const measured = await page.evaluate('window.smokePage()');
+    await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
+    continue;
+  }
+  if (screen) {
+    await page.waitFor('!!window.smokeScreen');
+    const measured = await page.evaluate(
+      `window.smokeScreen(${JSON.stringify(screen.clicks)}, ${JSON.stringify(screen.says)})`,
+    );
     await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
     continue;
   }
