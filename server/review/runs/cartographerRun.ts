@@ -117,5 +117,10 @@ async function buildBaseMap(
   }
   const r = run.orFail(outcome, 'Base architecture map failed: ');
   if (!r) return undefined;
-  return { base: saveBaseMap(db, session, r.output, now().toISOString()), usage: r.usage };
+  try {
+    return { base: saveBaseMap(db, session, r.output, now().toISOString()), usage: r.usage };
+  } catch (e) {
+    run.fail(`Could not save the base map: ${errorMessage(e)}`);
+    return undefined;
+  }
 }

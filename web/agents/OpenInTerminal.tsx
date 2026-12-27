@@ -16,6 +16,7 @@ export function OpenInTerminal({
 }): ReactNode {
   const [command, setCommand] = useState<string | null>(null);
   const { pending, error, run } = useAction(async () => {
+    setCommand(null);
     try {
       const data = await postJson<{ command: string }>(
         `/api/sessions/${sessionId}/agents/${agentKey}/terminal`,
@@ -31,7 +32,7 @@ export function OpenInTerminal({
   });
 
   return (
-    <span className="card-sub" onClick={(e) => e.stopPropagation()}>
+    <span className="agent-terminal" onClick={(e) => e.stopPropagation()}>
       <button className="btn-subtle" disabled={pending} onClick={() => void run()}>
         {pending && <Spinner />}
         Open in terminal

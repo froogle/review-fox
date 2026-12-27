@@ -37,6 +37,7 @@ import {
 import { SessionEventsProvider, useSessionEvents } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import type { CodeAt } from '../ui/route';
+import { askLeave } from '../ui/useBlockUnload';
 import { useCodeViewUrl } from './codeViewUrl';
 import { DraftsList } from './DraftsList';
 import { ExpandedDraft } from './ExpandedDraft';
@@ -94,10 +95,7 @@ function SessionLayout({
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const drafts = useDrafts(session.id);
-  useDropGoneDraftEdits(
-    session.id,
-    [...drafts.drafts, ...drafts.followUps].filter((d) => d.state !== 'posted'),
-  );
+  useDropGoneDraftEdits(session.id, [...drafts.drafts, ...drafts.followUps, ...drafts.suppressed]);
   const [ownView, setOwnView] = useState<MainView>('comments');
   const view = routeView ?? ownView;
   const setView = onView ?? setOwnView;
@@ -116,6 +114,7 @@ function SessionLayout({
   const setClosing = useClosedElsewhere(() => onSession({ ...session, status: 'closed' }));
 
   async function close() {
+    if (!(await askLeave())) return;
     setClosing(true);
     try {
       await postJson<Session>(`/api/sessions/${session.id}/close`);

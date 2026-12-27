@@ -3,13 +3,6 @@ import { useEffect } from 'react';
 const blockers = new Set<symbol>();
 const sessionBlockers = new Set<symbol>();
 
-const ask = () => window.confirm('Leave this screen? Text you have not saved will be lost.');
-
-export const confirmLeave = (): boolean =>
-  (blockers.size === 0 && sessionBlockers.size === 0) || ask();
-
-export const confirmViewChange = (): boolean => blockers.size === 0 || ask();
-
 const question: { asker: (() => Promise<boolean>) | null; asking: Promise<boolean> | null } = {
   asker: null,
   asking: null,
@@ -28,11 +21,16 @@ const askInPage = (): Promise<boolean> => {
   return question.asking;
 };
 
+export const questionOpen = (): boolean => question.asking !== null;
+
+export const holdsText = (viewChange: boolean): boolean =>
+  blockers.size > 0 || (!viewChange && sessionBlockers.size > 0);
+
 export const askLeave = (): Promise<boolean> =>
-  blockers.size === 0 && sessionBlockers.size === 0 ? Promise.resolve(true) : askInPage();
+  holdsText(false) ? askInPage() : Promise.resolve(true);
 
 export const askViewChange = (): Promise<boolean> =>
-  blockers.size === 0 ? Promise.resolve(true) : askInPage();
+  holdsText(true) ? askInPage() : Promise.resolve(true);
 
 export function useBlockUnload(
   blocked: boolean,

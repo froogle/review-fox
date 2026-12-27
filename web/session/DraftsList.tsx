@@ -10,13 +10,36 @@ import {
   listedFollowUps,
   useFollowUpsFocus,
 } from '../drafts/FollowUpsTab';
+import { joinTitle, splitTitle } from '../drafts/ReviewCard';
 import { PostReview } from '../posting/PostReview';
-import type { DraftsApi } from '../sessionState/draftQueue';
+import { type LostEdit, useLostDraftEdits } from '../sessionState/draftEdits';
+import { type DraftsApi, where } from '../sessionState/draftQueue';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
 import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { keyIsTaken } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { ExportReview } from './LocalSession';
+
+function LostDraftEdits() {
+  const { lost, dismiss } = useLostDraftEdits();
+  return lost.map(({ draft, edit }: LostEdit) => (
+    <div key={draft.id} role="status" className="stack">
+      <p>
+        Your unsaved edit to “{splitTitle(draft.body).title ?? where(draft.file, draft)}” was lost:
+        {draft.state === 'suppressed'
+          ? ' the draft was set aside as a repeat.'
+          : ' the draft was removed.'}
+      </p>
+      <textarea readOnly aria-label="Lost edit" value={joinTitle(edit.title, edit.rest)} />
+      {edit.fix !== undefined && edit.fix !== (draft.suggestedFix ?? '') && (
+        <textarea readOnly aria-label="Lost suggested fix" value={edit.fix} />
+      )}
+      <button type="button" onClick={() => dismiss(draft.id)}>
+        Dismiss
+      </button>
+    </div>
+  ));
+}
 
 export function DraftsList({
   hidden,
@@ -70,6 +93,7 @@ export function DraftsList({
   return (
     <section className="session-drafts" aria-label="Drafts" hidden={hidden} onKeyDown={onDraftsKey}>
       <div className="session-drafts-body">
+        <LostDraftEdits />
         {notices.map((n, i) => (
           <p key={i} role="status">
             {n}

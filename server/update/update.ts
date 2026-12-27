@@ -66,7 +66,7 @@ async function readUpdateResult(home: string): Promise<UpdateResult | null> {
 // Started by bin/review-fox (REVIEW_FOX_LAUNCHER=1): the launcher applies an update when the
 // server asks it to restart. Absent: Update & restart is never offered.
 export interface Launcher {
-  requestRestart: (tag: string) => void;
+  requestRestart: (tag: string) => Promise<void>;
 }
 
 // Why POST /api/update/apply won't apply (409, with the message as the reason).
@@ -218,6 +218,10 @@ export class UpdateCheck {
       this.applying = false;
       throw e;
     }
+  }
+
+  restartFailed(): void {
+    this.applying = false;
   }
 
   // Skip this version: hides it, and anything older, until a newer release appears.

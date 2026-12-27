@@ -1,6 +1,7 @@
 import { createContext, type JSX, type ReactNode, useContext, useState } from 'react';
 
 import type { PostedReview, PreviewComment, ReviewEvent, ReviewPreview } from '../api';
+import { useBlockUnload } from '../ui/useBlockUnload';
 
 export interface PreviewBasis {
   headSha: string;
@@ -34,10 +35,16 @@ interface SharedPreviewState {
   setState: (change: (old: PreviewStateOfSession) => PreviewStateOfSession) => void;
 }
 
+const edited = (kept: KeptPreview | null): boolean =>
+  kept !== null &&
+  (kept.body !== kept.preview.body ||
+    kept.comments.some((c, i) => c.body !== kept.preview.comments[i]?.body));
+
 const Shared = createContext<SharedPreviewState | null>(null);
 
 export function KeptPreviewProvider({ children }: { children: ReactNode }): JSX.Element {
   const [state, setState] = useState<PreviewStateOfSession>({ ...NO_PREVIEW, sessionId: null });
+  useBlockUnload(edited(state.kept), { survivesViewChange: true });
   return <Shared.Provider value={{ state, setState }}>{children}</Shared.Provider>;
 }
 

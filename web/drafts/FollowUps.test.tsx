@@ -202,6 +202,34 @@ describe('Follow-ups tab (#80)', () => {
     expect(unloadBlocked()).toBe(false);
   });
 
+  it('keeps a follow-up draft edit open with its text across switching to Drafts and back (#31)', async () => {
+    stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (2)' }));
+    const firstThread = () => {
+      const [first] = within(screen.getByRole('list', { name: 'Threads to answer' })).getAllByRole(
+        'listitem',
+        { name: /^Thread / },
+      );
+      if (!first) throw new Error('no thread');
+      return first;
+    };
+
+    await userEvent.click(within(firstThread()).getByRole('button', { name: 'Edit' }));
+    await userEvent.type(
+      within(firstThread()).getByRole('textbox', { name: 'Edit draft' }),
+      ' indeed',
+    );
+    await userEvent.click(screen.getByRole('tab', { name: /^Drafts/ }));
+    expect(screen.queryByRole('list', { name: 'Threads to answer' })).toBeNull();
+    await userEvent.click(screen.getByRole('tab', { name: /^Follow-ups/ }));
+
+    const box = within(firstThread()).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Edit draft',
+    });
+    expect(box.value).toBe('Fair point indeed');
+  });
+
   it('does not warn with nothing typed, on the Follow-ups tab or in the code view', async () => {
     const api = stubApi([followUp(7, a, 'Fair point')], listOf([a, b]));
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) =>
@@ -926,7 +954,6 @@ describe('Reply boxes are kept for the session (#7)', () => {
     ['switching to the diagram and back', 'Diagram', /^Drafts/],
     ['opening and leaving the full-screen code view', 'Code view', /Back to drafts/],
   ])('keeps the text after %s', async (_, away, back) => {
-    vi.stubGlobal('confirm', () => true);
     await openSession();
     await userEvent.type(box(A), 'Half a');
 

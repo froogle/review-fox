@@ -17,7 +17,7 @@ import { baseName } from '../ui/baseName';
 import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
-import { confirmViewChange } from '../ui/useBlockUnload';
+import { askViewChange } from '../ui/useBlockUnload';
 import { CodeFileView } from './CodeFileView';
 import {
   THREAD_MODES,
@@ -105,6 +105,7 @@ export function CodePane({
             label={view.title}
             placeholder="What it does, how it talks to its neighbours, what could break…"
             chat={chat}
+            autoFocus
           />
         )}
         {chatNode === null &&
@@ -132,10 +133,11 @@ export function CodePane({
 function useClosing(close: () => void): [closing: boolean, startClosing: () => void] {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
-  const startClosing = () => {
-    if (closingRef.current || !confirmViewChange()) return;
+  const startClosing = async () => {
+    if (closingRef.current) return;
     closingRef.current = true;
-    setClosing(true);
+    if (await askViewChange()) setClosing(true);
+    else closingRef.current = false;
   };
   const onClosed = useEffectEvent(close);
   useEffect(() => {
@@ -148,7 +150,8 @@ function useClosing(close: () => void): [closing: boolean, startClosing: () => v
       if (e.key !== 'Escape' || e.defaultPrevented || modalIsOpen()) return; // the modal's own Esc
       const t = e.target;
       if (t instanceof Element && t.closest('textarea, input, select, .monaco-editor')) return;
-      startClosing();
+      e.preventDefault();
+      void startClosing();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

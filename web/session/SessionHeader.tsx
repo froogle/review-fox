@@ -8,7 +8,7 @@ import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { confirmViewChange } from '../ui/useBlockUnload';
+import { askViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
@@ -77,7 +77,7 @@ function BackButton({
     return (
       <button
         className="btn-subtle"
-        onClick={() => confirmViewChange() && focus.close()}
+        onClick={() => void askViewChange().then((ok) => ok && focus.close())}
         title={`Close the code and go back to the ${to} (Esc)`}
       >
         ← <span className="back-words">Back to {to}</span>
@@ -88,7 +88,7 @@ function BackButton({
     return (
       <button
         className="btn-subtle"
-        onClick={() => confirmViewChange() && onView('comments')}
+        onClick={() => void askViewChange().then((ok) => ok && onView('comments'))}
         title="Go back to the drafts"
       >
         ← <span className="back-words">Drafts</span>

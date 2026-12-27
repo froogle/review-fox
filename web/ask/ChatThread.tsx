@@ -10,11 +10,13 @@ export function ChatThread({
   label,
   placeholder,
   chat,
+  autoFocus = false,
 }: {
   threadKey: string;
   label: string;
   placeholder: string;
   chat: ChatTurns;
+  autoFocus?: boolean;
 }): JSX.Element {
   const { turns, head, loading, loadError, asking } = chat.thread(threadKey);
   const [clearError, setClearError] = useState<string | null>(null);
@@ -89,6 +91,7 @@ export function ChatThread({
         }}
       >
         <textarea
+          autoFocus={autoFocus}
           aria-label={`Ask about ${label}`}
           placeholder={placeholder}
           value={text}

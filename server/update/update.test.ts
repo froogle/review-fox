@@ -445,7 +445,7 @@ describe('the last update result', () => {
 // tags v1.2.0 and v1.3.0, detached at v1.2.0 (a Release install of 1.2.0). The launcher is a
 // recording stub. Git config is isolated so a developer's own (hooks, tag.sort) can't leak in.
 describe('Update & restart', () => {
-  let requestRestart: ReturnType<typeof vi.fn<(tag: string) => void>>;
+  let requestRestart: ReturnType<typeof vi.fn<(tag: string) => Promise<void>>>;
   let origin: string;
 
   beforeEach(async () => {
@@ -468,7 +468,7 @@ describe('Update & restart', () => {
     await runGit(tmp, 'clone', '--quiet', origin, appDir);
     await runGit(appDir, 'checkout', '--quiet', '--detach', 'v1.2.0');
     github.release = release('1.3.0');
-    requestRestart = vi.fn<(tag: string) => void>();
+    requestRestart = vi.fn<(tag: string) => Promise<void>>().mockResolvedValue(undefined);
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -660,6 +660,20 @@ describe('Update & restart', () => {
       });
       expect((await apply(a, '1.3.0')).statusCode).toBe(409);
       await vi.waitFor(() => expect(requestRestart).toHaveBeenCalledTimes(1));
+      await a.close();
+    });
+
+    it('can be tried again when the restart request fails', async () => {
+      requestRestart.mockRejectedValueOnce(new Error('disk full'));
+      const a = launched();
+
+      expect((await apply(a, '1.3.0')).statusCode).toBe(202);
+      await vi.waitFor(() => expect(requestRestart).toHaveBeenCalledTimes(1));
+      await new Promise((r) => setTimeout(r, 0));
+
+      expect((await apply(a, '1.3.0')).statusCode).toBe(202);
+      await vi.waitFor(() => expect(requestRestart).toHaveBeenCalledTimes(2));
+      expect(requestRestart).toHaveBeenLastCalledWith('v1.3.0');
       await a.close();
     });
 

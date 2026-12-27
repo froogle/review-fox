@@ -66,7 +66,7 @@ const nodeChatUrl = (nodeId: string) =>
 function Session({ nodeId = 'api', shown = true }: { nodeId?: string; shown?: boolean }) {
   const chat = useChatTurns(nodeChatUrl);
   return shown ? (
-    <ChatThread threadKey={nodeId} label="API routes" placeholder="Ask" chat={chat} />
+    <ChatThread threadKey={nodeId} label="API routes" placeholder="Ask" chat={chat} autoFocus />
   ) : null;
 }
 const show = () => render(<Session />);
@@ -326,5 +326,13 @@ describe('ChatThread', () => {
     expect(await screen.findByText('Same.')).toBeTruthy();
     expect(items()).toEqual(['Before?', 'Old.', 'Again?', 'Same.']);
     expect(server.gets).toHaveLength(1);
+  });
+
+  describe('focus (#61)', () => {
+    it("puts focus in the chat box when a node's chat opens", () => {
+      stubServer([]);
+      show();
+      expect(document.activeElement).toBe(input());
+    });
   });
 });

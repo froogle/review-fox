@@ -200,6 +200,8 @@ function heldResponse() {
   };
 }
 
+const settle = () => act(() => new Promise((r) => setTimeout(r, 0)));
+
 const stepItems = () =>
   within(screen.getByRole('list', { name: 'Creating workspace' }))
     .getAllByRole('listitem')
@@ -1057,7 +1059,7 @@ describe('open sessions stay current (#160)', () => {
     await screen.findByRole('list', { name: 'Open sessions' });
 
     becomes('hidden');
-    await act(() => new Promise((r) => setTimeout(r, 0)));
+    await settle();
     expect(requests(fetchMock, '/api/sessions')).toBe(1);
     expect(openSessions()).toBeTruthy();
 
@@ -2056,7 +2058,7 @@ describe('URLs', () => {
     await userEvent.click(closeButton);
 
     FakeEventSource.all.emit('closed', null);
-    await act(() => new Promise((r) => setTimeout(r, 0)));
+    await settle();
     expect(screen.queryByRole('heading', { name: 'Session not available' })).toBeNull();
     await close.answer({ ...session, status: 'closed' });
 
@@ -2311,9 +2313,16 @@ describe('the session screen (#78)', () => {
 
   const expectAddress = (hash: string) => waitFor(() => expect(window.location.hash).toBe(hash));
 
-  async function editFirst(text: string, answer: boolean) {
-    const confirm = vi.fn(() => answer);
-    vi.stubGlobal('confirm', confirm);
+  const leaveQuestion = () => screen.queryByRole('dialog', { name: 'Leave this screen?' });
+  const answerLeave = async (answer: 'Leave' | 'Stay') =>
+    userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Leave this screen?' })).getByRole(
+        'button',
+        { name: answer },
+      ),
+    );
+
+  async function editFirst(text: string) {
     withDrafts();
     await open();
     await userEvent.click(
@@ -2322,16 +2331,21 @@ describe('the session screen (#78)', () => {
     const box = screen.getByRole('textbox', { name: 'Edit draft' });
     await userEvent.clear(box);
     await userEvent.type(box, text);
-    return confirm;
   }
 
-  it('browser Back with a draft being edited asks first; Cancel keeps the screen, the address and the text', async () => {
-    const confirm = await editFirst('keep me', false);
+  it('browser Back with a draft being edited asks in the page, keeping the screen and the address until answered; Stay keeps them, the history and the text', async () => {
+    await editFirst('keep me');
     const length = window.history.length;
 
     await browserBack();
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await expectAddress('#/session/1');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    await answerLeave('Stay');
+    await settle();
+
+    expect(leaveQuestion()).toBeNull();
     expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     await expectAddress('#/session/1');
     expect(window.history.length - length).toBe(0);
@@ -2340,11 +2354,60 @@ describe('the session screen (#78)', () => {
     );
   });
 
+  it('browser Back answered Stay, then browser Back again, asks again', async () => {
+    await editFirst('keep me');
+    await browserBack();
+    await answerLeave('Stay');
+    await settle();
+    expect(leaveQuestion()).toBeNull();
+
+    await browserBack();
+
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await answerLeave('Leave');
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('a second browser Back while the question is open shows one question, and Leave goes back only one screen', async () => {
+    await editFirst('keep me');
+    await browserBack();
+    await screen.findByRole('dialog', { name: 'Leave this screen?' });
+
+    await browserBack();
+    await settle();
+
+    expect(screen.getAllByRole('dialog', { name: 'Leave this screen?' })).toHaveLength(1);
+    await expectAddress('#/session/1');
+    await answerLeave('Leave');
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(leaveQuestion()).toBeNull();
+    await browserForward();
+    await expectAddress('#/session/1');
+  });
+
+  it('← Back asked, then a browser Back while asked, answered Leave: one question, the repo page, and the history a single ← Back leaves', async () => {
+    await editFirst('keep me');
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await screen.findByRole('dialog', { name: 'Leave this screen?' });
+
+    await browserBack();
+    await settle();
+
+    expect(screen.getAllByRole('dialog', { name: 'Leave this screen?' })).toHaveLength(1);
+    await expectAddress('#/session/1');
+    await answerLeave('Leave');
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    await settle();
+    expect(leaveQuestion()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+    await browserBack();
+    await expectAddress('#/session/1');
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+  });
+
   it('a draft edited and then dropped by a finished rerun leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     let list = suggestions;
     withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
     await open();
@@ -2362,15 +2425,14 @@ describe('the session screen (#78)', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(leaveQuestion()).toBeNull();
     expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
   });
 
   it('a draft edited and then posted leaves nothing held: leaving asks nothing and its kept text is forgotten', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     let list = suggestions;
     withDrafts({ 'GET /api/sessions/1/drafts': () => Response.json(list) });
     await open();
@@ -2384,13 +2446,12 @@ describe('the session screen (#78)', () => {
     await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit draft' })).toBeNull());
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(leaveQuestion()).toBeNull();
     expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
   });
 
   it('a kept edit for a draft that is posted by the time the page reloads holds nothing: leaving asks nothing and it is forgotten', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     window.sessionStorage.setItem(
       'review-fox.draftEdit.1.1',
       JSON.stringify({ title: 'First', rest: 'One, edited.' }),
@@ -2406,7 +2467,8 @@ describe('the session screen (#78)', () => {
     expect(await within(posted).findByText('One.')).toBeTruthy();
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(leaveQuestion()).toBeNull();
     expect(window.sessionStorage.getItem('review-fox.draftEdit.1.1')).toBeNull();
   });
 
@@ -2414,12 +2476,12 @@ describe('the session screen (#78)', () => {
     userEvent.click(within(card(title) ?? document.body).getByRole('heading', { name: title }));
   const codeUnder = (title: string) => within(card(title) ?? document.body).queryByTestId('editor');
 
-  it('Back in the app with a draft being edited asks first; Cancel keeps the screen and the text', async () => {
-    const confirm = await editFirst('keep me', false);
+  it('Back in the app with a draft being edited asks in the page; Stay keeps the screen and the text', async () => {
+    await editFirst('keep me');
 
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-
-    expect(confirm).toHaveBeenCalledOnce();
+    await answerLeave('Stay');
+    expect(leaveQuestion()).toBeNull();
     await expectAddress('#/session/1');
     expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit draft' }).value).toBe(
@@ -2427,9 +2489,7 @@ describe('the session screen (#78)', () => {
     );
   });
 
-  it('Back in the app with only a draft’s fix edited asks first (#25)', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
+  it('Back in the app with only a draft’s fix edited asks in the page (#25)', async () => {
     withDrafts({}, [
       aDraft({ id: 1, line: 3, endLine: 3, body: '**First**\n\nOne.', suggestedFix: 'old()' }),
     ]);
@@ -2440,26 +2500,27 @@ describe('the session screen (#78)', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Edit suggested fix' }), ' + 1');
 
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-
-    expect(confirm).toHaveBeenCalledOnce();
+    await answerLeave('Stay');
+    await expectAddress('#/session/1');
     expect(
       screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Edit suggested fix' }).value,
     ).toBe('old() + 1');
   });
 
-  it('after a cancelled browser Back, Back in the app answered OK leaves without blocking unload, and browser Back from there asks nothing', async () => {
-    const confirm = await editFirst('keep me', false);
+  it('after a cancelled browser Back, Back in the app answered Leave leaves without blocking unload, and browser Back from there asks nothing', async () => {
+    await editFirst('keep me');
     await browserBack();
+    await answerLeave('Stay');
     await expectAddress('#/session/1');
-    confirm.mockReturnValue(true);
 
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await answerLeave('Leave');
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(unloadBlocked()).toBe(false);
     await browserBack();
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(leaveQuestion()).toBeNull();
   });
 
   const expectEditKept = () =>
@@ -2468,17 +2529,55 @@ describe('the session screen (#78)', () => {
     );
 
   it('switching between Drafts and Diagram with a draft being edited asks nothing and keeps the edit; leaving the session still asks', async () => {
-    const confirm = await editFirst('keep me', false);
+    await editFirst('keep me');
 
     await switchTo('Diagram');
     await expectAddress('#/session/1/diagram');
     await switchTo('Drafts');
     await expectAddress('#/session/1');
 
-    expect(confirm).not.toHaveBeenCalled();
     expectEditKept();
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+  });
+
+  async function commentUnderDraft() {
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+  }
+
+  it('switching to the diagram with a comment typed under a draft asks in the page; Stay keeps the drafts and the text', async () => {
+    await commentUnderDraft();
+
+    await switchTo('Diagram');
+    await answerLeave('Stay');
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress('#/session/1');
+    expect(
+      within(screen.getByRole('group', { name: 'Show' }))
+        .getByRole('button', { name: /^Drafts/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New draft on src/app.ts:3–4' })
+        .value,
+    ).toBe('Why?');
+  });
+
+  it('switching to the diagram with a comment typed under a draft goes to the diagram once you answer Leave', async () => {
+    await commentUnderDraft();
+
+    await switchTo('Diagram');
+    await answerLeave('Leave');
+
+    await expectAddress('#/session/1/diagram');
+    expect(leaveQuestion()).toBeNull();
   });
 
   const tabPressed = (name: 'Drafts' | 'Diagram') =>
@@ -2507,14 +2606,43 @@ describe('the session screen (#78)', () => {
   });
 
   it('← Drafts from the Diagram tab with a draft being edited asks nothing and keeps the edit', async () => {
-    const confirm = await editFirst('keep me', false);
+    await editFirst('keep me');
     await switchTo('Diagram');
 
     await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
 
     await expectAddress('#/session/1');
-    expect(confirm).not.toHaveBeenCalled();
     expectEditKept();
+  });
+
+  it('← Drafts from the Diagram tab with a comment typed beside the map asks in the page; Stay keeps the diagram and the text, Leave goes to the drafts', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status: 'done' })]);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Open App routes' }, { timeout: 5000 }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    const comment = () =>
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New draft on src/app.ts:3–4' });
+    await userEvent.type(comment(), 'Why?');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+    await answerLeave('Stay');
+
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress('#/session/1/diagram');
+    expect(tabPressed('Diagram')).toBe('true');
+    expect(comment().value).toBe('Why?');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+    await answerLeave('Leave');
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await expectAddress('#/session/1');
   });
 
   it('full-screen code opened from the Diagram tab still goes back to the diagram', async () => {
@@ -2545,7 +2673,7 @@ describe('the session screen (#78)', () => {
   });
 
   it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
-    const confirm = await editFirst('keep me', false);
+    await editFirst('keep me');
     const codeView = screen.getByRole('button', { name: 'Code view' });
     await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
     await userEvent.click(codeView);
@@ -2557,32 +2685,65 @@ describe('the session screen (#78)', () => {
     await waitFor(() => expect(window.location.hash).not.toBe('#/session/1'));
     await browserBack();
     await expectAddress('#/session/1');
+    await settle();
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(leaveQuestion()).toBeNull();
     expectEditKept();
   });
 
-  it('Close session with a draft being edited leaves without asking', async () => {
-    const confirm = await editFirst('keep me', false);
-
+  async function closeWhileEditing() {
+    const fetchMock = withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'keep me');
     await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    return fetchMock;
+  }
 
-    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(confirm).not.toHaveBeenCalled();
+  it('Close session with a draft being edited asks in the page; Stay sends no close and keeps the session and the edit', async () => {
+    const fetchMock = await closeWhileEditing();
+
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await answerLeave('Stay');
+    await settle();
+
+    expect(closeRequests(fetchMock)).toEqual([]);
+    expect(leaveQuestion()).toBeNull();
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expectEditKept();
   });
 
-  it('browser Back with a draft being edited leaves once you answer OK', async () => {
-    const confirm = await editFirst('keep me', true);
+  it('Close session with a draft being edited closes on Leave and asks nothing more on the way out', async () => {
+    const fetchMock = await closeWhileEditing();
+
+    await answerLeave('Leave');
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual(['/api/sessions/1/close']);
+    await settle();
+    expect(leaveQuestion()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
+  it('browser Back with a draft being edited lands where Back pointed once you answer Leave', async () => {
+    await editFirst('keep me');
 
     await browserBack();
+    await answerLeave('Leave');
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(confirm).toHaveBeenCalledOnce();
+    await settle();
+    expect(leaveQuestion()).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    await browserForward();
+    await expectAddress('#/session/1');
   });
 
-  it('browser Back while a reply is posting asks first', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
+  it('browser Back while a reply is posting asks in the page', async () => {
     const thread = aThread({ nodeId: 'PRRT_a' });
     withDrafts({
       'GET /api/sessions/1/review-threads': () =>
@@ -2596,13 +2757,13 @@ describe('the session screen (#78)', () => {
 
     await browserBack();
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await expectAddress('#/session/1');
+    await answerLeave('Stay');
     await expectAddress('#/session/1');
   });
 
   it('switching to the diagram with only a follow-up reply typed asks nothing; the reply is still there on return', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     const thread = aThread({ nodeId: 'PRRT_a' });
     withDrafts({
       'GET /api/sessions/1/review-threads': () =>
@@ -2616,16 +2777,12 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1/diagram');
     await switchTo('Drafts');
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
-
-    expect(confirm).not.toHaveBeenCalled();
     expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' }).value).toBe(
       'Done.',
     );
   });
 
   it('browser Back from the diagram to the drafts with only a follow-up reply typed asks nothing; leaving the session still asks', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     const thread = aThread({ nodeId: 'PRRT_a' });
     withDrafts({
       'GET /api/sessions/1/review-threads': () =>
@@ -2639,15 +2796,15 @@ describe('the session screen (#78)', () => {
     await browserBack();
 
     await expectAddress('#/session/1');
-    expect(confirm).not.toHaveBeenCalled();
+    await settle();
+    expect(leaveQuestion()).toBeNull();
     await browserBack();
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await answerLeave('Stay');
     await expectAddress('#/session/1');
   });
 
-  it('a cancelled browser Back keeps the screens after it: Forward still reaches them', async () => {
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-    vi.stubGlobal('confirm', confirm);
+  it('a browser Back answered Stay keeps the screens after it: Forward still reaches them', async () => {
     withDrafts();
     await open();
     await switchTo('Diagram');
@@ -2658,15 +2815,14 @@ describe('the session screen (#78)', () => {
     await userEvent.type(screen.getByRole('textbox', { name: 'Edit draft' }), ' keep me');
 
     await browserBack();
+    await answerLeave('Stay');
     await expectAddress('#/session/1');
     await browserForward();
 
     expect(window.location.hash).toBe('#/session/1/diagram');
   });
 
-  it('after a jump onto an earlier entry with the same address, a cancelled Back from a new screen keeps it, and Back and Forward still work', async () => {
-    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
-    vi.stubGlobal('confirm', confirm);
+  it('after a jump onto an earlier entry with the same address, a Back from a new screen answered Stay keeps it, and Back and Forward still work', async () => {
     withDrafts();
     await open();
     await switchTo('Diagram');
@@ -2681,11 +2837,12 @@ describe('the session screen (#78)', () => {
     const code = window.location.hash;
 
     await browserBack();
+    await answerLeave('Stay');
 
-    expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
     expect(codeView().getAttribute('aria-pressed')).toBe('true');
     await browserBack();
+    await answerLeave('Leave');
     await expectAddress('#/session/1');
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
@@ -2693,16 +2850,7 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
-  it('a second browser Back while the leave question is open, dropping the undo, still ends on the shown screen and address', async () => {
-    const confirm = vi
-      .fn()
-      .mockImplementationOnce(() => {
-        window.history.back();
-        vi.spyOn(window.history, 'go').mockImplementationOnce(() => {});
-        return false;
-      })
-      .mockReturnValue(true);
-    vi.stubGlobal('confirm', confirm);
+  async function secondBackDroppingTheUndo() {
     withDrafts();
     await open();
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
@@ -2711,14 +2859,26 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
     const code = window.location.hash;
-
+    vi.spyOn(window.history, 'go').mockImplementationOnce(() => {});
     await browserBack();
+    await screen.findByRole('dialog', { name: 'Leave this screen?' });
+    await browserBack();
+    expect(screen.getAllByRole('dialog', { name: 'Leave this screen?' })).toHaveLength(1);
+    return { code, codeView };
+  }
 
-    expect(confirm).toHaveBeenCalledOnce();
+  it('a second browser Back while the leave question is open, dropping the undo, answered Stay, still ends on the shown screen and address, and the history works', async () => {
+    const { code, codeView } = await secondBackDroppingTheUndo();
+
+    await answerLeave('Stay');
+    await settle();
+
+    expect(leaveQuestion()).toBeNull();
     await expectAddress(code);
     expect(codeView().getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
     await browserBack();
+    await answerLeave('Leave');
     await expectAddress('#/session/1');
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
@@ -2726,15 +2886,20 @@ describe('the session screen (#78)', () => {
     await expectAddress('#/session/1');
   });
 
+  it('a second browser Back while the leave question is open, dropping the undo, answered Leave, goes back one screen', async () => {
+    await secondBackDroppingTheUndo();
+
+    await answerLeave('Leave');
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await expectAddress('#/session/1');
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+  });
+
   it('a session closed in another tab says it was closed, after a second browser Back while the leave question was open ended its streams', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
-    const confirm = vi.fn().mockImplementationOnce(() => {
-      window.history.back();
-      for (const es of FakeEventSource.instances) es.abortByBrowser();
-      return false;
-    });
-    vi.stubGlobal('confirm', confirm);
     let closed = false;
     withDrafts({
       'GET /api/sessions/1': () =>
@@ -2747,6 +2912,13 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
     await browserBack();
+    await screen.findByRole('dialog', { name: 'Leave this screen?' });
+    await browserBack();
+    act(() => {
+      for (const es of FakeEventSource.instances) es.abortByBrowser();
+    });
+    await answerLeave('Stay');
+    await settle();
     await userEvent.clear(screen.getByRole('textbox'));
 
     closed = true;
@@ -2759,10 +2931,7 @@ describe('the session screen (#78)', () => {
     );
   });
 
-  async function commentInCodeView(...answers: boolean[]) {
-    const confirm = vi.fn();
-    for (const answer of answers) confirm.mockReturnValueOnce(answer);
-    vi.stubGlobal('confirm', confirm);
+  async function commentInCodeView() {
     withDrafts();
     await open();
     const codeView = screen.getByRole('button', { name: 'Code view' });
@@ -2770,7 +2939,6 @@ describe('the session screen (#78)', () => {
     await userEvent.click(codeView);
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
-    return confirm;
   }
 
   const expectCodeViewKept = () => {
@@ -2780,26 +2948,24 @@ describe('the session screen (#78)', () => {
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
   };
 
-  it('← Back to drafts with a comment typed asks first; Cancel keeps the code view and the text, OK goes to the drafts', async () => {
-    const confirm = await commentInCodeView(false, true);
+  it('← Back to drafts with a comment typed asks in the page; Stay keeps the code view and the text, Leave goes to the drafts', async () => {
+    await commentInCodeView();
     const code = window.location.hash;
 
     await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await answerLeave('Stay');
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(leaveQuestion()).toBeNull();
     await expectAddress(code);
     expectCodeViewKept();
 
     await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await answerLeave('Leave');
 
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
   });
 
-  async function commentWithDraftsAhead(...answers: boolean[]) {
-    const confirm = vi.fn();
-    for (const answer of answers) confirm.mockReturnValueOnce(answer);
-    vi.stubGlobal('confirm', confirm);
+  async function commentWithDraftsAhead() {
     withDrafts();
     await open();
     const codeView = screen.getByRole('button', { name: 'Code view' });
@@ -2810,42 +2976,48 @@ describe('the session screen (#78)', () => {
     await browserBack();
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
-    return confirm;
   }
 
-  it('browser Forward with a comment typed asks first; Cancel keeps the screen, the address and the text', async () => {
-    const confirm = await commentWithDraftsAhead(false);
+  it('browser Forward with a comment typed asks in the page, keeping the screen and the address until answered; Stay keeps them and the text', async () => {
+    await commentWithDraftsAhead();
     const code = window.location.hash;
 
     await browserForward();
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await expectAddress(code);
+    await answerLeave('Stay');
     await expectAddress(code);
     expectCodeViewKept();
   });
 
-  it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
-    await commentWithDraftsAhead(false, true);
+  it('a browser Forward answered Stay keeps the history as it was: Back then goes to the screen before', async () => {
+    await commentWithDraftsAhead();
     const length = window.history.length;
 
     await browserForward();
+    await answerLeave('Stay');
+    await settle();
     expect(window.history).toHaveLength(length);
 
     await browserBack();
+    await answerLeave('Leave');
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
     await browserBack();
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
   });
 
-  it('a cancelled typed address, reached later by a jump of two, still undoes a cancelled Back from it', async () => {
-    const confirm = await commentInCodeView(false, true, false);
+  it('a typed address answered Stay, reached later by a jump of two, still undoes a Back from it answered Stay', async () => {
+    await commentInCodeView();
     const code = window.location.hash;
     const typed = code.replace(/line=\d+/, 'line=9');
     await moveHistory(() => {
       window.location.hash = typed;
     });
+    await answerLeave('Stay');
     await expectAddress(code);
     await browserBack();
+    await answerLeave('Leave');
     await expectAddress('#/session/1');
     await moveHistory(() => window.history.go(2));
     await expectAddress(typed);
@@ -2853,15 +3025,13 @@ describe('the session screen (#78)', () => {
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
 
     await browserBack();
+    await answerLeave('Stay');
 
-    expect(confirm).toHaveBeenCalledTimes(3);
     await expectAddress(typed);
     expectCodeViewKept();
   });
 
   async function editInCodeView(list = suggestions) {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     withDrafts({}, list);
     await open();
     await userEvent.click(
@@ -2873,7 +3043,6 @@ describe('the session screen (#78)', () => {
     await userEvent.clear(box);
     await userEvent.type(box, 'keep me');
     act(() => box.blur());
-    return confirm;
   }
 
   const listEdit = () =>
@@ -2891,20 +3060,19 @@ describe('the session screen (#78)', () => {
   ])(
     '%s from the code view with a draft edited in its side panel asks nothing and the Drafts list shows the edit; leaving the session still asks',
     async (_, leave) => {
-      const confirm = await editInCodeView();
+      await editInCodeView();
 
       await leave();
       await expectAddress('#/session/1');
 
-      expect(confirm).not.toHaveBeenCalled();
       await waitFor(() => expect(listEdit()).toBe('keep me'));
       await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-      expect(confirm).toHaveBeenCalledOnce();
+      expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
     },
   );
 
   it('a side-panel edit survives moving to another draft and back, and closing the code view: no question, the Drafts list shows it; leaving the session asks', async () => {
-    const confirm = await editInCodeView([
+    await editInCodeView([
       ...suggestions,
       aDraft({ id: 3, line: 6, endLine: 6, body: '**Third**\n\nThree.' }),
     ]);
@@ -2921,8 +3089,6 @@ describe('the session screen (#78)', () => {
     ).toBe('keep me');
     await userEvent.keyboard('{Escape}');
     await expectAddress('#/session/1');
-
-    expect(confirm).not.toHaveBeenCalled();
     await waitFor(() => expect(listEdit()).toBe('keep me'));
     await userEvent.type(
       within(card('First') ?? document.body).getByRole('textbox', { name: 'Edit draft' }),
@@ -2930,48 +3096,47 @@ describe('the session screen (#78)', () => {
     );
     expect(listEdit()).toBe('keep me too');
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
   });
 
-  it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {
-    const confirm = await commentInCodeView(false);
+  it('Esc in the code view with a comment typed asks first; Stay keeps the code view and the text', async () => {
+    await commentInCodeView();
     const code = window.location.hash;
     act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
+    await answerLeave('Stay');
     await act(() => new Promise((r) => setTimeout(r, 200)));
-
-    expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
     expectCodeViewKept();
   });
 
-  it('Esc again while the code view slides out, after answering OK, asks nothing more', async () => {
-    const confirm = await commentInCodeView(true, false);
+  it('Esc again while the code view slides out, after answering Leave, asks nothing more', async () => {
+    await commentInCodeView();
     act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
+    await answerLeave('Leave');
     await userEvent.keyboard('{Escape}');
     await act(() => new Promise((r) => setTimeout(r, 200)));
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(leaveQuestion()).toBeNull();
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
   });
 
   it('clicking the lit Code view button with a comment typed stays put: no question, the code view and the text kept', async () => {
-    const confirm = await commentInCodeView();
+    await commentInCodeView();
     const code = window.location.hash;
 
     await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
+    await settle();
 
-    expect(confirm).not.toHaveBeenCalled();
+    expect(leaveQuestion()).toBeNull();
     await expectAddress(code);
     expectCodeViewKept();
   });
 
   it('browser Back asks nothing with nothing typed, or with a comment typed and then cleared', async () => {
-    const confirm = vi.fn(() => false);
-    vi.stubGlobal('confirm', confirm);
     withDrafts();
     await open();
     await clickDraft('First');
@@ -2983,7 +3148,7 @@ describe('the session screen (#78)', () => {
     await browserBack();
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(confirm).not.toHaveBeenCalled();
+    expect(leaveQuestion()).toBeNull();
   });
 
   it('clicking a draft shows its code under it at its lines; another moves it there; again closes it', async () => {

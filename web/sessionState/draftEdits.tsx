@@ -4,6 +4,7 @@ import {
   type ReactNode,
   useContext,
   useEffect,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -16,6 +17,11 @@ export interface DraftEdit {
   title: string;
   rest: string;
   fix?: string;
+}
+
+export interface LostEdit {
+  draft: Draft;
+  edit: DraftEdit;
 }
 
 type EditedDraft = Pick<Draft, 'sessionId' | 'id' | 'state'>;
@@ -50,6 +56,7 @@ function readKeptEdit(d: EditedDraft): DraftEdit | null {
 
 function editStore() {
   const edits = new Map<number, DraftEdit | null>();
+  let lost: LostEdit[] = [];
   const listeners = new Set<() => void>();
   const changed = () => {
     for (const listener of listeners) listener();
@@ -61,12 +68,18 @@ function editStore() {
       for (const edit of edits.values()) if (edit !== null) return true;
       return false;
     },
+    lost: () => lost,
     set: (id: number, edit: DraftEdit | null) => {
       edits.set(id, edit);
       changed();
     },
-    drop: (ids: readonly number[]) => {
+    drop: (ids: readonly number[], newlyLost: readonly LostEdit[]) => {
       for (const id of ids) edits.delete(id);
+      if (newlyLost.length > 0) lost = [...lost, ...newlyLost];
+      changed();
+    },
+    dismiss: (id: number) => {
+      lost = lost.filter((l) => l.draft.id !== id);
       changed();
     },
     subscribe: (listener: () => void) => {
@@ -94,14 +107,40 @@ function useShared(): DraftEdits {
   return shared;
 }
 
-export function useDropGoneDraftEdits(sessionId: number, live: readonly Draft[]): void {
+export function useDropGoneDraftEdits(sessionId: number, all: readonly Draft[]): void {
   const store = useShared();
+  const shown = useRef(all);
   useEffect(() => {
-    const gone = store.ids().filter((id) => live.every((d) => d.id !== id));
+    const before = shown.current;
+    shown.current = all;
+    const gone: number[] = [];
+    const lost: LostEdit[] = [];
+    for (const id of store.ids()) {
+      const now = all.find((d) => d.id === id);
+      if (now?.state === 'posted') gone.push(id);
+      if (now !== undefined && now.state !== 'suppressed') continue;
+      gone.push(id);
+      const edit = store.get(id) ?? null;
+      const draft = now ?? before.find((d) => d.id === id);
+      if (edit !== null && draft !== undefined) lost.push({ draft, edit });
+    }
     if (gone.length === 0) return;
     for (const id of gone) forgetStored(keyOf({ sessionId, id }), 'session');
-    store.drop(gone);
-  }, [store, live, sessionId]);
+    store.drop(gone, lost);
+  }, [store, all, sessionId]);
+}
+
+export function useLostDraftEdits(): { lost: readonly LostEdit[]; dismiss: (id: number) => void } {
+  const store = useShared();
+  return { lost: useSyncExternalStore(store.subscribe, store.lost), dismiss: store.dismiss };
+}
+
+export function useHeldEditCount(ids: readonly number[]): number {
+  const store = useShared();
+  return useSyncExternalStore(
+    store.subscribe,
+    () => ids.filter((id) => (store.get(id) ?? null) !== null).length,
+  );
 }
 
 export function useDraftEdit(draft: EditedDraft): {

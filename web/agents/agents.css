@@ -37,6 +37,11 @@
   line-height: 16px;
   text-align: center;
 }
+.agent-terminal {
+  font-size: var(--fs-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
 .agent-card-actions {
   display: flex;
   flex-direction: column;

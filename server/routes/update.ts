@@ -37,7 +37,8 @@ export function registerUpdateRoutes(
     {
       schema: { body: VERSION_BODY },
       onResponse: (_req, reply, done) => {
-        if (restartOnto !== null && reply.statusCode === 202) launcher?.requestRestart(restartOnto);
+        if (restartOnto !== null && reply.statusCode === 202)
+          launcher?.requestRestart(restartOnto).catch(() => update.restartFailed());
         done();
       },
     },

@@ -15,6 +15,7 @@ const RERUN = 'Re-run everything';
 const FOLLOW_UPS = 'Follow-ups (1)';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
+const terminalMessageCheck = (page) => page.evaluate('window.smokeTerminalMessage()');
 const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
 const RERUN_STARTED = 2;
 const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
@@ -456,6 +457,22 @@ const CASES = [
     steps: 'window.smokePress("Review my changes")',
   },
   { name: '1280-rebase-poll-error', width: 1280, query: 'rebasepoll&newcommits', rebase: true },
+  {
+    name: '1024-open-in-terminal',
+    width: 1024,
+    query: 'reviewing&terminals',
+    clicks: ['Open in terminal'],
+    expect: REVIEWING,
+    after: terminalMessageCheck,
+  },
+  {
+    name: '1024-open-in-terminal-large-text',
+    width: 1024,
+    query: 'reviewing&terminals&scale=1.5',
+    clicks: ['Open in terminal'],
+    expect: REVIEWING,
+    after: terminalMessageCheck,
+  },
 ];
 
 const EDITED = [
