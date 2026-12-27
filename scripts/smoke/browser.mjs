@@ -124,8 +124,18 @@ export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
     },
     async open(url) {
       const loaded = nextEvent('Page.loadEventFired');
-      await send('Page.navigate', { url });
-      await loaded;
+      let timer;
+      const timedOut = new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          const problems = [`the page did not load in 15 s: ${url}`, ...takeErrors()];
+          reject(new Error(problems.join('\n      ')));
+        }, 15_000);
+      });
+      try {
+        await Promise.race([send('Page.navigate', { url }).then(() => loaded), timedOut]);
+      } finally {
+        clearTimeout(timer);
+      }
     },
     resize: (width, height) =>
       send('Emulation.setDeviceMetricsOverride', {
@@ -297,5 +307,9 @@ function pageError(d) {
     return d.params.args.map((a) => a.value ?? a.description).join(' ');
   if (d.method === 'Log.entryAdded' && d.params.entry.level === 'error')
     return `${d.params.entry.text} ${d.params.entry.url ?? ''}`;
+  if (d.method === 'Page.javascriptDialogOpening') {
+    const { type, message } = d.params;
+    return [`a ${type} dialog opened`, message].filter(Boolean).join(': ');
+  }
   return null;
 }
