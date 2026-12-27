@@ -277,6 +277,10 @@ async function connect(url) {
       pending.get(d.id)(d.result);
       pending.delete(d.id);
     }
+    if (d.method === 'Page.javascriptDialogOpening' && d.params.type === 'beforeunload') {
+      send('Page.handleJavaScriptDialog', { accept: true });
+      return;
+    }
     const error = pageError(d);
     if (error !== null && !error.includes('favicon')) errors.push(error);
   });
