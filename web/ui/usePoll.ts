@@ -3,7 +3,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { getJson } from '../api';
 
-const POLL_MS = 300;
+export const POLL_MS = 300;
 
 // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- T types the server's JSON for onData, as getJson does
 export function usePoll<T>(url: string | null, onData: (d: T) => void): string | null {
