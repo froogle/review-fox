@@ -30,6 +30,7 @@ import {
   pageProblems,
   press,
   promptProblems,
+  promptSaveErrorProblems,
   rerunConfirmProblems,
   rerunProgressProblems,
   SLACK,
@@ -44,6 +45,7 @@ const reviewing = query.has('reviewing');
 const finished = query.has('finished');
 const rebasing = query.has('rebasepoll');
 const newCommits = query.has('newcommits');
+const promptSaveFails = query.has('promptsavefails');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -423,7 +425,7 @@ const replies: Record<string, unknown> = {
 };
 
 // eslint-disable-next-line unicorn/no-global-object-property-assignment -- the page has no server: this stands in for it
-window.fetch = (input) => {
+window.fetch = (input, init) => {
   const { pathname, searchParams } = new URL(
     input instanceof Request ? input.url : input,
     location.href,
@@ -435,6 +437,15 @@ window.fetch = (input) => {
       .join('\n');
     return Promise.resolve(Response.json({ path, oldPath: null, base, head: HEAD, binary: false }));
   }
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  if (
+    promptSaveFails &&
+    method !== 'GET' &&
+    pathname === '/api/sessions/1/agents/cartographer/prompt'
+  )
+    return Promise.resolve(
+      Response.json({ error: 'The prompt could not be saved' }, { status: 500 }),
+    );
   if (pathname === '/api/sessions/1')
     return Promise.resolve(Response.json({ error: 'The server is down' }, { status: 500 }));
   const reply = replies[pathname];
@@ -485,6 +496,7 @@ declare global {
     smokeRerunConfirm?: () => Promise<string[]>;
     smokeRerunProgress?: (runs: number) => Promise<string[]>;
     smokePrompt?: () => string[];
+    smokePromptSaveError?: () => string[];
   }
 }
 
@@ -528,6 +540,7 @@ Object.assign(window, {
   smokeRerunConfirm: rerunConfirmProblems,
   smokeRerunProgress: rerunProgressProblems,
   smokePrompt: promptProblems,
+  smokePromptSaveError: promptSaveErrorProblems,
 });
 
 localStorage.clear();

@@ -143,6 +143,19 @@ export function promptProblems(): string[] {
   ].filter((p): p is string => p !== null);
 }
 
+export function promptSaveErrorProblems(): string[] {
+  const dialog = find(PROMPT_DIALOG);
+  if (!dialog) return ['the prompt dialog is not open'];
+  const error = find('[role=alert]', dialog);
+  if (!error) return ['the prompt dialog shows no save error'];
+  const body = need('.prompt-body', dialog);
+  return [
+    ...promptProblems(),
+    inWindowProblem(error, 'save error', 'the prompt dialog'),
+    body.scrollTop > SLACK ? `the prompt is scrolled ${px(body.scrollTop)} from its start` : null,
+  ].filter((p): p is string => p !== null);
+}
+
 export async function rerunConfirmProblems(): Promise<string[]> {
   const dialog = find(RERUN_DIALOG);
   if (!dialog) return ['the re-run confirm is not open'];

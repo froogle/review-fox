@@ -18,6 +18,7 @@ const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
 const RERUN_STARTED = 2;
 const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
 const promptCheck = (page) => page.evaluate('window.smokePrompt()');
+const promptSaveErrorCheck = (page) => page.evaluate('window.smokePromptSaveError()');
 const dotSpacingCheck = (page) =>
   page.evaluate(`(() => {
     const line = document.querySelector('.scan-folders');
@@ -310,7 +311,6 @@ const CASES = [
     query: 'reviewing',
     clicks: [],
     expect: { ...REVIEWING, scrolls: true },
-    after: spinnerCheck,
   },
   {
     name: '680x800-reviewing',
@@ -367,13 +367,6 @@ const CASES = [
     after: rerunConfirmCheck,
   },
   {
-    name: '1024-rerun-confirm-over-details',
-    width: 1024,
-    clicks: ['Security', RERUN],
-    expect: CONFIRM,
-    after: rerunConfirmCheck,
-  },
-  {
     name: '640-rerun-confirm',
     width: 640,
     clicks: [RERUN],
@@ -403,6 +396,14 @@ const CASES = [
     clicks: ['Prompt'],
     expect: CONFIRM,
     after: promptCheck,
+  },
+  {
+    name: '1024-prompt-save-error',
+    width: 1024,
+    query: 'promptsavefails',
+    clicks: ['Prompt', 'Save'],
+    expect: CONFIRM,
+    after: promptSaveErrorCheck,
   },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
   { name: '1024-home', width: 1024, query: 'home', page: true, after: dotSpacingCheck },

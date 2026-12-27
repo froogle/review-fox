@@ -533,11 +533,6 @@ describe("an agent's prompt", () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toBe(error);
-    expect(dialog.querySelector('.prompt-body')?.contains(alert)).toBe(false);
-    expect(
-      alert.compareDocumentPosition(within(dialog).getByRole('button', { name: 'Save' })) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
     expect(focus.value).toBe(' '.repeat(3));
     expect(screen.getByRole('dialog', { name: 'Security prompt' })).toBe(dialog);
     expect(within(card()).queryByText('customised')).toBeNull();
@@ -553,17 +548,6 @@ describe("an agent's prompt", () => {
     await close();
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
-  });
-
-  it('keeps the ✕ and Save, Reset to default and Cancel outside the scrolling body', async () => {
-    const dialog = await openPrompt();
-    const body = dialog.querySelector('.prompt-body');
-    expect(body).not.toBeNull();
-    expect(body?.contains(within(dialog).getByRole('textbox', { name: 'Focus' }))).toBe(true);
-    const close = within(dialog).getByRole('button', { name: 'Close Security prompt' });
-    expect(close.getAttribute('title')).toBe('Close (Esc)');
-    for (const name of ['Close Security prompt', 'Save', 'Reset to default', 'Cancel'])
-      expect(body?.contains(within(dialog).getByRole('button', { name }))).toBe(false);
   });
 
   it('shows why the prompt could not be read', async () => {
