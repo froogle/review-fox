@@ -133,6 +133,12 @@ cases apart; never `(e as Error)`.
   never checks for a browser feature just for the tests. It also unmounts and removes stubbed
   globals after every web test; a test file's own `afterEach` is only for its extras
   (localStorage, timers).
+- Don't build a React component type inside render or from a per-render value (a `useMemo`
+  keyed on a prop, a factory call): every new type remounts its DOM, so a click mid-press or the
+  focus is lost. Pass the changing value through props or a context instead.
+- On a pull request, CI's "Changed tests, repeated" job runs the test files the change affects
+  several times, each pass a separate cold Vitest run, to catch timing-dependent tests before
+  they merge. Run the same locally with `npm run test:repeat-changed -- <base> [runs]`.
 - Read inject responses with the server's own type: `res.json<Session>()`, or
   `res.json<unknown>()` when the value only goes to `expect`.
 - Test behaviour through public interfaces, not private helpers. A test that needs to reach
