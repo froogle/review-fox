@@ -94,10 +94,7 @@ function SessionLayout({
   });
   const { files, filesError, threadList, setThreadList } = useChangedFiles(session);
   const drafts = useDrafts(session.id);
-  useDropGoneDraftEdits(
-    session.id,
-    [...drafts.drafts, ...drafts.followUps].filter((d) => d.state !== 'posted'),
-  );
+  useDropGoneDraftEdits(session.id, [...drafts.drafts, ...drafts.followUps, ...drafts.suppressed]);
   const [ownView, setOwnView] = useState<MainView>('comments');
   const view = routeView ?? ownView;
   const setView = onView ?? setOwnView;

@@ -1420,3 +1420,146 @@ describe('code links in the list open the full-screen code view (#78)', () => {
     expect(within(card).getByRole('button', { name: 'Collapse SQL injection' })).toBeTruthy();
   });
 });
+
+describe('a draft edit lost because its draft went (#169)', () => {
+  const lostNotices = () =>
+    screen.queryAllByRole('status').filter((n) => n.textContent.includes('was lost'));
+  const lostNotice = async (title: string) => {
+    const text = `Your unsaved edit to “${title}” was lost: the draft was removed.`;
+    await waitFor(() => expect(lostNotices().some((n) => n.textContent.includes(text))).toBe(true));
+    return itemWith(lostNotices(), text);
+  };
+  async function typeEdit(text: string, more: string) {
+    const item = await queueItem(text);
+    await press(item, 'Edit');
+    await userEvent.type(editBox(item), more);
+  }
+  function rerun(api: { drafts: Draft[] }, drafts: Draft[]) {
+    const es = FakeEventSource.all;
+    es.emit('runs', [{ ...run, status: 'working', verdict: null, findings: [], rulesUsed: [] }]);
+    api.drafts = drafts;
+    es.emit('run', run);
+  }
+  const nitOnly = () => runDrafts().filter((d) => d.id === 2);
+  const showView = (name: RegExp) =>
+    userEvent.click(
+      within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name }),
+    );
+
+  it('shows the lost edit’s text to copy when a re-run drops its draft, until dismissed', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+    expect(unloadBlocked()).toBe(true);
+
+    rerun(api, nitOnly());
+    const notice = await lostNotice('SQL injection');
+    expect(unloadBlocked()).toBe(false);
+    const box = within(notice).getByRole<HTMLTextAreaElement>('textbox');
+    expect(box.value).toContain('Bind it. Kept words.');
+    expect(box.readOnly).toBe(true);
+    await press(notice, 'Dismiss');
+    expect(lostNotices()).toHaveLength(0);
+    expect(unloadBlocked()).toBe(false);
+  });
+
+  it('shows the notice back on Drafts when the draft went while the Diagram was showing', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+    await showView(/^Diagram/);
+
+    rerun(api, nitOnly());
+    await screen.findByRole('button', { name: /^Drafts 0\/1/ });
+    await showView(/^Drafts/);
+
+    const notice = await lostNotice('SQL injection');
+    expect(within(notice).getByRole<HTMLTextAreaElement>('textbox').value).toContain('Kept words.');
+  });
+
+  it('keeps an undismissed notice across Drafts → Diagram → Drafts', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+    rerun(api, nitOnly());
+    await lostNotice('SQL injection');
+
+    await showView(/^Diagram/);
+    expect(lostNotices()).toHaveLength(0);
+    await showView(/^Drafts/);
+
+    await lostNotice('SQL injection');
+  });
+
+  it('shows no notice when the edited draft is posted', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+
+    rerun(
+      api,
+      runDrafts().map((d) => (d.id === 1 ? { ...d, state: 'posted' } : d)),
+    );
+
+    await waitFor(() => expect(unloadBlocked()).toBe(false));
+    expect(lostNotices()).toHaveLength(0);
+  });
+
+  it('shows one notice per lost edit', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+    await typeEdit('README.md:1–3', ' Also kept.');
+
+    rerun(api, []);
+
+    expect(
+      within(await lostNotice('SQL injection')).getByRole<HTMLTextAreaElement>('textbox').value,
+    ).toContain('Kept words.');
+    expect(
+      within(await lostNotice('Typo')).getByRole<HTMLTextAreaElement>('textbox').value,
+    ).toContain('Also kept.');
+    expect(lostNotices()).toHaveLength(2);
+  });
+
+  it('shows an edited suggested fix in its own read-only box', async () => {
+    const { api } = stubApi([draft({ id: 1, suggestedFix: 'old()' })]);
+    renderSession();
+    const item = await queueItem('auth.js:2');
+    await press(item, 'Edit');
+    await userEvent.type(fixBox(item), 'x');
+
+    rerun(api, []);
+
+    const notice = await lostNotice('SQL injection');
+    const fix = within(notice).getByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Lost suggested fix',
+    });
+    expect(fix.value).toBe('old()x');
+    expect(fix.readOnly).toBe(true);
+  });
+
+  it('says the draft was set aside when a re-run marks it a repeat', async () => {
+    const { api } = stubApi(runDrafts());
+    renderSession();
+    await typeEdit('auth.js:2', ' Kept words.');
+
+    rerun(
+      api,
+      runDrafts().map((d) =>
+        d.id === 1 ? { ...d, state: 'suppressed', duplicateOfThreadId: '11' } : d,
+      ),
+    );
+
+    const text =
+      'Your unsaved edit to “SQL injection” was lost: the draft was set aside as a repeat.';
+    await waitFor(() =>
+      expect(lostNotices().map((n) => n.textContent)).toEqual([expect.stringContaining(text)]),
+    );
+    expect(
+      within(lostNotices()[0] ?? document.body).getByRole<HTMLTextAreaElement>('textbox', {
+        name: 'Lost edit',
+      }).value,
+    ).toContain('Kept words.');
+  });
+});
