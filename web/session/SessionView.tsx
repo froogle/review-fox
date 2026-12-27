@@ -134,6 +134,8 @@ function SessionLayout({
             panels={panels}
             focus={focus}
             hasFiles={(files ?? []).length > 0}
+            view={view}
+            onView={setView}
             onLeave={onLeave}
             onClose={close}
             settings={settings}

@@ -14,6 +14,7 @@ export interface SessionEvents {
   closed: boolean;
   runs: AgentRun[] | null;
   live: Record<number, StoredEntry[]>;
+  reopened: number;
   onRun: (fn: (run: AgentRun) => void) => () => void;
 }
 
@@ -50,6 +51,7 @@ function useStream(sessionId: number): SessionEvents {
   const [runs, setRuns] = useState<AgentRun[] | null>(null);
   const [live, setLive] = useState<Record<number, StoredEntry[]>>({});
   const [closed, setClosed] = useState(false);
+  const [reopened, setReopened] = useState(0);
   const listeners = useRef(new Set<(run: AgentRun) => void>());
   const known = useRef<AgentRun[] | null>(null);
   const [onRun] = useState(() => (fn: (run: AgentRun) => void) => {
@@ -73,6 +75,7 @@ function useStream(sessionId: number): SessionEvents {
       known.current = snapshot;
       setRuns(snapshot);
       if (before === null) return;
+      setReopened((n) => n + 1);
       for (const run of snapshot)
         if (before.every((r) => r.id !== run.id || r.status !== run.status))
           for (const fn of listeners.current) fn(run);
@@ -96,7 +99,7 @@ function useStream(sessionId: number): SessionEvents {
     };
   }, [sessionId, opened]);
 
-  return { runs, live, onRun, closed };
+  return { runs, live, reopened, onRun, closed };
 }
 
 function upsert(runs: AgentRun[], run: AgentRun): AgentRun[] {

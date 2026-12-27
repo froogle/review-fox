@@ -2,7 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
 import { parsePrRef } from '../sessions/prSessions';
-import { listOpenSessions } from '../sessions/sessionStore';
+import { HeadGone, listOpenSessions } from '../sessions/sessionStore';
 import {
   idParam,
   prOnly,
@@ -79,6 +79,20 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
       if (!closed) return reply.code(404).send({ error: 'No such session' });
       agentRuns.closed(closed.id);
       return closed;
+    },
+  );
+
+  app.post<{ Params: { id: number } }>(
+    '/api/sessions/:id/worktree',
+    { schema: idParam },
+    async (req, reply) => {
+      const session = await requireOpenSession(db, req.params.id);
+      const rebuilt = await sessions.rebuildWorktree(session.id).catch((e: unknown) => {
+        if (e instanceof HeadGone) return e;
+        throw e;
+      });
+      if (rebuilt instanceof HeadGone) return reply.code(409).send({ error: rebuilt.message });
+      return rebuilt ?? reply.code(404).send({ error: 'No such open session' });
     },
   );
 

@@ -22,6 +22,7 @@ const api: DraftsApi = {
   followUps: [],
   restore: () => Promise.resolve(),
   loadError: null,
+  loaded: true,
   reload: () => {},
   add: () => Promise.resolve(aDraft()),
   acceptEdit: () => Promise.resolve(),

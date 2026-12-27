@@ -20,6 +20,8 @@ import {
   runGit,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
+import { baseMapSpec } from './architectureMap';
+import { CARTOGRAPHER } from './cartographer';
 import type { SessionDiagram } from './sessionDiagram';
 
 // Spec §7 Caching: the base architecture map is cached per repo + base SHA; later sessions
@@ -353,6 +355,24 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
+  it('saves a base map without a link to a node it does not list', async () => {
+    const dangling = {
+      ...baseGraph,
+      edges: [...baseGraph.edges, { from: 'http-app', to: 'ghost' }],
+    };
+    const { app } = setup(withResult(cartographerSample, { structured_output: dangling }));
+    const { run } = await mapSession(app);
+    expect(run).toMatchObject({ status: 'done', error: null });
+    const db = openDb(home);
+    const row = db
+      .prepare<[], { g: string }>('SELECT graph_json AS g FROM architecture_maps')
+      .get();
+    db.close();
+    if (!row) throw new Error('no cached map');
+    expect(readStoredJson<JsonObject>(row.g)['edges']).toEqual(baseGraph.edges);
+    await app.close();
+  });
+
   it('reports a failed base map as the step that failed, without running the slice', async () => {
     const { app, slice } = setup(
       withResult(cartographerSample, { structured_output: { nodes: 'nope', edges: [] } }),
@@ -436,5 +456,22 @@ describe('base architecture map cache', () => {
       await app.close();
       db.close();
     });
+  });
+});
+
+describe('base map prompt: call sites (#175)', () => {
+  const sitesStep =
+    baseMapSpec(CARTOGRAPHER)
+      .systemPrompt.split('\n')
+      .find((l) => l.startsWith('5. ')) ?? '';
+
+  it("step 5 asks to Grep every edge's call sites, from Grep lines only, never guessed, at least one when found, left out when none", () => {
+    expect(sitesStep).toMatch(/every edge/i);
+    expect(sitesStep).toMatch(/Grep/);
+    expect(sitesStep).toMatch(/`sites`/);
+    expect(sitesStep).toMatch(/only from lines Grep/i);
+    expect(sitesStep).toMatch(/never guess/i);
+    expect(sitesStep).toMatch(/at least one/i);
+    expect(sitesStep).toMatch(/leave `sites` out/i);
   });
 });

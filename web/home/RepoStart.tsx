@@ -59,7 +59,7 @@ export function RepoStart({
       {local && (
         <section id={id} className="repo-panel">
           <h2>Review your local changes</h2>
-          <LocalPicker repo={repo} onSession={onSession} />
+          <LocalPicker repo={repo} reviews={reviews} onSession={onSession} />
         </section>
       )}
       <PrPicker
@@ -75,7 +75,15 @@ export function RepoStart({
 
 // Local mode: everything in the working tree (unpushed commits, staged, unstaged and untracked
 // files) against the merge-base with a base the user picks. The checkout itself is never changed.
-function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) => void }) {
+function LocalPicker({
+  repo,
+  reviews,
+  onSession,
+}: {
+  repo: Repo;
+  reviews: Session[];
+  onSession: (s: Session) => void;
+}) {
   const {
     data: bases,
     error: loadError,
@@ -84,6 +92,7 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
   const [typed, setTyped] = useState<string | null>(null); // null until the user edits the base
   const base = typed ?? bases?.defaultBase ?? '';
   const creation = useSessionCreation(onSession);
+  const reopens = reviews.some((s) => s.baseRef === base.trim());
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -124,9 +133,21 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
           ))}
         </datalist>
         <button type="submit" disabled={creation.busy || !base.trim()}>
-          Start reviewing my changes
+          {reopens ? (
+            <>
+              Open your review against <span className="mono">{base.trim()}</span>
+            </>
+          ) : (
+            'Start reviewing my changes'
+          )}
         </button>
       </form>
+      {reopens && (
+        <p className="muted">
+          You already have a review of your changes against {base.trim()} open. It shows them as
+          they were when it started; press Refresh snapshot there to add later edits.
+        </p>
+      )}
       <p className="faint">
         Diffs against the merge-base of your work and this base
         {bases.defaultBase === null ? (
@@ -134,7 +155,11 @@ function LocalPicker({ repo, onSession }: { repo: Repo; onSession: (s: Session) 
         ) : (
           <>
             {' '}
-            (default: <span className="mono">{bases.defaultBase}</span>, origin's default branch)
+            (default: <span className="mono">{bases.defaultBase}</span>,{' '}
+            {bases.defaultBase.startsWith('origin/')
+              ? "origin's default branch"
+              : "this repo's main branch"}
+            )
           </>
         )}
         .

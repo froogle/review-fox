@@ -11,7 +11,8 @@ export type Route =
   | { screen: 'home' }
   | { screen: 'repo'; path: string; q?: string }
   | { screen: 'session'; id: number; view?: 'diagram'; code?: CodeAt }
-  | { screen: 'noSession' };
+  | { screen: 'noSession' }
+  | { screen: 'unreadable'; hash: string };
 
 function routeHash(route: Route): string {
   if (route.screen === 'home') return '#/';
@@ -20,6 +21,7 @@ function routeHash(route: Route): string {
     return route.q === undefined ? at : `${at}?${new URLSearchParams({ q: route.q }).toString()}`;
   }
   if (route.screen === 'noSession') return '#/session/';
+  if (route.screen === 'unreadable') return route.hash;
   const at = `#/session/${route.id}${route.view ? '/diagram' : ''}`;
   if (!route.code) return at;
   return `${at}/code?${new URLSearchParams({ file: route.code.file, line: String(route.code.line) }).toString()}`;
@@ -27,6 +29,8 @@ function routeHash(route: Route): string {
 
 function parseRoute(hash: string): Route {
   const [path = '', query = ''] = hash.replace(/^#/, '').split('?', 2);
+  if (path === '' || path === '/') return { screen: 'home' };
+  const unreadable = { screen: 'unreadable' as const, hash };
   const repo = /^\/repo\/(?<path>.+)$/.exec(path)?.groups?.['path'];
   if (repo !== undefined) {
     try {
@@ -37,11 +41,11 @@ function parseRoute(hash: string): Route {
         ...(q !== '' && { q }),
       };
     } catch {
-      return { screen: 'home' };
+      return unreadable;
     }
   }
   const session = /^\/session\/(?<id>[^/]*)(?<view>\/diagram)?(?<code>\/code)?$/.exec(path)?.groups;
-  if (session === undefined) return { screen: 'home' };
+  if (session === undefined) return unreadable;
   const id = Number(session['id']);
   if (!/^[1-9]\d*$/.test(session['id'] ?? '') || !Number.isSafeInteger(id))
     return { screen: 'noSession' };

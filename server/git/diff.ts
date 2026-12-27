@@ -116,8 +116,12 @@ function addLineCounts(files: ChangedFile[], numstat: string) {
 function addHunks(files: ChangedFile[], patch: string) {
   let f = -1;
   let current: ChangedFile | undefined;
+  let header = '';
   for (const line of patch.split('\n')) {
-    if (line.startsWith('diff --git ')) current = files[++f];
+    if (line !== header && line.startsWith('diff --git ')) {
+      header = line;
+      current = files[++f];
+    }
     const m = /^@@ -([\d,]+) \+([\d,]+) @@/.exec(line);
     if (!current || m?.[1] === undefined || m[2] === undefined) continue;
     const [oldStart, oldLines] = hunkRange(m[1]);

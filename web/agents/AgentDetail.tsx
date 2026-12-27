@@ -30,11 +30,13 @@ export function AgentDetail({
   sessionId,
   run,
   live,
+  reopened,
   drafts,
 }: {
   sessionId: number;
   run: AgentRun;
   live: StoredEntry[];
+  reopened: number;
   drafts: DraftsApi;
 }): JSX.Element {
   const jump = useReviewFocus();
@@ -111,7 +113,13 @@ export function AgentDetail({
           </ul>
         </>
       )}
-      <AgentTranscript sessionId={sessionId} runId={run.id} live={live} finished={!isActive(run)} />
+      <AgentTranscript
+        sessionId={sessionId}
+        runId={run.id}
+        live={live}
+        reopened={reopened}
+        finished={!isActive(run)}
+      />
       <Rerun sessionId={sessionId} run={run} />
     </section>
   );

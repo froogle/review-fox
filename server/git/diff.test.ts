@@ -1,4 +1,11 @@
-import { mkdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  renameSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -124,6 +131,92 @@ describe('GET /api/sessions/:id/files', () => {
     const { app } = await openSession();
     const res = await app.inject({ method: 'GET', url: '/api/sessions/999/files' });
     expect(res.statusCode).toBe(404);
+    await app.close();
+  });
+});
+
+describe('a file that changes type (#44)', () => {
+  const asLink = (seed: string, path: string, target: string) => {
+    unlinkSync(join(seed, path));
+    symlinkSync(target, join(seed, path));
+  };
+  const typeChangeHunks = [
+    { oldStart: 1, oldLines: 1, newStart: 0, newLines: 0 },
+    { oldStart: 0, oldLines: 0, newStart: 1, newLines: 1 },
+  ];
+  const appendedHunk = [{ oldStart: 1, oldLines: 3, newStart: 1, newLines: 4 }];
+  const hunksByPath = async (app: Awaited<ReturnType<typeof openSession>>['app'], id: number) =>
+    (await app.inject({ method: 'GET', url: `/api/sessions/${id}/files` }))
+      .json<{ path: string; hunks: unknown[] }[]>()
+      .map((f) => [f.path, f.hunks]);
+
+  it('lists a file turned into a link once, and the file after it keeps its own hunk', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'b.txt': 'x\n', 'c.txt': lines(3) },
+      pr: (seed) => {
+        asLink(seed, 'b.txt', 'c.txt');
+        appendFileSync(join(seed, 'c.txt'), 'line 4\n');
+      },
+    });
+
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${id}/files` });
+
+    expect(res.json()).toEqual([
+      {
+        path: 'b.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 1,
+        deletions: 1,
+        binary: false,
+        hunks: typeChangeHunks,
+      },
+      {
+        path: 'c.txt',
+        oldPath: null,
+        status: 'modified',
+        additions: 1,
+        deletions: 0,
+        binary: false,
+        hunks: appendedHunk,
+      },
+    ]);
+    await app.close();
+  });
+
+  it('gives each file its own hunks when two type changes in a row end the list', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'a.txt': lines(3), 'b.txt': 'x\n', 'c.txt': 'x\n' },
+      pr: (seed) => {
+        appendFileSync(join(seed, 'a.txt'), 'line 4\n');
+        asLink(seed, 'b.txt', 'a.txt');
+        asLink(seed, 'c.txt', 'a.txt');
+      },
+    });
+
+    expect(await hunksByPath(app, id)).toEqual([
+      ['a.txt', appendedHunk],
+      ['b.txt', typeChangeHunks],
+      ['c.txt', typeChangeHunks],
+    ]);
+    await app.close();
+  });
+
+  it('diffs a file turned into a link against the text of its target path', async () => {
+    const { app, id } = await openSession({
+      baseFiles: { 'b.txt': 'x\n', 'c.txt': lines(3) },
+      pr: (seed) => asLink(seed, 'b.txt', 'c.txt'),
+    });
+
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${id}/diff?path=b.txt` });
+
+    expect(res.json()).toEqual({
+      path: 'b.txt',
+      oldPath: null,
+      base: 'x\n',
+      head: 'c.txt',
+      binary: false,
+    });
     await app.close();
   });
 });

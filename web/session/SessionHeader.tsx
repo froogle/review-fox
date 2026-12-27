@@ -8,10 +8,11 @@ import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { askViewChange } from '../ui/useBlockUnload';
+import { askViewChange, confirmViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
+import type { MainView } from './ViewSwitch';
 
 export function SessionHeader({
   session,
@@ -19,6 +20,8 @@ export function SessionHeader({
   panels,
   focus,
   hasFiles,
+  view,
+  onView,
   onLeave,
   onClose,
   settings,
@@ -28,6 +31,8 @@ export function SessionHeader({
   panels: SessionPanels;
   focus: ReviewFocus;
   hasFiles: boolean;
+  view: MainView;
+  onView: (view: MainView) => void;
   onLeave: () => void;
   onClose: () => Promise<void>;
   settings: ReactNode;
@@ -36,7 +41,7 @@ export function SessionHeader({
   return (
     <header className="session-header">
       <Brand scale={1} />
-      <BackButton focus={focus} onLeave={onLeave} />
+      <BackButton focus={focus} view={view} onView={onView} onLeave={onLeave} />
       <button
         className="panel-toggle"
         aria-label="Agents and files"
@@ -55,7 +60,17 @@ export function SessionHeader({
   );
 }
 
-function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => void }) {
+function BackButton({
+  focus,
+  view,
+  onView,
+  onLeave,
+}: {
+  focus: ReviewFocus;
+  view: MainView;
+  onView: (view: MainView) => void;
+  onLeave: () => void;
+}) {
   if (focus.full && focus.code) {
     const to = focus.split ? 'diagram' : 'drafts';
     return (
@@ -65,6 +80,17 @@ function BackButton({ focus, onLeave }: { focus: ReviewFocus; onLeave: () => voi
         title={`Close the code and go back to the ${to} (Esc)`}
       >
         ← <span className="back-words">Back to {to}</span>
+      </button>
+    );
+  }
+  if (view === 'diagram') {
+    return (
+      <button
+        className="btn-subtle"
+        onClick={() => confirmViewChange() && onView('comments')}
+        title="Go back to the drafts"
+      >
+        ← <span className="back-words">Drafts</span>
       </button>
     );
   }

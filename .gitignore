@@ -8,3 +8,4 @@ reports/
 *.db-*
 *.sqlite
 *.sqlite3
+*.tsbuildinfo

@@ -85,9 +85,12 @@ export interface SessionStoreDeps {
 
 const gitHubUnreachable = (): null => null;
 
+export class HeadGone extends Error {}
+
 export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
+  private readonly rebuilding = new Map<number, Promise<Session | undefined>>();
   private readonly at = () => this.deps.now().toISOString();
 
   constructor(private readonly deps: SessionStoreDeps) {}
@@ -258,6 +261,7 @@ export class SessionStore {
   private async closeNow(id: number): Promise<void> {
     const { db, exec } = this.deps;
     this.deps.agents.cancelSession(id);
+    await Promise.allSettled([this.rebuilding.get(id)]);
     const session = await getSession(db, id);
     if (!session || session.status === 'closed') return;
     await removeWorktree(exec, session.repo, session.worktreePath);
@@ -265,6 +269,52 @@ export class SessionStore {
       this.at(),
       id,
     );
+  }
+
+  private async hasCommit(repo: string, sha: string): Promise<boolean> {
+    try {
+      await this.deps.exec('git', ['cat-file', '-e', `${sha}^0`], { cwd: repo });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async fetchHead({ kind, repo, headSha }: Session): Promise<void> {
+    if (kind !== 'pr') return;
+    await this.deps.exec('git', ['fetch', 'origin', headSha], { cwd: repo }).catch(() => undefined);
+  }
+
+  private async rebuildNow(id: number): Promise<Session | undefined> {
+    await Promise.allSettled([this.closing.get(id)]);
+    const session = await getSession(this.deps.db, id);
+    if (session?.status !== 'open') return undefined;
+    if (session.worktreeOk) return session;
+    const { exec, db } = this.deps;
+    const { repo, worktreePath, headSha } = session;
+    if (!(await this.hasCommit(repo, headSha))) {
+      await this.fetchHead(session);
+      if (!(await this.hasCommit(repo, headSha)))
+        throw new HeadGone("This review's head commit is no longer in the repo");
+    }
+    await removeWorktree(exec, repo, worktreePath);
+    await exec('git', ['worktree', 'add', '--detach', worktreePath, headSha], { cwd: repo });
+    return savedSession(db, session.id);
+  }
+
+  async rebuildWorktree(id: number): Promise<Session | undefined> {
+    const running = this.rebuilding.get(id);
+    if (running) {
+      await Promise.allSettled([running]);
+      return this.rebuildWorktree(id);
+    }
+    const rebuild = this.rebuildNow(id);
+    this.rebuilding.set(id, rebuild);
+    try {
+      return await rebuild;
+    } finally {
+      this.rebuilding.delete(id);
+    }
   }
 
   async create(repo: RepoRow, target: SessionTarget): Promise<Session> {

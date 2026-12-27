@@ -127,6 +127,8 @@ cases apart; never `(e as Error)`.
   and list the bodies PATCHed to a URL. `editBox` and `fixBox` (`web/testing/draftEditor.ts`)
   find a draft card's edit and suggested-fix boxes. `unloadBlocked`
   (`web/testing/beforeUnload.ts`) says whether a refresh or closing the tab would be blocked.
+  `moveHistory` (`web/testing/history.ts`) runs a browser Back, Forward or address change and
+  waits until history stops moving, so a test never races the app's own answer to that move.
 - `web/testing/testSetup.ts` fills in what jsdom lacks (`matchMedia`, `ResizeObserver`, …), so the app
   never checks for a browser feature just for the tests. It also unmounts and removes stubbed
   globals after every web test; a test file's own `afterEach` is only for its extras
@@ -189,6 +191,10 @@ The security model is in the README. In code:
   Older comments stay until their code changes.
 - `npm run lint` is the mandatory gate and allows no warnings. Its rules are in `eslint.config.js`;
   every rule turned off there carries the reason next to it.
+- A blank line inside an object, type literal or interface fails the lint
+  (`local/no-blank-lines-in-objects`, `scripts/eslint/noBlankLinesInObjects.mjs`): Prettier keeps
+  it, so nothing else catches one left behind after a field is removed. `eslint.config.js` is
+  exempt because it groups its rules with blank lines.
 - `npm run lint:advisory` adds maintainability metrics (cognitive complexity 15, cyclomatic
   complexity 10, 50-line functions, 300-line files, nesting depth 3, 4 parameters) and the React
   Compiler readiness rules. Findings are prompts to look, not
