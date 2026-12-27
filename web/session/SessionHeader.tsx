@@ -50,6 +50,7 @@ export function SessionHeader({
         title={`${showRail ? 'Hide' : 'Show'} the agents and changed files ([)`}
       >
         <PanelIcon />
+        <span className="panel-words">Agents &amp; files</span>
       </button>
       <SessionTitle session={session} />
       {session.kind === 'local' && <RefreshSnapshotButton rebase={rebase} />}
@@ -150,9 +151,11 @@ function SessionTitle({ session }: { session: Session }) {
         )}
       </h1>
       <LargePrBadge key={session.headSha} sessionId={session.id} />
-      <span className="session-meta mono faint truncate" title={session.worktreePath}>
-        {baseName(session.repo)} · {shortSha(session.baseSha)}..
-        {shortSha(session.headSha)}
+      <span className="session-meta mono faint" title={session.worktreePath}>
+        <span className="session-meta-words truncate">
+          {baseName(session.repo)} · {shortSha(session.baseSha)}..
+          {shortSha(session.headSha)}
+        </span>
       </span>
     </>
   );

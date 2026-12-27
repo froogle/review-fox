@@ -146,7 +146,9 @@ describe('session view', () => {
     renderSession();
 
     const list = await screen.findByRole('list', { name: 'Changed files' });
-    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
+    expect(
+      screen.getByText('review-fox').closest('.brand')?.querySelector('[data-fox="face"]') ?? null,
+    ).not.toBeNull();
     const items = within(list)
       .getAllByRole('button')
       .map((b) => b.textContent);

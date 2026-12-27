@@ -175,6 +175,14 @@ GHSA-qm7q-q8h9-jg8q, moderate) in two ways, and both are replaced:
 Drop all three (the override, the plugin and the direct dependency) once `monaco-editor` vendors
 DOMPurify 3.5.0 or later. `npm run smoke:monaco` checks the editors after either change.
 
+`dejavu-fonts-ttf` (dev) is a third-party npm repackage of the DejaVu fonts, not DejaVu's own
+release. It holds the fonts that CI's Ubuntu runner falls back to, because it has none of the app's
+fonts. The browser checks render only with them (see STYLING.md, "Browser
+checks"), so a case can't pass locally and fail in CI. The package is plain font files: no code, no
+dependencies, no install scripts, and 2.37 is DejaVu's last release. Its licence (Bitstream Vera,
+plus public-domain DejaVu changes) allows copying and redistribution. `browser.mjs` reaches it by
+path, not import, so `knip.json` lists it in `ignoreDependencies`.
+
 ## Security
 
 The security model is in the README. In code:

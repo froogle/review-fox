@@ -10,9 +10,11 @@ import type {
   DiffSize,
   Draft,
   LocalBases,
+  PromptView,
   ReviewThreadList,
   SessionConfig,
   SessionDiagram,
+  UpdateStatus,
 } from '../api';
 import { Home } from '../home/Home';
 import { RecreateWorkspace } from '../home/RecreateWorkspace';
@@ -21,13 +23,20 @@ import { SessionView } from '../session/SessionView';
 import { SettingsButton } from '../settings/Settings';
 import { useSettings } from '../settings/useSettings';
 import { aChangedFile, aDraft, aRepoPrs, aRun, aSession, aThread } from '../testing/builders';
+import { pr82BoxOverlapReport } from '../testing/diagramFixtures';
+import { UpdateBanner } from '../update/UpdateBanner';
 import {
   type Expected,
   find,
   layoutProblems,
   pageProblems,
   press,
+  promptProblems,
+  promptSaveErrorProblems,
+  rerunConfirmProblems,
+  rerunProgressProblems,
   SLACK,
+  slideOverflowProblems,
   wait,
   waitForFinished,
   waitForSession,
@@ -38,6 +47,7 @@ const reviewing = query.has('reviewing');
 const finished = query.has('finished');
 const rebasing = query.has('rebasepoll');
 const newCommits = query.has('newcommits');
+const promptSaveFails = query.has('promptsavefails');
 
 const LONG_FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
 const OFF_MAP = 'packages/storefront/README.md';
@@ -350,6 +360,7 @@ const wideGraph: Diagram = {
 function shownGraph(): Diagram {
   if (query.has('widemap')) return wideGraph;
   if (query.has('groupedmap')) return groupedGraph;
+  if (query.has('pr82map')) return pr82BoxOverlapReport;
   return graph;
 }
 
@@ -367,15 +378,33 @@ const run = (id: number, agentKey: string, name: string): AgentRun =>
     summary: 'Nothing else stands out.',
   });
 
+const RERUN_STARTED: AgentRun[] = [
+  run(101, 'cartographer', 'Cartographer'),
+  run(102, 'security', 'Security'),
+].map((r) => ({ ...r, status: 'working', finishedAt: null }));
+
+const LONG_PROMPT_LINES = 150;
+const promptLines = (part: string) =>
+  Array.from({ length: LONG_PROMPT_LINES }, (_, i) => `${part} rule ${i + 1}.`).join('\n');
+
 const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: 'navy',
     fontScale: Number(query.get('scale') ?? 1),
-    roots: [],
+    roots: ['/code/example'],
     scanDepth: 2,
     checkForUpdates: false,
     version: '0.0.0',
   },
+  '/api/update': {
+    current: '1.2.0',
+    latest: { version: '1.3.0', url: 'https://example.com/releases/v1.3.0' },
+    available: true,
+    canApply: true,
+    reason: null,
+    agentsRunning: false,
+    lastResult: null,
+  } satisfies UpdateStatus,
   '/api/runner': { fallback: null },
   '/api/repo-prs': query.has('noremote')
     ? {
@@ -410,13 +439,21 @@ const replies: Record<string, unknown> = {
     stale: false,
   } satisfies SessionDiagram,
   '/api/sessions/1/diagram/chat': { nodeIds: [] },
+  '/api/sessions/1/rerun-all': RERUN_STARTED,
+  '/api/sessions/1/agents/cartographer/prompt': {
+    before: `${promptLines('Fixed')}\n`,
+    text: 'Map the change.',
+    after: `\n${promptLines('Closing')}`,
+    editable: true,
+    overridden: false,
+  } satisfies PromptView,
   ...(newCommits && {
     '/api/sessions/1/remote-head': { headSha: 'b'.repeat(40), changed: true },
   }),
 };
 
 // eslint-disable-next-line unicorn/no-global-object-property-assignment -- the page has no server: this stands in for it
-window.fetch = (input) => {
+window.fetch = (input, init) => {
   const { pathname, searchParams } = new URL(
     input instanceof Request ? input.url : input,
     location.href,
@@ -435,6 +472,15 @@ window.fetch = (input) => {
   if (pathname === '/api/prs')
     return Promise.resolve(
       Response.json({ error: 'PR URL is for evil/x, not example/example-shop' }, { status: 400 }),
+    );
+  const method = init?.method ?? (input instanceof Request ? input.method : 'GET');
+  if (
+    promptSaveFails &&
+    method !== 'GET' &&
+    pathname === '/api/sessions/1/agents/cartographer/prompt'
+  )
+    return Promise.resolve(
+      Response.json({ error: 'The instructions could not be saved' }, { status: 500 }),
     );
   if (pathname === '/api/sessions/1')
     return Promise.resolve(Response.json({ error: 'The server is down' }, { status: 500 }));
@@ -485,6 +531,11 @@ declare global {
     smokePress?: (name: string) => Promise<void>;
     smokePaste?: (url: string) => Promise<void>;
     smokeRebaseBoxes?: () => Promise<string[]>;
+    smokeSlideOverflow?: (name: string) => Promise<string[]>;
+    smokeRerunConfirm?: () => Promise<string[]>;
+    smokeRerunProgress?: (runs: number) => Promise<string[]>;
+    smokePrompt?: () => string[];
+    smokePromptSaveError?: () => string[];
   }
 }
 
@@ -542,6 +593,11 @@ Object.assign(window, {
       await new Promise((r) => setTimeout(r, 100));
   },
   smokeRebaseBoxes: rebaseBoxProblems,
+  smokeSlideOverflow: slideOverflowProblems,
+  smokeRerunConfirm: rerunConfirmProblems,
+  smokeRerunProgress: rerunProgressProblems,
+  smokePrompt: promptProblems,
+  smokePromptSaveError: promptSaveErrorProblems,
 });
 
 localStorage.clear();
@@ -583,41 +639,49 @@ function Harness() {
         onLeave={noop}
       />
     );
+  const gear = <SettingsButton {...settings} onRepos={noop} />;
   if (query.has('repo'))
     return (
-      <RepoStart
-        repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
-        sessions={query.has('reopen') ? [session, localReview] : [session]}
-        search={null}
-        onSearch={noop}
-        onSession={noop}
-        onHome={noop}
-      />
+      <>
+        <RepoStart
+          repo={{ name: 'example-shop', path: '/code/example-shop', lastOpened: null }}
+          sessions={query.has('reopen') ? [session, localReview] : [session]}
+          search={null}
+          onSearch={noop}
+          onSession={noop}
+          onHome={noop}
+        />
+        {gear}
+      </>
     );
   if (query.has('home'))
     return (
-      <Home
-        home={{
-          repos,
-          reposError: null,
-          refreshing: false,
-          sessions: [session],
-          sessionsError: null,
-          reload: noop,
-          reloadRepos: noop,
-          showRepos: noop,
-          removeSession: noop,
-        }}
-        settings={null}
-        onSettings={noop}
-        onRepo={noop}
-        onSession={noop}
-      />
+      <>
+        <UpdateBanner checkForUpdates={query.has('update')} />
+        <Home
+          home={{
+            repos,
+            reposError: null,
+            refreshing: false,
+            sessions: [session],
+            sessionsError: null,
+            reload: noop,
+            reloadRepos: noop,
+            showRepos: noop,
+            removeSession: noop,
+          }}
+          settings={settings.settings}
+          onSettings={noop}
+          onRepo={noop}
+          onSession={noop}
+        />
+        {gear}
+      </>
     );
   return (
     <SessionView
       session={session}
-      settings={<SettingsButton {...settings} onRepos={noop} />}
+      settings={gear}
       onLeave={noop}
       onClosed={noop}
       onSession={noop}

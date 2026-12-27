@@ -90,7 +90,9 @@ function GroupHeadNode({ data }: NodeProps<GroupHeadNodeType>): JSX.Element {
   const { onCollapseGroup } = useCanvas();
   return (
     <span className="diagram-group-head">
-      <span className="diagram-group-label">{data.label}</span>
+      <span className="diagram-group-label" title={data.label}>
+        {data.label}
+      </span>
       <button
         type="button"
         className="diagram-group-collapse nopan nodrag"
@@ -169,12 +171,12 @@ function SummaryNode({ id, data }: NodeProps<SummaryNodeType>): JSX.Element {
       >
         <span className="diagram-summary-label">{data.label}</span>
         <span className="diagram-summary-sub">
-          <span>{members}</span>
-          {data.changed > 0 && (
+          {data.changed > 0 ? (
             <>
-              {' '}
-              <span>· {data.changed} changed</span>
+              <span>{members} ·</span> <span>{data.changed} changed</span>
             </>
+          ) : (
+            <span>{members}</span>
           )}
         </span>
       </button>

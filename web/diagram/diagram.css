@@ -336,6 +336,7 @@ ul.finding-popover > li > button {
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-muted);
+  text-wrap: balance;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;

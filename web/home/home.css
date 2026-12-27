@@ -12,6 +12,13 @@
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
 }
+.scan-folders .btn-subtle {
+  padding-inline: 0.25em;
+  margin-inline: -0.25em;
+}
+.scan-dot {
+  margin-inline: 0.35em;
+}
 
 /* Repos, PRs and open sessions render as node cards in a grid (see .card below). The icon
    tile is a pseudo-element so the components need no extra markup. */
@@ -218,6 +225,8 @@ ul.card-grid > li.session-card > button.session-card-close:hover:not(:disabled) 
   margin: 0;
 }
 .home-brand {
+  display: flex;
+  align-items: center;
   margin: 0 0 var(--sp-4);
   font-size: var(--fs-lg);
 }

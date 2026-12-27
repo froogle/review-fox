@@ -20,11 +20,9 @@ ul.file-rows > li > button small:last-child {
 .session {
   --rail-w: clamp(240px * var(--font-scale), 22vw, 360px * var(--font-scale));
   --margin-w: clamp(300px, 36cqw, 520px * var(--font-scale));
-  /* The rail's width drawn (#5): --rail-w capped so the main area keeps its 480px, but never under
-     the rail's own minimum (200). Keep both in step with MIN_MAIN and MIN_RAIL in
-     sessionPanels.tsx. */
   --main-min: 480px;
-  --rail-fit: min(var(--rail-w), max(200px, 100vw - var(--main-min)));
+  --rail-min: calc(222px * var(--font-scale));
+  --rail-fit: min(var(--rail-w), max(var(--rail-min), 100vw - var(--main-min)));
   flex: 1;
   min-height: 0;
   display: grid;
@@ -68,9 +66,18 @@ ul.file-rows > li > button small:last-child {
   text-decoration: none;
 }
 .session-meta {
+  container: session-meta / inline-size;
   flex: 1 1 0;
   min-width: 0;
 } /* gives way before the title */
+.session-meta-words {
+  display: block;
+}
+@container session-meta (width < 12ch) {
+  .session-meta-words {
+    display: none;
+  }
+}
 .session-header .badge {
   flex: none;
 }
@@ -95,6 +102,7 @@ ul.file-rows > li > button small:last-child {
   display: grid;
   grid-template-columns: minmax(var(--main-min), 1fr);
   min-height: 0;
+  overflow: auto hidden;
 }
 /* The rail is open or closed (#38; the code view starts with it closed). Its width comes from the
    resize handle (inline --rail-w on .session), capped to fit. */
@@ -103,10 +111,8 @@ ul.file-rows > li > button small:last-child {
 }
 .session-body > .rail-resize {
   left: calc(var(--rail-fit) - 4px);
-  z-index: 21;
+  z-index: 31;
 } /* above the agent drawer's edge */
-/* Too narrow for the rail's minimum and the main area's (200 + 480): the area under the header
-   scrolls. */
 @container (width < 70em) {
   .session-header h1 {
     min-width: 4em;
@@ -115,6 +121,8 @@ ul.file-rows > li > button small:last-child {
   .session-header .badge {
     display: none;
   }
+}
+@container (width < 100em) {
   .back-words {
     position: absolute;
     width: 1px;
@@ -123,19 +131,25 @@ ul.file-rows > li > button small:last-child {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-}
-@media (width < 680px) {
-  .session-body {
-    overflow: auto hidden;
-  }
-  .session-body .code-pane {
-    animation: none; /* sliding in from the right would flash a scrollbar */
+  .session-header .brand-words {
+    display: none;
   }
 }
-/* Header rail toggle: an icon button. */
 .session-header > .panel-toggle {
-  padding: var(--sp-1);
-  line-height: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-1);
+  padding: var(--sp-1) var(--sp-2);
+  white-space: nowrap;
+}
+@container (width < 48em) {
+  .session-header > .panel-toggle {
+    padding: var(--sp-1);
+    line-height: 0;
+  }
+  .panel-words {
+    display: none;
+  }
 }
 /* A closed rail leaves a slim tab on its edge of the main area that opens it again. */
 .panel-tab {
@@ -145,7 +159,7 @@ ul.file-rows > li > button small:last-child {
   display: grid;
   place-items: center;
   width: 20px;
-  height: 56px;
+  height: 96px;
   padding: 0;
   transform: translateY(-50%);
   color: var(--text-muted);
@@ -245,6 +259,7 @@ ul.file-rows > li > button > .file-path {
   min-width: 0;
   min-height: 0;
   display: flex;
+  overflow-x: clip;
   container: session-main / inline-size;
 }
 

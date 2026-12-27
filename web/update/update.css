@@ -1,10 +1,10 @@
-/* Full width across the top of every screen; the settings gear sits over its right end. */
 .update-banner {
   flex: none;
   margin: 0;
   border-radius: 0;
   border-width: 0 0 1px;
-  padding: var(--sp-2) var(--gear-reserve) var(--sp-2) var(--sp-4);
+  padding: var(--sp-2) max(var(--gear-reserve), calc((100% - 1600px) / 2 + var(--gear-reserve)))
+    var(--sp-2) var(--sp-4);
 }
 .update-banner > [role="alert"] {
   margin: var(--sp-2) 0 0;

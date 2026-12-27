@@ -1,3 +1,5 @@
+import { MAX_TEXT_SCALE } from '../diagram/layout/edgeLabels';
+
 export interface Expected {
   list?: boolean;
   code?: boolean;
@@ -6,6 +8,7 @@ export interface Expected {
   rail?: number;
   scrolls?: boolean;
   drawer?: boolean;
+  confirm?: boolean;
   expanded?: boolean;
   linked?: boolean;
   progress?: boolean;
@@ -13,7 +16,7 @@ export interface Expected {
 }
 
 export const SLACK = 1;
-const MIN = { rail: 200, main: 480, map: 240, code: 360 };
+const MIN = { rail: 222, main: 480, map: 240, code: 360 };
 export const wait = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 
 export const find = (selector: string, root: ParentNode = document): HTMLElement | null =>
@@ -72,6 +75,176 @@ export async function press(name: string): Promise<void> {
   if (shown(find(MAP))) await wait(500);
 }
 
+export async function slideOverflowProblems(name: string): Promise<string[]> {
+  const body = need('.session-body');
+  const control = findAll('[aria-label], button').find(
+    (el) => el.getAttribute('aria-label') === name || el.textContent.trim() === name,
+  );
+  if (!control) return [`no control named ${name}`];
+  control.click();
+  let widest = 0;
+  const until = performance.now() + 300;
+  while (performance.now() < until) {
+    widest = Math.max(widest, body.scrollWidth - body.clientWidth);
+    await new Promise(requestAnimationFrame);
+  }
+  if (!find(CODE)) return ['the code pane did not open'];
+  return widest > 0
+    ? [`the area under the header overflows ${px(widest)} sideways as the code pane slides in`]
+    : [];
+}
+
+const RERUN_DIALOG = '[role=dialog][aria-label="Re-run everything"]';
+const FIRST_AGENT = 'aside[aria-label="Agents"] article';
+
+function inWindowProblem(el: HTMLElement, name: string, owner = 'the confirm'): string | null {
+  const r = el.getBoundingClientRect();
+  const inside =
+    r.left >= -SLACK &&
+    r.top >= -SLACK &&
+    r.right <= window.innerWidth + SLACK &&
+    r.bottom <= window.innerHeight + SLACK;
+  if (!inside) return `${owner}'s ${name} is not fully inside the window`;
+  const hit = coveredBy(el);
+  return hit === null ? null : `${owner}'s ${name} is ${hit}`;
+}
+
+const PROMPT_DIALOG = '[role=dialog][aria-label$=" instructions"]';
+const PROMPT_CONTROLS = ['✕', 'Save', 'Reset to default', 'Cancel'];
+
+export function promptProblems(): string[] {
+  const dialog = find(PROMPT_DIALOG);
+  if (!dialog) return ['the prompt dialog is not open'];
+  const textarea = find('textarea', dialog);
+  if (!textarea) return ['the prompt dialog shows no editable prompt'];
+  const body = need('.prompt-body', dialog);
+  const box = dialog.getBoundingClientRect();
+  const area = textarea.getBoundingClientRect();
+  const railRight = need('.session-rail').getBoundingClientRect().right;
+  const buttons = findAll('button', dialog);
+  const named = (label: string) =>
+    buttons.find((b) => (label === '✕' ? b.title === 'Close (Esc)' : nameOf(b) === label));
+  return [
+    ...(body.scrollHeight > body.clientHeight + SLACK
+      ? []
+      : ['the prompt is short enough to fit, so the check proves nothing']),
+    ...(box.left < railRight - SLACK
+      ? [`the prompt dialog starts ${px(railRight - box.left)} inside the rail`]
+      : []),
+    ...(area.left < box.left - SLACK || area.right > box.right + SLACK
+      ? ["the prompt's text box is not inside the dialog"]
+      : []),
+    ...PROMPT_CONTROLS.map((label) => {
+      const el = named(label);
+      return el
+        ? inWindowProblem(el, label, 'the prompt dialog')
+        : `the prompt dialog has no ${label}`;
+    }),
+  ].filter((p): p is string => p !== null);
+}
+
+export function promptSaveErrorProblems(): string[] {
+  const dialog = find(PROMPT_DIALOG);
+  if (!dialog) return ['the prompt dialog is not open'];
+  const error = find('[role=alert]', dialog);
+  if (!error) return ['the prompt dialog shows no save error'];
+  const body = need('.prompt-body', dialog);
+  return [
+    ...promptProblems(),
+    inWindowProblem(error, 'save error', 'the prompt dialog'),
+    body.scrollTop > SLACK ? `the prompt is scrolled ${px(body.scrollTop)} from its start` : null,
+  ].filter((p): p is string => p !== null);
+}
+
+export async function rerunConfirmProblems(): Promise<string[]> {
+  const dialog = find(RERUN_DIALOG);
+  if (!dialog) return ['the re-run confirm is not open'];
+  const box = dialog.getBoundingClientRect();
+  const railRight = need('.session-rail').getBoundingClientRect().right;
+  const buttons = findAll('button', dialog);
+  const close = buttons.find((b) => b.title === 'Close (Esc)');
+  const cancel = buttons.find((b) => nameOf(b) === 'Cancel');
+  const controls = [
+    {
+      name: 'Re-run everything button',
+      el: buttons.find((b) => nameOf(b) === 'Re-run everything'),
+    },
+    { name: 'Cancel button', el: cancel },
+    { name: '✕', el: close },
+  ];
+  const problems = [
+    ...(box.left < railRight - SLACK
+      ? [`the confirm starts ${px(railRight - box.left)} inside the rail`]
+      : []),
+    ...(box.right > window.innerWidth + SLACK
+      ? [`the confirm ends ${px(box.right - window.innerWidth)} past the window`]
+      : []),
+    ...controls.map(({ name, el }) =>
+      el ? inWindowProblem(el, name) : `the confirm has no ${name}`,
+    ),
+  ].filter((p): p is string => p !== null);
+  const openTop = need(FIRST_AGENT).getBoundingClientRect().top;
+  (close ?? cancel)?.click();
+  await wait(500);
+  if (find(RERUN_DIALOG)) return [...problems, "the confirm's ✕ did not close it"];
+  const closedTop = need(FIRST_AGENT).getBoundingClientRect().top;
+  if (Math.abs(openTop - closedTop) > SLACK)
+    problems.push(`the confirm pushes the first agent card down ${px(openTop - closedTop)}`);
+  await press('Re-run everything');
+  return problems;
+}
+
+const REBASE_FIRST = 'Rebase onto the new commits first';
+
+async function confirmRerun(): Promise<string | null> {
+  const dialog = find(RERUN_DIALOG);
+  if (!dialog) return 'the re-run confirm is not open';
+  const rebaseBox = findAll('label', dialog)
+    .find((l) => l.textContent.includes(REBASE_FIRST))
+    ?.querySelector('input');
+  if (rebaseBox?.checked) rebaseBox.click();
+  const primary = need('.btn-primary', dialog);
+  for (let i = 0; i < 50 && primary.matches(':disabled'); i++) await wait(100);
+  primary.click();
+  await wait(1000);
+  return null;
+}
+
+export async function rerunProgressProblems(runs: number): Promise<string[]> {
+  const notOpen = await confirmRerun();
+  if (notOpen !== null) return [notOpen];
+  const box = find('.rerun-progress');
+  const bar = box && find('progress', box);
+  const count = `0 of ${runs} agents finished`;
+  const wrongState = [
+    ...(bar ? [] : ['the re-run progress has no progress bar']),
+    ...(box?.textContent.includes(count) ? [] : [`the re-run progress does not say "${count}"`]),
+    ...(box && find('[role=alert]', box) ? ['the re-run progress shows an error'] : []),
+  ];
+  if (!box || !bar || wrongState.length > 0) return wrongState;
+  const rail = need('.session-rail');
+  const railBox = rail.getBoundingClientRect();
+  const inner = railBox.right - pixels(getComputedStyle(rail).paddingRight);
+  return [
+    ...[box, ...findAll('*', box)]
+      .filter((el) => el.getBoundingClientRect().right > inner + SLACK)
+      .map(
+        (el) =>
+          `the re-run progress's ${el.tagName.toLowerCase()} "${nameOf(el).slice(0, 40)}" ends ${px(
+            el.getBoundingClientRect().right - inner,
+          )} past the rail's content`,
+      ),
+    ...(rail.scrollWidth > rail.clientWidth + SLACK
+      ? [`the rail scrolls sideways by ${px(rail.scrollWidth - rail.clientWidth)}`]
+      : []),
+    ...(bar.getBoundingClientRect().width > railBox.width + SLACK
+      ? [
+          `the re-run progress bar is ${px(bar.getBoundingClientRect().width)} wide, wider than the rail`,
+        ]
+      : []),
+  ];
+}
+
 export async function waitForFinished(): Promise<void> {
   for (let i = 0; i < 100 && !shown(find(FINISHED)); i++) await wait(100);
 }
@@ -86,6 +259,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...handleProblems(expected),
   ];
   if (expected.drawer === true) return [...panels, ...drawerProblems()];
+  if (expected.confirm === true) return panels;
   return [
     ...panels,
     ...switchProblems(expected),
@@ -178,7 +352,7 @@ function railProblems(): string[] {
       );
       return [
         ...under.map((b) => `the ${name} card's "${nameOf(b)}" drops under its name`),
-        ...(body.getBoundingClientRect().width < MIN_AGENT_NAME
+        ...(body.getBoundingClientRect().width < MIN_AGENT_NAME * fontScale()
           ? [`the ${name} card has ${px(body.getBoundingClientRect().width)} for its name`]
           : []),
         ...cut.map((el) => `the ${name} card cuts off "${el.textContent.slice(0, 40)}"`),
@@ -203,6 +377,7 @@ function agentsHeadProblems(): string[] {
       .filter(onTwoLines)
       .map((b) => `the Agents "${nameOf(b)}" button wraps`),
     ...findAll(':scope > :not(h2, button)', head)
+      .filter((el) => getComputedStyle(el).position !== 'absolute')
       .filter((el) => el.getBoundingClientRect().top < bottom)
       .map((el) => `"${nameOf(el).slice(0, 40)}" sits beside the Agents heading`),
   ];
@@ -226,7 +401,7 @@ function panelWidthProblems(expected: Expected): string[] {
     const { left, right, width } = el.getBoundingClientRect();
     if (left < edge - SLACK) problems.push(`the ${name} overlaps the panel before it`);
     edge = right;
-    const least = MIN[name === 'rail' ? 'rail' : 'main'];
+    const least = name === 'rail' ? MIN.rail * fontScale() : MIN.main;
     if (width < least - SLACK) problems.push(`the ${name} is ${px(width)} wide (want ${least})`);
   }
   return [...problems, ...problem('the rail', railWidth(panels.rail, expected.rail))];
@@ -859,8 +1034,14 @@ const wraps = (el: Element) =>
   el.getBoundingClientRect().height > 1.5 * pixels(getComputedStyle(el).lineHeight);
 
 const LARGE_TEXT = 1.25;
-const largeText = () =>
-  Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale')) >= LARGE_TEXT;
+const fontScale = () =>
+  Number(getComputedStyle(document.documentElement).getPropertyValue('--font-scale'));
+const largeText = () => fontScale() >= LARGE_TEXT;
+
+const atLargestMapText = (canvas: HTMLElement) =>
+  Number(need('.diagram-flow', canvas).style.getPropertyValue('--far')) >= MAX_TEXT_SCALE;
+const nameOnHover = (label: Element) =>
+  label.closest('.diagram-node')?.getAttribute('title')?.startsWith(label.textContent) ?? false;
 
 const overlap = (a: DOMRect, b: DOMRect) =>
   a.left < b.right - SLACK &&
@@ -890,6 +1071,7 @@ function diagramProblems(): string[] {
           : []),
         ...findAll('.diagram-lane-label, .diagram-node .card-label', canvas)
           .filter((el) => !largeText() && el.scrollHeight > el.clientHeight + SLACK)
+          .filter((el) => !(atLargestMapText(canvas) && nameOnHover(el)))
           .map((el) => `the map cuts off "${el.textContent}"`),
         ...labels.flatMap((a, i) =>
           labels
@@ -919,6 +1101,53 @@ export function pageProblems(): string[] {
     ...findAll('.session-card .badge', main)
       .filter((b) => b.offsetWidth > (b.closest('button')?.offsetWidth ?? 0) / 2)
       .map((b) => `the open session's "${b.textContent}" stretches across its card`),
+    ...gearProblems(main),
+  ];
+}
+
+const GEAR_ALIGN = 4;
+const BANNER = '.update-banner';
+
+function bannerProblems(gear: DOMRect): string[] {
+  const banner = find(BANNER);
+  if (!shown(banner)) return [];
+  const box = banner.getBoundingClientRect();
+  const style = getComputedStyle(banner);
+  const text = new DOMRect(
+    box.left + pixels(style.paddingLeft),
+    box.top,
+    box.width - pixels(style.paddingLeft) - pixels(style.paddingRight),
+    box.height,
+  );
+  return overlap(gear, text) ? ["the settings gear sits over the update banner's text"] : [];
+}
+const middle = (r: DOMRect) => (r.top + r.bottom) / 2;
+
+function gearProblems(main: HTMLElement): string[] {
+  const gear = need('.settings-gear').getBoundingClientRect();
+  const page = main.getBoundingClientRect();
+  const innerRight = page.right - pixels(getComputedStyle(main).paddingRight);
+  const brand = need('.home-brand', main).getBoundingClientRect();
+  const windowRight = document.documentElement.clientWidth;
+  const covered = findAll('button, a, input, select, textarea, summary', main)
+    .filter(shown)
+    .filter((c) => overlap(gear, c.getBoundingClientRect()));
+  return [
+    ...(gear.left < -SLACK || gear.top < -SLACK || gear.right > windowRight + SLACK
+      ? ['the settings gear is outside the window']
+      : []),
+    ...(gear.right > page.right + SLACK || gear.right < innerRight - SLACK
+      ? [
+          `the settings gear ends ${px(gear.right)} from the left, not at the page's right edge (${px(innerRight)} to ${px(page.right)})`,
+        ]
+      : []),
+    ...bannerProblems(gear),
+    ...(!shown(find(BANNER)) && Math.abs(middle(gear) - middle(brand)) > GEAR_ALIGN
+      ? [
+          `the settings gear's middle is ${px(Math.abs(middle(gear) - middle(brand)))} off the brand line's`,
+        ]
+      : []),
+    ...covered.map((c) => `the settings gear covers "${nameOf(c)}"`),
   ];
 }
 
@@ -1023,10 +1252,14 @@ function groupLabelProblems(canvas: HTMLElement): string[] {
       const under = node !== null && Number(getComputedStyle(node).zIndex) < 0;
       const onBorder = groups.some(
         (g) =>
-          r.left < g.right &&
-          g.left < r.right &&
-          ((r.top < g.top + SLACK && r.bottom > g.top - SLACK) ||
-            (r.left < g.left + SLACK && r.right > g.left - SLACK)),
+          (r.left < g.right &&
+            g.left < r.right &&
+            r.top < g.top + SLACK &&
+            r.bottom > g.top - SLACK) ||
+          (r.top < g.bottom &&
+            g.top < r.bottom &&
+            r.left < g.left + SLACK &&
+            r.right > g.left - SLACK),
       );
       return [
         ...(under ? [`the group label "${label.textContent}" is drawn under the links`] : []),

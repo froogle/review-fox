@@ -11,13 +11,28 @@ import {
   openSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer } from 'node:http';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 
 import { build } from 'vite';
+
+import { fontProblems } from './browserFonts.ts';
+
+const TEXT_NODE = 3;
+
+const UBUNTU_DEJAVU_CORE = [
+  'DejaVuSans.ttf',
+  'DejaVuSans-Bold.ttf',
+  'DejaVuSansMono.ttf',
+  'DejaVuSansMono-Bold.ttf',
+  'DejaVuSerif.ttf',
+  'DejaVuSerif-Bold.ttf',
+];
 
 const TYPES = {
   '.html': 'text/html',
@@ -70,6 +85,7 @@ export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
   const work = mkdtempSync(join(parent, 'browser-'));
   const profile = join(work, 'chrome');
   const log = join(work, 'chrome.log');
+  const fontsConf = writeCiOnlyFontsConf(work);
   const chrome = spawn(
     process.env.CHROME ?? 'chromium',
     [
@@ -79,7 +95,10 @@ export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
       `--user-data-dir=${profile}`,
       'about:blank',
     ],
-    { stdio: ['ignore', 'ignore', openSync(log, 'w')] },
+    {
+      stdio: ['ignore', 'ignore', openSync(log, 'w')],
+      env: { ...process.env, FONTCONFIG_FILE: fontsConf },
+    },
   );
   process.on('exit', () => chrome.kill());
   const { ws, send, takeErrors, nextEvent } = await connect(
@@ -125,7 +144,8 @@ export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
       return value;
     },
     // Takes a screenshot and prints how case `name` went; `detail` goes on the same line.
-    async report(name, problems, detail) {
+    async report(name, caseProblems, detail) {
+      const problems = [...caseProblems, ...fontProblems(await renderedFonts(send))];
       const shot = join(shotsDir, `${prefix}-${name}.png`);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       writeFileSync(shot, Buffer.from(data, 'base64'));
@@ -144,6 +164,57 @@ export async function openBrowser(shotsDir, prefix, parent = tmpdir()) {
       rmSync(work, { recursive: true, force: true, maxRetries: 5 });
     },
   };
+}
+
+function writeCiOnlyFontsConf(work) {
+  const packageFonts = join(
+    dirname(createRequire(import.meta.url).resolve('dejavu-fonts-ttf/package.json')),
+    'ttf',
+  );
+  const fonts = join(work, 'fonts');
+  mkdirSync(fonts);
+  for (const font of UBUNTU_DEJAVU_CORE) symlinkSync(join(packageFonts, font), join(fonts, font));
+  const file = join(work, 'fonts.conf');
+  writeFileSync(
+    file,
+    `<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "fonts.dtd">
+<fontconfig>
+  <dir>${fonts}</dir>
+  <cachedir>${join(work, 'fontconfig-cache')}</cachedir>
+  <alias><family>sans-serif</family><prefer><family>DejaVu Sans</family></prefer></alias>
+  <alias><family>monospace</family><prefer><family>DejaVu Sans Mono</family></prefer></alias>
+  <alias><family>serif</family><prefer><family>DejaVu Serif</family></prefer></alias>
+  <match target="font">
+    <edit name="antialias" mode="assign"><bool>true</bool></edit>
+    <edit name="hinting" mode="assign"><bool>true</bool></edit>
+    <edit name="hintstyle" mode="assign"><const>hintslight</const></edit>
+  </match>
+</fontconfig>
+`,
+  );
+  return file;
+}
+
+async function renderedFonts(send) {
+  await send('DOM.enable');
+  await send('CSS.enable');
+  const { root } = await send('DOM.getDocument', { depth: -1 });
+  const fonts = [];
+  for (const nodeId of elementsHoldingText(root)) {
+    const answerOrNodeGone = await send('CSS.getPlatformFontsForNode', { nodeId });
+    fonts.push(...(answerOrNodeGone?.fonts ?? []));
+  }
+  return fonts;
+}
+
+function elementsHoldingText(node) {
+  const children = node.children ?? [];
+  const holds = children.some((c) => c.nodeType === TEXT_NODE && c.nodeValue.trim() !== '');
+  const inside = children.flatMap((c) =>
+    ['SCRIPT', 'STYLE'].includes(c.nodeName) ? [] : elementsHoldingText(c),
+  );
+  return holds ? [node.nodeId, ...inside] : inside;
 }
 
 async function serve(outDir, api) {

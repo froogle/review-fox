@@ -225,7 +225,9 @@ describe('repo picker', () => {
     render(<App />);
 
     const list = await screen.findByRole('list', { name: 'Repos' });
-    expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
+    expect(
+      screen.getByText('review-fox').closest('.brand')?.querySelector('[data-fox="face"]') ?? null,
+    ).not.toBeNull();
     expect(
       within(list)
         .getAllByRole('button')
@@ -1302,7 +1304,10 @@ describe('URLs', () => {
       render(<App />);
 
       await expectAlert(says);
-      expect(screen.getByText('review-fox').querySelector('[data-fox="face"]')).not.toBeNull();
+      expect(
+        screen.getByText('review-fox').closest('.brand')?.querySelector('[data-fox="face"]') ??
+          null,
+      ).not.toBeNull();
     },
   );
 

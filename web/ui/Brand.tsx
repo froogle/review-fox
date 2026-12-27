@@ -7,7 +7,7 @@ export function Brand({ scale = 2 }: { scale?: number }): JSX.Element {
   return (
     <span className="brand">
       <Fox sprite={FOX_FACE} scale={scale} />
-      review-fox
+      <span className="brand-words">review-fox</span>
     </span>
   );
 }
