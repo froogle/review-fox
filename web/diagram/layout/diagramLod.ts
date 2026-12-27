@@ -179,7 +179,7 @@ export function compactMap(
       return { width: NODE_WIDTH, height: NODE_HEIGHT, place: (x, y) => pos.set(it.id, { x, y }) };
     if (collapsed.has(it.id)) {
       const width = Math.min(it.box.width, SUMMARY_WIDTH);
-      const height = Math.min(it.box.height, SUMMARY_HEIGHT);
+      const height = SUMMARY_HEIGHT;
       return { width, height, place: (x, y) => fixed.set(it.id, { x, y, width, height }) };
     }
     const inner = reflow((kids.get(it.id) ?? []).map((k) => ({ box: k.box, s: shrink(k) })));
