@@ -10,6 +10,7 @@ import { aChangedFile, aChangedFileAt, aDraft, aRun, aSession } from '../testing
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { FakeGeometry } from '../testing/fakeGeometry';
 import { callsTo, sentJson } from '../testing/fetchCalls';
+import { LeaveQuestion } from '../ui/LeaveQuestion';
 
 const LINE = 20;
 let geometry: FakeGeometry;
@@ -830,5 +831,74 @@ describe('a new comment in the code view', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
     expect((await editorEl()).dataset['path']).toBe('src/routes.ts');
     expect(unloadBlocked()).toBe(false);
+  });
+});
+
+describe('closing the code pane with a comment typed', () => {
+  const box = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: /^New draft on / });
+  const question = () => screen.queryAllByRole('dialog', { name: 'Leave this screen?' });
+  const pane = () => screen.queryByRole('region', { name: /^Code of / });
+  const closeButton = () => screen.getByRole('button', { name: 'Close code view' });
+  const answer = async (reply: 'Leave' | 'Stay') =>
+    userEvent.click(
+      within(await screen.findByRole('dialog', { name: 'Leave this screen?' })).getByRole(
+        'button',
+        { name: reply },
+      ),
+    );
+
+  async function typeInPane() {
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    await show();
+    render(<LeaveQuestion />);
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+    await editorEl();
+    await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
+    await userEvent.type(box(), 'Extract this');
+    return confirm;
+  }
+
+  it('asks in the page; Stay keeps the pane and the text', async () => {
+    const confirm = await typeInPane();
+
+    await userEvent.click(closeButton());
+    await answer('Stay');
+
+    expect(question()).toHaveLength(0);
+    expect(pane()).toBeTruthy();
+    expect(box().value).toBe('Extract this');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('asks in the page; Leave closes the pane', async () => {
+    const confirm = await typeInPane();
+
+    await userEvent.click(closeButton());
+    await answer('Leave');
+
+    await waitFor(() => expect(pane()).toBeNull());
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('pressing close twice while asked shows one question', async () => {
+    await typeInPane();
+
+    fireEvent.click(closeButton());
+    fireEvent.click(closeButton());
+
+    await waitFor(() => expect(question()).toHaveLength(1));
+  });
+
+  it('after Stay, close asks again, and Leave then closes', async () => {
+    await typeInPane();
+    await userEvent.click(closeButton());
+    await answer('Stay');
+
+    await userEvent.click(closeButton());
+    await answer('Leave');
+
+    await waitFor(() => expect(pane()).toBeNull());
   });
 });

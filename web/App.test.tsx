@@ -2443,28 +2443,30 @@ describe('the session screen (#78)', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it('Esc in the code view with a comment typed asks first; Cancel keeps the code view and the text', async () => {
-    const confirm = await commentInCodeView(false);
+  it('Esc in the code view with a comment typed asks first; Stay keeps the code view and the text', async () => {
+    const confirm = await commentInCodeView();
     const code = window.location.hash;
     act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
+    await answerLeave('Stay');
     await act(() => new Promise((r) => setTimeout(r, 200)));
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(confirm).not.toHaveBeenCalled();
     await expectAddress(code);
     expectCodeViewKept();
   });
 
-  it('Esc again while the code view slides out, after answering OK, asks nothing more', async () => {
-    const confirm = await commentInCodeView(true, false);
+  it('Esc again while the code view slides out, after answering Leave, asks nothing more', async () => {
+    await commentInCodeView();
     act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
+    await answerLeave('Leave');
     await userEvent.keyboard('{Escape}');
     await act(() => new Promise((r) => setTimeout(r, 200)));
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(leaveQuestion()).toBeNull();
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
   });
 
