@@ -8,7 +8,7 @@ import { reanchor } from './layout/mapView';
 interface AnchorInputs {
   box: RefObject<HTMLDivElement | null>;
   flow: RefObject<ReactFlowInstance<FlowNode> | null>;
-  fitting: RefObject<{ until: number; reflowed: boolean } | null>;
+  fitting: RefObject<{ until: number } | null>;
   compact: Arranged | null;
   collapsedKey: string;
 }
@@ -31,7 +31,6 @@ export function useAnchor({ box, flow, fitting, compact, collapsedKey }: AnchorI
     const reflowed = anchor.key !== collapsedKey;
     const ours = fitting.current;
     const ownFit = ours !== null && performance.now() < ours.until;
-    if (ownFit && reflowed) ours.reflowed = true;
     let at = null;
     if (!ownFit && reflowed && f && el) {
       const r = el.getBoundingClientRect();
