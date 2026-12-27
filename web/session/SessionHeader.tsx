@@ -90,7 +90,7 @@ function BackButton({
         onClick={() => confirmViewChange() && onView('comments')}
         title="Go back to the drafts"
       >
-        ← <span className="back-words">Back to drafts</span>
+        ← <span className="back-words">Drafts</span>
       </button>
     );
   }

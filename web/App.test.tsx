@@ -2493,7 +2493,7 @@ describe('the session screen (#78)', () => {
     await switchTo('Diagram');
     await expectAddress('#/session/1/diagram');
 
-    const back = screen.getByRole('button', { name: '← Back to drafts' });
+    const back = screen.getByRole('button', { name: '← Drafts' });
     expect(back.getAttribute('title')).toBe('Go back to the drafts');
     await userEvent.click(back);
 
@@ -2507,11 +2507,11 @@ describe('the session screen (#78)', () => {
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
   });
 
-  it('Back to drafts from the Diagram tab with a draft being edited asks nothing and keeps the edit', async () => {
+  it('← Drafts from the Diagram tab with a draft being edited asks nothing and keeps the edit', async () => {
     const confirm = await editFirst('keep me', false);
     await switchTo('Diagram');
 
-    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
 
     await expectAddress('#/session/1');
     expect(confirm).not.toHaveBeenCalled();
@@ -2529,14 +2529,14 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: '← Back to diagram' }));
 
     expect(tabPressed('Diagram')).toBe('true');
-    expect(screen.getByRole('button', { name: '← Back to drafts' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '← Drafts' })).toBeTruthy();
   });
 
-  it('browser Back after Back to drafts returns to the Diagram tab', async () => {
+  it('browser Back after ← Drafts returns to the Diagram tab', async () => {
     withDrafts();
     await open();
     await switchTo('Diagram');
-    await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
     await expectAddress('#/session/1');
 
     await browserBack();
