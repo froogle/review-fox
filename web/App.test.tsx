@@ -1997,6 +1997,51 @@ describe('the session screen (#78)', () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
+  async function commentUnderDraft(confirmAnswer: boolean) {
+    const confirm = vi.fn(() => confirmAnswer);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await clickDraft('First');
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    await userEvent.type(
+      screen.getByRole('textbox', { name: 'New draft on src/app.ts:3–4' }),
+      'Why?',
+    );
+    return confirm;
+  }
+
+  it('switching to the diagram with a comment typed under a draft asks in the page; Stay keeps the drafts and the text', async () => {
+    const confirm = await commentUnderDraft(true);
+
+    await switchTo('Diagram');
+    await answerLeave('Stay');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress('#/session/1');
+    expect(
+      within(screen.getByRole('group', { name: 'Show' }))
+        .getByRole('button', { name: /^Drafts/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true');
+    expect(
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New draft on src/app.ts:3–4' })
+        .value,
+    ).toBe('Why?');
+  });
+
+  it('switching to the diagram with a comment typed under a draft goes to the diagram once you answer Leave', async () => {
+    const confirm = await commentUnderDraft(false);
+
+    await switchTo('Diagram');
+    await answerLeave('Leave');
+
+    await expectAddress('#/session/1/diagram');
+    expect(leaveQuestion()).toBeNull();
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
     const confirm = await editFirst('keep me', false);
     const codeView = screen.getByRole('button', { name: 'Code view' });
@@ -2238,20 +2283,22 @@ describe('the session screen (#78)', () => {
     expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('Why?');
   };
 
-  it('← Back to drafts with a comment typed asks first; Cancel keeps the code view and the text, OK goes to the drafts', async () => {
-    const confirm = await commentInCodeView(false, true);
+  it('← Back to drafts with a comment typed asks in the page; Stay keeps the code view and the text, Leave goes to the drafts', async () => {
+    const confirm = await commentInCodeView(true, false);
     const code = window.location.hash;
 
     await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await answerLeave('Stay');
 
-    expect(confirm).toHaveBeenCalledOnce();
+    expect(leaveQuestion()).toBeNull();
     await expectAddress(code);
     expectCodeViewKept();
 
     await userEvent.click(screen.getByRole('button', { name: '← Back to drafts' }));
+    await answerLeave('Leave');
 
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(confirm).not.toHaveBeenCalled();
   });
 
   async function commentWithDraftsAhead(...answers: boolean[]) {
