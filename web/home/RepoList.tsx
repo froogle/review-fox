@@ -33,7 +33,7 @@ export function RepoList({
         <ul aria-label="Repos" className="rows card-grid repos">
           {shown.map((repo) => (
             <li key={repo.path}>
-              <button onClick={() => onOpen(repo)}>
+              <button title={repo.path} onClick={() => onOpen(repo)}>
                 <strong>{repo.name}</strong>{' '}
                 <small className="mono truncate-start">{repo.path}</small>
               </button>

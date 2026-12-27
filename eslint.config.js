@@ -17,6 +17,8 @@ import unicorn from 'eslint-plugin-unicorn';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import noBlankLinesInObjects from './scripts/eslint/noBlankLinesInObjects.mjs';
+
 const TS = ['**/*.ts', '**/*.tsx'];
 const TESTS = ['**/*.test.ts', '**/*.test.tsx', 'server/testing/**', 'web/testing/**'];
 // Code that runs as a process of its own (startup, CLI, build scripts), where synchronous
@@ -32,6 +34,7 @@ const PROCESS_ENTRIES = [
 // code where synchronous filesystem calls are allowed (n/no-sync below).
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
+const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 
 export default defineConfig(
   globalIgnores([
@@ -358,6 +361,12 @@ export default defineConfig(
   {
     files: ['**/*.d.ts'],
     rules: { 'unicorn/filename-case': 'off' },
+  },
+
+  {
+    ignores: RULE_LISTS_GROUPED_BY_BLANK_LINES,
+    plugins: { local: { rules: { 'no-blank-lines-in-objects': noBlankLinesInObjects } } },
+    rules: { 'local/no-blank-lines-in-objects': 'error' },
   },
 
   // Prettier owns formatting: this must stay last.

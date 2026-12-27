@@ -10,7 +10,6 @@ export interface Expected {
   drawer?: boolean;
   confirm?: boolean;
   expanded?: boolean;
-  wide?: boolean;
   linked?: boolean;
   progress?: boolean;
   finished?: boolean;
@@ -18,7 +17,6 @@ export interface Expected {
 
 export const SLACK = 1;
 const MIN = { rail: 222, main: 480, map: 240, code: 360 };
-const MAX_DRAFTS = 1600;
 export const wait = (ms: number): Promise<unknown> => new Promise((r) => setTimeout(r, ms));
 
 export const find = (selector: string, root: ParentNode = document): HTMLElement | null =>
@@ -44,6 +42,8 @@ const MAP_NODES = `${MAP} button[aria-label^="Open "]`;
 export const CODE = 'section[aria-label^="Code of "]';
 export const MARGIN = 'aside[aria-label="Drafts beside the code"]';
 const CARDS = `${DRAFTS} [data-draft-id]`;
+const THREADS = `${DRAFTS} li.review-card[aria-label^="Thread by"]`;
+const FOLLOW_UP_DRAFTS = 'ul[aria-label="Follow-up drafts"] > [data-draft-id]';
 const PROGRESS = `${DRAFTS} section[aria-label="Review progress"]`;
 const EXPANDED = 'section[aria-label="Code under the draft"]';
 const POST_ROW = '.session-drafts-footer > .stack';
@@ -109,7 +109,7 @@ function inWindowProblem(el: HTMLElement, name: string, owner = 'the confirm'): 
   return hit === null ? null : `${owner}'s ${name} is ${hit}`;
 }
 
-const PROMPT_DIALOG = '[role=dialog][aria-label$=" prompt"]';
+const PROMPT_DIALOG = '[role=dialog][aria-label$=" instructions"]';
 const PROMPT_CONTROLS = ['✕', 'Save', 'Reset to default', 'Cancel'];
 
 export function promptProblems(): string[] {
@@ -267,7 +267,7 @@ export function layoutProblems(expected: Expected): string[] {
     ...codeBarProblems(expected),
     ...cardProblems(expected),
     ...expandedProblems(expected),
-    ...wideProblems(expected),
+    ...draftsWidthProblems(),
     ...openCardProblems(),
     ...editorProblems(),
     ...wrapProblems(),
@@ -704,32 +704,69 @@ function halfLines(lines: HTMLElement[], box: DOMRect): string[] {
     : [];
 }
 
-function wideProblems({ wide = false }: Expected): string[] {
-  if (!wide) return [];
-  const body = need('.session-drafts-body');
+function draftsWidthProblems(): string[] {
+  const panel = find(DRAFTS);
+  if (!shown(panel)) return [];
+  const body = need('.session-drafts-body', panel);
   const room = body.clientWidth - padding(body);
-  const want = Math.min(room, MAX_DRAFTS);
   const start = body.getBoundingClientRect().left + body.clientLeft;
   const end = start + body.clientWidth;
-  const measure = pixels(getComputedStyle(need(POST_ROW)).maxWidth);
-  if (Number.isNaN(measure)) return ['the drafts column has no measure'];
-  const shut = Math.min(measure, room);
-  return findAll(CARDS).flatMap((card, i) => {
-    const name = `draft card ${i + 1}`;
-    const { left, right, width } = card.getBoundingClientRect();
-    const off = (left - start - (end - right)) / 2;
-    const opened = isOpen(card);
-    return [
-      ...(opened && width < want - SLACK
-        ? [`${name}, opened, is ${px(width)} wide (want ${px(want)})`]
-        : []),
-      ...(!opened && Math.abs(width - shut) > SLACK
-        ? [`${name}, closed, is ${px(width)} wide (want ${px(shut)})`]
-        : []),
-      ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
-      ...problem(name, halfEmpty(card)),
-    ];
-  });
+  const footer = find('.session-drafts-footer', panel);
+  const count = findAll('p', body).find((p) => p.textContent.includes('drafts will be'));
+  return [
+    ...findAll(CARDS)
+      .filter((card) => shown(card) && !card.matches(FOLLOW_UP_DRAFTS))
+      .flatMap((card, i) => [
+        ...fillsBody(`draft card ${i + 1}`, card, { start, end, room }),
+        ...problem(`draft card ${i + 1}'s text`, proseWidth(card)),
+      ]),
+    ...findAll(THREADS)
+      .filter(shown)
+      .flatMap((card, i) => fillsBody(`thread card ${i + 1}`, card, { start, end, room })),
+    ...followUpWidthProblems(),
+    ...fillsRoom('the count line', count, room),
+    ...fillsRoom('the tab bar', find('[role=tablist]', body), room),
+    ...(footer
+      ? fillsRoom('the footer row', find(POST_ROW), footer.clientWidth - padding(footer))
+      : []),
+  ];
+}
+
+function fillsBody(
+  name: string,
+  card: HTMLElement,
+  { start, end, room }: { start: number; end: number; room: number },
+): string[] {
+  const { left, right, width } = card.getBoundingClientRect();
+  const off = (left - start - (end - right)) / 2;
+  return [
+    ...(Math.abs(width - room) > SLACK ? [`${name} is ${px(width)} wide (want ${px(room)})`] : []),
+    ...(Math.abs(off) > SLACK ? [`${name} sits ${px(off)} off-centre`] : []),
+  ];
+}
+
+function followUpWidthProblems(): string[] {
+  return findAll(THREADS)
+    .filter(shown)
+    .flatMap((thread) => {
+      const room = thread.clientWidth - padding(thread);
+      return findAll(FOLLOW_UP_DRAFTS, thread).flatMap((card, i) => {
+        const name = `follow-up draft ${i + 1}`;
+        const { width } = card.getBoundingClientRect();
+        return [
+          ...(Math.abs(width - room) > SLACK
+            ? [`${name} is ${px(width)} wide (want ${px(room)})`]
+            : []),
+          ...problem(name, sticksOut(card, thread.getBoundingClientRect())),
+        ];
+      });
+    });
+}
+
+function fillsRoom(name: string, el: HTMLElement | null | undefined, room: number): string[] {
+  if (!el || !shown(el)) return [];
+  const { width } = el.getBoundingClientRect();
+  return Math.abs(width - room) > SLACK ? [`${name} is ${px(width)} wide (want ${px(room)})`] : [];
 }
 
 const isOpen = (card: HTMLElement) =>
@@ -741,40 +778,37 @@ function openCardProblems(): string[] {
     if (!view) return [];
     const name = `draft card ${i + 1}`;
     const reference = `its ${view.matches('.draft-code') ? 'code' : 'diagram'} view`;
-    return [
-      ...problem(`${name}'s text`, textNarrowerThanRoom(card)),
-      ...findAll(':scope > *', card)
-        .filter(shown)
-        .flatMap((child) =>
-          edgeProblems(
-            `${name}'s ${[child.localName, ...child.classList].join('.')}`,
-            child,
-            view,
-            reference,
-          ),
+    return findAll(':scope > *', card)
+      .filter(shown)
+      .flatMap((child) =>
+        edgeProblems(
+          `${name}'s ${[child.localName, ...child.classList].join('.')}`,
+          child,
+          view,
+          reference,
         ),
-    ];
+      );
   });
 }
 
-function textNarrowerThanRoom(card: HTMLElement): string | null {
+const PROSE_CH = 100;
+
+function proseWidth(card: HTMLElement): string | null {
   const text = find('.review-body .markdown', card);
   if (!text) return null;
   const room = need('.review-body', card).getBoundingClientRect().width;
+  const want = Math.min(chWidth(text, PROSE_CH), room);
   const { width } = text.getBoundingClientRect();
-  return room - width > SLACK ? `${px(width)} wide (want ${px(room)})` : null;
+  return Math.abs(width - want) > SLACK ? `${px(width)} wide (want ${px(want)})` : null;
 }
 
-const FILLED = 0.7;
-
-function halfEmpty(card: HTMLElement): string | null {
-  const text = find('.markdown', card);
-  if (!text) return null;
-  const inner = need('.review-card-head', card).getBoundingClientRect().width;
-  const used = text.getBoundingClientRect().width;
-  return used < FILLED * inner
-    ? `only ${Math.round((100 * used) / inner)}% filled by its text`
-    : null;
+function chWidth(el: HTMLElement, ch: number): number {
+  const probe = document.createElement('div');
+  probe.style.cssText = `position: absolute; visibility: hidden; width: ${ch}ch`;
+  el.append(probe);
+  const { width } = probe.getBoundingClientRect();
+  probe.remove();
+  return width;
 }
 
 const padding = (el: HTMLElement) => {

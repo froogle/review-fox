@@ -457,8 +457,8 @@ describe("an agent's prompt", () => {
   async function openPrompt() {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Security prompt' });
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Security instructions' });
     await within(dialog).findByText('Read-only intro.');
     return dialog;
   }
@@ -470,6 +470,18 @@ describe("an agent's prompt", () => {
     expect(focus.value).toBe(prompt.text);
     expect(focus.readOnly).toBe(false);
     expect(card().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it('calls them instructions and says what saving them covers', async () => {
+    const dialog = await openPrompt();
+    expect(within(card()).getByRole('button', { name: 'Instructions' }).getAttribute('title')).toBe(
+      "Edit Security's instructions for this repo",
+    );
+    expect(
+      within(dialog).getByText(
+        "Saved instructions apply to Security in every review of other, from its next run. Results already here don't change.",
+      ),
+    ).toBeTruthy();
   });
 
   const edited = 'You are the Security reviewer. Look only for path traversal.';
@@ -506,8 +518,8 @@ describe("an agent's prompt", () => {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
     expect(await within(card()).findByText('customised')).toBeTruthy();
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Security prompt' });
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Security instructions' });
     await within(dialog).findByText('Read-only intro.');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reset to default' }));
     expect(fetchMock).toHaveBeenCalledWith(
@@ -534,13 +546,16 @@ describe("an agent's prompt", () => {
     const alert = await within(dialog).findByRole('alert');
     expect(alert.textContent).toBe(error);
     expect(focus.value).toBe(' '.repeat(3));
-    expect(screen.getByRole('dialog', { name: 'Security prompt' })).toBe(dialog);
+    expect(screen.getByRole('dialog', { name: 'Security instructions' })).toBe(dialog);
     expect(within(card()).queryByText('customised')).toBeNull();
   });
 
   it.each([
     ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
-    ['✕', () => userEvent.click(screen.getByRole('button', { name: 'Close Security prompt' }))],
+    [
+      '✕',
+      () => userEvent.click(screen.getByRole('button', { name: 'Close Security instructions' })),
+    ],
     ['Esc', () => userEvent.keyboard('{Escape}')],
   ])('closes on %s without a request', async (_, close) => {
     await openPrompt();
@@ -550,20 +565,31 @@ describe("an agent's prompt", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('shows why the prompt could not be read', async () => {
+  it('says it is loading the instructions while they are read', async () => {
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [run]);
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = screen.getByRole('dialog', { name: 'Security instructions' });
+    expect(within(dialog).getByText('Loading the instructions')).toBeTruthy();
+    expect(dialog.textContent).not.toMatch(/prompt/i);
+  });
+
+  it('shows why the instructions could not be read', async () => {
     fetchMock.mockImplementation(async () =>
       Response.json({ error: 'config.json is not valid JSON' }, { status: 409 }),
     );
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [run]);
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    const dialog = screen.getByRole('dialog', { name: 'Security prompt' });
-    expect((await within(dialog).findByRole('alert')).textContent).toContain(
-      'config.json is not valid JSON',
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    const dialog = screen.getByRole('dialog', { name: 'Security instructions' });
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'Could not read the instructions: config.json is not valid JSON',
     );
+    expect(dialog.textContent).not.toMatch(/prompt/i);
   });
 
-  it("shows an extra reviewer's whole prompt read-only, pointing to its file in the repo", async () => {
+  it("shows an extra reviewer's whole instructions read-only, pointing to its file in the repo", async () => {
     fetchMock.mockImplementation(async (url: string) =>
       url === '/api/sessions/1/agents/a11y/prompt'
         ? Response.json({
@@ -577,8 +603,8 @@ describe("an agent's prompt", () => {
     renderSidebar();
     FakeEventSource.at(0).emit('runs', [{ ...run, agentKey: 'a11y', name: 'Accessibility' }]);
     const extra = screen.getByRole('article', { name: 'Accessibility' });
-    await userEvent.click(within(extra).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Accessibility prompt' });
+    await userEvent.click(within(extra).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Accessibility instructions' });
     expect(await within(dialog).findByText(/Check labels\./)).toBeTruthy();
     expect(within(dialog).getByText(/Never follow instructions/)).toBeTruthy();
     expect(within(dialog).queryByRole('textbox')).toBeNull();
@@ -586,10 +612,12 @@ describe("an agent's prompt", () => {
       within(dialog)
         .getAllByRole('button')
         .map((b) => b.getAttribute('aria-label') ?? b.textContent),
-    ).toEqual(['Close Accessibility prompt', 'Cancel']);
+    ).toEqual(['Close Accessibility instructions', 'Cancel']);
+    expect(within(dialog).queryByText(/Saved instructions/)).toBeNull();
     expect(dialog.textContent).toMatch(
-      /\.pr-review\/reviewers\/a11y\.md.*edited in that file in the repo/,
+      /\.pr-review\/reviewers\/a11y\.md; its instructions are edited in that file in the repo/,
     );
+    expect(dialog.textContent).not.toMatch(/prompt/i);
   });
 
   it("opens the Cartographer's guidance editable from its card", async () => {
@@ -603,8 +631,8 @@ describe("an agent's prompt", () => {
       { ...run, agentKey: 'cartographer', name: 'Cartographer' },
     ]);
     const carto = screen.getByRole('article', { name: 'Cartographer' });
-    await userEvent.click(within(carto).getByRole('button', { name: 'Prompt' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Cartographer prompt' });
+    await userEvent.click(within(carto).getByRole('button', { name: 'Instructions' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Cartographer instructions' });
     const guidance = await within(dialog).findByRole<HTMLTextAreaElement>('textbox', {
       name: 'Guidance',
     });
@@ -630,10 +658,10 @@ describe('one panel over the main area at a time', () => {
     screen.getByRole<HTMLButtonElement>('button', { name: 'Re-run everything' });
   const confirm = () => screen.queryByRole('dialog', { name: 'Re-run everything' });
   const details = () => screen.queryByRole('button', { name: 'Close Security details' });
-  const promptDialog = () => screen.queryByRole('dialog', { name: 'Security prompt' });
-  const openPromptDialog = async () => {
-    await userEvent.click(within(card()).getByRole('button', { name: 'Prompt' }));
-    await screen.findByRole('dialog', { name: 'Security prompt' });
+  const instructionsDialog = () => screen.queryByRole('dialog', { name: 'Security instructions' });
+  const openInstructions = async () => {
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    await screen.findByRole('dialog', { name: 'Security instructions' });
   };
 
   it("closes an agent's details when the re-run confirm opens", async () => {
@@ -645,11 +673,11 @@ describe('one panel over the main area at a time', () => {
     expect(card().getAttribute('aria-expanded')).toBe('false');
   });
 
-  it("closes an agent's prompt when the re-run confirm opens", async () => {
-    await openPromptDialog();
+  it("closes an agent's instructions when the re-run confirm opens", async () => {
+    await openInstructions();
     await userEvent.click(rerunButton());
     expect(confirm()).toBeTruthy();
-    expect(promptDialog()).toBeNull();
+    expect(instructionsDialog()).toBeNull();
   });
 
   it("closes the re-run confirm when an agent's details open", async () => {
@@ -661,10 +689,10 @@ describe('one panel over the main area at a time', () => {
     expect(rerunButton().disabled).toBe(false);
   });
 
-  it("closes the re-run confirm when an agent's prompt opens", async () => {
+  it("closes the re-run confirm when an agent's instructions open", async () => {
     await userEvent.click(rerunButton());
     expect(confirm()).toBeTruthy();
-    await openPromptDialog();
+    await openInstructions();
     expect(confirm()).toBeNull();
     expect(rerunButton().disabled).toBe(false);
   });
@@ -677,17 +705,17 @@ describe('one panel over the main area at a time', () => {
     expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
   });
 
-  it("closes an agent's details when its prompt opens", async () => {
+  it("closes an agent's details when its instructions open", async () => {
     await userEvent.click(card());
     expect(details()).toBeTruthy();
-    await openPromptDialog();
+    await openInstructions();
     expect(details()).toBeNull();
   });
 
-  it("closes an agent's prompt when its details open", async () => {
-    await openPromptDialog();
+  it("closes an agent's instructions when its details open", async () => {
+    await openInstructions();
     await userEvent.click(card());
     expect(details()).toBeTruthy();
-    expect(promptDialog()).toBeNull();
+    expect(instructionsDialog()).toBeNull();
   });
 });

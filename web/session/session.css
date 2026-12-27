@@ -274,33 +274,15 @@ ul.file-rows > li > button > .file-path {
 .session-drafts-body .review-card .markdown {
   max-width: 100ch;
 }
-.session-drafts {
-  --drafts-measure: calc(64 * var(--fs-read));
-}
-.session-drafts-body > *,
-.session-drafts-footer > * {
-  max-width: var(--drafts-measure);
-  margin-inline: auto;
-}
-.session-drafts-body .review-card:has(> .draft-code, > .draft-diagram) {
-  --open-w: min(1600px, 100cqw);
-  width: var(--open-w);
-  max-width: none;
-  margin-inline: calc((100% - var(--open-w)) / 2);
-}
-.session-drafts-body .review-card:has(> .draft-code, > .draft-diagram) .markdown {
-  max-width: none;
-}
-.session-drafts-body > .panel {
-  max-width: none;
+.session-drafts-body > .panel,
+.session-drafts-body > [role="tabpanel"] > .panel {
   padding: 0;
   border: 0;
   background: none;
   container: drafts-list / inline-size;
 }
-.session-drafts-body > .panel > * {
-  max-width: var(--drafts-measure);
-  margin-inline: auto;
+.session-drafts-body > .review-progress > svg {
+  justify-self: center;
 }
 /* Posting gets its own footer, always visible below the scrolling queue. */
 .session-drafts-footer {

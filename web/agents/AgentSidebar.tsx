@@ -13,6 +13,7 @@ import {
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import { useSessionEvents } from '../sessionState/sessionEvents';
+import { baseName } from '../ui/baseName';
 import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
 import { Spinner } from '../ui/Spinner';
@@ -139,6 +140,7 @@ export function AgentSidebar({
           sessionId={sessionId}
           agentKey={promptOf.agentKey}
           name={promptOf.name}
+          repoName={baseName(session.repo)}
           onClose={() => setPromptOf(null)}
           onChange={(view) => {
             const key = promptOf.agentKey;
@@ -250,7 +252,11 @@ function AgentCard({
             <path d="M13 2.5V5h-2.5" />
           </CardAction>
         )}
-        <CardAction label="Prompt" title={`${run.name}'s prompt`} onClick={onPrompt}>
+        <CardAction
+          label="Instructions"
+          title={`Edit ${run.name}'s instructions for this repo`}
+          onClick={onPrompt}
+        >
           <path d="M4 2.5h5.5L12 5v8.5H4z" />
           <path d="M6 7.5h4M6 10h4" />
         </CardAction>

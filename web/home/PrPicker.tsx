@@ -4,6 +4,7 @@ import { errorMessage } from '../../shared/errors';
 import { FOX_TILT } from '../../shared/foxSprites';
 import {
   getJson,
+  type NoGitHub,
   type PrPage,
   type PrSummary,
   type Repo,
@@ -74,8 +75,15 @@ export function PrPicker({
       onQuery(null);
       return;
     }
-    if (PR_URL.test(typed)) void pasted.lookUp(typed);
-    else onQuery(typed);
+    if (!PR_URL.test(typed)) {
+      onQuery(typed);
+      return;
+    }
+    if (query !== null) {
+      setShownQuery(null);
+      onQuery(null);
+    }
+    void pasted.lookUp(typed);
   }
 
   function clear() {
@@ -106,7 +114,10 @@ export function PrPicker({
         )}
       </form>
       {hint && <p className="muted">Type an author, title or PR number, or paste a PR URL.</p>}
-      {pasted.error !== null && <ErrorState title="Could not open that PR" error={pasted.error} />}
+      {pasted.error !== null && <p role="alert">Could not open that PR: {pasted.error}</p>}
+      {pasted.noRemote && (
+        <p className="muted">That PR can't be opened here: this repo has no GitHub remote.</p>
+      )}
       <CreationProgress creation={creation} />
       {asked && (
         <StartReviewDialog
@@ -127,13 +138,21 @@ export function PrPicker({
   );
 }
 
+const isNoGitHub = (x: object): x is NoGitHub => 'noGitHubRemote' in x;
+
 function usePastedPr(repo: Repo, onFound: (pr: PrSummary) => void) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [noRemote, setNoRemote] = useState(false);
   async function lookUp(url: string) {
     setPending(true);
     try {
-      const [pr] = (await getJson<PrPage>(searchUrl(repo, url))).prs;
+      const page = await getJson<PrPage | NoGitHub>(searchUrl(repo, url));
+      if (isNoGitHub(page)) {
+        setNoRemote(true);
+        return;
+      }
+      const [pr] = page.prs;
       if (pr) onFound(pr);
       else setError('No open PR at that URL.');
     } catch (e) {
@@ -142,17 +161,22 @@ function usePastedPr(repo: Repo, onFound: (pr: PrSummary) => void) {
       setPending(false);
     }
   }
-  return { pending, error, lookUp, forget: () => setError(null) };
+  function forget() {
+    setError(null);
+    setNoRemote(false);
+  }
+  return { pending, error, noRemote, lookUp, forget };
 }
 
 function RepoLists({ repo, opener }: { repo: Repo; opener: Opener }): JSX.Element {
-  const { data, error, reload } = useJson<RepoPrs>(
+  const { data, error, reload } = useJson<RepoPrs | NoGitHub>(
     `/api/repo-prs?repo=${encodeURIComponent(repo.path)}`,
   );
   if (error !== null) {
     return <ErrorState title="Could not load the PRs" error={error} onRetry={reload} />;
   }
   if (data === null) return <Skeleton label="Loading PRs" rows={3} />;
+  if (isNoGitHub(data)) return <p className="muted">{data.noGitHubRemote}</p>;
   return (
     <>
       <PrSection
@@ -186,11 +210,12 @@ function SearchResults({
   query: string;
   opener: Opener;
 }): JSX.Element {
-  const { data, error, reload } = useJson<PrPage>(searchUrl(repo, query));
+  const { data, error, reload } = useJson<PrPage | NoGitHub>(searchUrl(repo, query));
   if (error !== null) {
     return <ErrorState title="Could not search the PRs" error={error} onRetry={reload} />;
   }
   if (data === null) return <Skeleton label="Searching" rows={2} />;
+  if (isNoGitHub(data)) return <p className="muted">{data.noGitHubRemote}</p>;
   const number = PR_NUMBER.exec(query)?.[1];
   const empty =
     number === undefined ? `No open PR matches “${query}”.` : `No open PR #${number} in this repo.`;
@@ -216,7 +241,8 @@ function PrSection({
       <h2>{title}</h2>
       {total > prs.length && (
         <p className="muted pr-count">
-          Showing {prs.length} of {total}
+          Showing {prs.length} of {total}. {noMatch ? 'Narrow the search' : 'Search'} to find the
+          others.
         </p>
       )}
       {prs.length === 0 ? (
