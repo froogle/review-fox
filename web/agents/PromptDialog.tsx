@@ -59,29 +59,39 @@ export function PromptDialog({
       className="panel drawer prompt-dialog stack"
       onKeyDown={(e) => e.key === 'Escape' && onClose()}
     >
+      <button
+        className="btn-subtle agent-drawer-close"
+        aria-label={`Close ${name} instructions`}
+        title="Close (Esc)"
+        onClick={onClose}
+      >
+        ✕
+      </button>
       <h3>{name} instructions</h3>
-      {loaded.state === 'loading' && (
-        <p className="muted">
-          <Spinner /> Loading the instructions
-        </p>
-      )}
-      {loaded.state === 'error' && (
-        <p role="alert">Could not read the instructions: {loaded.error}</p>
-      )}
-      {loaded.state === 'ready' && (
-        <PromptText
-          view={loaded.view}
-          label={agentKey === 'cartographer' ? 'Guidance' : 'Focus'}
-          text={text}
-          onText={setText}
-        />
-      )}
-      {editable && (
-        <p className="muted">
-          Saved instructions apply to {name} in every review of {repoName}, from its next run.
-          Results already here don't change.
-        </p>
-      )}
+      <div className="prompt-body stack">
+        {loaded.state === 'loading' && (
+          <p className="muted">
+            <Spinner /> Loading the instructions
+          </p>
+        )}
+        {loaded.state === 'error' && (
+          <p role="alert">Could not read the instructions: {loaded.error}</p>
+        )}
+        {loaded.state === 'ready' && (
+          <PromptText
+            view={loaded.view}
+            label={agentKey === 'cartographer' ? 'Guidance' : 'Focus'}
+            text={text}
+            onText={setText}
+          />
+        )}
+        {editable && (
+          <p className="muted">
+            Saved instructions apply to {name} in every review of {repoName}, from its next run.
+            Results already here don't change.
+          </p>
+        )}
+      </div>
       {saveError !== null && <p role="alert">{saveError}</p>}
       <span className="row">
         {editable && (

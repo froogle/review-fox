@@ -18,6 +18,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 import noBlankLinesInObjects from './scripts/eslint/noBlankLinesInObjects.mjs';
+import stableComponentTypes from './scripts/eslint/stableComponentTypes.mjs';
 
 const TS = ['**/*.ts', '**/*.tsx'];
 const TESTS = ['**/*.test.ts', '**/*.test.tsx', 'server/testing/**', 'web/testing/**'];
@@ -33,7 +34,14 @@ const PROCESS_ENTRIES = [
 // Server modules that run only at process startup, before the server listens: the only server
 // code where synchronous filesystem calls are allowed (n/no-sync below).
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
+const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
+const local = {
+  rules: {
+    'no-blank-lines-in-objects': noBlankLinesInObjects,
+    'stable-component-types': stableComponentTypes,
+  },
+};
 
 export default defineConfig(
   globalIgnores([
@@ -294,6 +302,14 @@ export default defineConfig(
       'react-hooks/exhaustive-deps': 'error',
       // Browser code never runs under Node; the n plugin does not apply.
       'unicorn/prefer-global-this': 'off',
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: `JSXElement[openingElement.name.name='button'][children.length=1]:not(:has(JSXAttribute[name.name=/^aria-label(ledby)?$/])) > ${SYMBOL_ONLY}`,
+          message:
+            'This button\'s only text is a symbol, so a screen reader announces the symbol ("multiplication sign"); title does not name it. Fix: add aria-label saying what the button does, e.g. aria-label="Close re-run everything", and keep the title.',
+        },
+      ],
     },
   },
 
@@ -356,8 +372,14 @@ export default defineConfig(
 
   {
     ignores: RULE_LISTS_GROUPED_BY_BLANK_LINES,
-    plugins: { local: { rules: { 'no-blank-lines-in-objects': noBlankLinesInObjects } } },
+    plugins: { local },
     rules: { 'local/no-blank-lines-in-objects': 'error' },
+  },
+
+  {
+    files: ['web/**/*.tsx'],
+    plugins: { local },
+    rules: { 'local/stable-component-types': 'error' },
   },
 
   // Prettier owns formatting: this must stay last.

@@ -11,12 +11,77 @@ const DRAFT = 'The delivery options are sorted again on every render';
 const LAST_DRAFT = 'The price limit is inclusive';
 const LINK = 'packages/storefront/app/services/shipping_rates.ts:12';
 const CLOSE_DRAFT = 'Code';
+const RERUN = 'Re-run everything';
 const FOLLOW_UPS = 'Follow-ups (1)';
 const RAIL_HANDLE = '[role=separator][aria-label="Resize agents and files"]';
 
 const terminalMessageCheck = (page) => page.evaluate('window.smokeTerminalMessage()');
+const rerunConfirmCheck = (page) => page.evaluate('window.smokeRerunConfirm()');
+const RERUN_STARTED = 2;
+const rerunProgressCheck = (page) => page.evaluate(`window.smokeRerunProgress(${RERUN_STARTED})`);
+const promptCheck = (page) => page.evaluate('window.smokePrompt()');
+const promptSaveErrorCheck = (page) => page.evaluate('window.smokePromptSaveError()');
+const dotSpacingCheck = (page) =>
+  page.evaluate(`(() => {
+    const line = document.querySelector('.scan-folders');
+    if (!line) return ['the start page shows no scan folders line'];
+    const range = document.createRange();
+    const chars = [];
+    const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode())
+      [...node.data].forEach((c, i) => {
+        if (c.trim() === '') return;
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        chars.push({ dot: c === '·', r: range.getBoundingClientRect() });
+      });
+    const dots = chars.filter((c) => c.dot);
+    if (dots.length < 3) return ['the scan folders line has ' + dots.length + ' dots, expected 3'];
+    return dots.flatMap(({ r: dot }, n) => {
+      const mid = dot.top + dot.height / 2;
+      const row = chars.filter((c) => !c.dot && c.r.top <= mid && c.r.bottom >= mid).map((c) => c.r);
+      const before = row.filter((r) => r.right <= dot.left + 0.5).map((r) => r.right);
+      const after = row.filter((r) => r.left >= dot.right - 0.5).map((r) => r.left);
+      if (!before.length || !after.length) return [];
+      const left = dot.left - Math.max(...before);
+      const right = Math.min(...after) - dot.right;
+      return Math.abs(left - right) <= 1
+        ? []
+        : ['dot ' + (n + 1) + ' has ' + left.toFixed(1) + 'px of space on its left and ' + right.toFixed(1) + 'px on its right'];
+    });
+  })()`);
+const boxOverlapCheck = (page) =>
+  page.evaluate(`(() => {
+    const boxes = [...document.querySelectorAll('.react-flow__node-component, .react-flow__node-summary')]
+      .map((el) => ({ name: el.textContent.trim().slice(0, 40), r: el.getBoundingClientRect() }));
+    const overlap = (a, b) =>
+      Math.min(Math.min(a.right, b.right) - Math.max(a.left, b.left),
+        Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+    const problems = boxes.length ? [] : ['no boxes drawn'];
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => {
+      const by = overlap(a.r, b.r);
+      if (by > 1) problems.push(\`"\${a.name}" and "\${b.name}" overlap by \${Math.round(by)}px\`);
+    }));
+    return problems;
+  })()`);
+const spinnerCheck = (page) =>
+  page.evaluate(`(() => {
+    const spinners = [...document.querySelectorAll('.agent-tile > .spinner')];
+    if (spinners.length === 0) return ['no agent tile shows the queued spinner'];
+    return spinners.flatMap((s) => {
+      const r = s.getBoundingClientRect();
+      const t = s.parentElement.getBoundingClientRect();
+      const off = Math.max(
+        Math.abs(r.left + r.width / 2 - (t.left + t.width / 2)),
+        Math.abs(r.top + r.height / 2 - (t.top + t.height / 2)),
+      );
+      return off <= 1 ? [] : ['a queued spinner is ' + off + 'px off the centre of its tile'];
+    });
+  })()`);
+const PR82_MAP = { query: 'pr82map', expect: { map: 'alone' }, after: boxOverlapCheck };
 
 const LIST = { list: true, map: 'hidden' };
+const CONFIRM = { ...LIST, confirm: true };
 const FULL = { code: true, full: true, map: 'hidden' };
 const EXPANDED = { ...LIST, expanded: true };
 const REVIEWING = { ...LIST, progress: true };
@@ -115,6 +180,10 @@ const CASES = [
     clicks: [DRAFT_MAP],
     expect: LIST,
   },
+  { name: '1024-pr82-map', width: 1024, clicks: [MAP], ...PR82_MAP },
+  { name: '1600-pr82-map', width: 1600, clicks: [MAP], ...PR82_MAP },
+  { name: '2560-pr82-map', width: 2560, clicks: [MAP], ...PR82_MAP },
+  { name: '1600-pr82-map-expanded', width: 1600, clicks: [MAP, 'Expand all'], ...PR82_MAP },
   {
     name: '1024-map-code',
     width: 1024,
@@ -212,13 +281,21 @@ const CASES = [
     clicks: [DRAFT_CODE, OPEN_RAIL],
     expect: FULL,
   },
-  { name: '1024-reviewing', width: 1024, query: 'reviewing', clicks: [], expect: REVIEWING },
+  {
+    name: '1024-reviewing',
+    width: 1024,
+    query: 'reviewing',
+    clicks: [],
+    expect: REVIEWING,
+    after: spinnerCheck,
+  },
   {
     name: '1024-reviewing-large-text',
     width: 1024,
     query: 'reviewing&scale=1.5',
     clicks: [],
     expect: REVIEWING,
+    after: spinnerCheck,
   },
   { name: '1600-reviewing', width: 1600, query: 'reviewing', clicks: [], expect: REVIEWING },
   { name: '2560-reviewing', width: 2560, query: 'reviewing', clicks: [], expect: REVIEWING },
@@ -237,6 +314,35 @@ const CASES = [
     clicks: [],
     expect: { ...REVIEWING, scrolls: true },
   },
+  {
+    name: '640x800-reviewing',
+    width: 640,
+    query: 'reviewing',
+    clicks: [],
+    expect: { ...REVIEWING, scrolls: true },
+  },
+  {
+    name: '680x800-reviewing',
+    width: 680,
+    query: 'reviewing',
+    clicks: [],
+    expect: { ...REVIEWING, scrolls: true },
+  },
+  {
+    name: '700x800-reviewing-large-text',
+    width: 700,
+    query: 'reviewing&scale=1.5',
+    clicks: [],
+    expect: { ...REVIEWING, scrolls: true },
+  },
+  { name: '720x800-reviewing', width: 720, query: 'reviewing', clicks: [], expect: REVIEWING },
+  {
+    name: '1024-code-pane-slides-in',
+    width: 1024,
+    clicks: [MAP],
+    expect: { map: 'alone' },
+    after: (page) => page.evaluate(`window.smokeSlideOverflow(${JSON.stringify(NODE)})`),
+  },
   { name: '1024-finished', width: 1024, query: 'finished', clicks: [], expect: FINISHED },
   { name: '1600-finished', width: 1600, query: 'finished', clicks: [], expect: FINISHED },
   { name: '2560-finished', width: 2560, query: 'finished', clicks: [], expect: FINISHED },
@@ -254,13 +360,74 @@ const CASES = [
     clicks: [],
     expect: { ...FINISHED, scrolls: true },
   },
-  { name: '1024-rerun-confirm', width: 1024, clicks: ['Re-run everything'], expect: LIST },
+  {
+    name: '1024-rerun-confirm',
+    width: 1024,
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunConfirmCheck,
+  },
+  {
+    name: '1024-rerun-confirm-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunConfirmCheck,
+  },
+  {
+    name: '640-rerun-confirm',
+    width: 640,
+    clicks: [RERUN],
+    expect: { ...CONFIRM, scrolls: true },
+    after: rerunConfirmCheck,
+  },
+  {
+    name: '1024-rerun-progress',
+    width: 1024,
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunProgressCheck,
+  },
+  {
+    name: '1024-rerun-progress-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: [RERUN],
+    expect: CONFIRM,
+    after: rerunProgressCheck,
+  },
+  {
+    name: '1024-prompt',
+    width: 1024,
+    clicks: ['Instructions'],
+    expect: CONFIRM,
+    after: promptCheck,
+  },
+  {
+    name: '1024-prompt-large-text',
+    width: 1024,
+    query: 'scale=1.5',
+    clicks: ['Instructions'],
+    expect: CONFIRM,
+    after: promptCheck,
+  },
+  {
+    name: '1024-prompt-save-error',
+    width: 1024,
+    query: 'promptsavefails',
+    clicks: ['Instructions', 'Save'],
+    expect: CONFIRM,
+    after: promptSaveErrorCheck,
+  },
   { name: '640', width: 640, clicks: [], expect: { ...LIST, scrolls: true } },
-  { name: '1024-home', width: 1024, query: 'home', page: true },
+  { name: '1024-home', width: 1024, query: 'home', page: true, after: dotSpacingCheck },
   { name: '1600-home', width: 1600, query: 'home', page: true },
   { name: '2560-home', width: 2560, query: 'home', page: true },
+  { name: '2560-home-update', width: 2560, query: 'home&update', page: true },
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
+  { name: '2560-repo', width: 2560, query: 'repo', page: true },
   {
     name: '1024-broken-workspace',
     width: 1024,
@@ -328,6 +495,40 @@ const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ widt
   ),
 );
 
+const THREAD_CARD = 'li.review-card[aria-label^="Thread by"]';
+
+async function showThreadCard(page) {
+  await page.evaluate(
+    `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
+  );
+  const shown = await page.waitFor(`(() => {
+    const card = document.querySelector('${THREAD_CARD}');
+    card?.scrollIntoView({ block: 'center' });
+    return !!card?.querySelector('textarea[aria-label="Your reply"]');
+  })()`);
+  await sleep(300);
+  return shown ? [] : ['the Follow-ups tab shows no thread card with a reply box'];
+}
+
+const THREAD_CASES = [
+  {
+    name: '1280-follow-up-thread',
+    width: 1280,
+    query: 'toanswer',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+  {
+    name: '1280-follow-up-thread-added',
+    width: 1280,
+    query: 'toanswer&added',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+];
+
 const page = await openSmokePage('layout');
 
 // Drags the middle of the rail's handle sideways by `dx` px, with the mouse.
@@ -366,7 +567,7 @@ for (const {
   after,
   leave,
   steps,
-} of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
+} of [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);
@@ -375,7 +576,12 @@ for (const {
     await page.waitFor('!!document.querySelector("main")');
     if (steps) await page.evaluate(steps);
     const measured = await page.evaluate('window.smokePage()');
-    await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
+    const extra = after ? await after(page) : [];
+    await page.report(name, [
+      ...measured,
+      ...extra,
+      ...page.takeErrors().map((e) => `console: ${e}`),
+    ]);
     continue;
   }
   if (screen) {

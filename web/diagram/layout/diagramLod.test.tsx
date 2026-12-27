@@ -187,6 +187,19 @@ describe('collapsed groups take less room (#42)', () => {
     expect(now.height).toBeLessThan(was.height * 0.65);
     expect(now.width * now.height).toBeLessThan(0.6 * was.width * was.height);
   });
+
+  it('makes every collapsed group a full-height box, so a one-card group has room for its name and count', async () => {
+    const a = await arranged(fdnNested);
+    const summary = (zoom: number, id: string) => {
+      const collapsed = collapsedGroups(a.groups, lodLevel(zoom), {});
+      return withId(visibleMap(compactMap(a, collapsed), collapsed, fdnNested.edges).summaries, id);
+    };
+    expect(withId(a.groups, 'shipco').height).toBeLessThan(SUMMARY_HEIGHT);
+    expect(summary(0.6, 'shipco').height).toBe(SUMMARY_HEIGHT);
+    const logistics = summary(0.4, 'logistics-ui');
+    expect(logistics.height).toBe(SUMMARY_HEIGHT);
+    expect(logistics.width).toBeLessThanOrEqual(SUMMARY_WIDTH);
+  });
   it('keeps everything apart and inside its lane at every level of detail', async () => {
     const a = await arranged(fdnNested);
     for (const zoom of [0.4, 0.6]) {

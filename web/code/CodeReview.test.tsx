@@ -654,6 +654,25 @@ describe('full-screen code view', () => {
     expect(within(margin()).queryByText('Missing rate limit')).toBeNull();
   });
 
+  it('opens the code when the drafts re-render while the link is pressed', async () => {
+    const linking = drafts.map((d) =>
+      d.id === 2 ? { ...d, body: '**Missing rate limit**\n\nSee src/app.ts:70.' } : d,
+    );
+    await show({ initial: linking });
+    const link = within(queueCard('Missing rate limit')).getByRole('button', {
+      name: 'src/app.ts:70',
+    });
+    link.addEventListener('mousedown', () => {
+      FakeEventSource.all.emit('runs', [{ ...cartographer }, { ...security }]);
+    });
+
+    await userEvent.click(link);
+
+    const ed = await editorEl();
+    expect(ed.dataset['reveal']).toBe('70');
+    expect(ed.dataset['path']).toBe('src/app.ts');
+  });
+
   it('opens a finding in the code view from the agent detail', async () => {
     await show();
     await userEvent.click(

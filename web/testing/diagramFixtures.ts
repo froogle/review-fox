@@ -1,6 +1,7 @@
 import fdnLayeredJson from '../../test/fixtures/diagrams/fdn-layered.json';
 import fdnNestedJson from '../../test/fixtures/diagrams/fdn-nested.json';
 import fdnUngroupedJson from '../../test/fixtures/diagrams/fdn-ungrouped.json';
+import pr82Json from '../../test/fixtures/diagrams/pr82.json';
 import type { Diagram, DiagramNode, NodeKind } from '../api';
 
 // The stored diagram fixtures in test/fixtures/diagrams, and lookups the diagram tests share.
@@ -33,6 +34,7 @@ export const fdnUngrouped = diagram(fdnUngroupedJson);
 // FDN show, Shipco; FDN controllers, FDN records, Parcels & customers at the top level; locales and
 // WUI ungrouped.
 export const fdnNested = diagram(fdnNestedJson);
+export const pr82BoxOverlapReport = diagram(pr82Json);
 
 // The lane, group, card or summary with this id; the test fails if there is none.
 export const withId = <T extends { id: string }>(items: T[], id: string): T => {

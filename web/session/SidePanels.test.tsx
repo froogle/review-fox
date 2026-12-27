@@ -62,6 +62,12 @@ describe('side panels (#38)', () => {
     expect(rail()).toBeNull();
   });
 
+  it('the header toggle shows the words "Agents & files" and keeps its name', () => {
+    show();
+    expect(railToggle().textContent.trim()).toBe('Agents & files');
+    expect(railToggle().getAttribute('aria-label')).toBe('Agents and files');
+  });
+
   it('[ toggles the rail, but not while typing', async () => {
     show();
     await userEvent.keyboard('[[');
@@ -116,7 +122,8 @@ describe('side panels (#38)', () => {
     await userEvent.keyboard('{ArrowRight>30/}');
     expect(handle.getAttribute('aria-valuenow')).toBe(handle.getAttribute('aria-valuemax'));
     await userEvent.keyboard('{ArrowLeft>30/}');
-    expect(handle.getAttribute('aria-valuenow')).toBe(handle.getAttribute('aria-valuemin'));
+    expect(handle.getAttribute('aria-valuenow')).toBe('222');
+    expect(localStorage.getItem('review-fox.railWidth')).toBe('222');
 
     cleanup();
     show();
@@ -138,6 +145,20 @@ describe('side panels (#38)', () => {
     fireEvent.pointerUp(handle);
     expect(shell().style.getPropertyValue('--rail-w')).toBe('340px');
     expect(localStorage.getItem('review-fox.railWidth')).toBe('340');
+  });
+
+  it('a drag stops at the narrowest rail that still gives the agent cards room for their names', () => {
+    show();
+    const handle = screen.getByRole('separator', { name: 'Resize agents and files' });
+    handle.setPointerCapture = () => {};
+    const panel = rail();
+    if (!panel) throw new Error('the rail is not shown');
+    panel.getBoundingClientRect = () => new DOMRect(0, 0, 272, 0);
+    fireEvent.pointerDown(handle, { pointerId: 1 });
+    fireEvent.pointerMove(handle, { clientX: 100 });
+    fireEvent.pointerUp(handle);
+    expect(shell().style.getPropertyValue('--rail-w')).toBe('222px');
+    expect(localStorage.getItem('review-fox.railWidth')).toBe('222');
   });
 
   describe('in a window too narrow for the saved width', () => {

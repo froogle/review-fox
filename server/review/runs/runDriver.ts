@@ -7,6 +7,7 @@ import type {
   TranscriptEntry,
   Usage,
 } from '../../agents/runner';
+import { addUsage } from '../../agents/usage';
 import type { GitHub } from '../../github/github';
 import type { Db } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
@@ -56,6 +57,8 @@ export const NO_USAGE: Usage = {
 // (reviewerRun.ts, cartographerRun.ts, followUpRun.ts) share. It writes nothing once the server
 // stops or the run's session is closed.
 export class RunDriver {
+  private retriedAfter: string | null = null;
+
   constructor(
     private readonly control: RunControl,
     readonly id: number,
@@ -100,6 +103,11 @@ export class RunDriver {
         }
         case 'result': {
           result = { output: e.output, model: e.model, usage: addUsage(prior, e.usage) };
+          continue;
+        }
+        case 'retried': {
+          record({ kind: 'retried', reason: e.reason });
+          this.retriedAfter = e.reason;
           continue;
         }
       }
@@ -154,9 +162,10 @@ export class RunDriver {
 
   // `note`: what went wrong in a run that still finished, e.g. a failed duplicate check (#22).
   finish(note: string | null = null): void {
+    const retried = this.retriedAfter === null ? null : `Retried once: ${this.retriedAfter}`;
     this.update(
       `status = 'done', error = ?, finished_at = ?`,
-      note,
+      [retried, note].filter((n) => n !== null).join(' ') || null,
       this.control.deps.now().toISOString(),
     );
   }
@@ -280,16 +289,6 @@ function statusOutcome<T>(
 // An agent that ended: its result, or an error if it sent none.
 const ended = <T>(result: Outcome<T> | undefined): Outcome<T> =>
   result ?? { error: 'Finished without a result' };
-
-const addUsage = (prior: Usage, u: Usage): Usage => ({
-  inputTokens: prior.inputTokens + u.inputTokens,
-  freshInputTokens: prior.freshInputTokens + u.freshInputTokens,
-  cacheReadTokens: prior.cacheReadTokens + u.cacheReadTokens,
-  cacheCreationTokens: prior.cacheCreationTokens + u.cacheCreationTokens,
-  outputTokens: prior.outputTokens + u.outputTokens,
-  numTurns: prior.numTurns + u.numTurns,
-  costUsd: u.costUsd === null ? prior.costUsd : (prior.costUsd ?? 0) + u.costUsd,
-});
 
 // The user's own re-run text is trusted, so it goes after the untrusted fence, not inside it.
 function withExtraInstructions(prompt: string, extra: string | null): string {

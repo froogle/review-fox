@@ -142,7 +142,7 @@ function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
   const body = useExpandedBody();
   const show = expanded?.draftId === d.id ? expanded.show : null;
   const toggle = (to: Expanded['show']) => {
-    select({ draftId: d.id });
+    if (to !== 'chat') select({ draftId: d.id });
     expand(toggled(expanded, { draftId: d.id, show: to }));
   };
   return (
@@ -159,6 +159,9 @@ function DraftExpansion({ draft: d }: { draft: Draft }): JSX.Element {
             title="The map's boxes for this file and the boxes linked to them"
           >
             Diagram
+          </button>
+          <button type="button" aria-pressed={show === 'chat'} onClick={() => toggle('chat')}>
+            Chat
           </button>
         </div>
         {show === 'code' && (

@@ -52,6 +52,14 @@ export async function gatherContext(
   const diff = await reviewDiff(range, largePrOptions(config));
   const later = wholePr ? null : await laterReview({ db, exec }, session, largePrOptions(config));
   const history = listPrHistory(db, session.id);
+  const chatted = new Set(
+    db
+      .prepare<[number], { draftId: number }>(
+        'SELECT DISTINCT draft_id AS draftId FROM draft_chats WHERE session_id = ?',
+      )
+      .all(session.id)
+      .map((r) => r.draftId),
+  );
   // A follow-up is a reply in a thread, not an issue of its own: the thread is the prior issue.
   const priorDrafts = history.filter((d) => d.followUp === null && PRIOR_STATES.has(d.state));
   const keptSuggestions = history.filter(
@@ -60,7 +68,7 @@ export async function gatherContext(
       d.state === 'suggested' &&
       (d.duplicateOfDraftId !== null ||
         d.duplicateOfThreadId !== null ||
-        (d.findingId !== null && d.yours)),
+        (d.findingId !== null && (d.yours || chatted.has(d.id)))),
   );
   if (session.kind === 'local') {
     return {

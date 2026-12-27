@@ -192,6 +192,7 @@ function ThreadToAnswer({
         nodeId={nodeId}
         url={`/api/sessions/${actions.sessionId}/threads/${encodeURIComponent(nodeId)}`}
         waiting={agentsRunning}
+        held={followUps.some((d) => d.state === 'accepted')}
         onThreads={(list) => {
           actions.onThreads(list);
           drafts.reload();
@@ -206,12 +207,14 @@ function ThreadBox({
   nodeId,
   url,
   waiting,
+  held,
   onThreads,
   onNotice,
 }: {
   nodeId: string;
   url: string;
   waiting: boolean;
+  held: boolean;
   onThreads: (list: ReviewThreadList) => void;
   onNotice: (text: string) => void;
 }) {
@@ -273,17 +276,27 @@ function ThreadBox({
         value={text}
         onChange={(e) => update({ text: e.target.value })}
       />
+      <button
+        type="button"
+        className="btn-primary"
+        disabled={blocked || held}
+        onClick={() => void resolve()}
+      >
+        Accept
+      </button>
       <button type="button" disabled={blocked || text.trim() === ''} onClick={() => void comment()}>
         Comment
       </button>
-      <button type="button" disabled={blocked} onClick={() => void resolve()}>
-        Resolve
-      </button>
       {waiting && <span className="muted"> Waiting for agents to finish</span>}
+      {held && (
+        <p className="muted">
+          Your added reply goes out with the review. Undo it to resolve the thread now.
+        </p>
+      )}
       {warning !== null && <p role="alert">{warning}</p>}
       {error !== null && <p role="alert">{error}</p>}
       {retry && (
-        <button type="button" disabled={blocked} onClick={() => void retryResolve()}>
+        <button type="button" disabled={blocked || held} onClick={() => void retryResolve()}>
           Retry resolve
         </button>
       )}

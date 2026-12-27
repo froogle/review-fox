@@ -214,10 +214,10 @@ describe('the fit target', () => {
     const m = opened(await settledMap(), 'fdn-controller');
     const v = viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED));
     const cardTopLefts = {
-      'fdn-controller': { x: 622, y: 525.52 },
-      'fdn-show-views': { x: 170, y: 72 },
-      'fdn-show-details': { x: 944, y: 425.86 },
-      'fdn-show-navigator': { x: 944, y: 505.86 },
+      'fdn-controller': { x: 622, y: 547.81 },
+      'fdn-show-views': { x: 170, y: 84 },
+      'fdn-show-details': { x: 944, y: 448.14 },
+      'fdn-show-navigator': { x: 944, y: 528.14 },
     };
     const xs = Object.values(cardTopLefts).map((c) => c.x);
     const ys = Object.values(cardTopLefts).map((c) => c.y);

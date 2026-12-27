@@ -5,6 +5,15 @@ import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { createCliRunner } from '../../agents/cliRunner';
+import type { RetryWait } from '../../agents/retry';
+import {
+  type AgentEvent,
+  type AgentInput,
+  type AgentRunner,
+  type AgentSpec,
+  EventQueue,
+  type TranscriptEntry,
+} from '../../agents/runner';
 import type { SpawnAgent } from '../../agents/spawn';
 import type { DraftView } from '../../drafts/drafts';
 import { openDb } from '../../infra/db';
@@ -107,6 +116,17 @@ function openSession(...scripts: FakeScript[]) {
 }
 
 async function openMatchingSession(judge: Judge, ...scripts: FakeScript[]) {
+  return openWrappedSession({ wrap: (r) => r }, judge, ...scripts);
+}
+
+async function openWrappedSession(
+  {
+    wrap,
+    refusalRetryWait,
+  }: { wrap: (runner: AgentRunner) => AgentRunner; refusalRetryWait?: RetryWait },
+  judge: Judge,
+  ...scripts: FakeScript[]
+) {
   const spawn = fakeClaude(...(scripts.length > 0 ? scripts : [{ events: sample }]));
   // The Cartographer also starts on "Start review" (see cartographer.test.ts); keep it out of `spawn`.
   const cartographer = fakeClaude({ events: loadTranscript('cartographer-sample') });
@@ -137,8 +157,9 @@ async function openMatchingSession(judge: Judge, ...scripts: FakeScript[]) {
       home,
       roots: [root],
       github,
-      runner: createCliRunner({ spawn: routed, userHome: '/home/user' }),
+      runner: wrap(createCliRunner({ spawn: routed, userHome: '/home/user' })),
       now: () => new Date('2026-11-28T12:00:00.000Z'),
+      ...(refusalRetryWait && { refusalRetryWait }),
     },
     repoPath,
     8,
@@ -1919,5 +1940,130 @@ describe('suppressing duplicate findings (#22)', () => {
       expect((await draftsOf(app, session.id)).map((d) => d.id)).toEqual([first.id]);
       await app.close();
     });
+  });
+});
+
+describe('the app retries a run refused at start-up (#70)', () => {
+  const REFUSAL = 'Refusing to run: unexpected tools: mcp__easel__chart';
+  const BEFORE_REFUSAL: TranscriptEntry[] = [
+    { kind: 'text', text: 'Looking at auth.js' },
+    { kind: 'text', text: 'Checking the query' },
+  ];
+
+  function refusesFirstStart() {
+    const names: (string | undefined)[] = [];
+    const secondRun: TranscriptEntry[] = [];
+    async function* recording<T>(events: AsyncIterable<AgentEvent<T>>) {
+      for await (const e of events) {
+        if (e.type === 'transcript') secondRun.push(e.entry);
+        yield e;
+      }
+    }
+    const wrap = (inner: AgentRunner): AgentRunner => ({
+      start<T>(spec: AgentSpec<T>, input: AgentInput) {
+        if (spec.key !== 'security') return inner.start(spec, input);
+        names.push(input.name);
+        if (names.length > 1) return { events: recording(inner.start(spec, input).events) };
+        const queue = new EventQueue<AgentEvent<T>>();
+        queue.push({ type: 'status', status: 'working' });
+        for (const entry of BEFORE_REFUSAL) queue.push({ type: 'transcript', entry });
+        queue.push({ type: 'status', status: 'error', error: REFUSAL });
+        queue.end();
+        return { events: queue };
+      },
+      cancel: (handle) => {
+        inner.cancel(handle);
+      },
+    });
+    return { wrap, names, secondRun };
+  }
+
+  const reviewingOne = {
+    events: withResult(sample, {
+      structured_output: {
+        summary: 'S.',
+        findings: [
+          { severity: 'major', file: 'auth.js', line: 2, title: 'One', body: 'One: details.' },
+        ],
+        rulesUsed: [],
+      },
+    }),
+  };
+
+  it('ends done with the "Retried once" note, the second run\'s findings and both transcripts', async () => {
+    const fake = refusesFirstStart();
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait: async () => {} },
+      () => [],
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+
+    expect(run.error).toBe(`Retried once: ${REFUSAL}`);
+    expect(run.findings.map((f) => f.title)).toEqual(['One']);
+    const url = `/api/sessions/${session.id}/runs/${run.id}/transcript`;
+    const entries = (await app.inject({ method: 'GET', url })).json<StoredEntry[]>();
+    expect(entries.slice(0, 3).map((e) => e.entry)).toEqual([
+      ...BEFORE_REFUSAL,
+      { kind: 'retried', reason: REFUSAL },
+    ]);
+    expect(fake.secondRun.length).toBeGreaterThan(0);
+    expect(entries.slice(3, 3 + fake.secondRun.length).map((e) => e.entry)).toEqual(fake.secondRun);
+    expect(entries.map((e) => e.seq)).toEqual(entries.map((_, i) => i + 1));
+    expect(fake.names).toHaveLength(2);
+    expect(fake.names[1]).toBe(`${fake.names[0]}-retry`);
+    await app.close();
+  });
+
+  it('keeps both notes when the duplicate check also fails', async () => {
+    const fake = refusesFirstStart();
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait: async () => {} },
+      () => null,
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+
+    expect(run.error).toMatch(
+      new RegExp(`^Retried once: ${REFUSAL} Duplicate check failed, so no finding was held back`),
+    );
+    await app.close();
+  });
+
+  it('leaves the run cancelled, with no second start, when the session closes during the wait', async () => {
+    const fake = refusesFirstStart();
+    let waiting = false;
+    let aborted = false;
+    const refusalRetryWait: RetryWait = (signal) =>
+      new Promise((resolve) => {
+        waiting = true;
+        signal.addEventListener(
+          'abort',
+          () => {
+            aborted = true;
+            resolve();
+          },
+          { once: true },
+        );
+      });
+    const { app, session } = await openWrappedSession(
+      { wrap: fake.wrap, refusalRetryWait },
+      () => [],
+      reviewingOne,
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    await waitUntil(() => waiting);
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    await waitUntil(() => aborted);
+    const wrapperActsOnEndedWait = () => new Promise(setImmediate);
+    await wrapperActsOnEndedWait();
+
+    const [run] = await listAgents(app, session.id);
+    expect(run).toMatchObject({ status: 'error', error: 'Cancelled: the session was closed' });
+    expect(fake.names).toHaveLength(1);
+    await app.close();
   });
 });

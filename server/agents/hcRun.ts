@@ -28,6 +28,7 @@ import type { AgentInput, AgentSpec } from './runner';
 import { serialQueue } from './serialQueue';
 import { SessionLog } from './sessionLog';
 import type { AgentProcess, SpawnAgent } from './spawn';
+import { refusal } from './startupCheck';
 
 // One hc run (ADR 0002): its run dir, the `hc events` subscription it is driven by, its
 // terminal, folder trust and session log, and everything given back when it ends.
@@ -157,7 +158,7 @@ export class HcTerminalRun {
     }
     const { events: found, problem } = polled;
     for (const e of found) run.push(e);
-    if (problem !== null) run.fail(`Refusing to run: ${problem}`);
+    if (problem !== null) run.fail(refusal(problem));
     return problem === null && !run.finished;
   }
 

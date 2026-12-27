@@ -4,11 +4,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn } from '../api';
 import { streamed } from '../testing/streamed';
+import { ChatThread } from './ChatThread';
 import { useChatTurns } from './chatTurns';
-import { NodeChat } from './NodeChat';
-
-// The code pane's Chat tab (#42): the node's stored thread, then one question at a time with
-// progress, Stop, the Markdown answer, or an error with Retry.
 
 const turn = (role: ChatTurn['role'], text: string, headSha = 'h1'): ChatTurn => ({
   role,
@@ -17,9 +14,6 @@ const turn = (role: ChatTurn['role'], text: string, headSha = 'h1'): ChatTurn =>
   createdAt: '2026-11-30T10:00:00.000Z',
 });
 
-// GET of the thread answers `turns` and the session's head (`h1` unless given), once `loaded`
-// (at once unless given); each POST takes the next of `answers`; DELETE (Clear) answers `cleared`
-// (204 unless given).
 function stubServer(
   turns:
     | ChatTurn[]
@@ -41,7 +35,7 @@ function stubServer(
       return cleared;
     }
     if (init?.method === 'POST') {
-      expect(url).toBe('/api/sessions/3/diagram/chat');
+      expect(url).toBe('/api/sessions/3/diagram/chat/api');
       posts.push({
         body: typeof init.body === 'string' ? JSON.parse(init.body) : undefined,
         signal: init.signal,
@@ -61,16 +55,19 @@ function stubServer(
 
 const dividers = () =>
   screen.queryAllByRole('separator', { name: 'New commits since this message' });
-// The thread's items in order: each turn's text, and 'DIVIDER' for a divider.
 const items = () =>
   [...screen.getByRole('list', { name: 'Chat about API routes' }).children].map((li) =>
     li.getAttribute('role') === 'separator' ? 'DIVIDER' : li.textContent,
   );
 
-// The Chat tab of node `nodeId`, shown or not, in session 3, whose chats the harness owns.
+const nodeChatUrl = (nodeId: string) =>
+  `/api/sessions/3/diagram/chat/${encodeURIComponent(nodeId)}`;
+
 function Session({ nodeId = 'api', shown = true }: { nodeId?: string; shown?: boolean }) {
-  const chat = useChatTurns(3, () => {});
-  return shown ? <NodeChat nodeId={nodeId} label="API routes" chat={chat} /> : null;
+  const chat = useChatTurns(nodeChatUrl);
+  return shown ? (
+    <ChatThread threadKey={nodeId} label="API routes" placeholder="Ask" chat={chat} autoFocus />
+  ) : null;
 }
 const show = () => render(<Session />);
 const input = () =>
@@ -80,7 +77,7 @@ const ask = async (text: string) => {
   await userEvent.click(screen.getByRole('button', { name: 'Send' }));
 };
 
-describe('NodeChat', () => {
+describe('ChatThread', () => {
   it("shows the node's stored thread, answers as Markdown", async () => {
     stubServer([turn('user', 'What is it?'), turn('assistant', 'It **routes**.')]);
     show();
@@ -93,7 +90,7 @@ describe('NodeChat', () => {
     const posts = stubServer([], s.response);
     show();
     await ask('What could break?');
-    expect(posts.map((p) => p.body)).toEqual([{ nodeId: 'api', message: 'What could break?' }]);
+    expect(posts.map((p) => p.body)).toEqual([{ message: 'What could break?' }]);
     expect(screen.getByText('What could break?')).toBeTruthy();
     expect(input().value).toBe('');
     expect(screen.getByRole('status').textContent).toMatch(/Sending/);
@@ -154,10 +151,7 @@ describe('NodeChat', () => {
     second.end();
     expect(await screen.findByText('Because.')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
-    expect(posts.map((p) => p.body)).toEqual([
-      { nodeId: 'api', message: 'Why?' },
-      { nodeId: 'api', message: 'Why?' },
-    ]);
+    expect(posts.map((p) => p.body)).toEqual([{ message: 'Why?' }, { message: 'Why?' }]);
     expect(screen.getAllByText('Why?')).toHaveLength(1);
   });
 
@@ -336,11 +330,18 @@ describe('NodeChat', () => {
 
   describe('focus (#61)', () => {
     function Pane({ nodeId }: { nodeId: string }) {
-      const chat = useChatTurns(3, () => {});
+      const chat = useChatTurns(nodeChatUrl);
       return (
         <>
           <button type="button">Elsewhere</button>
-          <NodeChat key={nodeId} nodeId={nodeId} label={`Node ${nodeId}`} chat={chat} />
+          <ChatThread
+            key={nodeId}
+            threadKey={nodeId}
+            label={`Node ${nodeId}`}
+            placeholder="Ask"
+            chat={chat}
+            autoFocus
+          />
         </>
       );
     }

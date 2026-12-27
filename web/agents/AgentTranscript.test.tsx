@@ -108,6 +108,24 @@ describe('agent transcript', () => {
     expect(denied.textContent).toMatch(/Denied.*Bash.*Permission to use Bash has been denied\./);
     expect(denied.className).toMatch(/status-blocker/);
   });
+
+  it('marks where a retried run begins, between the two runs’ entries', async () => {
+    transcriptAnswer = async () =>
+      Response.json([
+        { seq: 1, entry: { kind: 'text', text: 'First run.' } },
+        { seq: 2, entry: { kind: 'retried', reason: 'Refusing to run: unexpected tools: x' } },
+        { seq: 3, entry: { kind: 'text', text: 'Second run.' } },
+      ]);
+    const { detail } = await openDetail();
+    await userEvent.click(within(detail).getByText(/^Transcript/));
+
+    await vi.waitFor(() => expect(transcript().textContent).toContain('Second run.'));
+    expect(
+      within(transcript())
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['First run.', 'Retried after: Refusing to run: unexpected tools: x', 'Second run.']);
+  });
 });
 
 describe('agent transcript after the stream drops', () => {

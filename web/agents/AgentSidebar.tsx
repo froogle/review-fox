@@ -41,6 +41,7 @@ export function AgentSidebar({
 
   const [openKey, setOpenKey] = useState<string | null>(null);
   const [promptOf, setPromptOf] = useState<AgentRun | null>(null);
+  const [rerunConfirmOpen, setRerunConfirmOpen] = useState(false);
   // The agents the session's repo has a prompt override for (#45).
   const [customised, setCustomised] = useState<ReadonlySet<string>>(new Set());
 
@@ -77,12 +78,29 @@ export function AgentSidebar({
     }
   }
 
+  function showOnlyRerunConfirm(open: boolean) {
+    setRerunConfirmOpen(open);
+    if (!open) return;
+    setOpenKey(null);
+    setPromptOf(null);
+  }
+
   const open = runs?.find((r) => r.agentKey === openKey);
+  const tileInitials = distinctInitials((runs ?? []).map((r) => [r.agentKey, r.name]));
+
   return (
     <aside aria-label="Agents" className="stack">
       <div className="row agents-head">
         <h2>Agents</h2>
-        {runs !== null && <RerunAll session={session} rebase={rebase} runs={runs} />}
+        {runs !== null && (
+          <RerunAll
+            session={session}
+            rebase={rebase}
+            runs={runs}
+            asking={rerunConfirmOpen}
+            onAsk={showOnlyRerunConfirm}
+          />
+        )}
       </div>
       {typeof runner?.fallback === 'string' && (
         <p className="card-sub muted" title={`Running agents with claude -p: ${runner.fallback}`}>
@@ -99,12 +117,21 @@ export function AgentSidebar({
         <AgentCard
           key={run.agentKey}
           run={run}
+          initial={tileInitials.get(run.agentKey) ?? ''}
           customised={customised.has(run.agentKey)}
           terminals={runner?.terminals === true}
           open={openKey === run.agentKey}
-          onToggle={() => setOpenKey((k) => (k === run.agentKey ? null : run.agentKey))}
+          onToggle={() => {
+            setRerunConfirmOpen(false);
+            setPromptOf(null);
+            setOpenKey((k) => (k === run.agentKey ? null : run.agentKey));
+          }}
           onRetry={() => void post(`/api/sessions/${sessionId}/agents/${run.agentKey}/run`)}
-          onPrompt={() => setPromptOf(run)}
+          onPrompt={() => {
+            setRerunConfirmOpen(false);
+            setOpenKey(null);
+            setPromptOf(run);
+          }}
         />
       ))}
       {error !== null && <p role="alert">{error}</p>}
@@ -154,6 +181,7 @@ export function AgentSidebar({
 
 function AgentCard({
   run,
+  initial,
   customised,
   terminals,
   open,
@@ -162,6 +190,7 @@ function AgentCard({
   onPrompt,
 }: {
   run: AgentRun;
+  initial: string;
   customised: boolean; // the repo has a prompt override for the agent
   terminals: boolean; // agents run in hc terminals that can be opened
   open: boolean;
@@ -187,7 +216,7 @@ function AgentCard({
         }
       }}
     >
-      <AgentTile run={run} />
+      <AgentTile run={run} initial={initial} />
       <span className="card-body">
         <span className="card-label">
           {run.name}
@@ -287,14 +316,38 @@ const initials = (name: string): string =>
     ?.slice(0, 2)
     .join('') ?? name.slice(0, 1);
 
-function AgentTile({ run }: { run: AgentRun }): JSX.Element {
+const letters = (name: string): string => name.replaceAll(/[^\p{L}]/gu, '');
+
+function clashing(shown: Map<string, string>): string[] {
+  const counts = new Map<string, number>();
+  for (const initial of shown.values()) counts.set(initial, (counts.get(initial) ?? 0) + 1);
+  return [...shown].filter(([, initial]) => (counts.get(initial) ?? 0) > 1).map(([key]) => key);
+}
+
+function distinctInitials(agents: [key: string, name: string][]): Map<string, string> {
+  const names = new Map(agents);
+  const nameOf = (key: string): string => names.get(key) ?? '';
+  const shown = new Map(agents.map(([key, name]) => [key, initials(name)]));
+  for (const key of clashing(shown)) shown.set(key, letters(nameOf(key)).slice(0, 2));
+  const still = clashing(shown);
+  const taken = new Set([...shown].filter(([key]) => !still.includes(key)).map(([, s]) => s));
+  for (const key of still) {
+    const [first = '', second = '', ...rest] = letters(nameOf(key));
+    const pick = rest.map((c) => first + second + c).find((s) => !taken.has(s)) ?? first + second;
+    taken.add(pick);
+    shown.set(key, pick);
+  }
+  return shown;
+}
+
+function AgentTile({ run, initial }: { run: AgentRun; initial: string }): JSX.Element {
   const state = tileState(run);
-  if (state === 'blocker') return <span className="card-icon">{run.name[0]}</span>;
+  if (state === 'blocker') return <span className="card-icon">{initial}</span>;
   return (
     <span className="card-icon agent-tile" data-state={state}>
       {state === 'queued' ? <Spinner /> : <Fox sprite={TILE_FOX[state]} />}
       <span className="agent-initial" aria-hidden>
-        {initials(run.name)}
+        {initial}
       </span>
     </span>
   );

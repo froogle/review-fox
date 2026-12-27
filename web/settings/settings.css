@@ -5,7 +5,7 @@
    each one renders in its own theme's tokens (web/styles/themes.css). */
 .settings-dock {
   position: absolute;
-  right: var(--sp-3);
+  right: max(var(--sp-3), calc((100% - 1600px) / 2 + var(--sp-3)));
   top: var(--sp-3);
   z-index: 100;
 }

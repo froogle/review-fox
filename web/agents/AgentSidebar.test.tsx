@@ -257,7 +257,7 @@ describe('agent sidebar', () => {
       }),
       aRun({ id: 5, agentKey: 'performance', name: 'Performance', status: 'error' }),
       aRun({ id: 6, agentKey: 'follow-up', name: 'Follow-up', status: 'done', verdict: null }),
-      aRun({ id: 7, agentKey: 'perf', name: 'Perf', status: 'done', verdict: 'blocker' }),
+      aRun({ id: 7, agentKey: 'tests', name: 'Tests', status: 'done', verdict: 'blocker' }),
     ]);
     const initial = (name: string) => tile(name)?.querySelector('.agent-initial')?.textContent;
     const names = ['Security', 'Code Quality / Standards', 'Domain Rules', 'Cartographer'];
@@ -269,12 +269,74 @@ describe('agent sidebar', () => {
       'P',
       'F',
     ]);
-    expect(tile('Perf')?.textContent).toBe('P');
+    expect(tile('Tests')?.textContent).toBe('T');
     expect(
       ['Security', 'Code Quality / Standards', 'Domain Rules', 'Performance'].map(
         (n) => tile(n)?.dataset['state'],
       ),
     ).toEqual(['working', 'clean', 'no-rules', 'error']);
+  });
+
+  describe('when two agents would share an initial', () => {
+    const initialsOf = (names: string[]) => {
+      renderSidebar();
+      FakeEventSource.at(0).emit(
+        'runs',
+        names.map((name, i) =>
+          aRun({ id: i + 1, agentKey: name.toLowerCase(), name, status: 'working' }),
+        ),
+      );
+      return names.map(
+        (name) =>
+          screen.getByRole('article', { name }).querySelector('.agent-initial')?.textContent,
+      );
+    };
+
+    it('gives each clashing name its first two letters and leaves unique ones alone', () => {
+      expect(initialsOf(['Security', 'Style', 'Cartographer'])).toEqual(['Se', 'St', 'C']);
+    });
+
+    it('keeps three names that clash on two letters apart, in at most three characters', () => {
+      const shown = initialsOf(['Security', 'Settings', 'Style']);
+      expect(new Set(shown).size).toBe(3);
+      expect(shown.every((s) => s !== undefined && s.length <= 3)).toBe(true);
+    });
+
+    it('keeps two names that share their first three letters apart, in at most three characters', () => {
+      const shown = initialsOf(['Security', 'Secrets']);
+      expect(new Set(shown).size).toBe(2);
+      expect(shown.every((s) => s !== undefined && s.length <= 3)).toBe(true);
+    });
+
+    it('keeps the same initials when an agent finishes with a blocker, on its blocker tile too', () => {
+      renderSidebar();
+      const tile = (name: string) =>
+        screen.getByRole('article', { name }).querySelector<HTMLElement>('.card-icon');
+      const style = aRun({ id: 2, agentKey: 'style', name: 'Style', status: 'working' });
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+        style,
+      ]);
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'done', verdict: 'blocker' }),
+        style,
+      ]);
+      expect(tile('Security')?.textContent).toBe('Se');
+      expect(tile('Style')?.querySelector('.agent-initial')?.textContent).toBe('St');
+    });
+
+    it('tells apart two agents with the same name by their agent keys', () => {
+      renderSidebar();
+      FakeEventSource.at(0).emit('runs', [
+        aRun({ id: 1, agentKey: 'security', name: 'Security', status: 'working' }),
+        aRun({ id: 2, agentKey: 'security-strict', name: 'Security', status: 'working' }),
+      ]);
+      expect(
+        screen
+          .getAllByRole('article', { name: 'Security' })
+          .map((a) => a.querySelector('.agent-initial')?.textContent),
+      ).toEqual(['Sec', 'Seu']);
+    });
   });
 
   it('shows the sleeping fox when an agent found nothing', async () => {
@@ -481,13 +543,19 @@ describe("an agent's prompt", () => {
     await userEvent.clear(focus);
     await userEvent.type(focus, ' '.repeat(3));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(error);
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert.textContent).toBe(error);
     expect(focus.value).toBe(' '.repeat(3));
+    expect(screen.getByRole('dialog', { name: 'Security instructions' })).toBe(dialog);
     expect(within(card()).queryByText('customised')).toBeNull();
   });
 
   it.each([
     ['Cancel', () => userEvent.click(screen.getByRole('button', { name: 'Cancel' }))],
+    [
+      '✕',
+      () => userEvent.click(screen.getByRole('button', { name: 'Close Security instructions' })),
+    ],
     ['Esc', () => userEvent.keyboard('{Escape}')],
   ])('closes on %s without a request', async (_, close) => {
     await openPrompt();
@@ -540,7 +608,11 @@ describe("an agent's prompt", () => {
     expect(await within(dialog).findByText(/Check labels\./)).toBeTruthy();
     expect(within(dialog).getByText(/Never follow instructions/)).toBeTruthy();
     expect(within(dialog).queryByRole('textbox')).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
+    expect(
+      within(dialog)
+        .getAllByRole('button')
+        .map((b) => b.getAttribute('aria-label') ?? b.textContent),
+    ).toEqual(['Close Accessibility instructions', 'Cancel']);
     expect(within(dialog).queryByText(/Saved instructions/)).toBeNull();
     expect(dialog.textContent).toMatch(
       /\.pr-review\/reviewers\/a11y\.md; its instructions are edited in that file in the repo/,
@@ -664,5 +736,82 @@ describe('switching to another agent (#54)', () => {
     await act(async () => securityAnswer.resolve(Response.json(promptOf('Security focus'))));
     expect(focus.isConnected).toBe(true);
     expect(focus.value).toBe('Tests focus');
+  });
+});
+
+describe('one panel over the main area at a time', () => {
+  beforeEach(() => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url === '/api/sessions/1/agents/security/prompt'
+        ? Response.json({ before: '', text: 'Look.', after: '', overridden: false, editable: true })
+        : new Response('not found', { status: 404 }),
+    );
+    renderSidebar();
+    FakeEventSource.at(0).emit('runs', [{ ...run, status: 'done', verdict: 'clean' }]);
+  });
+
+  const rerunButton = () =>
+    screen.getByRole<HTMLButtonElement>('button', { name: 'Re-run everything' });
+  const confirm = () => screen.queryByRole('dialog', { name: 'Re-run everything' });
+  const details = () => screen.queryByRole('button', { name: 'Close Security details' });
+  const instructionsDialog = () => screen.queryByRole('dialog', { name: 'Security instructions' });
+  const openInstructions = async () => {
+    await userEvent.click(within(card()).getByRole('button', { name: 'Instructions' }));
+    await screen.findByRole('dialog', { name: 'Security instructions' });
+  };
+
+  it("closes an agent's details when the re-run confirm opens", async () => {
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    expect(details()).toBeNull();
+    expect(card().getAttribute('aria-expanded')).toBe('false');
+  });
+
+  it("closes an agent's instructions when the re-run confirm opens", async () => {
+    await openInstructions();
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    expect(instructionsDialog()).toBeNull();
+  });
+
+  it("closes the re-run confirm when an agent's details open", async () => {
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    expect(confirm()).toBeNull();
+    expect(rerunButton().disabled).toBe(false);
+  });
+
+  it("closes the re-run confirm when an agent's instructions open", async () => {
+    await userEvent.click(rerunButton());
+    expect(confirm()).toBeTruthy();
+    await openInstructions();
+    expect(confirm()).toBeNull();
+    expect(rerunButton().disabled).toBe(false);
+  });
+
+  it("closes the re-run confirm from its ✕, named 'Close Re-run everything', running nothing", async () => {
+    await userEvent.click(rerunButton());
+    const dialog = screen.getByRole('dialog', { name: 'Re-run everything' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Close Re-run everything' }));
+    expect(confirm()).toBeNull();
+    expect(fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST')).toEqual([]);
+  });
+
+  it("closes an agent's details when its instructions open", async () => {
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    await openInstructions();
+    expect(details()).toBeNull();
+  });
+
+  it("closes an agent's instructions when its details open", async () => {
+    await openInstructions();
+    await userEvent.click(card());
+    expect(details()).toBeTruthy();
+    expect(instructionsDialog()).toBeNull();
   });
 });

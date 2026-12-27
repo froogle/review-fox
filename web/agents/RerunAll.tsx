@@ -28,23 +28,27 @@ interface Running {
   wholePr: boolean;
 }
 
-type Phase = { kind: 'idle' } | { kind: 'confirm' } | ({ kind: 'running' } & Running);
+type Phase = { kind: 'idle' } | ({ kind: 'running' } & Running);
 
 export function RerunAll({
   session,
   rebase,
   runs,
+  asking,
+  onAsk,
 }: {
   session: Session;
   rebase: Rebase;
   runs: AgentRun[];
+  asking: boolean;
+  onAsk: (open: boolean) => void;
 }): JSX.Element {
   const local = session.kind === 'local';
   const { phase, setPhase, run } = useRerunPhase(session, rebase);
   const { head, checkHead } = useHeadCheck(session.id);
 
   function openConfirm() {
-    setPhase({ kind: 'confirm' });
+    onAsk(true);
     if (!local) checkHead();
   }
 
@@ -61,7 +65,7 @@ export function RerunAll({
       <button
         className="btn-subtle"
         onClick={openConfirm}
-        disabled={active || busy || rebase.busy || phase.kind === 'confirm'}
+        disabled={active || busy || rebase.busy || asking}
         title={
           active
             ? 'Wait for the running agents to finish'
@@ -70,15 +74,16 @@ export function RerunAll({
       >
         Re-run everything
       </button>
-      {phase.kind === 'confirm' && (
+      {asking && (
         <RerunDialog
           session={session}
           head={head}
           reviewers={runs.filter((r) => r.agentKey !== 'cartographer')}
-          onConfirm={({ doRebase, wholePr, rebuildMap }) =>
-            void run(local || (head.state === 'moved' && doRebase), { rebuildMap, wholePr })
-          }
-          onCancel={() => setPhase({ kind: 'idle' })}
+          onConfirm={({ doRebase, wholePr, rebuildMap }) => {
+            onAsk(false);
+            void run(local || (head.state === 'moved' && doRebase), { rebuildMap, wholePr });
+          }}
+          onCancel={() => onAsk(false)}
         />
       )}
       {phase.kind === 'running' && (

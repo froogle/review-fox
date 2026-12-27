@@ -10,6 +10,7 @@ import { aChangedFile, aDraft, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { callsTo, sentJson } from '../testing/fetchCalls';
 import { SessionProviders } from '../testing/sessionProviders';
+import { LeaveQuestion } from '../ui/LeaveQuestion';
 import { PostReview } from './PostReview';
 
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
@@ -1185,10 +1186,10 @@ describe('the kept review preview (#15)', () => {
     });
 
     it('but lets you move between Drafts and Diagram without asking, and keeps warning', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false);
       stubApi();
       const user = userEvent.setup();
       renderSession();
+      render(<LeaveQuestion />);
       await openPreview(user);
       await user.type(await summary(), ' mine');
       await cancel(user);
@@ -1205,7 +1206,7 @@ describe('the kept review preview (#15)', () => {
           .getAttribute('aria-pressed'),
       ).toBe('true');
 
-      expect(confirmSpy).not.toHaveBeenCalled();
+      expect(screen.queryByRole('dialog', { name: 'Leave this screen?' })).toBeNull();
       expect(unloadBlocked()).toBe(true);
     });
   });

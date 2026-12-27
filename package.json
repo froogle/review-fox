@@ -29,13 +29,14 @@
     "audit:security": "npm audit --audit-level=moderate",
     "quality": "npm run format:check && npm run typecheck && npm run lint && npm run deadcode && npm run architecture && npm run duplication && npm run test:coverage && npm run build",
     "validate:release": "npm run quality && npm run audit:security",
-    "smoke": "npm run smoke:monaco && npm run smoke:post-review && npm run smoke:layout && npm run smoke:fox && npm run smoke:call-sites && npm run smoke:comment-box && npm run smoke:map-canvas",
+    "smoke": "npm run smoke:monaco && npm run smoke:post-review && npm run smoke:layout && npm run smoke:fox && npm run smoke:call-sites && npm run smoke:comment-box && npm run smoke:draft-chat && npm run smoke:map-canvas",
     "smoke:monaco": "node scripts/smoke/monaco.mjs",
     "smoke:post-review": "node scripts/smoke/postReview.mjs",
     "smoke:layout": "node scripts/smoke/layout.mjs",
     "smoke:fox": "node scripts/smoke/fox.mjs",
     "smoke:call-sites": "node scripts/smoke/callSites.mjs",
     "smoke:comment-box": "node scripts/smoke/commentBox.mjs",
+    "smoke:draft-chat": "node scripts/smoke/draftChat.mjs",
     "smoke:map-canvas": "node scripts/smoke/mapCanvas.mjs"
   },
   "dependencies": {
@@ -68,6 +69,7 @@
     "@vitejs/plugin-react": "^6.3.0",
     "@vitest/coverage-v8": "^5.1.2",
     "@vitest/eslint-plugin": "^1.6.28",
+    "dejavu-fonts-ttf": "^2.37.3",
     "dependency-cruiser": "^18.9.0",
     "eslint": "^10.16.0",
     "eslint-config-prettier": "^10.1.9",
