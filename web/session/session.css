@@ -66,9 +66,18 @@ ul.file-rows > li > button small:last-child {
   text-decoration: none;
 }
 .session-meta {
+  container: session-meta / inline-size;
   flex: 1 1 0;
   min-width: 0;
 } /* gives way before the title */
+.session-meta-words {
+  display: block;
+}
+@container session-meta (width < 12ch) {
+  .session-meta-words {
+    display: none;
+  }
+}
 .session-header .badge {
   flex: none;
 }
@@ -112,6 +121,8 @@ ul.file-rows > li > button small:last-child {
   .session-header .badge {
     display: none;
   }
+}
+@container (width < 100em) {
   .back-words {
     position: absolute;
     width: 1px;
@@ -119,6 +130,9 @@ ul.file-rows > li > button small:last-child {
     overflow: hidden;
     clip-path: inset(50%);
     white-space: nowrap;
+  }
+  .session-header .brand-words {
+    display: none;
   }
 }
 .session-header > .panel-toggle {
