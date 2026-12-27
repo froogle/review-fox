@@ -2638,6 +2638,39 @@ describe('the session screen (#78)', () => {
     expectEditKept();
   });
 
+  it('← Drafts from the Diagram tab with a comment typed beside the map asks in the page; Stay keeps the diagram and the text, Leave goes to the drafts', async () => {
+    FakeEventSource.instances = [];
+    vi.stubGlobal('EventSource', FakeEventSource);
+    const confirm = vi.fn(() => true);
+    vi.stubGlobal('confirm', confirm);
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status: 'done' })]);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Open App routes' }, { timeout: 5000 }),
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
+    const comment = () =>
+      screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'New draft on src/app.ts:3–4' });
+    await userEvent.type(comment(), 'Why?');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+    await answerLeave('Stay');
+
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress('#/session/1/diagram');
+    expect(tabPressed('Diagram')).toBe('true');
+    expect(comment().value).toBe('Why?');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+    await answerLeave('Leave');
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    await expectAddress('#/session/1');
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('full-screen code opened from the Diagram tab still goes back to the diagram', async () => {
     withDrafts();
     await open();
@@ -2842,7 +2875,6 @@ describe('the session screen (#78)', () => {
     await browserBack();
     await screen.findByRole('dialog', { name: 'Leave this screen?' });
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(screen.getAllByRole('dialog', { name: 'Leave this screen?' })).toHaveLength(1);
     return { code, codeView };
   }

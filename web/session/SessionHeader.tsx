@@ -8,7 +8,7 @@ import { baseName } from '../ui/baseName';
 import { Brand } from '../ui/Brand';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { askViewChange, confirmViewChange } from '../ui/useBlockUnload';
+import { askViewChange } from '../ui/useBlockUnload';
 import { LargePrBadge } from './LargePrBadge';
 import { RefreshSnapshotButton } from './LocalSession';
 import { PanelIcon, type SessionPanels } from './sessionPanels';
@@ -87,7 +87,7 @@ function BackButton({
     return (
       <button
         className="btn-subtle"
-        onClick={() => confirmViewChange() && onView('comments')}
+        onClick={() => void askViewChange().then((ok) => ok && onView('comments'))}
         title="Go back to the drafts"
       >
         ← <span className="back-words">Drafts</span>

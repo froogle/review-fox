@@ -3,13 +3,6 @@ import { useEffect } from 'react';
 const blockers = new Set<symbol>();
 const sessionBlockers = new Set<symbol>();
 
-const ask = () => window.confirm('Leave this screen? Text you have not saved will be lost.');
-
-export const confirmLeave = (): boolean =>
-  (blockers.size === 0 && sessionBlockers.size === 0) || ask();
-
-export const confirmViewChange = (): boolean => blockers.size === 0 || ask();
-
 const question: { asker: (() => Promise<boolean>) | null; asking: Promise<boolean> | null } = {
   asker: null,
   asking: null,
