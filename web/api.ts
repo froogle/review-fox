@@ -22,7 +22,7 @@ export type {
   ReviewPreview,
 } from '../server/drafts/posting';
 export type { ChangedFile, FileDiff, HeadFile } from '../server/git/diff';
-export type { PrPage, PrSummary, RepoPrs } from '../server/github/github';
+export type { NoGitHub, PrPage, PrSummary, RepoPrs } from '../server/github/github';
 export type {
   ReviewThread,
   ReviewThreadList,

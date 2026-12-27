@@ -28,10 +28,14 @@ function stubApi({
     aSession({ id: 3, repo: REPO, prNumber: 2 }),
     aSession({ id: 4, repo: '/dev/elsewhere', prNumber: 1 }),
   ],
+  defaultBase = 'origin/main',
+  started = aSession({ id: 9, kind: 'local', repo: REPO }),
 }: {
   lists?: () => Response;
   search?: (q: string) => Response;
   sessions?: Session[];
+  defaultBase?: string | null;
+  started?: Session;
 } = {}) {
   const fetchMock = vi.fn(async (url: string, init?: RequestInit) => {
     const route = `${init?.method ?? 'GET'} ${url}`;
@@ -42,8 +46,9 @@ function stubApi({
     if (route === `GET /api/repo-prs?${repoQuery}`) return lists();
     if (url.startsWith(`/api/prs?${repoQuery}&q=`))
       return search(new URLSearchParams(url.split('?', 2)[1]).get('q') ?? '');
+    if (route === 'POST /api/local-sessions') return Response.json(started);
     if (route === `GET /api/local-bases?${repoQuery}`) {
-      return Response.json({ defaultBase: 'origin/main', branch: 'mywork', branches: ['main'] });
+      return Response.json({ defaultBase, branch: 'mywork', branches: ['main'] });
     }
     return new Response('not found', { status: 404 });
   });
@@ -98,11 +103,11 @@ describe('repo page lists', () => {
     expect(titles(await list('My open PRs'))).toEqual(['#1 Waiting on me', '#2 Quiet']);
   });
 
-  it('says when a list is capped', async () => {
+  it('says when a list is capped, and that the search finds the rest', async () => {
     await openRepo();
     await list('Review requested');
 
-    expect(screen.getByText('Showing 1 of 240')).toBeTruthy();
+    expect(screen.getByText('Showing 1 of 240. Search to find the others.')).toBeTruthy();
     expect(screen.queryByText(/Showing 2 of/)).toBeNull();
   });
 
@@ -186,6 +191,115 @@ describe('repo page lists', () => {
     expect(screen.queryByLabelText('PR URL or number')).toBeNull();
     expect(screen.queryByRole('tab')).toBeNull();
   });
+
+  describe('in a repo with no GitHub remote', () => {
+    const NO_REMOTE =
+      'This repo has no GitHub remote, so it has no PRs. Add one with `git remote add origin <GitHub URL>` to review its PRs; you can still review your local changes.';
+    const noRemote = () => Response.json({ noGitHubRemote: NO_REMOTE });
+    const CANT_OPEN = "That PR can't be opened here: this repo has no GitHub remote.";
+    const paste = async () => {
+      await searchFor('https://github.com/a/b/pull/3');
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
+      );
+    };
+    const expectCalmNote = () => {
+      expect(screen.getAllByText(NO_REMOTE)).toHaveLength(1);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByText(/Could not/)).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+    };
+
+    it('shows the note calmly in place of the lists, and Review my changes still works', async () => {
+      await openRepo({ lists: noRemote });
+
+      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
+      expectCalmNote();
+      await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+      expect(
+        await screen.findByRole('button', { name: 'Start reviewing my changes' }),
+      ).toBeTruthy();
+    });
+
+    it('shows the same note for a text search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      expect(await screen.findByText(NO_REMOTE)).toBeTruthy();
+      expectCalmNote();
+    });
+
+    it('shows the note once for a pasted PR URL, drops the earlier search, and starts nothing', async () => {
+      const fetchMock = await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+
+      await searchFor('https://github.com/a/b/pull/3');
+      await waitFor(() => expect(window.location.hash).not.toContain('q='));
+      await waitFor(() =>
+        expect(callsTo(fetchMock, /^\/api\/prs\?.*github\.com/, 'GET')).toHaveLength(1),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: 'Search' })).toHaveProperty('disabled', false),
+      );
+      expect(screen.getAllByText(CANT_OPEN)).toHaveLength(1);
+      expectCalmNote();
+      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    });
+
+    it('says a pasted PR URL cannot be opened here, under the lists already showing', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+
+      await paste();
+      expect(await screen.findByText(CANT_OPEN)).toBeTruthy();
+      expect(screen.getAllByText(CANT_OPEN)).toHaveLength(1);
+      expectCalmNote();
+    });
+
+    it('drops that line on the next text search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await paste();
+      await screen.findByText(CANT_OPEN);
+
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      await screen.findByText(NO_REMOTE);
+      expect(screen.queryByText(CANT_OPEN)).toBeNull();
+    });
+
+    it('drops that line on Clear search', async () => {
+      await openRepo({ lists: noRemote, search: noRemote });
+      await screen.findByText(NO_REMOTE);
+      await searchFor('fix');
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+      await paste();
+      await screen.findByText(CANT_OPEN);
+      window.history.back();
+      await waitFor(() => expect(window.location.hash).toContain('q=fix'));
+
+      await userEvent.click(await screen.findByRole('button', { name: 'Clear search' }));
+      await waitFor(() => expect(window.location.hash).not.toContain('q='));
+      expect(screen.queryByText(CANT_OPEN)).toBeNull();
+    });
+
+    it('says a pasted PR URL cannot be opened here when the lists failed to load', async () => {
+      await openRepo({
+        lists: () => Response.json({ error: 'gh: not logged in' }, { status: 500 }),
+        search: noRemote,
+      });
+      await screen.findByText(/gh: not logged in/);
+
+      await paste();
+      expect(await screen.findByText(CANT_OPEN)).toBeTruthy();
+      expect(screen.getByText(/gh: not logged in/)).toBeTruthy();
+    });
+  });
 });
 
 describe('repo page search', () => {
@@ -259,11 +373,13 @@ describe('repo page search', () => {
     expect(searchBox()).toHaveProperty('value', '');
   });
 
-  it('says when a search result is capped', async () => {
+  it('says when a search result is capped, and to narrow the search', async () => {
     await openRepo({ search: () => Response.json(page([aPr()], 300)) });
     await searchFor('fix');
     await list('Search results');
-    expect(screen.getByText('Showing 1 of 300')).toBeTruthy();
+    expect(
+      screen.getByText('Showing 1 of 300. Narrow the search to find the others.'),
+    ).toBeTruthy();
   });
 
   it('asks before starting a review of a pasted PR URL, after looking the PR up', async () => {
@@ -283,6 +399,7 @@ describe('repo page search', () => {
     expect(ask.textContent).toContain('hubot · +1 −2 · 3 files');
     expect(posted(fetchMock, '/api/sessions')).toEqual([]);
     expect(await list('My open PRs')).toBeTruthy();
+    expect(screen.queryByText(/can't be opened here/)).toBeNull();
 
     await userEvent.click(within(ask).getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
@@ -305,17 +422,38 @@ describe('repo page search', () => {
     [
       'the lookup fails',
       () => Response.json({ error: 'PR URL is for evil/x, not acme/other' }, { status: 400 }),
-      'PR URL is for evil/x, not acme/other',
+      'Could not open that PR: PR URL is for evil/x, not acme/other',
     ],
-    ['there is no open PR there', () => Response.json(page([])), 'No open PR at that URL.'],
-  ])('says so, and starts nothing, when %s', async (_, search, message) => {
-    const fetchMock = await openRepo({ search });
+    [
+      'there is no open PR there',
+      () => Response.json(page([])),
+      'Could not open that PR: No open PR at that URL.',
+    ],
+  ])(
+    'says so plainly when %s, drops the earlier search for the lists, keeps the URL and starts nothing',
+    async (_, lookUp, message) => {
+      const url = 'https://github.com/evil/x/pull/42';
+      const fetchMock = await openRepo({
+        search: (q) =>
+          q === url
+            ? lookUp()
+            : Response.json(page([aPr({ number: 8, title: 'Fix bug', author: 'hubot' })])),
+      });
+      await searchFor('fix');
+      await list('Search results');
 
-    await searchFor('https://github.com/acme/other/pull/42');
-    expect(await screen.findByText(message, { exact: false })).toBeTruthy();
-    expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
-    expect(posted(fetchMock, '/api/sessions')).toEqual([]);
-  });
+      await searchFor(url);
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toBe(message);
+      expect(alert.closest('.error-state')).toBeNull();
+      expect(alert.querySelector('pre')).toBeNull();
+      expect(await list('My open PRs')).toBeTruthy();
+      expect(screen.queryByRole('list', { name: 'Search results' })).toBeNull();
+      expect(searchBox()).toHaveProperty('value', url);
+      expect(screen.queryByRole('dialog', { name: 'Start review' })).toBeNull();
+      expect(posted(fetchMock, '/api/sessions')).toEqual([]);
+    },
+  );
 
   it('says plainly what to type for an empty search, without searching', async () => {
     const fetchMock = await openRepo();
@@ -370,5 +508,88 @@ describe('Review my changes', () => {
         { repo: REPO, base: 'origin/main' },
       ]),
     );
+  });
+
+  const baseHint = async (defaultBase: string | null) => {
+    await openRepo({ defaultBase });
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+    return (await screen.findByText(/Diffs against the merge-base/)).textContent;
+  };
+
+  it.each([
+    ['origin/main', "(default: origin/main, origin's default branch)", "this repo's main branch"],
+    ['master', "(default: master, this repo's main branch)", 'origin'],
+    [null, 'no default branch found, so pick one', '(default:'],
+  ])('a %s default branch gives the hint %s', async (defaultBase, expected, absent) => {
+    const hint = await baseHint(defaultBase);
+    expect(hint).toContain(expected);
+    expect(hint).not.toContain(absent);
+  });
+
+  const openReview = aSession({
+    id: 5,
+    kind: 'local',
+    repo: REPO,
+    baseRef: 'origin/main',
+  });
+  const REUSE_LINE = /You already have a review of your changes/;
+  const openForm = async (sessions: Session[]) => {
+    const fetchMock = await openRepo({ sessions, started: openReview });
+    await userEvent.click(screen.getByRole('button', { name: 'Review my changes' }));
+    await screen.findByRole('combobox');
+    return fetchMock;
+  };
+  const typeBase = async (text: string) => {
+    await userEvent.clear(screen.getByRole('combobox'));
+    await userEvent.type(screen.getByRole('combobox'), text);
+  };
+
+  it('says it will reopen the review already open against the base, and opens it', async () => {
+    const fetchMock = await openForm([openReview]);
+
+    expect(screen.queryByRole('button', { name: 'Start reviewing my changes' })).toBeNull();
+    expect(screen.getByText(REUSE_LINE).textContent).toBe(
+      'You already have a review of your changes against origin/main open. It shows them as they were when it started; press Refresh snapshot there to add later edits.',
+    );
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Open your review against origin/main' }),
+    );
+    await waitFor(() => expect(window.location.hash).toBe('#/session/5'));
+    expect(posted(fetchMock, '/api/local-sessions')).toEqual([{ repo: REPO, base: 'origin/main' }]);
+  });
+
+  it('goes back to starting a review when another base is typed', async () => {
+    await openForm([openReview]);
+
+    await typeBase('main');
+
+    expect(screen.getByRole('button', { name: 'Start reviewing my changes' })).toBeTruthy();
+    expect(screen.queryByText(REUSE_LINE)).toBeNull();
+  });
+
+  it('matches a base typed with spaces around it', async () => {
+    await openForm([openReview]);
+
+    await typeBase('  origin/main  ');
+
+    expect(
+      screen.getByRole('button', { name: 'Open your review against origin/main' }),
+    ).toBeTruthy();
+    expect(screen.getByText(REUSE_LINE)).toBeTruthy();
+  });
+
+  it("does not count a PR review or another repo's local review", async () => {
+    await openForm([
+      aSession({ id: 6, kind: 'pr', repo: REPO, baseRef: 'origin/main' }),
+      aSession({
+        id: 7,
+        kind: 'local',
+        repo: '/dev/elsewhere',
+        baseRef: 'origin/main',
+      }),
+    ]);
+
+    expect(screen.getByRole('button', { name: 'Start reviewing my changes' })).toBeTruthy();
+    expect(screen.queryByText(REUSE_LINE)).toBeNull();
   });
 });

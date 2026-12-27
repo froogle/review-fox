@@ -20,6 +20,7 @@ import {
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
+import { moveHistory } from './testing/history';
 import { warmMap } from './testing/warmMap';
 
 vi.mock('./code/DiffEditor', async () => {
@@ -797,29 +798,9 @@ function reload() {
   render(<App />);
 }
 
-const popstates = (count: number) =>
-  new Promise<void>((resolve) => {
-    let left = count;
-    const seen = () => {
-      left -= 1;
-      if (left > 0) return;
-      window.removeEventListener('popstate', seen);
-      resolve();
-    };
-    window.addEventListener('popstate', seen);
-  });
+const browserBack = () => moveHistory(() => window.history.back());
 
-const travel = (move: () => void) =>
-  act(async () => {
-    const seen = popstates(1);
-    move();
-    await seen;
-    await new Promise((r) => setImmediate(r));
-  });
-
-const browserBack = () => travel(() => window.history.back());
-
-const browserForward = () => travel(() => window.history.forward());
+const browserForward = () => moveHistory(() => window.history.forward());
 
 const expectAlert = (says: string) =>
   waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
@@ -870,6 +851,41 @@ describe('URLs', () => {
     expect(window.history).toHaveLength(before);
   });
 
+  it.each<[string, string, Api, [string, ...string[]]]>([
+    [
+      'a repo not under the repo folders',
+      `#/repo/${encodeURIComponent('/gone')}`,
+      {},
+      ['All repos'],
+    ],
+    [
+      'a session that fails to load',
+      '#/session/1',
+      {
+        more: {
+          'GET /api/sessions/1': () => Response.json({ error: 'database locked' }, { status: 500 }),
+        },
+      },
+      ['Retry', 'All repos'],
+    ],
+    [
+      'a closed session',
+      '#/session/1',
+      { polls: [{ ...session, status: 'closed' }] },
+      ['All repos', 'Back to other'],
+    ],
+  ])('the not-available page for %s puts its buttons in one row', async (_, hash, api, names) => {
+    window.history.replaceState(null, '', hash);
+    stubApi(api);
+    render(<App />);
+
+    const first = await screen.findByRole('button', { name: names[0] });
+    const row = first.parentElement;
+    expect(row?.className).toBe('row');
+    expect(row?.textContent).toBe(names.join(''));
+    expect([...(row?.children ?? [])].map((b) => b.textContent)).toEqual(names);
+  });
+
   it.each([
     ['session', '#/session/99', 'There is no session 99.'],
     [
@@ -910,8 +926,16 @@ describe('URLs', () => {
     expect(callsTo(fetchMock, '/api/repos/open').map(sentJson)).toEqual([{ path: '/dev/other' }]);
   });
 
-  it.each(['#/foo/bar', '#/repo/'])(
-    'an address that does not parse, %s, shows home and is replaced with #/',
+  it.each([
+    '#/repo/%',
+    '#/%%%',
+    '#/frobnicate',
+    '#/repo/%E0%A4%A',
+    '#/repo/',
+    '#/session/18/garbage',
+    '#/foo/bar',
+  ])(
+    'an address review-fox cannot read, %s, says so, keeps the address, and All repos goes home',
     async (hash) => {
       window.history.replaceState(null, '', '#/');
       window.history.pushState(null, '', hash);
@@ -919,11 +943,24 @@ describe('URLs', () => {
       stubApi();
       render(<App />);
 
-      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-      expect(window.location.hash).toBe('#/');
+      expect(await screen.findByRole('heading', { name: 'Page not available' })).toBeTruthy();
+      await expectAlert(`review-fox can't read the address ${hash}.`);
+      expect(window.location.hash).toBe(hash);
       expect(window.history).toHaveLength(before);
+
+      await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+      expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
     },
   );
+
+  it('the address "#/" is the repo list', async () => {
+    window.history.replaceState(null, '', '#/');
+    stubApi();
+    render(<App />);
+
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(window.location.hash).toBe('#/');
+  });
 
   it('a repo address whose repo list fails says why, keeps the address, and Retry opens the repo', async () => {
     const address = `#/repo/${encodeURIComponent('/dev/other')}`;
@@ -1146,9 +1183,8 @@ describe('URLs', () => {
     await screen.findByLabelText('Loading repo');
     expect(document.title).toBe('review-fox');
 
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = `#/repo/${encodeURIComponent('/gone')}`;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     await screen.findByRole('heading', { name: 'Repo not available' });
@@ -1405,6 +1441,44 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
   });
 
+  it("a closed session's address offers its repo, and that button replaces the address with the repo page", async () => {
+    window.history.replaceState(null, '', '#/');
+    window.history.pushState(null, '', '#/session/1');
+    const before = window.history.length;
+    stubApi({ polls: [{ ...session, status: 'closed' }] });
+    render(<App />);
+
+    await expectAlert('Session 1 was closed.');
+    expect(screen.getByRole('button', { name: 'All repos' })).toBeTruthy();
+    await userEvent.click(screen.getByRole('button', { name: 'Back to other' }));
+
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(window.location.hash).toBe(`#/repo/${encodeURIComponent('/dev/other')}`);
+    expect(window.history).toHaveLength(before);
+
+    await browserBack();
+    expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(screen.queryByText('Session 1 was closed.')).toBeNull();
+  });
+
+  it.each([
+    ['an unknown session', '#/session/99', 'There is no session 99.'],
+    ['a session that fails to load', '#/session/1', 'Could not load session 1: database locked'],
+    ['a malformed session id', '#/session/abc', 'There is no such session.'],
+  ])('%s offers only the repo list, no repo', async (_, hash, says) => {
+    window.history.replaceState(null, '', hash);
+    stubApi({
+      more: {
+        'GET /api/sessions/1': () => Response.json({ error: 'database locked' }, { status: 500 }),
+      },
+    });
+    render(<App />);
+
+    await expectAlert(says);
+    expect(screen.getByRole('button', { name: 'All repos' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Back to/ })).toBeNull();
+  });
+
   it('a session URL that fails to load says why, keeps the address, and Retry opens the session', async () => {
     window.history.replaceState(null, '', '#/session/1');
     let down = true;
@@ -1488,10 +1562,7 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
     const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
 
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     expect(window.location.hash).toBe('#/session/1');
@@ -2120,10 +2191,7 @@ describe('the session screen (#78)', () => {
     await switchTo('Diagram');
     await switchTo('Drafts');
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
     await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
     await userEvent.click(codeView());
@@ -2164,7 +2232,6 @@ describe('the session screen (#78)', () => {
     const code = window.location.hash;
 
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
 
     expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
@@ -2199,7 +2266,6 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
     await userEvent.clear(screen.getByRole('textbox'));
 
     closed = true;
@@ -2280,10 +2346,8 @@ describe('the session screen (#78)', () => {
   it('a cancelled browser Forward keeps the history as it was: Back then goes to the screen before', async () => {
     await commentWithDraftsAhead(false, true);
     const length = window.history.length;
-    const undone = popstates(2);
 
     await browserForward();
-    await act(() => undone);
     expect(window.history).toHaveLength(length);
 
     await browserBack();
@@ -2296,17 +2360,13 @@ describe('the session screen (#78)', () => {
     const confirm = await commentInCodeView(false, true, false);
     const code = window.location.hash;
     const typed = code.replace(/line=\d+/, 'line=9');
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = typed;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await expectAddress(code);
     await browserBack();
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(2));
     await expectAddress(typed);
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
@@ -2324,7 +2384,7 @@ describe('the session screen (#78)', () => {
     withDrafts({}, list);
     await open();
     await userEvent.click(
-      within(card('First') ?? document.body).getByRole('button', { name: 'Open in code view' }),
+      within(card('First') ?? document.body).getByRole('button', { name: /^Go to / }),
     );
     const margin = await screen.findByRole('complementary', { name: 'Drafts beside the code' });
     await userEvent.click(await within(margin).findByRole('button', { name: 'Edit' }));

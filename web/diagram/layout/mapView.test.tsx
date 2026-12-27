@@ -1,7 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { fdnNested } from '../../testing/diagramFixtures';
-import { arrange, type Arranged, layoutDiagram } from './diagramLayout';
+import {
+  arrange,
+  type Arranged,
+  type Box,
+  layoutDiagram,
+  NODE_HEIGHT,
+  NODE_WIDTH,
+} from './diagramLayout';
 import { collapsedGroups, compactMap, lodLevel, visibleMap } from './diagramLod';
 import {
   detail,
@@ -10,6 +17,7 @@ import {
   fitTarget,
   initialDetail,
   MIN_FIT_ZOOM_GROUPED,
+  MIN_FOCUS_ZOOM,
   reanchor,
 } from './mapView';
 
@@ -36,6 +44,49 @@ const viewportOf = (t: FitTarget | null) => {
   if (!t || !('viewport' in t)) throw new Error('expected a viewport to fit');
   return t.viewport;
 };
+type Viewport = { x: number; y: number; zoom: number };
+const drawnFocusBoxes = (
+  s: Arranged,
+  overrides: Record<string, boolean>,
+  open: string,
+  zoom: number,
+  shift = unshifted,
+) => {
+  const openGroup = card(s, open).group ?? undefined;
+  const collapsed = collapsedGroups(s.groups, lodLevel(zoom), overrides, openGroup);
+  const compact = compactMap(s, collapsed);
+  const visible = visibleMap(compact, collapsed, fdnNested.edges);
+  const boxOf = (id: string): Box => {
+    const shown = visible.rep.get(id) ?? id;
+    const n = compact.nodes.find((m) => m.id === shown);
+    const b = n
+      ? { x: n.x, y: n.y, width: NODE_WIDTH, height: NODE_HEIGHT }
+      : groupBox(visible.summaries, shown.replace(/^group:/, ''));
+    return { x: b.x + shift.x, y: b.y + shift.y, width: b.width, height: b.height };
+  };
+  const ids = [
+    open,
+    ...fdnNested.edges
+      .filter((e) => e.from === open || e.to === open)
+      .map((e) => (e.from === open ? e.to : e.from)),
+  ];
+  const boxes = ids.map(boxOf);
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  const all = {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
+  return { open: boxOf(open), all, rep: visible.rep };
+};
+const screenRect = (b: Box, v: Viewport) => ({
+  left: v.x + b.x * v.zoom,
+  top: v.y + b.y * v.zoom,
+  right: v.x + (b.x + b.width) * v.zoom,
+  bottom: v.y + (b.y + b.height) * v.zoom,
+});
 
 describe('saving a drop (compact map to expanded layout)', () => {
   const shift = { x: 120, y: -40 };
@@ -151,22 +202,121 @@ describe('anchoring across a level of detail change', () => {
 describe('the fit target', () => {
   const wide = { width: 1600, height: 1000 };
 
-  it('frames the open node with its direct neighbours, a collapsed group standing for those in it', async () => {
+  const opened = (s: Arranged, openNodeId: string, overrides: Record<string, boolean> = {}) => ({
+    settled: s,
+    overrides,
+    openNodeId,
+    shift: { x: 120, y: -40 },
+    edges: fdnNested.edges,
+  });
+
+  it('frames an open node and its neighbours that fit: centred on their box, at zoom 1', async () => {
+    const m = opened(await settledMap(), 'fdn-controller');
+    const v = viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED));
+    const cardTopLefts = {
+      'fdn-controller': { x: 622, y: 525.52 },
+      'fdn-show-views': { x: 170, y: 72 },
+      'fdn-show-details': { x: 944, y: 425.86 },
+      'fdn-show-navigator': { x: 944, y: 505.86 },
+    };
+    const xs = Object.values(cardTopLefts).map((c) => c.x);
+    const ys = Object.values(cardTopLefts).map((c) => c.y);
+    const left = Math.min(...xs);
+    const right = Math.max(...xs) + 208;
+    const top = Math.min(...ys);
+    const bottom = Math.max(...ys) + 64;
+    expect(v.zoom).toBe(1);
+    expect(v.x).toBeCloseTo(wide.width / 2 - ((left + right) / 2 + m.shift.x));
+    expect(v.y).toBeCloseTo(wide.height / 2 - ((top + bottom) / 2 + m.shift.y));
+  });
+
+  const narrow = { width: 300, height: 400 };
+  const expectOpenNodeCentredWhenNeighboursOverflow = (s: Arranged, open: string) => {
+    const m = opened(s, open);
+    const v = viewportOf(fitTarget(m, narrow, MIN_FIT_ZOOM_GROUPED));
+    expect(v.zoom).toBe(MIN_FOCUS_ZOOM);
+    const f = drawnFocusBoxes(s, {}, open, v.zoom, m.shift);
+    const neighboursOverflow =
+      f.all.width * v.zoom > narrow.width - 64 || f.all.height * v.zoom > narrow.height - 64;
+    expect(neighboursOverflow).toBe(true);
+    const box = screenRect(f.open, v);
+    expect(box.left).toBeCloseTo(narrow.width - box.right);
+    expect(box.top).toBeCloseTo(narrow.height - box.bottom);
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.top).toBeGreaterThanOrEqual(0);
+    return v;
+  };
+
+  it('centres the open node in a view too narrow for its neighbours, at the least focus zoom', async () => {
+    expectOpenNodeCentredWhenNeighboursOverflow(await settledMap(), 'fdn-controller');
+  });
+
+  it('keeps the open node drawn as its own card, though its group would collapse at that zoom', async () => {
     const s = await settledMap();
-    const v = view(s, new Set(['shipping-services']));
-    const t = fitTarget(
-      {
-        settled: s,
-        overrides: {},
-        openNodeId: 'fdn-controller',
-        shift: v.shift,
-        edges: fdnNested.edges,
-        rep: v.visible.rep,
+    const v = expectOpenNodeCentredWhenNeighboursOverflow(s, 'fdn-show-details');
+    expect(collapsedGroups(s.groups, lodLevel(v.zoom), {})).toContain('fdn-show');
+  });
+
+  it('frames an open node on a map without groups the same way: its neighbours at zoom 1, else it alone', () => {
+    const node = (id: string, layer: string, x: number, y: number) => ({
+      id,
+      label: id,
+      kind: 'service' as const,
+      layer,
+      files: [],
+      changed: false,
+      x,
+      y,
+    });
+    const lane = (id: string, x: number) => ({ id, label: id, x, y: 0, width: 256, height: 900 });
+    const m = {
+      settled: {
+        nodes: [
+          node('caller', 'left', 24, 104),
+          node('callee', 'left', 24, 504),
+          node('open', 'right', 424, 304),
+          node('apart', 'right', 424, 704),
+        ],
+        lanes: [lane('left', 0), lane('right', 400)],
+        groups: [],
       },
-      wide,
-      MIN_FIT_ZOOM_GROUPED,
-    );
-    expect(t).toEqual({ nodeIds: ['fdn-controller', 'group:shipping-services', 'fdn-show-views'] });
+      overrides: {},
+      openNodeId: 'open',
+      shift: { x: 10, y: 20 },
+      edges: [
+        { from: 'caller', to: 'open' },
+        { from: 'open', to: 'callee' },
+        { from: 'apart', to: 'callee' },
+      ],
+    };
+    expect(viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED))).toEqual({
+      x: 800 - 338,
+      y: 500 - 356,
+      zoom: 1,
+    });
+    const v = viewportOf(fitTarget(m, narrow, MIN_FIT_ZOOM_GROUPED));
+    expect(v.zoom).toBe(MIN_FOCUS_ZOOM);
+    expect(v.x).toBeCloseTo(150 - 538 * MIN_FOCUS_ZOOM);
+    expect(v.y).toBeCloseTo(200 - 356 * MIN_FOCUS_ZOOM);
+  });
+
+  it('frames the whole map when the open node is not on it', async () => {
+    const s = await settledMap();
+    const gone = fitTarget(opened(s, 'gone'), wide, MIN_FIT_ZOOM_GROUPED);
+    const none = fitTarget({ ...opened(s, 'gone'), openNodeId: null }, wide, MIN_FIT_ZOOM_GROUPED);
+    expect(viewportOf(gone)).toEqual(viewportOf(none));
+  });
+
+  it('frames a neighbour hidden in a collapsed group by that group, with the open node', async () => {
+    const s = await settledMap();
+    const overrides = { 'fdn-show': false };
+    const m = opened(s, 'fdn-controller', overrides);
+    const v = viewportOf(fitTarget(m, wide, MIN_FIT_ZOOM_GROUPED));
+    const f = drawnFocusBoxes(s, overrides, 'fdn-controller', v.zoom, m.shift);
+    expect(f.rep.get('fdn-show-details')).toBe('group:fdn-show');
+    const box = screenRect(f.all, v);
+    expect(box.left).toBeCloseTo(wide.width - box.right);
+    expect(box.top).toBeCloseTo(wide.height - box.bottom);
   });
 
   it('frames the whole map at a viewport when nothing is open, moved with the shift', async () => {

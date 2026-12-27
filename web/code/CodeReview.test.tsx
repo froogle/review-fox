@@ -470,9 +470,7 @@ describe('full-screen code view', () => {
 
   it('the current draft’s file:line chip, clicked again, leaves the code view for the list (#41)', async () => {
     await show();
-    await userEvent.click(
-      within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
-    );
+    await goTo('In routes', 'src/routes.ts:3');
     await editorEl();
     const chip = within(marginCard('In routes')).getByRole('button', {
       name: 'Go to src/routes.ts:3',
@@ -554,9 +552,7 @@ describe('full-screen code view', () => {
 
     it('forgets it on Next then Previous in the full-screen code view', async () => {
       await jumped();
-      await userEvent.click(
-        within(queueCard('Early')).getByRole('button', { name: 'Open in code view' }),
-      );
+      await goTo('Early', 'src/app.ts:7');
       expect((await editorEl()).dataset['reveal']).toBe('7');
 
       await userEvent.click(screen.getByRole('button', { name: 'Next changed file' }));
@@ -615,12 +611,13 @@ describe('full-screen code view', () => {
     expect(within(bar).queryAllByText('src/routes.ts', { ignore: 'option' })).toHaveLength(0);
   });
 
-  it('opens a draft in the code view from its card, selected at its lines', async () => {
+  it('opens a draft in the code view from its one chip, selected at its lines (#123)', async () => {
     await show({ changedFiles: [changed('src/app.ts'), aChangedFileAt('src/routes.ts', 118)] });
+    const card = queueCard('In routes');
+    expect(within(card).queryByRole('button', { name: 'Open in code view' })).toBeNull();
+    const chip = within(card).getByRole('button', { name: 'Go to src/routes.ts:3' });
 
-    await userEvent.click(
-      within(queueCard('In routes')).getByRole('button', { name: 'Open in code view' }),
-    );
+    await userEvent.click(chip);
 
     expect(screen.getByRole('main').className).toContain('full');
     const ed = await editorEl();
