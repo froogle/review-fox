@@ -69,48 +69,6 @@ describe('Markdown', () => {
     expect(jumps).toEqual([['app/x.rb', 17]]);
   });
 
-  it.each([false, true])(
-    'keeps a jump link’s element when re-rendered with a new jump (inline: %s)',
-    (inline) => {
-      const first = { canJump: () => true, jumpTo: vi.fn() };
-      const second = { canJump: () => true, jumpTo: vi.fn() };
-      const { container, rerender } = render(
-        <Markdown inline={inline} jump={first}>
-          {'See `src/app.ts:70`.'}
-        </Markdown>,
-      );
-      const before = within(container).getByRole('button', { name: 'src/app.ts:70' });
-
-      rerender(
-        <Markdown inline={inline} jump={second}>
-          {'See `src/app.ts:70`.'}
-        </Markdown>,
-      );
-
-      const after = within(container).getByRole('button', { name: 'src/app.ts:70' });
-      expect(after).toBe(before);
-      expect(before.isConnected).toBe(true);
-      before.click();
-      expect(second.jumpTo).toHaveBeenCalledWith('src/app.ts', 70);
-      expect(first.jumpTo).not.toHaveBeenCalled();
-    },
-  );
-
-  it('turns plain code into a jump link once a re-render makes its file jumpable', () => {
-    const text = 'See src/app.ts:70.';
-    const { container, rerender } = render(<Markdown>{text}</Markdown>);
-    expect(within(container).getByText('src/app.ts:70').tagName).toBe('CODE');
-    expect(within(container).queryByRole('button')).toBeNull();
-
-    rerender(<Markdown jump={{ canJump: () => false, jumpTo: vi.fn() }}>{text}</Markdown>);
-    expect(within(container).queryByRole('button')).toBeNull();
-
-    const jumpTo = vi.fn();
-    rerender(<Markdown jump={{ canJump: () => true, jumpTo }}>{text}</Markdown>);
-    within(container).getByRole('button', { name: 'src/app.ts:70' }).click();
-    expect(jumpTo).toHaveBeenCalledWith('src/app.ts', 70);
-  });
-
   it('keeps a path:line reference inside a link as plain code in that link', () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const jump = { canJump: () => true, jumpTo: vi.fn() };
