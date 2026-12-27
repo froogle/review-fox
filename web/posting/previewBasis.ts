@@ -3,7 +3,8 @@ import type { KeptPreview, PreviewBasis } from '../sessionState/keptPreview';
 
 const locationOf = (d: Draft) => [d.file, d.line, d.endLine, d.onDiff];
 
-const wouldBePosted = (d: Draft) => d.state === 'accepted' && (d.followUp !== null || !d.stale);
+export const wouldBePosted = (d: Draft): boolean =>
+  d.state === 'accepted' && (d.followUp !== null || !d.stale);
 
 export const previewBasis = (
   drafts: Draft[],

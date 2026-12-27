@@ -3,7 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { NOTHING_TO_POST } from '../../shared/review';
+import type { Draft } from '../api';
+import { useDraftEdit } from '../sessionState/draftEdits';
 import { appStyles } from '../testing/appStyles';
+import { aDraft } from '../testing/builders';
 import { callsTo, sentJson } from '../testing/fetchCalls';
 import { SessionProviders } from '../testing/sessionProviders';
 import { PostReview } from './PostReview';
@@ -1388,6 +1391,116 @@ describe('PostReview', () => {
       await vi.waitFor(() => expect(flow.reloadDrafts).toHaveBeenCalledTimes(1));
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.getByRole('status').textContent).toMatch(/^Posted ✓/);
+    });
+  });
+
+  describe('asks first when drafts going in the review have edits you have not saved (#169)', () => {
+    function HoldEdit({ draft }: { draft: Draft }) {
+      const { keep } = useDraftEdit(draft);
+      return (
+        <>
+          <button onClick={() => keep({ title: 'Typed', rest: 'not saved' })}>
+            hold edit {draft.id}
+          </button>
+          <button onClick={() => keep(null)}>clear edit {draft.id}</button>
+        </>
+      );
+    }
+
+    async function openWithHeldEdits(drafts: Draft[], held: Draft[]) {
+      const fetchMock = stubApi();
+      const user = userEvent.setup();
+      render(
+        <>
+          <PostReview sessionId={1} headSha="h" drafts={drafts} reloadDrafts={() => {}} />
+          {held.map((d) => (
+            <HoldEdit key={d.id} draft={d} />
+          ))}
+        </>,
+        { wrapper: SessionProviders },
+      );
+      for (const d of held)
+        await user.click(screen.getByRole('button', { name: `hold edit ${d.id}` }));
+      await user.click(screen.getByRole('button', { name: 'Post review…' }));
+      return { fetchMock, user };
+    }
+
+    const accepted = aDraft({ id: 1, state: 'accepted' });
+    const acceptedFollowUp = aDraft({
+      id: 2,
+      state: 'accepted',
+      stale: true,
+      followUp: { threadNodeId: 'PRRT_1', commentId: '102' },
+    });
+    const ONE =
+      "1 draft going in the review has an edit you haven't saved. The review uses its saved text.";
+    const question = (name = ONE) => screen.queryByRole('group', { name });
+    const built = (f: ReturnType<typeof stubApi>) => [
+      ...callsTo(f, '/api/sessions/1/consolidated-preview'),
+      ...callsTo(f, '/api/sessions/1/post-preview'),
+    ];
+
+    it('asks in the page and builds nothing while an accepted draft has an unsaved edit', async () => {
+      const { fetchMock } = await openWithHeldEdits([accepted], [accepted]);
+
+      expect(question()).not.toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(built(fetchMock)).toEqual([]);
+    });
+
+    it('Keep editing closes the question and builds nothing', async () => {
+      const { fetchMock, user } = await openWithHeldEdits([accepted], [accepted]);
+
+      await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+
+      expect(question()).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(built(fetchMock)).toEqual([]);
+    });
+
+    it('Post review anyway builds the review as it would with nothing held', async () => {
+      const { fetchMock, user } = await openWithHeldEdits([accepted], [accepted]);
+
+      await user.click(screen.getByRole('button', { name: 'Post review anyway' }));
+
+      await comment('src/app.ts:2');
+      expect(question()).toBeNull();
+      expect(callsTo(fetchMock, '/api/sessions/1/consolidated-preview')).toHaveLength(1);
+    });
+
+    it('the question goes away when the edit is saved or thrown away while it is open', async () => {
+      const { user } = await openWithHeldEdits([accepted], [accepted]);
+      expect(question()).not.toBeNull();
+
+      await user.click(screen.getByRole('button', { name: 'clear edit 1' }));
+
+      expect(screen.queryByText(/haven't saved/)).toBeNull();
+    });
+
+    it.each([
+      ['an edit is held only on a suggested draft', [aDraft({ id: 3, state: 'suggested' })]],
+      [
+        'an edit is held only on a stale accepted draft',
+        [aDraft({ id: 4, state: 'accepted', stale: true })],
+      ],
+      ['no edit is held', []],
+    ])('opens the preview without asking when %s', async (_, held) => {
+      await openWithHeldEdits([accepted, ...held], held);
+
+      await comment('src/app.ts:2');
+      expect(screen.queryByText(/haven't saved/)).toBeNull();
+    });
+
+    it.each([
+      [[accepted], ONE],
+      [
+        [accepted, acceptedFollowUp],
+        "2 drafts going in the review have edits you haven't saved. The review uses their saved text.",
+      ],
+    ])('counts the drafts with unsaved edits (%#)', async (held, wording) => {
+      await openWithHeldEdits([accepted, acceptedFollowUp], held);
+
+      expect(question(wording)).not.toBeNull();
     });
   });
 });

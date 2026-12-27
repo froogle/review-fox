@@ -3,13 +3,14 @@ import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { errorMessage } from '../../shared/errors';
 import { FOX_CARRY, FOX_HOP } from '../../shared/foxSprites';
 import { type Draft, getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
+import { useHeldEditCount } from '../sessionState/draftEdits';
 import { type KeptPreview, type PreviewBasis, useKeptPreview } from '../sessionState/keptPreview';
 import { useAgentsRunning } from '../sessionState/sessionEvents';
 import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
 import { useLatest } from '../ui/useLatest';
-import { previewBasis, type Staleness, staleness } from './previewBasis';
+import { previewBasis, type Staleness, staleness, wouldBePosted } from './previewBasis';
 import { ReviewPreviewForm, RunningNotice } from './ReviewPreviewForm';
 
 function Elapsed() {
@@ -46,6 +47,7 @@ export function PostReview({
   return (
     <div className="stack">
       <PostStart
+        postedIds={drafts.filter(wouldBePosted).map((d) => d.id)}
         agentsRunning={agentsRunning}
         polishMine={polishMine}
         onPolishMine={(polish) => update(() => ({ polishMine: polish }))}
@@ -329,22 +331,36 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
 
 // Before posting: start (consolidating the drafts with Claude), optionally polishing your own
 // drafts too. Not while reviewers are running.
+const unsavedEditsQuestion = (count: number) =>
+  count === 1
+    ? "1 draft going in the review has an edit you haven't saved. The review uses its saved text."
+    : `${count} drafts going in the review have edits you haven't saved. The review uses their saved text.`;
+
 function PostStart({
+  postedIds,
   agentsRunning,
   polishMine,
   onPolishMine,
   onStart,
 }: {
+  postedIds: readonly number[];
   agentsRunning: boolean;
   polishMine: boolean;
   onPolishMine: (polish: boolean) => void;
   onStart: () => void;
 }) {
+  const held = useHeldEditCount(postedIds);
+  const [asking, setAsking] = useState(false);
+  if (asking && held === 0) setAsking(false);
+  const start = () => {
+    setAsking(false);
+    onStart();
+  };
   return (
     <div className="stack">
       <RunningNotice running={agentsRunning} />
       <div className="row">
-        <button onClick={onStart} disabled={agentsRunning}>
+        <button onClick={() => (held > 0 ? setAsking(true) : start())} disabled={agentsRunning}>
           Post review…
         </button>
         <label>
@@ -356,6 +372,17 @@ function PostStart({
           Polish mine too
         </label>
       </div>
+      {asking && (
+        <div role="group" aria-label={unsavedEditsQuestion(held)} className="row draft-discard">
+          <span>{unsavedEditsQuestion(held)}</span>
+          <button type="button" onClick={start} disabled={agentsRunning}>
+            Post review anyway
+          </button>
+          <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>
+            Keep editing
+          </button>
+        </div>
+      )}
     </div>
   );
 }

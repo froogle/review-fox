@@ -104,6 +104,14 @@ export function useDropGoneDraftEdits(sessionId: number, live: readonly Draft[])
   }, [store, live, sessionId]);
 }
 
+export function useHeldEditCount(ids: readonly number[]): number {
+  const store = useShared();
+  return useSyncExternalStore(
+    store.subscribe,
+    () => ids.filter((id) => (store.get(id) ?? null) !== null).length,
+  );
+}
+
 export function useDraftEdit(draft: EditedDraft): {
   kept: DraftEdit | null;
   keep: (edit: DraftEdit | null) => void;
