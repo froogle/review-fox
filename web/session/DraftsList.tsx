@@ -96,7 +96,7 @@ export function DraftsList({
       <footer className="session-drafts-footer">
         <ReviewFinished
           runs={runs}
-          drafts={drafts.drafts.filter((d) => d.origin === 'agent').length}
+          drafts={drafts.loaded ? drafts.drafts.filter((d) => d.origin === 'agent').length : null}
         />
         {session.kind === 'local' ? (
           <ExportReview

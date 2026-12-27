@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangedFile, Session } from './api';
+import type { ChangedFile, Draft, Session } from './api';
 import { App } from './App';
 import type { EditorGeometry } from './code/DraftMargin';
 import type { Reveal } from './sessionState/reviewFocus';
@@ -20,6 +20,8 @@ import {
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
+import { moveHistory } from './testing/history';
+import { warmMap } from './testing/warmMap';
 
 vi.mock('./code/DiffEditor', async () => {
   const { useEffect, useState } = await import('react');
@@ -50,6 +52,10 @@ vi.mock('./code/DiffEditor', async () => {
     );
   };
   return { DiffEditor: Fake, CodeEditor: Fake };
+});
+
+beforeAll(async () => {
+  await warmMap();
 });
 
 const LABELS = [
@@ -167,6 +173,17 @@ const requests = (fetchMock: ReturnType<typeof stubApi>, url: string) =>
 
 const closeRequests = (fetchMock: ReturnType<typeof stubApi>) =>
   fetchMock.mock.calls.map(([url]) => url).filter((url) => url.endsWith('/close'));
+
+type Answer = () => Response | Promise<Response>;
+
+function answersInTurn(first: Answer, ...rest: Answer[]) {
+  let next = first;
+  return () => {
+    const answer = next;
+    next = rest.shift() ?? next;
+    return answer();
+  };
+}
 
 // A response that waits until the test answers it.
 function heldResponse() {
@@ -523,7 +540,12 @@ describe('sessions', () => {
     const fetchMock = stubApi({
       sessions: [session],
       created: [rebasing],
-      held: { 'GET /api/sessions/1': poll },
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json(session),
+          () => poll.response,
+        ),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
@@ -614,10 +636,18 @@ describe('sessions', () => {
       },
     };
     const poll = heldResponse();
-    const fetchMock = stubApi({ sessions: [rebasing], held: { 'GET /api/sessions/1': poll } });
+    const fetchMock = stubApi({
+      sessions: [rebasing],
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json(rebasing),
+          () => poll.response,
+        ),
+      },
+    });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(1));
+    await waitFor(() => expect(requests(fetchMock, '/api/sessions/1')).toBe(2));
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
     await screen.findByRole('heading', { name: 'other' });
 
@@ -633,6 +663,7 @@ describe('sessions', () => {
     const fetchMock = stubApi({
       sessions: [session, other],
       held: { 'POST /api/sessions/1/close': close },
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
@@ -682,31 +713,30 @@ describe('sessions', () => {
     expect(screen.queryByText('Open session')).toBeNull();
   });
 
-  it('resuming a session whose workspace is broken offers to recreate it', async () => {
+  it('resuming a session whose workspace is broken rebuilds it and keeps the session', async () => {
     const fetchMock = stubApi({
-      sessions: [{ ...session, worktreeOk: false }],
-      created: [creating],
-      polls: [session],
+      sessions: [broken],
+      more: { 'POST /api/sessions/1/worktree': () => Response.json(session) },
     });
     render(<App />);
+    await resume(/^PR #7 Add feature/);
 
-    const open = await screen.findByRole('list', { name: 'Open sessions' });
-    await userEvent.click(within(open).getByRole('button', { name: /^PR #7 Add feature/ }));
-
-    expect((await screen.findByRole('alert')).textContent).toContain('missing or broken');
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('missing or broken');
+    for (const kept of ['drafts', 'agent results', 'map', 'kept'])
+      expect(alert.textContent).toContain(kept);
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: 'Recreate workspace' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Rebuild workspace' }));
 
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     expect(fetchMock).toHaveBeenCalledWith(
-      '/api/sessions/1/close',
+      '/api/sessions/1/worktree',
       expect.objectContaining({ method: 'POST' }),
     );
-    expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
-    expect(
-      await screen.findByRole('heading', { name: '#7 Add feature' }, { timeout: 3000 }),
-    ).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+    expect(postedSession(fetchMock)).toEqual([]);
+    expect(window.location.hash).toBe('#/session/1');
   });
-
   it("Back leaves a broken session opened from Open sessions open, and goes to its repo's page", async () => {
     const fetchMock = stubApi({ sessions: [broken] });
     render(<App />);
@@ -724,68 +754,445 @@ describe('sessions', () => {
     render(<App />);
     await pickRepo();
     await startReview();
-    await screen.findByRole('button', { name: 'Recreate workspace' });
+    await screen.findByRole('button', { name: 'Rebuild workspace' });
     await userEvent.click(screen.getByRole('button', { name: '← Back' }));
 
     expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
     expect(closeRequests(fetchMock)).toEqual([]);
   });
 
-  it('a workspace recreated after Back does not open itself', async () => {
-    const creation = heldResponse();
-    const fetchMock = stubApi({
-      sessions: [broken],
-      held: { 'POST /api/sessions': creation },
-    });
+  it('a failed rebuild says why and offers to rebuild again', async () => {
+    const rebuild = heldResponse();
+    stubApi({ sessions: [broken], held: { 'POST /api/sessions/1/worktree': rebuild } });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
-    await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
-    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'other' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
 
-    await creation.answer({ ...session, id: 2 });
+    await rebuild.answer({ error: 'disk full' }, 500);
 
-    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toContain('disk full');
+    const again = screen.getByRole('button', { name: 'Rebuild workspace' });
+    expect(again.hasAttribute('disabled')).toBe(false);
     expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
   });
 
-  it('Back while the old session is closing still recreates the workspace, without opening it', async () => {
-    const close = heldResponse();
+  it('a broken session closed elsewhere says so when Rebuild is pressed', async () => {
     const fetchMock = stubApi({
       sessions: [broken],
-      created: [{ ...session, id: 2 }],
-      held: { 'POST /api/sessions/1/close': close },
+      more: {
+        'POST /api/sessions/1/worktree': () =>
+          Response.json({ error: 'session 1 not found' }, { status: 404 }),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Recreate workspace' }));
-    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
-    await screen.findByRole('heading', { name: 'other' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Session 1 was closed.'),
+    );
+    expect(screen.queryByRole('button', { name: 'Rebuild workspace' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Start over' })).toBeNull();
     expect(postedSession(fetchMock)).toEqual([]);
 
-    await close.answer({ ...broken, status: 'closed' });
-
-    expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
-    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
   });
 
-  it('Back says the session stays open, except once its workspace is being recreated', async () => {
-    const close = heldResponse();
-    stubApi({ sessions: [broken], held: { 'POST /api/sessions/1/close': close } });
+  it('Back while the workspace is rebuilding leaves the session, which stays left when the rebuild lands', async () => {
+    const rebuild = heldResponse();
+    const fetchMock = stubApi({
+      sessions: [broken],
+      held: { 'POST /api/sessions/1/worktree': rebuild },
+    });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    const tooltip = () => screen.getByRole('button', { name: '← Back' }).getAttribute('title');
-    const staysOpen = 'Leave this session open without recreating its workspace';
-    expect(tooltip()).toBe(staysOpen);
+    await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    await screen.findByRole('heading', { name: 'other' });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Recreate workspace' }));
-    expect(tooltip()).toBeNull();
+    await rebuild.answer(session);
 
-    await close.answer({ error: 'disk full' }, 500);
-    expect(screen.getByRole('alert').textContent).toContain('disk full');
-    expect(tooltip()).toBe(staysOpen);
+    expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    expect(window.location.hash).not.toBe('#/session/1');
+    expect(closeRequests(fetchMock)).toEqual([]);
+  });
+
+  describe('when the head commit is gone, starting over (#32)', () => {
+    const headGone = () =>
+      Response.json({ error: 'head commit is not in the repo' }, { status: 409 });
+    const followUp = { threadNodeId: 'T1', commentId: 'C1' };
+    const mix = [
+      aDraft({ id: 1, state: 'suggested' }),
+      aDraft({ id: 2, state: 'suggested' }),
+      aDraft({ id: 3, state: 'accepted' }),
+      aDraft({ id: 4, state: 'posted' }),
+      aDraft({ id: 5, state: 'discarded' }),
+      aDraft({ id: 6, state: 'suppressed' }),
+      aDraft({ id: 7, state: 'suggested', followUp }),
+    ];
+    const draftsAre = (drafts: Draft[]) => () => Response.json(drafts);
+    const local = { ...broken, kind: 'local' as const, prNumber: 0, title: 'Local changes' };
+
+    function stubHeadGone({
+      more = {},
+      held = {},
+      open = broken,
+    }: Pick<Api, 'more' | 'held'> & { open?: Session } = {}) {
+      return stubApi({
+        sessions: [open],
+        created: [{ ...session, id: 2 }],
+        held,
+        more: {
+          'POST /api/sessions/1/worktree': headGone,
+          'GET /api/sessions/1/drafts': draftsAre(mix),
+          ...more,
+        },
+      });
+    }
+
+    async function rebuildFindsHeadGone(name = /^PR #7 Add feature/) {
+      render(<App />);
+      await resume(name);
+      await userEvent.click(await screen.findByRole('button', { name: 'Rebuild workspace' }));
+      return screen.findByRole('button', { name: 'Start over' });
+    }
+
+    const warning = () => screen.getByRole('alert').textContent;
+
+    it('a workspace whose head is gone says what starting over loses, then starts over', async () => {
+      const fetchMock = stubHeadGone();
+      const startOver = await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its 3 unposted drafts'));
+      expect(warning()).toContain('head commit is no longer in the repo');
+      expect(warning()).toContain(
+        'Starting over closes this session: its 3 unposted drafts, its agent results and its map are not carried over.',
+      );
+      expect(warning()).toContain('Posted and discarded drafts still count in the new review.');
+      expect(closeRequests(fetchMock)).toEqual([]);
+      expect(postedSession(fetchMock)).toEqual([]);
+
+      await userEvent.click(startOver);
+
+      await waitFor(() => expect(window.location.hash).toBe('#/session/2'));
+      expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+      expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
+      const urls = fetchMock.mock.calls.map(([url, init]) => `${init?.method ?? 'GET'} ${url}`);
+      expect(urls.indexOf('POST /api/sessions/1/close')).toBeGreaterThan(-1);
+      expect(urls.indexOf('POST /api/sessions/1/close')).toBeLessThan(
+        urls.indexOf('POST /api/sessions'),
+      );
+    });
+
+    it('in a local session the unposted drafts are lost, with no word of a new review', async () => {
+      stubHeadGone({ open: local });
+      await rebuildFindsHeadGone(/^Local/);
+
+      await waitFor(() => expect(warning()).toContain('its 3 unposted drafts'));
+      expect(warning()).toContain(
+        'Starting over closes this session: its 3 unposted drafts, its agent results and its map are lost.',
+      );
+      expect(warning()).not.toContain('Posted and discarded');
+    });
+
+    it('with no unposted drafts the warning leaves the drafts out', async () => {
+      const settled = mix.filter((d) => d.state !== 'suggested' && d.state !== 'accepted');
+      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre(settled) } });
+      await rebuildFindsHeadGone();
+
+      await waitFor(() =>
+        expect(warning()).toContain(
+          'Starting over closes this session: its agent results and its map are not carried over.',
+        ),
+      );
+      expect(warning()).not.toMatch(/unposted/);
+    });
+
+    it('one unposted draft reads "1 unposted draft"', async () => {
+      stubHeadGone({ more: { 'GET /api/sessions/1/drafts': draftsAre([aDraft()]) } });
+      await rebuildFindsHeadGone();
+
+      await waitFor(() => expect(warning()).toContain('its 1 unposted draft,'));
+    });
+
+    it('drafts that fail to load leave the number out and still offer Start over', async () => {
+      stubHeadGone({
+        more: { 'GET /api/sessions/1/drafts': () => new Response('boom', { status: 500 }) },
+      });
+      const startOver = await rebuildFindsHeadGone();
+
+      await waitFor(() =>
+        expect(warning()).toContain('its unposted drafts, its agent results and its map'),
+      );
+      expect(warning()).not.toMatch(/\d unposted/);
+      expect(startOver.hasAttribute('disabled')).toBe(false);
+    });
+
+    it('Back from the warning closes nothing', async () => {
+      const fetchMock = stubHeadGone();
+      await rebuildFindsHeadGone();
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+
+      expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(closeRequests(fetchMock)).toEqual([]);
+      expect(postedSession(fetchMock)).toEqual([]);
+    });
+
+    it('Back while the old session is closing still starts over, without opening the new session', async () => {
+      const close = heldResponse();
+      const fetchMock = stubHeadGone({ held: { 'POST /api/sessions/1/close': close } });
+      await userEvent.click(await rebuildFindsHeadGone());
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+      await screen.findByRole('heading', { name: 'other' });
+      expect(postedSession(fetchMock)).toEqual([]);
+
+      await close.answer({ ...broken, status: 'closed' });
+
+      expect(postedSession(fetchMock)).toEqual([{ repo: '/dev/other', pr: 7 }]);
+      expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    });
+
+    it('a session started over after Back does not open itself', async () => {
+      const creation = heldResponse();
+      const fetchMock = stubHeadGone({ held: { 'POST /api/sessions': creation } });
+      await userEvent.click(await rebuildFindsHeadGone());
+      await waitFor(() => expect(postedSession(fetchMock)).toHaveLength(1));
+      await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+      await screen.findByRole('heading', { name: 'other' });
+
+      await creation.answer({ ...session, id: 2 });
+
+      expect(screen.getByRole('heading', { name: 'other' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Close session' })).toBeNull();
+    });
+
+    it('Back says the session stays open, except once Start over has begun', async () => {
+      const close = heldResponse();
+      stubHeadGone({ held: { 'POST /api/sessions/1/close': close } });
+      const startOver = await rebuildFindsHeadGone();
+      const tooltip = () => screen.getByRole('button', { name: '← Back' }).getAttribute('title');
+      expect(tooltip()).toMatch(/^Leave this session open/);
+
+      await userEvent.click(startOver);
+      expect(tooltip()).toBeNull();
+
+      await close.answer({ error: 'disk full' }, 500);
+      expect(screen.getByRole('alert').textContent).toContain('disk full');
+      expect(tooltip()).toMatch(/^Leave this session open/);
+    });
+  });
+});
+
+describe('open sessions stay current (#160)', () => {
+  afterEach(() => {
+    Reflect.deleteProperty(document, 'visibilityState');
+  });
+
+  function becomes(state: DocumentVisibilityState) {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state });
+    fireEvent(document, new Event('visibilitychange'));
+  }
+
+  const openSessions = () => screen.queryByRole('list', { name: 'Open sessions' });
+
+  it('a session closed in another tab leaves Open sessions when you come back to the tab', async () => {
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(openSessions()).toBeNull());
+  });
+
+  it("a local session closed in another tab leaves its repo page's open reviews", async () => {
+    const local = {
+      ...session,
+      kind: 'local' as const,
+      prNumber: 0,
+      title: 'Local changes on main',
+      baseRef: 'origin/main',
+    };
+    stubApi({
+      polls: [local],
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([local]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await userEvent.click(await screen.findByRole('button', { name: /^other/ }));
+    await screen.findByRole('list', { name: 'Open reviews of your changes' });
+
+    fireEvent.focus(window);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Open reviews of your changes' })).toBeNull(),
+    );
+  });
+
+  it('the tab becoming visible refreshes the list, and becoming hidden does not', async () => {
+    const fetchMock = stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    becomes('hidden');
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+    expect(requests(fetchMock, '/api/sessions')).toBe(1);
+    expect(openSessions()).toBeTruthy();
+
+    becomes('visible');
+
+    await waitFor(() => expect(openSessions()).toBeNull());
+    expect(requests(fetchMock, '/api/sessions')).toBe(2);
+  });
+
+  it('a slow older answer landing after a newer one does not bring a closed session back', async () => {
+    const slow = heldResponse();
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => slow.response,
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+    fireEvent.focus(window);
+    await waitFor(() => expect(openSessions()).toBeNull());
+    await slow.answer([session]);
+
+    expect(openSessions()).toBeNull();
+  });
+
+  it('coming back to the tab refreshes the open sessions only, not the repos', async () => {
+    const fetchMock = stubApi({ sessions: [session] });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+    await waitFor(() => expect(requests(fetchMock, '/api/repos')).toBe(1));
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(requests(fetchMock, '/api/sessions')).toBe(2));
+    expect(requests(fetchMock, '/api/repos')).toBe(1);
+  });
+
+  it('a failed refresh says so, and the next one that works clears it', async () => {
+    stubApi({
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json({ error: 'database locked' }, { status: 500 }),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+    await screen.findByRole('list', { name: 'Open sessions' });
+
+    fireEvent.focus(window);
+    await expectAlert('Could not list the open sessions: database locked');
+
+    fireEvent.focus(window);
+
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(openSessions()).toBeNull();
+  });
+
+  it('clicking a PR card closed elsewhere says so and starts nothing', async () => {
+    const fetchMock = stubApi({
+      polls: [{ ...session, status: 'closed' }],
+      more: {
+        'GET /api/sessions': answersInTurn(
+          () => Response.json([session]),
+          () => Response.json([]),
+        ),
+      },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    await expectAlert('Session 1 was closed.');
+    expect(postedSession(fetchMock)).toEqual([]);
+    await userEvent.click(screen.getByRole('button', { name: 'All repos' }));
+    await screen.findByRole('heading', { name: 'Pick a repo' });
+    await waitFor(() => expect(openSessions()).toBeNull());
+  });
+
+  it('clicking a PR card for a session that no longer exists says so and starts nothing', async () => {
+    const fetchMock = stubApi({
+      sessions: [session],
+      more: { 'GET /api/sessions/1': () => new Response('not found', { status: 404 }) },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    await expectAlert('There is no session 1.');
+    expect(postedSession(fetchMock)).toEqual([]);
+  });
+
+  it('clicking a PR card still opens it on the server when its state cannot be read', async () => {
+    const fetchMock = stubApi({
+      sessions: [session],
+      more: {
+        'GET /api/sessions/1': answersInTurn(
+          () => Response.json({ error: 'database locked' }, { status: 500 }),
+          () => Response.json(session),
+        ),
+      },
+    });
+    render(<App />);
+
+    await resume(/^PR #7 Add feature/);
+
+    expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(postedSession(fetchMock)).toEqual([{ repo: session.repo, pr: 7 }]);
+  });
+
+  it("a slow check of an earlier card does not override a later card's session", async () => {
+    const other = { ...session, id: 2, prNumber: 8, title: 'Fix bug' };
+    const check = heldResponse();
+    stubApi({
+      sessions: [session, other],
+      held: { 'GET /api/sessions/1': check },
+      more: { 'GET /api/sessions/2': () => Response.json(other) },
+    });
+    render(<App />);
+    await resume(/^PR #7 Add feature/);
+    await resume(/^PR #8 Fix bug/);
+    expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+
+    await check.answer({ ...session, status: 'closed' });
+
+    expect(screen.getByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
+    expect(screen.queryByText('Session 1 was closed.')).toBeNull();
+    expect(window.location.hash).toBe('#/session/2');
   });
 });
 
@@ -794,17 +1201,9 @@ function reload() {
   render(<App />);
 }
 
-const browserBack = () =>
-  act(async () => {
-    window.history.back();
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const browserBack = () => moveHistory(() => window.history.back());
 
-const browserForward = () =>
-  act(async () => {
-    window.history.forward();
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const browserForward = () => moveHistory(() => window.history.forward());
 
 const expectAlert = (says: string) =>
   waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
@@ -1190,9 +1589,8 @@ describe('URLs', () => {
     await screen.findByLabelText('Loading repo');
     expect(document.title).toBe('review-fox');
 
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = `#/repo/${encodeURIComponent('/gone')}`;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     await screen.findByRole('heading', { name: 'Repo not available' });
@@ -1217,11 +1615,12 @@ describe('URLs', () => {
     await resume(/^PR #7 Add feature/);
     await screen.findByRole('heading', { name: '#7 Add feature' });
     expect(window.location.hash).toBe('#/session/1');
+    const loads = requests(fetchMock, '/api/sessions/1');
 
     reload();
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
-    expect(requests(fetchMock, '/api/sessions/1')).toBe(1);
+    expect(requests(fetchMock, '/api/sessions/1')).toBe(loads + 1);
   });
 
   it('Back goes to the previous screen in the app: from a session to its repo, then home', async () => {
@@ -1360,7 +1759,7 @@ describe('URLs', () => {
       render(<App />);
 
       await expectAlert(says);
-      expect(screen.queryByRole('button', { name: /Recreate workspace/ })).toBeNull();
+      expect(screen.queryByRole('button', { name: /Rebuild workspace/ })).toBeNull();
       expect(closeRequests(fetchMock)).toEqual([]);
     },
   );
@@ -1570,10 +1969,7 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
     const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
 
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     expect(window.location.hash).toBe('#/session/1');
@@ -1621,14 +2017,19 @@ describe('URLs', () => {
   it('a session the list still shows open says it was closed when its stream says so on connect', async () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
+    let closed = false;
     stubApi({
       sessions: [session],
-      more: { 'GET /api/sessions/1': () => Response.json({ ...session, status: 'closed' }) },
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
     await screen.findByRole('heading', { name: '#7 Add feature' });
 
+    closed = true;
     FakeEventSource.all.emit('runs', []);
     FakeEventSource.all.emit('closed', null);
 
@@ -1639,14 +2040,20 @@ describe('URLs', () => {
     FakeEventSource.instances = [];
     vi.stubGlobal('EventSource', FakeEventSource);
     const close = heldResponse();
+    let closed = false;
     stubApi({
       sessions: [session],
-      polls: [{ ...session, status: 'closed' }],
       held: { 'POST /api/sessions/1/close': close },
+      more: {
+        'GET /api/sessions/1': () =>
+          Response.json({ ...session, status: closed ? 'closed' : 'open' }),
+      },
     });
     render(<App />);
     await resume(/^PR #7 Add feature/);
-    await userEvent.click(await screen.findByRole('button', { name: 'Close session' }));
+    const closeButton = await screen.findByRole('button', { name: 'Close session' });
+    closed = true;
+    await userEvent.click(closeButton);
 
     FakeEventSource.all.emit('closed', null);
     await act(() => new Promise((r) => setTimeout(r, 0)));
@@ -2074,6 +2481,69 @@ describe('the session screen (#78)', () => {
     expect(confirm).toHaveBeenCalledOnce();
   });
 
+  const tabPressed = (name: 'Drafts' | 'Diagram') =>
+    within(screen.getByRole('group', { name: 'Show' }))
+      .getByRole('button', { name: (accessible) => accessible.startsWith(name) })
+      .getAttribute('aria-pressed');
+
+  it('on the Diagram tab the header Back goes to Drafts and stays in the session', async () => {
+    const fetchMock = withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await expectAddress('#/session/1/diagram');
+
+    const back = screen.getByRole('button', { name: '← Drafts' });
+    expect(back.getAttribute('title')).toBe('Go back to the drafts');
+    await userEvent.click(back);
+
+    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+    expect(tabPressed('Drafts')).toBe('true');
+    await expectAddress('#/session/1');
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(await screen.findByRole('heading', { name: 'other' })).toBeTruthy();
+  });
+
+  it('← Drafts from the Diagram tab with a draft being edited asks nothing and keeps the edit', async () => {
+    const confirm = await editFirst('keep me', false);
+    await switchTo('Diagram');
+
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+
+    await expectAddress('#/session/1');
+    expect(confirm).not.toHaveBeenCalled();
+    expectEditKept();
+  });
+
+  it('full-screen code opened from the Diagram tab still goes back to the diagram', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    const codeView = screen.getByRole('button', { name: 'Code view' });
+    await waitFor(() => expect(codeView.hasAttribute('disabled')).toBe(false));
+    await userEvent.click(codeView);
+
+    await userEvent.click(await screen.findByRole('button', { name: '← Back to diagram' }));
+
+    expect(tabPressed('Diagram')).toBe('true');
+    expect(screen.getByRole('button', { name: '← Drafts' })).toBeTruthy();
+  });
+
+  it('browser Back after ← Drafts returns to the Diagram tab', async () => {
+    withDrafts();
+    await open();
+    await switchTo('Diagram');
+    await userEvent.click(screen.getByRole('button', { name: '← Drafts' }));
+    await expectAddress('#/session/1');
+
+    await browserBack();
+
+    await expectAddress('#/session/1/diagram');
+    await waitFor(() => expect(tabPressed('Diagram')).toBe('true'));
+  });
+
   it('browser Back and Forward between the code view and the drafts with a draft being edited ask nothing and keep the edit', async () => {
     const confirm = await editFirst('keep me', false);
     const codeView = screen.getByRole('button', { name: 'Code view' });
@@ -2202,10 +2672,7 @@ describe('the session screen (#78)', () => {
     await switchTo('Diagram');
     await switchTo('Drafts');
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
     await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
     await userEvent.click(codeView());
@@ -2246,7 +2713,6 @@ describe('the session screen (#78)', () => {
     const code = window.location.hash;
 
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
 
     expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
@@ -2281,7 +2747,6 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
     await userEvent.clear(screen.getByRole('textbox'));
 
     closed = true;
@@ -2376,17 +2841,13 @@ describe('the session screen (#78)', () => {
     const confirm = await commentInCodeView(false, true, false);
     const code = window.location.hash;
     const typed = code.replace(/line=\d+/, 'line=9');
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = typed;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await expectAddress(code);
     await browserBack();
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(2));
     await expectAddress(typed);
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');

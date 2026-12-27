@@ -17,6 +17,7 @@ import type {
   UpdateStatus,
 } from '../api';
 import { Home } from '../home/Home';
+import { RecreateWorkspace } from '../home/RecreateWorkspace';
 import { RepoStart } from '../home/RepoStart';
 import { SessionView } from '../session/SessionView';
 import { SettingsButton } from '../settings/Settings';
@@ -173,14 +174,29 @@ const draftsToEdit = [
     6,
     'The options are sorted twice',
     numbered(6, (i) => `Reason ${i}.`),
-    numbered(6, (i) => `sort(options${i});`),
+    numbered(5, (i) => `sort(options${i});`),
   ),
 ];
 
+const followUpDraft = (): Draft =>
+  aDraft({
+    id: 7,
+    agentRunId: 2,
+    agentKey: 'follow-up',
+    agentName: 'Follow-up',
+    file: LONG_FILE,
+    line: AFTER + 7,
+    body: 'It could be, but the summary is the only caller, so a plain function keeps it simple.',
+    anchoredSha: session.headSha,
+    onDiff: false,
+    followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
+    state: query.has('added') ? 'accepted' : 'suggested',
+  });
+
 function shownDrafts(): Draft[] {
   if (reviewing) return [];
+  if (query.has('toanswer')) return [...drafts, followUpDraft()];
   const editing = Number(query.get('editing') ?? 0);
-  if (query.has('toanswer')) return [...drafts, followUp];
   if (editing === 0) return drafts;
   return [
     ...drafts.map((d) => (d.id === 1 ? { ...d, suggestedFix: fixLines(30) } : d)),
@@ -201,11 +217,6 @@ const thread = aThread({
     },
   ],
 });
-
-const followUp: Draft = {
-  ...draft(7, 'It is a method now', 'Moved onto the option list, as asked.'),
-  followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
-};
 
 const threads: ReviewThreadList = {
   threads: [thread],
@@ -454,6 +465,10 @@ window.fetch = (input, init) => {
       .join('\n');
     return Promise.resolve(Response.json({ path, oldPath: null, base, head: HEAD, binary: false }));
   }
+  if (pathname === '/api/sessions/1/worktree')
+    return Promise.resolve(
+      Response.json({ error: 'The head commit is not in the repo' }, { status: 409 }),
+    );
   if (pathname === '/api/prs')
     return Promise.resolve(
       Response.json({ error: 'PR URL is for evil/x, not example/example-shop' }, { status: 400 }),
@@ -512,6 +527,7 @@ declare global {
   interface Window {
     smokeLayout?: (clicks: string[], expected: Expected) => Promise<string[]>;
     smokePage?: () => string[];
+    smokeScreen?: (clicks: string[], says: string) => Promise<string[]>;
     smokePress?: (name: string) => Promise<void>;
     smokePaste?: (url: string) => Promise<void>;
     smokeRebaseBoxes?: () => Promise<string[]>;
@@ -558,6 +574,14 @@ Object.assign(window, {
     }
   },
   smokePage: pageProblems,
+  smokeScreen: async (clicks: string[], says: string) => {
+    try {
+      for (const name of clicks) await press(name);
+      return document.body.textContent.includes(says) ? [] : [`the screen does not say "${says}"`];
+    } catch (e) {
+      return [String(e)];
+    }
+  },
   smokePress: press,
   smokePaste: async (url: string) => {
     const box = document.querySelector<HTMLInputElement>('input[aria-label="Search open PRs"]');
@@ -607,6 +631,14 @@ const localReview = aSession({
 
 function Harness() {
   const settings = useSettings();
+  if (query.has('broken'))
+    return (
+      <RecreateWorkspace
+        session={{ ...session, worktreeOk: false }}
+        onSession={noop}
+        onLeave={noop}
+      />
+    );
   const gear = <SettingsButton {...settings} onRepos={noop} />;
   if (query.has('repo'))
     return (

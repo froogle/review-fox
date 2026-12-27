@@ -1,4 +1,4 @@
-import { createContext, type JSX, type ReactNode, useContext, useMemo } from 'react';
+import { createContext, type JSX, type ReactNode, useContext } from 'react';
 import ReactMarkdown, { type Components } from 'react-markdown';
 import rehypeHighlight from 'rehype-highlight';
 import remarkBreaks from 'remark-breaks';
@@ -116,16 +116,11 @@ export interface MarkdownJump {
 // Set inside a Markdown link, where code stays plain: a link can't hold another link.
 const InsideLink = createContext(false);
 
-function InlineCode({
-  text,
-  className,
-  jump,
-}: {
-  text: string;
-  className?: string | undefined;
-  jump?: MarkdownJump | undefined;
-}) {
+const Jump = createContext<MarkdownJump | undefined>(undefined);
+
+function InlineCode({ text, className }: { text: string; className?: string | undefined }) {
   const insideLink = useContext(InsideLink);
+  const jump = useContext(Jump);
   const code = <code className={className}>{breakable(text)}</code>;
   const [, path, lineText] = PATH_LINE.exec(text) ?? [];
   const target =
@@ -184,6 +179,9 @@ const safeUrl = (url: string) => {
   return scheme === undefined || scheme === 'http' || scheme === 'https' ? url : '';
 };
 
+const isInlineCode = (children: ReactNode, className: string | undefined): children is string =>
+  typeof children === 'string' && !children.includes('\n') && !className?.includes('language-');
+
 const components: Components = {
   a: ({ href, children }) =>
     href === undefined || href === '' ? (
@@ -198,21 +196,13 @@ const components: Components = {
       {alt === undefined || alt === '' ? '[image]' : `[image: ${alt}]`}
     </span>
   ),
-};
-
-// Inline code (a plain string child; fenced code has a language class or newlines) gets wrapping
-// points and, for `path:line` in the PR, a jump to the code.
-const withCode = (jump: MarkdownJump | undefined): Components => ({
-  ...components,
   code: ({ children, className }) =>
-    typeof children === 'string' &&
-    !children.includes('\n') &&
-    !className?.includes('language-') ? (
-      <InlineCode text={children} className={className} jump={jump} />
+    isInlineCode(children, className) ? (
+      <InlineCode text={children} className={className} />
     ) : (
       <code className={className}>{children}</code>
     ),
-});
+};
 
 const INLINE = ['code', 'strong', 'em', 'del', 'a', 'span'];
 
@@ -230,34 +220,37 @@ export function Markdown({
   inline?: boolean;
   jump?: MarkdownJump | undefined;
 }): JSX.Element {
-  const comps = useMemo(() => withCode(jump), [jump]);
   if (inline) {
     return (
-      <span className="markdown-inline">
+      <Jump value={jump}>
+        <span className="markdown-inline">
+          <ReactMarkdown
+            remarkPlugins={[remarkGfm]}
+            urlTransform={safeUrl}
+            components={components}
+            allowedElements={INLINE}
+            unwrapDisallowed
+            skipHtml
+          >
+            {children}
+          </ReactMarkdown>
+        </span>
+      </Jump>
+    );
+  }
+  return (
+    <Jump value={jump}>
+      <div className={className === undefined ? 'markdown' : `markdown ${className}`}>
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={[remarkGfm, remarkBreaks, fileRefs, defaultLanguage(language)]}
+          rehypePlugins={[[rehypeHighlight, { detect: false }]]}
           urlTransform={safeUrl}
-          components={comps}
-          allowedElements={INLINE}
-          unwrapDisallowed
+          components={components}
           skipHtml
         >
           {children}
         </ReactMarkdown>
-      </span>
-    );
-  }
-  return (
-    <div className={className === undefined ? 'markdown' : `markdown ${className}`}>
-      <ReactMarkdown
-        remarkPlugins={[remarkGfm, remarkBreaks, fileRefs, defaultLanguage(language)]}
-        rehypePlugins={[[rehypeHighlight, { detect: false }]]}
-        urlTransform={safeUrl}
-        components={comps}
-        skipHtml
-      >
-        {children}
-      </ReactMarkdown>
-    </div>
+      </div>
+    </Jump>
   );
 }

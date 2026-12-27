@@ -892,7 +892,7 @@ describe('follow-ups (#23)', () => {
     renderSession();
     const fu = await group();
 
-    await userEvent.click(within(fu).getByRole('button', { name: 'Accept' }));
+    await userEvent.click(within(fu).getByRole('button', { name: 'Add to review' }));
     expect(await within(fu).findByText('accepted')).toBeTruthy();
     await userEvent.click(within(fu).getByRole('button', { name: /Undo/ }));
     await userEvent.click(await within(fu).findByRole('button', { name: 'Discard' }));

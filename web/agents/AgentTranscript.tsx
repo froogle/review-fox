@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { type JSX, useEffect, useRef } from 'react';
 
 import { FOX_PEEK } from '../../shared/foxSprites';
 import type { StoredEntry, TranscriptEntry } from '../api';
@@ -10,16 +10,26 @@ export function AgentTranscript({
   sessionId,
   runId,
   live,
+  reopened,
   finished,
 }: {
   sessionId: number;
   runId: number;
   live: StoredEntry[];
+  reopened: number;
   finished: boolean;
 }): JSX.Element {
-  const { data: stored, error } = useJson<StoredEntry[]>(
-    `/api/sessions/${sessionId}/runs/${runId}/transcript`,
-  );
+  const {
+    data: stored,
+    error,
+    reload,
+  } = useJson<StoredEntry[]>(`/api/sessions/${sessionId}/runs/${runId}/transcript`);
+  const loadedAt = useRef(reopened);
+  useEffect(() => {
+    if (loadedAt.current === reopened) return;
+    loadedAt.current = reopened;
+    reload();
+  }, [reopened, reload]);
 
   const bySeq = new Map<number, TranscriptEntry>();
   for (const e of [...(stored ?? []), ...live]) bySeq.set(e.seq, e.entry);
@@ -86,6 +96,9 @@ function Entry({ entry: e }: { entry: TranscriptEntry }) {
           <strong>Denied {e.toolName}:</strong> {e.message}
         </li>
       );
+    }
+    case 'retried': {
+      return <li className="muted">Retried after: {e.reason}</li>;
     }
   }
 }

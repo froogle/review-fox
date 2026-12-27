@@ -127,10 +127,16 @@ cases apart; never `(e as Error)`.
   and list the bodies PATCHed to a URL. `editBox` and `fixBox` (`web/testing/draftEditor.ts`)
   find a draft card's edit and suggested-fix boxes. `unloadBlocked`
   (`web/testing/beforeUnload.ts`) says whether a refresh or closing the tab would be blocked.
+  `moveHistory` (`web/testing/history.ts`) runs a browser Back, Forward or address change and
+  waits until history stops moving, so a test never races the app's own answer to that move.
 - `web/testing/testSetup.ts` fills in what jsdom lacks (`matchMedia`, `ResizeObserver`, …), so the app
   never checks for a browser feature just for the tests. It also unmounts and removes stubbed
   globals after every web test; a test file's own `afterEach` is only for its extras
   (localStorage, timers).
+- Don't build a React component type inside render or from a per-render value (a `useMemo`
+  keyed on a prop, a factory call): every new type remounts its DOM, so a click mid-press or the
+  focus is lost. Pass the changing value through props or a context instead. Enforced by the
+  `local/stable-component-types` lint rule.
 - Read inject responses with the server's own type: `res.json<Session>()`, or
   `res.json<unknown>()` when the value only goes to `expect`.
 - Test behaviour through public interfaces, not private helpers. A test that needs to reach

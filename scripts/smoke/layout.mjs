@@ -427,6 +427,18 @@ const CASES = [
   { name: '1280-repo', width: 1280, query: 'repo', page: true },
   { name: '1600-repo', width: 1600, query: 'repo', page: true },
   { name: '2560-repo', width: 2560, query: 'repo', page: true },
+  {
+    name: '1024-broken-workspace',
+    width: 1024,
+    query: 'broken',
+    screen: { clicks: [], says: 'Rebuild workspace' },
+  },
+  {
+    name: '1024-broken-workspace-head-gone',
+    width: 1024,
+    query: 'broken',
+    screen: { clicks: ['Rebuild workspace'], says: 'its 3 unposted drafts' },
+  },
   { name: '1280-repo-no-remote', width: 1280, query: 'repo&noremote', page: true },
   {
     name: '1280-repo-pasted-other-repo',
@@ -466,6 +478,40 @@ const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ widt
   ),
 );
 
+const THREAD_CARD = 'li.review-card[aria-label^="Thread by"]';
+
+async function showThreadCard(page) {
+  await page.evaluate(
+    `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
+  );
+  const shown = await page.waitFor(`(() => {
+    const card = document.querySelector('${THREAD_CARD}');
+    card?.scrollIntoView({ block: 'center' });
+    return !!card?.querySelector('textarea[aria-label="Your reply"]');
+  })()`);
+  await sleep(300);
+  return shown ? [] : ['the Follow-ups tab shows no thread card with a reply box'];
+}
+
+const THREAD_CASES = [
+  {
+    name: '1280-follow-up-thread',
+    width: 1280,
+    query: 'toanswer',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+  {
+    name: '1280-follow-up-thread-added',
+    width: 1280,
+    query: 'toanswer&added',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+];
+
 const page = await openSmokePage('layout');
 
 // Drags the middle of the rail's handle sideways by `dx` px, with the mouse.
@@ -499,11 +545,12 @@ for (const {
   drag,
   page: plain,
   edit,
+  screen,
   rebase,
   after,
   leave,
   steps,
-} of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
+} of [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);
@@ -518,6 +565,14 @@ for (const {
       ...extra,
       ...page.takeErrors().map((e) => `console: ${e}`),
     ]);
+    continue;
+  }
+  if (screen) {
+    await page.waitFor('!!window.smokeScreen');
+    const measured = await page.evaluate(
+      `window.smokeScreen(${JSON.stringify(screen.clicks)}, ${JSON.stringify(screen.says)})`,
+    );
+    await page.report(name, [...measured, ...page.takeErrors().map((e) => `console: ${e}`)]);
     continue;
   }
   await page.waitFor('!!window.smokeLayout');

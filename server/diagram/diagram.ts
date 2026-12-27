@@ -281,8 +281,20 @@ const placingNodes =
   (output) =>
     read(isDiagram(output) ? inGroupLayers(output) : output);
 
+function withoutDanglingEdges(d: Diagram): Diagram {
+  const ids = new Set(d.nodes.map((n) => n.id));
+  return { ...d, edges: d.edges.filter((e) => ids.has(e.from) && ids.has(e.to)) };
+}
+
+const droppingDanglingEdges =
+  (read: AgentSpec<Diagram>['readOutput']): AgentSpec<Diagram>['readOutput'] =>
+  (output) =>
+    read(isDiagram(output) ? withoutDanglingEdges(output) : output);
+
 // Reads a whole map an agent returned (the Cartographer's slice, a base map).
-export const readDiagram = placingNodes(outputReader(isDiagram, checkDiagram));
+export const readDiagram = droppingDanglingEdges(
+  placingNodes(outputReader(isDiagram, checkDiagram)),
+);
 
 // Reads an expansion: not checkDiagram, since its edges may point at nodes already on the map.
 export const readExpansion = placingNodes(outputReader(isDiagram, (d) => checkLayers(d, true)));

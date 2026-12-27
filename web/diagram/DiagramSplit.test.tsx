@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import userEventLib from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn, Diagram, LineRange } from '../api';
 import { SessionView } from '../session/SessionView';
@@ -8,6 +8,25 @@ import type { Reveal } from '../sessionState/reviewFocus';
 import { aChangedFile, aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
 import { callsTo, sentJson } from '../testing/fetchCalls';
+import { warmMap } from '../testing/warmMap';
+
+vi.hoisted(() => {
+  vi.useFakeTimers({
+    toFake: [
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'performance',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  });
+  Object.assign(globalThis, { jest: { advanceTimersByTime: vi.advanceTimersByTime } });
+});
+const advanceTimers = async (ms: number) => {
+  vi.advanceTimersByTime(ms);
+  await new Promise((r) => setImmediate(r));
+};
+let userEvent: ReturnType<typeof userEventLib.setup>;
 
 // Monaco doesn't run in jsdom: the fakes show what each editor was given.
 vi.mock('../code/DiffEditor', () => ({
@@ -86,7 +105,7 @@ let diagram: Diagram;
 let expandResult: () => Promise<Response>;
 // The list of nodes with a chat thread (#45), and the answer to each chat question.
 let chatList: () => Promise<Response>;
-let chatAnswer: (init: RequestInit) => Response;
+let chatAnswer: (nodeId: string, init: RequestInit) => Response;
 // Each node's stored chat thread, as the thread GET returns it.
 let chatThreads: Map<string, ChatTurn[]>;
 
@@ -107,9 +126,9 @@ function stubApi() {
         graph: diagram,
       });
     if (url === '/api/sessions/1/diagram/expand') return expandResult();
-    if (url === '/api/sessions/1/diagram/chat' && init?.method === 'POST') return chatAnswer(init);
     if (url === '/api/sessions/1/diagram/chat') return chatList();
     const chatNode = /^\/api\/sessions\/1\/diagram\/chat\/(\w+)$/.exec(url)?.[1];
+    if (chatNode !== undefined && init?.method === 'POST') return chatAnswer(chatNode, init);
     if (chatNode !== undefined && init?.method === 'DELETE')
       return new Response(null, { status: 204 });
     if (chatNode !== undefined)
@@ -156,7 +175,12 @@ function stubApi() {
   return fetchMock;
 }
 
+beforeAll(async () => {
+  await stepUntil(warmMap());
+});
+
 beforeEach(() => {
+  userEvent = userEventLib.setup({ advanceTimers });
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   Element.prototype.scrollIntoView = vi.fn();
@@ -171,7 +195,7 @@ async function showDiagram(shown = diagram.nodes[0]?.label ?? '') {
   const fetchMock = stubApi();
   renderSession();
   for (const es of FakeEventSource.instances) es.emit('runs', [cartographer]);
-  await screen.findByText(shown, {}, { timeout: 10_000 });
+  await screen.findByText(shown, {}, { timeout: 5000 });
   return fetchMock;
 }
 
@@ -190,7 +214,7 @@ async function askAbout(label: string, question: string) {
   return pane;
 }
 
-describe('diagram click-to-split (spec §7 Interaction)', { timeout: 15_000 }, () => {
+describe('diagram click-to-split (spec §7 Interaction)', () => {
   it('opens a changed node as diffs of its changed files, one tab each, next to the diagram', async () => {
     await showDiagram();
 
@@ -721,12 +745,11 @@ describe('chatting about a node (#42)', () => {
 // thread, as the server does. Returns the node's question: its request signal and `answer`.
 function heldAnswers() {
   const held = new Map<string, { signal: AbortSignal; answer: (text: string) => void }>();
-  chatAnswer = (init) => {
+  chatAnswer = (nodeId, init) => {
     const body = jsonBody(init);
-    if (typeof body !== 'object' || body === null || !('nodeId' in body) || !('message' in body))
+    if (typeof body !== 'object' || body === null || !('message' in body))
       throw new TypeError('expected a chat question');
     if (!init.signal) throw new TypeError('expected a request signal');
-    const nodeId = String(body.nodeId);
     const question = String(body.message);
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     const response = new Response(new ReadableStream<Uint8Array>({ start: (c) => (stream = c) }));
@@ -870,22 +893,30 @@ const viewport = () => {
   const [x = 0, y = x] = px(m[1] ?? '');
   return { x, y, k: Number(m[2]), raw: t };
 };
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sleep = async (ms: number) => {
+  for (let t = 0; t < ms; t += 16) await act(async () => vi.advanceTimersByTime(16));
+};
+const stepUntil = async <T,>(promise: Promise<T>) => {
+  const state = { done: false };
+  const finishing = promise.finally(() => {
+    state.done = true;
+  });
+  while (!state.done) await act(async () => vi.advanceTimersByTime(16));
+  return finishing;
+};
 // Waits until the viewport (and whatever else `read` shows) has stopped moving, and returns it.
 // Still for 300 ms: a fit on nodes pauses for over 100 ms before it frames them again (useFit).
 async function settled(read = () => '') {
   let last = '';
-  let since = 0;
-  await vi.waitFor(
-    () => {
-      const now = viewport().raw + read();
-      if (now !== last) since = performance.now();
-      last = now;
-      if (performance.now() - since < 300) throw new Error('still moving');
-    },
-    { timeout: 3000, interval: 50 },
-  );
-  return viewport();
+  let still = 0;
+  for (let t = 0; t < 3000; t += 16) {
+    await act(async () => vi.advanceTimersByTime(16));
+    const now = viewport().raw + read();
+    still = now === last ? still + 16 : 0;
+    last = now;
+    if (still >= 300) return viewport();
+  }
+  throw new Error('still moving');
 }
 // Where a node is drawn on the map.
 const boxOf = (node: HTMLElement | null, id: string) => {
@@ -979,7 +1010,7 @@ describe('a map hidden under the code (#5)', () => {
   });
 });
 
-describe('switching the open node (#49)', { timeout: 15_000 }, () => {
+describe('switching the open node (#49)', () => {
   it('pans to the new node at the zoom set by hand, without a second fit', async () => {
     await openOnCanvas();
     // Zoomed in by hand past the zoom a fit on an open node allows (at most 1).
@@ -1095,7 +1126,7 @@ const grouped: Diagram = {
   ],
 };
 
-describe('Expand all / Collapse all re-frame the map (#64)', { timeout: 15_000 }, () => {
+describe('Expand all / Collapse all re-frame the map (#64)', () => {
   // The box drawn boxes span on screen, through the viewport.
   const onScreen = (boxes: ReturnType<typeof boxOf>[]) => {
     const { x, y, k } = viewport();
@@ -1223,7 +1254,7 @@ describe('Expand all / Collapse all re-frame the map (#64)', { timeout: 15_000 }
   });
 });
 
-describe('lane labels stay with their lanes (#12)', { timeout: 15_000 }, () => {
+describe('lane labels stay with their lanes (#12)', () => {
   // Each lane and its label as drawn, in map units, with the canvas's top edge among them.
   const drawnLanes = () => {
     const { y, k } = viewport();

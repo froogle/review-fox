@@ -278,6 +278,11 @@ const span = (boxes: Box[]) => ({
   maxY: Math.max(...boxes.map((b) => b.y + b.height)),
 });
 
+export function boxAround(boxes: Box[]): Box {
+  const { minX, maxX, minY, maxY } = span(boxes);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
 // Lanes and group boxes around the cards. `fixed`: groups drawn at a box of their own (collapsed,
 // diagramLod.ts compactMap) rather than around their cards.
 export function frame(

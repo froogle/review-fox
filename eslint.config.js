@@ -18,6 +18,7 @@ import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
 import noBlankLinesInObjects from './scripts/eslint/noBlankLinesInObjects.mjs';
+import stableComponentTypes from './scripts/eslint/stableComponentTypes.mjs';
 
 const TS = ['**/*.ts', '**/*.tsx'];
 const TESTS = ['**/*.test.ts', '**/*.test.tsx', 'server/testing/**', 'web/testing/**'];
@@ -35,6 +36,12 @@ const PROCESS_ENTRIES = [
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
+const local = {
+  rules: {
+    'no-blank-lines-in-objects': noBlankLinesInObjects,
+    'stable-component-types': stableComponentTypes,
+  },
+};
 
 export default defineConfig(
   globalIgnores([
@@ -365,8 +372,14 @@ export default defineConfig(
 
   {
     ignores: RULE_LISTS_GROUPED_BY_BLANK_LINES,
-    plugins: { local: { rules: { 'no-blank-lines-in-objects': noBlankLinesInObjects } } },
+    plugins: { local },
     rules: { 'local/no-blank-lines-in-objects': 'error' },
+  },
+
+  {
+    files: ['web/**/*.tsx'],
+    plugins: { local },
+    rules: { 'local/stable-component-types': 'error' },
   },
 
   // Prettier owns formatting: this must stay last.

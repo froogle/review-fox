@@ -1,7 +1,32 @@
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 
+let pressed: EventTarget | undefined;
+
+function guardPress(target: EventTarget, event: Event, dispatch: () => boolean): boolean {
+  if (event.type === 'pointerdown') pressed = target;
+  const releasesPress = target === pressed && (event.type === 'mouseup' || event.type === 'click');
+  if (releasesPress && target instanceof Node && !target.isConnected) {
+    pressed = undefined;
+    throw new Error(
+      `${event.type} on <${target.nodeName.toLowerCase()}> "${target.textContent ?? ''}": it was re-rendered between press and release; the click went nowhere`,
+    );
+  }
+  const result = dispatch();
+  if (target === pressed && event.type === 'click') pressed = undefined;
+  return result;
+}
+
+const realDispatch: (this: EventTarget, event: Event) => boolean = Reflect.get(
+  EventTarget.prototype,
+  'dispatchEvent',
+);
+EventTarget.prototype.dispatchEvent = function dispatchEvent(this: EventTarget, event: Event) {
+  return guardPress(this, event, () => realDispatch.call(this, event));
+};
+
 afterEach(() => {
+  pressed = undefined;
   cleanup();
   vi.unstubAllGlobals();
   if (typeof sessionStorage !== 'undefined') sessionStorage.clear();

@@ -22,6 +22,7 @@ export interface DraftsApi {
   followUps: Draft[];
   restore: (id: number) => Promise<void>; // a suppressed draft becomes a suggestion
   loadError: string | null;
+  loaded: boolean;
   reload: () => void;
   add: (file: string, range: LineRange, body: string) => Promise<Draft>;
   acceptEdit: (id: number, change: DraftTextEdit) => Promise<void>;
@@ -40,6 +41,7 @@ export function useDrafts(sessionId: number): DraftsApi {
   const suppressed = useMemo(() => all.filter((d) => d.state === 'suppressed'), [all]);
   const followUps = useMemo(() => all.filter((d) => d.followUp !== null), [all]);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState(false);
   const base = `/api/sessions/${sessionId}/drafts`;
 
   const reload = useCallback(() => {
@@ -47,6 +49,7 @@ export function useDrafts(sessionId: number): DraftsApi {
       (ds) => {
         setDrafts(ds);
         setLoadError(null);
+        setLoaded(true);
       },
       (e: unknown) => setLoadError(errorMessage(e)),
     );
@@ -79,6 +82,7 @@ export function useDrafts(sessionId: number): DraftsApi {
     followUps,
     restore: (id: number) => setState(id, 'suggested'),
     loadError,
+    loaded,
     reload,
     async add(file: string, range: LineRange, body: string) {
       const d = await postJson<Draft>(base, { file, ...range, body });

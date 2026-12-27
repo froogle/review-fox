@@ -65,7 +65,7 @@ export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsA
             action="accept"
             onClick={() => decide(draft.id, 'accepted')}
           >
-            Accept
+            {draft.followUp === null ? 'Accept' : 'Add to review'}
           </ActionButton>
         )}
         <span className="review-card-secondary">

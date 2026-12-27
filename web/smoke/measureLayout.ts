@@ -668,8 +668,10 @@ function expandedProblems({ expanded = false }: Expected): string[] {
   if (opened !== 1) return [`${opened} drafts are open (want 1)`];
   const card = code.closest<HTMLElement>('[data-draft-id]');
   if (!card) return ['the expanded code is not in a draft card'];
-  code.scrollIntoView({ block: 'nearest' });
+  const row = need('.draft-expansion-row', card);
+  row.scrollIntoView({ block: 'start' });
   const lines = findAll('.view-line', code);
+  const modified = lines.filter((l) => !l.closest('.editor.original'));
   const lineHeight = lines[0]?.getBoundingClientRect().height ?? 0;
   const box = find('.code-editor', code)?.getBoundingClientRect();
   const editor = box?.height ?? 0;
@@ -681,19 +683,27 @@ function expandedProblems({ expanded = false }: Expected): string[] {
       ? [`the expanded code is ${px(editor)} tall (want ${MIN_ROWS_SHOWN} lines)`]
       : []),
     ...(open ? problem('"Open full file"', coveredBy(open)) : ['"Open full file" is missing']),
+    ...linesInView(modified, row),
     ...(box && box.top - code.getBoundingClientRect().top > STRIP
       ? [`the expanded code starts ${px(box.top - code.getBoundingClientRect().top)} under its top`]
       : []),
-    ...(box
-      ? halfLines(
-          lines.filter((l) => !l.closest('.editor.original')),
-          box,
-        )
-      : []),
+    ...(box ? halfLines(modified, box) : []),
   ];
 }
 
 const STRIP = 4;
+
+function linesInView(lines: HTMLElement[], row: HTMLElement): string[] {
+  const top = row.getBoundingClientRect().bottom - SLACK;
+  const bottom = need('.session-drafts-footer').getBoundingClientRect().top + SLACK;
+  const seen = lines.filter((l) => {
+    const r = l.getBoundingClientRect();
+    return r.top >= top && r.bottom <= bottom;
+  }).length;
+  return seen < MIN_ROWS_SHOWN
+    ? [`only ${seen} lines of the expanded code show above the footer (want ${MIN_ROWS_SHOWN})`]
+    : [];
+}
 
 function halfLines(lines: HTMLElement[], box: DOMRect): string[] {
   const cut = lines
@@ -906,10 +916,11 @@ function progressProblems({ progress = false }: Expected): string[] {
   ];
 }
 
-function finishedProblems({ finished = false }: Expected): string[] {
+function finishedProblems({ finished, progress = false }: Expected): string[] {
   const line = find(FINISHED);
-  if (!shown(line)) return finished ? ['the finished line is missing'] : [];
-  if (!finished) return ['the finished line is shown'];
+  const wanted = finished ?? !progress;
+  if (!shown(line)) return wanted && shown(find(POST_ROW)) ? ['the finished line is missing'] : [];
+  if (!wanted) return ['the finished line is shown'];
   return edgeProblems('the finished line', line, need(POST_ROW), "the column's");
 }
 
