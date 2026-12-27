@@ -14,9 +14,10 @@ import { useSettings } from './settings/useSettings';
 import { baseName } from './ui/baseName';
 import { Brand } from './ui/Brand';
 import { ErrorState } from './ui/ErrorState';
+import { LeaveQuestion } from './ui/LeaveQuestion';
 import { currentRoute, openedFrom, type Route, useRoute } from './ui/route';
 import { Skeleton } from './ui/Skeleton';
-import { confirmLeave } from './ui/useBlockUnload';
+import { askLeave } from './ui/useBlockUnload';
 import { useLatest } from './ui/useLatest';
 import { UpdateBanner } from './update/UpdateBanner';
 
@@ -76,8 +77,8 @@ export function App(): JSX.Element {
     if (latest()) openSession(opened);
   }
 
-  function leave(s: Session) {
-    if (!confirmLeave()) return;
+  async function leave(s: Session) {
+    if (!(await askLeave())) return;
     if (showing(s.id)) go({ screen: 'repo', path: s.repo });
     home.reload();
   }
@@ -102,6 +103,7 @@ export function App(): JSX.Element {
       <UpdateBanner checkForUpdates={settingsState.settings?.checkForUpdates ?? true} />
       {screen()}
       {!inSession && !loading && settings}
+      <LeaveQuestion />
     </>
   );
 
@@ -156,7 +158,7 @@ export function App(): JSX.Element {
   function sessionScreen({ code, view }: Extract<Route, { screen: 'session' }>) {
     if (!session)
       return <Placeholder says={problem} onHome={() => go(HOME, true)} onRetry={retry} />;
-    const back = () => leave(session);
+    const back = () => void leave(session);
 
     if (!session.worktreeOk)
       return (
