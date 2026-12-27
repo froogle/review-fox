@@ -37,6 +37,7 @@ import {
 import { SessionEventsProvider, useSessionEvents } from '../sessionState/sessionEvents';
 import { SessionKindProvider } from '../sessionState/sessionWords';
 import type { CodeAt } from '../ui/route';
+import { askLeave } from '../ui/useBlockUnload';
 import { useCodeViewUrl } from './codeViewUrl';
 import { DraftsList } from './DraftsList';
 import { ExpandedDraft } from './ExpandedDraft';
@@ -113,6 +114,7 @@ function SessionLayout({
   const setClosing = useClosedElsewhere(() => onSession({ ...session, status: 'closed' }));
 
   async function close() {
+    if (!(await askLeave())) return;
     setClosing(true);
     try {
       await postJson<Session>(`/api/sessions/${session.id}/close`);

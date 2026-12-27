@@ -2718,16 +2718,42 @@ describe('the session screen (#78)', () => {
     expectEditKept();
   });
 
-  it('Close session with a draft being edited leaves without asking', async () => {
-    const confirm = await editFirst('keep me', false);
-
+  async function closeWhileEditing() {
+    const fetchMock = withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: 'Edit' }),
+    );
+    const box = screen.getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.clear(box);
+    await userEvent.type(box, 'keep me');
     await userEvent.click(screen.getByRole('button', { name: 'Close session' }));
+    return fetchMock;
+  }
+
+  it('Close session with a draft being edited asks in the page; Stay sends no close and keeps the session and the edit', async () => {
+    const fetchMock = await closeWhileEditing();
+
+    expect(await screen.findByRole('dialog', { name: 'Leave this screen?' })).toBeTruthy();
+    await answerLeave('Stay');
+    await act(() => new Promise((r) => setTimeout(r, 0)));
+
+    expect(closeRequests(fetchMock)).toEqual([]);
+    expect(leaveQuestion()).toBeNull();
+    expect(screen.getByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
+    expectEditKept();
+  });
+
+  it('Close session with a draft being edited closes on Leave and asks nothing more on the way out', async () => {
+    const fetchMock = await closeWhileEditing();
+
+    await answerLeave('Leave');
 
     expect(await screen.findByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
+    expect(closeRequests(fetchMock)).toEqual(['/api/sessions/1/close']);
     await act(() => new Promise((r) => setTimeout(r, 0)));
     expect(leaveQuestion()).toBeNull();
     expect(screen.getByRole('heading', { name: 'Pick a repo' })).toBeTruthy();
-    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('browser Back with a draft being edited lands where Back pointed once you answer Leave', async () => {
