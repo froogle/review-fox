@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { confirmLeave, confirmViewChange } from './useBlockUnload';
+import { askLeave, askViewChange, holdsText, questionOpen } from './useBlockUnload';
 
 export interface CodeAt {
   file: string;
@@ -62,11 +62,9 @@ const sessionOf = (hash: string) => {
   return route.screen === 'session' ? route.id : null;
 };
 
-const confirmMove = (from: string): boolean => {
+const isViewChange = (from: string): boolean => {
   const session = sessionOf(from);
-  return session !== null && session === sessionOf(window.location.hash)
-    ? confirmViewChange()
-    : confirmLeave();
+  return session !== null && session === sessionOf(window.location.hash);
 };
 
 export const currentRoute = (): Route => parseRoute(window.location.hash);
@@ -126,6 +124,11 @@ export function useRoute(): Router {
   useEffect(() => {
     window.history.replaceState(stamped(window.history.state, shown.current.at), '');
     let undoingFrom: number | null = null;
+    const reapplyOnLeave = async (viewChange: boolean, at: number) => {
+      if (!(await (viewChange ? askViewChange() : askLeave()))) return;
+      leaving.current = true;
+      window.history.go(at - shown.current.at);
+    };
     const read = () => {
       if (window.location.hash === shown.current.hash) {
         undoingFrom = null;
@@ -138,9 +141,12 @@ export function useRoute(): Router {
       const at = position(window.history.state) ?? shown.current.at + 1;
       if (undoingFrom === at) return;
       window.history.replaceState(stamped(window.history.state, at), '');
-      if (undoingFrom !== null || (!leaving.current && !confirmMove(shown.current.hash))) {
+      const viewChange = isViewChange(shown.current.hash);
+      const asks = !questionOpen();
+      if (!leaving.current && (!asks || holdsText(viewChange))) {
         undoingFrom = at;
         window.history.go(shown.current.at - at);
+        if (asks) void reapplyOnLeave(viewChange, at);
         return;
       }
       leaving.current = false;
