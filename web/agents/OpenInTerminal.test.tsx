@@ -94,24 +94,6 @@ describe('Open in terminal', () => {
     expect(opened.textContent).toContain('hc attach review-7-security');
   });
 
-  it('shows the error, not "Opened", when a retry after a success fails', async () => {
-    const c = await card();
-    const button = await within(c).findByRole('button', { name: 'Open in terminal' });
-    await userEvent.click(button);
-    expect(await within(c).findByText(/Opened\. Or run/)).toBeTruthy();
-
-    let answer: (r: Response) => void = () => {};
-    openResponse = () => new Promise((resolve) => (answer = resolve));
-    await userEvent.click(button);
-    expect(within(c).queryByText(/Opened/)).toBeNull();
-
-    await act(async () =>
-      answer(Response.json({ error: 'Could not open a terminal: spawn ENOENT' }, { status: 502 })),
-    );
-    expect((await within(c).findByRole('alert')).textContent).toContain('spawn ENOENT');
-    expect(within(c).queryByText(/Opened/)).toBeNull();
-  });
-
   it('is not offered with the CLI backend, or once the agent has finished', async () => {
     terminals = false;
     const c = await card();

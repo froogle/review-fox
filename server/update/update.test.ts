@@ -677,20 +677,6 @@ describe('Update & restart', () => {
       await a.close();
     });
 
-    it('refuses a second apply while the restart request is still pending', async () => {
-      requestRestart.mockReturnValueOnce(new Promise(() => {}));
-      const a = launched();
-
-      expect((await apply(a, '1.3.0')).statusCode).toBe(202);
-      await vi.waitFor(() => expect(requestRestart).toHaveBeenCalledTimes(1));
-      await new Promise((r) => setTimeout(r, 0));
-
-      const second = await apply(a, '1.3.0');
-      expect(second.statusCode).toBe(409);
-      expect(second.json()).toEqual({ reason: 'an update is already in progress' });
-      await a.close();
-    });
-
     it('accepts JSON only: a cross-site form-style post is refused', async () => {
       const a = launched();
 

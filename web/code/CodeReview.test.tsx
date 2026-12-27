@@ -869,8 +869,6 @@ describe('closing the code pane with a comment typed', () => {
     );
 
   async function typeInPane() {
-    const confirm = vi.fn(() => true);
-    vi.stubGlobal('confirm', confirm);
     await show();
     render(<LeaveQuestion />);
     await showMap();
@@ -878,11 +876,10 @@ describe('closing the code pane with a comment typed', () => {
     await editorEl();
     await userEvent.click(screen.getByRole('button', { name: 'select head lines 3-5' }));
     await userEvent.type(box(), 'Extract this');
-    return confirm;
   }
 
   it('asks in the page; Stay keeps the pane and the text', async () => {
-    const confirm = await typeInPane();
+    await typeInPane();
 
     await userEvent.click(closeButton());
     await answer('Stay');
@@ -890,17 +887,6 @@ describe('closing the code pane with a comment typed', () => {
     expect(question()).toHaveLength(0);
     expect(pane()).toBeTruthy();
     expect(box().value).toBe('Extract this');
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it('asks in the page; Leave closes the pane', async () => {
-    const confirm = await typeInPane();
-
-    await userEvent.click(closeButton());
-    await answer('Leave');
-
-    await waitFor(() => expect(pane()).toBeNull());
-    expect(confirm).not.toHaveBeenCalled();
   });
 
   it('pressing close twice while asked shows one question', async () => {

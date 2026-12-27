@@ -953,18 +953,23 @@ describe('hc AgentRunner', () => {
   });
 
   describe('CLAUDE_CONFIG_DIR', () => {
-    it("uses its .claude.json and projects dir, and gives the terminal's claude the same one", async () => {
-      const {
-        home: configDir,
-        config,
-        acceptTrust,
-      } = tempHome({ '/other': { hasTrustDialogAccepted: true } });
-      const userHome = mkdtempSync(join(tmpdir(), 'rb-home-'));
+    it.each([
+      [
+        "uses its .claude.json and projects dir, and gives the terminal's claude the same one",
+        true,
+      ],
+      ['treats an empty one as unset: the home .claude.json and .claude/projects', false],
+    ])('%s', async (_, set) => {
+      const { home, config, acceptTrust } = tempHome({
+        '/other': { hasTrustDialogAccepted: true },
+      });
+      const userHome = set ? mkdtempSync(join(tmpdir(), 'rb-home-')) : home;
+      const projects = set ? join(home, 'projects') : join(home, '.claude', 'projects');
       const hc = fakeHc((run) => {
         run.status('blocked', { kind: 'permission', msg: 'trust this folder' });
         acceptTrust();
         run.status('working');
-        const dir = join(configDir, 'projects', '-work-pr-1');
+        const dir = join(projects, '-work-pr-1');
         mkdirSync(dir, { recursive: true });
         writeFileSync(
           join(dir, `${run.sessionId}.jsonl`),
@@ -977,7 +982,7 @@ describe('hc AgentRunner', () => {
         exec: hc.exec,
         spawn: hc.spawn,
         userHome,
-        env: { CLAUDE_CONFIG_DIR: configDir },
+        env: { CLAUDE_CONFIG_DIR: set ? home : '' },
         runsDir: mkdtempSync(join(tmpdir(), 'rb-hc-')),
         trustRetryMs: 1,
       });
@@ -988,61 +993,23 @@ describe('hc AgentRunner', () => {
           numStartups: 3,
           projects: { '/other': { hasTrustDialogAccepted: true } },
         });
-        expect(existsSync(join(configDir, 'projects', '-work-pr-1'))).toBe(true);
-        expect(readdirSync(join(configDir, 'projects', '-work-pr-1'))).toEqual([]);
+        expect(readdirSync(join(projects, '-work-pr-1'))).toEqual([]);
       });
       const run = hcRunCall(hc);
       const argv = run.slice(run.indexOf('--') + 1);
-      expect(argv.slice(0, argv.indexOf('claude'))).toContain(`CLAUDE_CONFIG_DIR=${configDir}`);
-      // Its CLAUDE.md files are the user's own instructions too: excluded like ~/.claude's.
+      expect(argv.slice(0, argv.indexOf('claude')).join(' ')).toContain(
+        set ? `CLAUDE_CONFIG_DIR=${home}` : '-u CLAUDE_CONFIG_DIR',
+      );
       const settings = parseJsonObject(argv[argv.indexOf('--settings') + 1] ?? '');
-      expect(settings?.['claudeMdExcludes']).toEqual([`${userHome}/.claude/**`, `${configDir}/**`]);
+      expect(settings?.['claudeMdExcludes']).toEqual([
+        `${userHome}/.claude/**`,
+        ...(set ? [`${home}/**`] : []),
+      ]);
     });
 
     it("unsets it in the terminal when review-fox doesn't have it (the hc core's own may differ)", async () => {
       const { hc, runner, spec } = setup(ok);
       await collect(runner.start(spec, input).events);
-      const run = hcRunCall(hc);
-      const argv = run.slice(run.indexOf('--') + 1);
-      expect(argv.slice(0, argv.indexOf('claude')).join(' ')).toContain('-u CLAUDE_CONFIG_DIR');
-    });
-
-    it('treats an empty one as unset: the home .claude.json and .claude/projects', async () => {
-      const {
-        home: userHome,
-        config,
-        acceptTrust,
-      } = tempHome({ '/other': { hasTrustDialogAccepted: true } });
-      const hc = fakeHc((run) => {
-        run.status('blocked', { kind: 'permission', msg: 'trust this folder' });
-        acceptTrust();
-        run.status('working');
-        const dir = join(userHome, '.claude', 'projects', '-work-pr-1');
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(
-          join(dir, `${run.sessionId}.jsonl`),
-          JSON.stringify({ type: 'api-request', params: { model: 'claude-haiku-5-5' } }) + '\n',
-        );
-        run.writeFindings(good);
-        run.status('done');
-      });
-      const runner = createHcRunner({
-        exec: hc.exec,
-        spawn: hc.spawn,
-        userHome,
-        env: { CLAUDE_CONFIG_DIR: '' },
-        runsDir: mkdtempSync(join(tmpdir(), 'rb-hc-')),
-        trustRetryMs: 1,
-      });
-      const events = await collect(runner.start(securitySpec, input).events);
-      expect(events.find((e) => e.type === 'result')).toMatchObject({ model: 'claude-haiku-5-5' });
-      await vi.waitFor(() => {
-        expect(config()).toEqual({
-          numStartups: 3,
-          projects: { '/other': { hasTrustDialogAccepted: true } },
-        });
-        expect(readdirSync(join(userHome, '.claude', 'projects', '-work-pr-1'))).toEqual([]);
-      });
       const run = hcRunCall(hc);
       const argv = run.slice(run.indexOf('--') + 1);
       expect(argv.slice(0, argv.indexOf('claude')).join(' ')).toContain('-u CLAUDE_CONFIG_DIR');

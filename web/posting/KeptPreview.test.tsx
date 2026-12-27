@@ -542,7 +542,6 @@ describe('the kept review preview (#15)', () => {
     const keptNote = () => within(dialog()).queryByText(KEPT);
 
     it('rebuilds at once when the summary was not edited, and clears the notice', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
@@ -563,7 +562,6 @@ describe('the kept review preview (#15)', () => {
       expect((await summary()).value).toBe('S3');
       expect(confirmRebuild()).toBeNull();
       expect(consolidations(fetchMock)).toHaveLength(3);
-      expect(confirmSpy).not.toHaveBeenCalled();
     });
 
     it("keeps the rebuilt preview's left-out line when a refresh started before the rebuild answers after it", async () => {
@@ -707,7 +705,6 @@ describe('the kept review preview (#15)', () => {
     const reworded = DRAFTS.map((d) => ({ ...d, body: 'Why not lowercase?' }));
 
     it('keeps your edited summary and the review type when it rebuilds, without asking', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
@@ -725,7 +722,6 @@ describe('the kept review preview (#15)', () => {
       expect(commentBox().value).toBe('Why not lowercase?');
       expect((await summary()).value).toBe('S mine');
       expect(screen.getByLabelText<HTMLInputElement>('Request changes').checked).toBe(true);
-      expect(confirmSpy).not.toHaveBeenCalled();
     });
 
     describe("says when it kept your summary over Claude's new one", () => {
@@ -807,7 +803,6 @@ describe('the kept review preview (#15)', () => {
     });
 
     it('asks in the page before replacing an edited comment, and keeps your summary either way', async () => {
-      const confirmSpy = vi.spyOn(window, 'confirm');
       const fetchMock = stubApi();
       const user = userEvent.setup();
       renderSession();
@@ -829,7 +824,6 @@ describe('the kept review preview (#15)', () => {
       await user.click(replaceButton());
       await waitFor(() => expect(commentBox().value).toBe('Why not lowercase?'));
       expect((await summary()).value).toBe('S mine');
-      expect(confirmSpy).not.toHaveBeenCalled();
     });
 
     it('shows the rebuilt comments outside the diff under your kept summary', async () => {

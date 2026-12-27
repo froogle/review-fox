@@ -1440,16 +1440,10 @@ describe('PostReview', () => {
       ...callsTo(f, '/api/sessions/1/post-preview'),
     ];
 
-    it('asks in the page and builds nothing while an accepted draft has an unsaved edit', async () => {
-      const { fetchMock } = await openWithHeldEdits([accepted], [accepted]);
-
+    it('asks in the page while an accepted draft has an unsaved edit; Keep editing closes the question and builds nothing', async () => {
+      const { fetchMock, user } = await openWithHeldEdits([accepted], [accepted]);
       expect(question()).not.toBeNull();
       expect(screen.queryByRole('dialog')).toBeNull();
-      expect(built(fetchMock)).toEqual([]);
-    });
-
-    it('Keep editing closes the question and builds nothing', async () => {
-      const { fetchMock, user } = await openWithHeldEdits([accepted], [accepted]);
 
       await user.click(screen.getByRole('button', { name: 'Keep editing' }));
 
@@ -1491,16 +1485,14 @@ describe('PostReview', () => {
       expect(screen.queryByText(/haven't saved/)).toBeNull();
     });
 
-    it.each([
-      [[accepted], ONE],
-      [
-        [accepted, acceptedFollowUp],
-        "2 drafts going in the review have edits you haven't saved. The review uses their saved text.",
-      ],
-    ])('counts the drafts with unsaved edits (%#)', async (held, wording) => {
-      await openWithHeldEdits([accepted, acceptedFollowUp], held);
+    it('counts the drafts with unsaved edits', async () => {
+      await openWithHeldEdits([accepted, acceptedFollowUp], [accepted, acceptedFollowUp]);
 
-      expect(question(wording)).not.toBeNull();
+      expect(
+        question(
+          "2 drafts going in the review have edits you haven't saved. The review uses their saved text.",
+        ),
+      ).not.toBeNull();
     });
   });
 });
