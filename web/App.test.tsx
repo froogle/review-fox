@@ -20,6 +20,7 @@ import {
 import { fdnLayered } from './testing/diagramFixtures';
 import { FakeEventSource } from './testing/fakeEventSource';
 import { callsTo, sentJson } from './testing/fetchCalls';
+import { moveHistory } from './testing/history';
 
 vi.mock('./code/DiffEditor', async () => {
   const { useEffect, useState } = await import('react');
@@ -792,17 +793,9 @@ function reload() {
   render(<App />);
 }
 
-const browserBack = () =>
-  act(async () => {
-    window.history.back();
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const browserBack = () => moveHistory(() => window.history.back());
 
-const browserForward = () =>
-  act(async () => {
-    window.history.forward();
-    await new Promise((r) => setTimeout(r, 0));
-  });
+const browserForward = () => moveHistory(() => window.history.forward());
 
 const expectAlert = (says: string) =>
   waitFor(() => expect(screen.getByRole('alert').textContent).toBe(says));
@@ -1185,9 +1178,8 @@ describe('URLs', () => {
     await screen.findByLabelText('Loading repo');
     expect(document.title).toBe('review-fox');
 
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = `#/repo/${encodeURIComponent('/gone')}`;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await repos.answer([{ path: '/dev/other', name: 'other', lastOpened: null }]);
     await screen.findByRole('heading', { name: 'Repo not available' });
@@ -1565,10 +1557,7 @@ describe('URLs', () => {
     expect(await screen.findByRole('heading', { name: '#8 Fix bug' })).toBeTruthy();
     const drafts = callsTo(fetchMock, '/api/sessions/1/drafts', 'GET').length;
 
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
 
     expect(await screen.findByRole('heading', { name: '#7 Add feature' })).toBeTruthy();
     expect(window.location.hash).toBe('#/session/1');
@@ -2197,10 +2186,7 @@ describe('the session screen (#78)', () => {
     await switchTo('Diagram');
     await switchTo('Drafts');
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(-2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(-2));
     const codeView = () => screen.getByRole('button', { name: 'Code view' });
     await waitFor(() => expect(codeView().hasAttribute('disabled')).toBe(false));
     await userEvent.click(codeView());
@@ -2241,7 +2227,6 @@ describe('the session screen (#78)', () => {
     const code = window.location.hash;
 
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
 
     expect(confirm).toHaveBeenCalledOnce();
     await expectAddress(code);
@@ -2276,7 +2261,6 @@ describe('the session screen (#78)', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
     await browserBack();
-    await act(() => new Promise((r) => setTimeout(r, 0)));
     await userEvent.clear(screen.getByRole('textbox'));
 
     closed = true;
@@ -2371,17 +2355,13 @@ describe('the session screen (#78)', () => {
     const confirm = await commentInCodeView(false, true, false);
     const code = window.location.hash;
     const typed = code.replace(/line=\d+/, 'line=9');
-    await act(async () => {
+    await moveHistory(() => {
       window.location.hash = typed;
-      await new Promise((r) => setTimeout(r, 0));
     });
     await expectAddress(code);
     await browserBack();
     await expectAddress('#/session/1');
-    await act(async () => {
-      window.history.go(2);
-      await new Promise((r) => setTimeout(r, 0));
-    });
+    await moveHistory(() => window.history.go(2));
     await expectAddress(typed);
     await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
     await userEvent.type(await screen.findByRole('textbox'), 'Why?');
