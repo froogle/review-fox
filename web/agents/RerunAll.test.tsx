@@ -1,14 +1,22 @@
-import { render, screen, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { act, render, screen, within } from '@testing-library/react';
+import userEventLib from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, type Mock, vi } from 'vitest';
 
 import type { AgentRun, RebaseState, Session } from '../api';
 import { SessionView } from '../session/SessionView';
 import { aRun, aSession } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
+import { POLL_MS } from '../ui/usePoll';
 
 // #33 Re-run everything, from the Agents sidebar header: confirm what will run, rebase (PR, if
 // the head moved) or refresh the snapshot (local) first, then re-run every agent with progress.
+
+vi.hoisted(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  Object.assign(globalThis, { jest: { advanceTimersByTime: vi.advanceTimersByTime } });
+});
+let userEvent: ReturnType<typeof userEventLib.setup>;
+const nextPoll = () => act(() => vi.advanceTimersByTimeAsync(POLL_MS));
 
 vi.mock('../code/DiffEditor', () => ({ DiffEditor: () => <div data-testid="diff-editor" /> }));
 
@@ -131,6 +139,7 @@ async function confirmDialog() {
 }
 
 beforeEach(() => {
+  userEvent = userEventLib.setup({ advanceTimers: vi.advanceTimersByTimeAsync });
   FakeEventSource.instances = [];
   vi.stubGlobal('EventSource', FakeEventSource);
 });
@@ -178,6 +187,7 @@ describe('Re-run everything', () => {
     const dialog = await confirmDialog();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await nextPoll();
     await within(progress).findByText(/0 of 3 agents finished/);
 
     for (const r of rerun) es.emit('run', { ...r, status: 'done' });
@@ -231,6 +241,7 @@ describe('Re-run everything', () => {
 
     expect(calls('POST /api/sessions/1/rebase')).toHaveLength(1);
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await nextPoll();
     await within(progress).findByText(/Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/);
     expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
     expect(calls('DELETE /api/sessions/1/rebase')).toHaveLength(1); // its per-agent re-run offer is covered by this
@@ -245,11 +256,9 @@ describe('Re-run everything', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
 
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
-    await within(progress).findByText(
-      /Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/,
-      {},
-      { timeout: 3000 },
-    );
+    await nextPoll();
+    await nextPoll();
+    await within(progress).findByText(/Rebased onto ccccccc: 2 drafts re-anchored, 1 flagged/);
     expect(calls('GET /api/sessions/1').length).toBeGreaterThanOrEqual(2);
     expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
     expect(within(progress).queryByText(/Rebasing onto the new commits failed/)).toBeNull();
@@ -275,6 +284,7 @@ describe('Re-run everything', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
 
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await nextPoll();
     expect(await within(progress).findByRole('alert')).toHaveProperty(
       'textContent',
       expect.stringMatching(/Rebasing onto the new commits failed: fatal: could not fetch/),
@@ -292,6 +302,7 @@ describe('Re-run everything', () => {
 
     expect(calls('POST /api/sessions/1/refresh-snapshot')).toHaveLength(1);
     const progress = await screen.findByRole('status', { name: 'Re-run progress' });
+    await nextPoll();
     await within(progress).findByText(/Snapshot refreshed to ccccccc/);
     expect(calls('POST /api/sessions/1/rerun-all')).toHaveLength(1);
     expect(calls('GET /api/sessions/1/remote-head')).toHaveLength(0);
