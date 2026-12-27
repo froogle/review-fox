@@ -3,14 +3,12 @@ import { type RefObject, useEffect, useRef } from 'react';
 
 import type { FlowNode } from './diagramNodes';
 import type { AutoLayout } from './layout/diagramLayout';
-import { FIT_PADDING, type FitTarget, fitTarget, fittedHeight } from './layout/mapView';
-
-const MIN_FOCUS_ZOOM = 0.65;
+import { type FitTarget, fitTarget, fittedHeight } from './layout/mapView';
 
 interface FitInputs {
   box: RefObject<HTMLDivElement | null>;
   flow: RefObject<ReactFlowInstance<FlowNode> | null>;
-  fitting: RefObject<{ until: number; reflowed: boolean } | null>;
+  fitting: RefObject<{ until: number } | null>;
   live: RefObject<Parameters<typeof fitTarget>[0]>;
   placed: AutoLayout | null;
   openNodeId: string | null;
@@ -28,8 +26,6 @@ export function useFit(inputs: FitInputs): void {
     const el = box.current;
     if (!el || !placed) return;
     let frame = 0;
-    let again = 0;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     const refit = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => (frame = requestAnimationFrame(fit)));
@@ -40,10 +36,7 @@ export function useFit(inputs: FitInputs): void {
       if (!f || el.clientWidth === 0) return;
       // The zoom changes the level of detail, and so the map: that reflow is framed here, not
       // anchored (see useAnchor).
-      // A reflow already under way (Expand all / Collapse all, #64) is framed once more too.
-      const prior = fitting.current;
-      const reflowing = prior !== null && prior.reflowed && performance.now() < prior.until;
-      fitting.current = { until: performance.now() + 400, reflowed: reflowing };
+      fitting.current = { until: performance.now() + 400 };
       const height = onHeight && fittedHeight(live.current, el.clientWidth, fitFloor);
       if (onHeight && height !== null && height !== undefined) onHeight(height);
       const target = fitTarget(
@@ -53,10 +46,6 @@ export function useFit(inputs: FitInputs): void {
       );
       if (!target) return;
       show(f, target);
-      if ('viewport' in target) return;
-      // The zoom reflowed the map under the node: frame it once more where it is now.
-      clearTimeout(timer);
-      timer = setTimeout(() => fitting.current?.reflowed && again++ < 1 && fit(), 300);
     };
     // Linear keeps the zoom exact on the way (the default dips it, and can change the level of
     // detail); the default ease still applies.
@@ -89,25 +78,10 @@ export function useFit(inputs: FitInputs): void {
     return () => {
       ro.disconnect();
       cancelAnimationFrame(frame);
-      clearTimeout(timer);
     };
   }, [box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight]);
 }
 
-// The whole map is set directly: React Flow's fitView, called again before an earlier one
-// settles, can keep the earlier result. Nodes are framed.
 function show(f: ReactFlowInstance<FlowNode>, target: FitTarget): void {
-  if ('viewport' in target) {
-    void f.setViewport(target.viewport, { duration: 200 });
-    return;
-  }
-  void f.fitView({
-    nodes: target.nodeIds.map((id) => ({ id })),
-    padding: FIT_PADDING,
-    maxZoom: 1,
-    // Beside the code the canvas is narrow: keep the open node legible even if some of
-    // its neighbours end up off-screen.
-    minZoom: MIN_FOCUS_ZOOM,
-    duration: 200,
-  });
+  void f.setViewport(target.viewport, { duration: 200 });
 }

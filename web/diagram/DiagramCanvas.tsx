@@ -120,7 +120,7 @@ export function DiagramCanvas({
     [settled, collapsed, drag, compact],
   );
   // Set while our own fit runs (useFit), so the reflow it causes isn't anchored (useAnchor).
-  const fitting = useRef<{ until: number; reflowed: boolean } | null>(null);
+  const fitting = useRef<{ until: number } | null>(null);
   // Identifies the set (any fixed order will do).
   const collapsedKey = [...collapsed].toSorted((a, b) => a.localeCompare(b)).join('\0');
   const { shift, onPointerMove, onPointerLeave } = useAnchor({
@@ -176,10 +176,8 @@ export function DiagramCanvas({
   }, []);
   // Expand all / Collapse all also re-frame the map, on every press (#64).
   const [refits, setRefits] = useState(0);
-  // The map reflows as the boxes glide: the fit frames it, and a fit on nodes frames it once more
-  // when they have settled (see useFit).
   const setAll = (expanded: boolean) => {
-    fitting.current = { until: performance.now() + 400, reflowed: true };
+    fitting.current = { until: performance.now() + 400 };
     setDetail({ type: 'set', ids: (drawn?.groups ?? []).map((g) => g.id), expanded });
     setRefits((n) => n + 1);
   };
@@ -327,7 +325,11 @@ export function DiagramCanvas({
             proOptions={{ hideAttribution: true }}
           >
             <Background variant={BackgroundVariant.Dots} gap={20} size={1.5} />
-            <DetailControls grouped={placed.groups.length > 0} onSetAll={setAll} />
+            <DetailControls
+              grouped={placed.groups.length > 0}
+              onSetAll={setAll}
+              onFit={() => setRefits((n) => n + 1)}
+            />
             <ZoomWatch onZoom={onZoom} />
             <MoreOfMap />
           </ReactFlow>
