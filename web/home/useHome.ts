@@ -48,18 +48,31 @@ export function useHome(): HomeState {
     setRefreshing(false);
   }
 
-  const reload = useCallback(() => {
-    reloadRepos();
-    // As in reloadRepos, only the latest request may land: a close can finish while one is in flight.
+  const reloadSessions = useCallback(() => {
     const latest = startSessions();
     setSessionsError(null);
     getJson<Session[]>('/api/sessions').then(
       (list) => latest() && setSessions(list),
       (e: unknown) => latest() && setSessionsError(errorMessage(e)),
     );
-  }, [reloadRepos, startSessions]);
+  }, [startSessions]);
+
+  const reload = useCallback(() => {
+    reloadRepos();
+    reloadSessions();
+  }, [reloadRepos, reloadSessions]);
 
   useEffect(reload, [reload]);
+
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && reloadSessions();
+    window.addEventListener('focus', reloadSessions);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.removeEventListener('focus', reloadSessions);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [reloadSessions]);
 
   const removeSession = (id: number) => setSessions((list) => list.filter((x) => x.id !== id));
 
