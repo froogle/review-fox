@@ -2,9 +2,9 @@ import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { FOX_PEEK } from '../../shared/foxSprites';
 import type { ChangedFile, ReviewThread } from '../api';
+import { ChatThread } from '../ask/ChatThread';
 import type { ChatTurns } from '../ask/chatTurns';
 import { where } from '../ask/ExplainPanel';
-import { NodeChat } from '../ask/NodeChat';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import {
   type CodeView,
@@ -99,7 +99,13 @@ export function CodePane({
       )}
       <div role="tabpanel" className="code-pane-body">
         {chatNode !== null && (
-          <NodeChat key={chatNode} nodeId={chatNode} label={view.title} chat={chat} />
+          <ChatThread
+            key={chatNode}
+            threadKey={chatNode}
+            label={view.title}
+            placeholder="What it does, how it talks to its neighbours, what could break…"
+            chat={chat}
+          />
         )}
         {chatNode === null &&
           (tab ? (

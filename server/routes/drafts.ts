@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
+import { buildDraftChatPrompt, draftChatSpec, draftThreads } from '../ask/draftChat';
 import {
   addDraft,
   deleteDraft,
@@ -16,6 +17,7 @@ import {
 } from '../drafts/drafts';
 import { listChangedFiles } from '../git/diff';
 import { sessionRange } from '../sessions/session';
+import { registerChatThread } from './chatThreadRoutes';
 import { idParam, requireSession, type RouteContext } from './context';
 
 const POSTED = 'This draft was posted'; // a posted draft keeps what was sent (#20)
@@ -152,4 +154,15 @@ export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): vo
       return reply.code(204).send();
     },
   );
+
+  registerChatThread(app, ctx, {
+    path: '/api/sessions/:id/drafts/:key/chat',
+    store: draftThreads(db),
+    spec: draftChatSpec,
+    buildPrompt: (deps, session, key, question) =>
+      /^[1-9]\d*$/.test(key)
+        ? buildDraftChatPrompt(deps, session, Number(key), question)
+        : Promise.resolve(undefined),
+    subject: 'draft',
+  });
 }

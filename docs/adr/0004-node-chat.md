@@ -43,3 +43,13 @@ Explain stays a separate feature. The two share the PR-context builder and the s
 - The trust fence has to cover replayed answers. A future change that moves history outside the fence reopens the injection path.
 - Nothing is stored outside the app database, and no Claude session files are kept.
 - Out of scope, as follow-ups: chat on edges and groups, turning an answer into a draft, and clickable code references in answers (#31).
+
+## Addendum: chat on a draft (#67, 2026-12-26)
+
+Chat is now a thread about a subject: a diagram node or a draft. The decision above holds for both; what changed is below.
+
+- **One thread pattern, two subjects.** `server/ask/chatThread.ts` stores threads by subject (`chatThreads`, over `node_chats` or `draft_chats`), and `registerChatThread` (`server/routes/chatThreadRoutes.ts`) gives each subject the same GET, POST and DELETE on one path: `/api/sessions/:id/diagram/chat/:key` (the node id) and `/api/sessions/:id/drafts/:key/chat` (the draft id). The node chat POST moved from `/diagram/chat` with `{nodeId}` in the body to the node's own path. The UI shows both through `web/ask/ChatThread.tsx`.
+- **Draft chat** (`server/ask/draftChat.ts`, spec `draft-chat`, sonnet): answers questions about one review comment. Its prompt holds the PR text, the draft (body, suggested fix, file, lines, who wrote it, its state), the code at the draft's lines at the session head (left out, with a line saying why, when the draft is stale, its file is not at the head, or its lines are past the end of the file), the diff of its file and the thread so far. All of it is inside the fence, the user's own draft and earlier answers included; the reviewer's earlier messages and the question are outside.
+- **Read-only, never acts on the draft.** Same tool policy as node chat. It never accepts, discards, edits or posts the draft.
+- **Persistence:** `draft_chats`, one thread per draft. Its rows are deleted with the draft or the session (CASCADE). A draft deleted while a turn runs gets its answer streamed but not stored.
+- **Re-runs keep a suggestion that has a chat.** A re-run drops the agent's untouched suggestions, but not one with a chat, so the thread isn't lost. A suppressed draft kept this way usually loses the draft it duplicated on the same re-run, and then says it repeats "a draft that has since been deleted" (`DuplicateTarget`, `web/drafts/DraftQueue.tsx`). That is expected, not a bug.

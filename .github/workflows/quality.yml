@@ -97,6 +97,11 @@ jobs:
         env:
           CHROME: google-chrome
 
+      - name: Draft chat check
+        run: npm run smoke:draft-chat -- screenshots
+        env:
+          CHROME: google-chrome
+
       - name: Map canvas check
         run: npm run smoke:map-canvas -- screenshots
         env:

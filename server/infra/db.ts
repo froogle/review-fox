@@ -331,6 +331,17 @@ const migrations: string[] = [
    ALTER TABLE agent_runs ADD COLUMN cache_creation_tokens INTEGER;
    ALTER TABLE agent_runs ADD COLUMN num_turns INTEGER;`,
   `ALTER TABLE agent_runs ADD COLUMN head_sha TEXT`,
+  `CREATE TABLE draft_chats (
+     id INTEGER PRIMARY KEY,
+     session_id INTEGER NOT NULL REFERENCES sessions(id) ON DELETE CASCADE,
+     draft_id INTEGER NOT NULL REFERENCES drafts(id) ON DELETE CASCADE,
+     seq INTEGER NOT NULL,
+     role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+     text TEXT NOT NULL,
+     head_sha TEXT NOT NULL,
+     created_at TEXT NOT NULL,
+     UNIQUE (draft_id, seq)
+   )`,
 ];
 
 // At startup only (buildApp), before the server listens, so the synchronous mkdir blocks nothing;

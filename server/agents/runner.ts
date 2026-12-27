@@ -55,14 +55,16 @@ export type TranscriptEntry =
   | { kind: 'text'; text: string }
   | { kind: 'tool_use'; id: string; name: string; input: unknown }
   | { kind: 'tool_result'; toolUseId: string; isError: boolean; content: string }
-  | { kind: 'denied'; toolUseId: string; toolName: string; message: string };
+  | { kind: 'denied'; toolUseId: string; toolName: string; message: string }
+  | { kind: 'retried'; reason: string };
 
 // T: the spec's output type. AgentEvent<never> is any event but a result.
 export type AgentEvent<T = unknown> =
   | { type: 'status'; status: AgentStatus; error?: string }
   | { type: 'transcript'; entry: TranscriptEntry }
   | { type: 'usage'; usage: Usage }
-  | { type: 'result'; output: T; usage: Usage; model: string | null };
+  | { type: 'result'; output: T; usage: Usage; model: string | null }
+  | { type: 'retried'; reason: string };
 
 export interface AgentHandle<T = unknown> {
   // Single consumer. Ends after the terminal status ('done' or 'error').

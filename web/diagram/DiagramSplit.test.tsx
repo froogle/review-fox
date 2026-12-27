@@ -105,7 +105,7 @@ let diagram: Diagram;
 let expandResult: () => Promise<Response>;
 // The list of nodes with a chat thread (#45), and the answer to each chat question.
 let chatList: () => Promise<Response>;
-let chatAnswer: (init: RequestInit) => Response;
+let chatAnswer: (nodeId: string, init: RequestInit) => Response;
 // Each node's stored chat thread, as the thread GET returns it.
 let chatThreads: Map<string, ChatTurn[]>;
 
@@ -126,9 +126,9 @@ function stubApi() {
         graph: diagram,
       });
     if (url === '/api/sessions/1/diagram/expand') return expandResult();
-    if (url === '/api/sessions/1/diagram/chat' && init?.method === 'POST') return chatAnswer(init);
     if (url === '/api/sessions/1/diagram/chat') return chatList();
     const chatNode = /^\/api\/sessions\/1\/diagram\/chat\/(\w+)$/.exec(url)?.[1];
+    if (chatNode !== undefined && init?.method === 'POST') return chatAnswer(chatNode, init);
     if (chatNode !== undefined && init?.method === 'DELETE')
       return new Response(null, { status: 204 });
     if (chatNode !== undefined)
@@ -745,12 +745,11 @@ describe('chatting about a node (#42)', () => {
 // thread, as the server does. Returns the node's question: its request signal and `answer`.
 function heldAnswers() {
   const held = new Map<string, { signal: AbortSignal; answer: (text: string) => void }>();
-  chatAnswer = (init) => {
+  chatAnswer = (nodeId, init) => {
     const body = jsonBody(init);
-    if (typeof body !== 'object' || body === null || !('nodeId' in body) || !('message' in body))
+    if (typeof body !== 'object' || body === null || !('message' in body))
       throw new TypeError('expected a chat question');
     if (!init.signal) throw new TypeError('expected a request signal');
-    const nodeId = String(body.nodeId);
     const question = String(body.message);
     let stream!: ReadableStreamDefaultController<Uint8Array>;
     const response = new Response(new ReadableStream<Uint8Array>({ start: (c) => (stream = c) }));

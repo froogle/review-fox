@@ -310,6 +310,40 @@ const EDIT_CASES = [...EDIT_SIZES, { width: 1024, large: true }].flatMap(({ widt
   ),
 );
 
+const THREAD_CARD = 'li.review-card[aria-label^="Thread by"]';
+
+async function showThreadCard(page) {
+  await page.evaluate(
+    `[...document.querySelectorAll('[role=tab]')].find((t) => t.textContent.startsWith('Follow-ups')).click()`,
+  );
+  const shown = await page.waitFor(`(() => {
+    const card = document.querySelector('${THREAD_CARD}');
+    card?.scrollIntoView({ block: 'center' });
+    return !!card?.querySelector('textarea[aria-label="Your reply"]');
+  })()`);
+  await sleep(300);
+  return shown ? [] : ['the Follow-ups tab shows no thread card with a reply box'];
+}
+
+const THREAD_CASES = [
+  {
+    name: '1280-follow-up-thread',
+    width: 1280,
+    query: 'toanswer',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+  {
+    name: '1280-follow-up-thread-added',
+    width: 1280,
+    query: 'toanswer&added',
+    clicks: [],
+    expect: LIST,
+    after: showThreadCard,
+  },
+];
+
 const page = await openSmokePage('layout');
 
 // Drags the middle of the rail's handle sideways by `dx` px, with the mouse.
@@ -348,7 +382,7 @@ for (const {
   after,
   leave,
   steps,
-} of [...CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
+} of [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);

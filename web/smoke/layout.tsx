@@ -168,10 +168,25 @@ const draftsToEdit = [
   ),
 ];
 
+const followUpDraft = (): Draft =>
+  aDraft({
+    id: 7,
+    agentRunId: 2,
+    agentKey: 'follow-up',
+    agentName: 'Follow-up',
+    file: LONG_FILE,
+    line: AFTER + 7,
+    body: 'It could be, but the summary is the only caller, so a plain function keeps it simple.',
+    anchoredSha: session.headSha,
+    onDiff: false,
+    followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
+    state: query.has('added') ? 'accepted' : 'suggested',
+  });
+
 function shownDrafts(): Draft[] {
   if (reviewing) return [];
+  if (query.has('toanswer')) return [...drafts, followUpDraft()];
   const editing = Number(query.get('editing') ?? 0);
-  if (query.has('toanswer')) return [...drafts, followUp];
   if (editing === 0) return drafts;
   return [
     ...drafts.map((d) => (d.id === 1 ? { ...d, suggestedFix: fixLines(30) } : d)),
@@ -192,11 +207,6 @@ const thread = aThread({
     },
   ],
 });
-
-const followUp: Draft = {
-  ...draft(7, 'It is a method now', 'Moved onto the option list, as asked.'),
-  followUp: { threadNodeId: thread.nodeId ?? '', commentId: '1' },
-};
 
 const threads: ReviewThreadList = {
   threads: [thread],

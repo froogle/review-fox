@@ -1,8 +1,8 @@
 // Shapes returned by the server API: the server's own types, type-only so no server code
 // reaches the bundle.
 export type { TranscriptEntry } from '../server/agents/runner';
+export type { ChatTurn } from '../server/ask/chatThread';
 export type { ExplainAnswer, ExplainSymbol } from '../server/ask/explain';
-export type { ChatTurn } from '../server/ask/nodeChat';
 export type {
   CallSite,
   Diagram,

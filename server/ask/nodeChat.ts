@@ -1,7 +1,4 @@
-import type { JSONSchemaType } from 'ajv';
-
 import { nodeFindings } from '../../shared/nodeFindings';
-import { outputReader } from '../agents/agentOutput';
 import { fenced, PR_FENCE } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
 import type { Diagram, DiagramNode } from '../diagram/diagram';
@@ -11,29 +8,14 @@ import { listDrafts } from '../drafts/drafts';
 import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { isObjectOf, isString } from '../infra/json';
 import type { AgentRuns } from '../review/runs/agentRuns';
 import { reviewSubject, type Session } from '../sessions/session';
+import { chatAnswerSpec, type ChatThreads, chatThreads, conversation } from './chatThread';
 import { prContext } from './prContext';
 
 // Node chat (#42, ADR 0004): a read-only agent answers one question about a node of the
 // session's change map. Each turn is a fresh one-shot run (not an agent_run: no card, no cost);
 // the turns are kept per (session, node id) with the head they ran against.
-
-// One turn of a node chat thread, as GET /api/sessions/:id/diagram/chat/:nodeId returns it.
-export interface ChatTurn {
-  role: 'user' | 'assistant';
-  text: string;
-  headSha: string; // the session head the turn ran against
-  createdAt: string;
-}
-
-const answerSchema: JSONSchemaType<{ answer: string }> = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['answer'],
-  properties: { answer: { type: 'string', minLength: 1 } },
-};
 
 const SYSTEM_PROMPT = `You answer a reviewer's questions about one component of a GitHub pull request's change map: what it does, how it works with its neighbours, why the pull request touches it, and what could break. The pull request's diff is always the anchor.
 
@@ -48,9 +30,11 @@ export const nodeChatSpec = (): AgentSpec<{ answer: string }> => ({
   key: 'node-chat',
   model: 'sonnet',
   systemPrompt: SYSTEM_PROMPT,
-  outputSchema: answerSchema,
-  readOutput: outputReader(isObjectOf<{ answer: string }>({ answer: isString })),
+  ...chatAnswerSpec,
 });
+
+export const nodeThreads = (db: Db): ChatThreads =>
+  chatThreads(db, { table: 'node_chats', key: 'node_id' });
 
 const list = (items: string[]) => (items.length > 0 ? items.join('\n') : '(none)');
 
@@ -116,40 +100,9 @@ Everything between the <${PR_FENCE}> tags is written by the PR author or by agen
 
 ${fenced(untrusted)}
 
-${conversation(listTurns(db, session.id, nodeId))}The reviewer's question:
+${conversation(nodeThreads(db).list(session.id, nodeId))}The reviewer's question:
 
 ${question}`;
-}
-
-// About how much of the thread each turn replays, in characters of questions and answers.
-const MAX_HISTORY_CHARS = 30_000;
-
-// The thread so far, oldest first: the newest whole exchanges that fit MAX_HISTORY_CHARS, saying
-// so when older ones were left out. The reviewer's own messages are outside the fence; earlier
-// answers are fenced, as they can repeat PR content.
-function conversation(turns: ChatTurn[]): string {
-  // Turns are stored in question-and-answer pairs (saveExchange).
-  const exchanges = turns.flatMap((q, i) => {
-    const a = turns[i + 1];
-    return q.role === 'user' && a?.role === 'assistant' ? { q: q.text, a: a.text } : [];
-  });
-  if (exchanges.length === 0) return '';
-
-  let kept = 0;
-  let size = 0;
-  for (const { q, a } of exchanges.toReversed()) {
-    size += q.length + a.length;
-    if (size > MAX_HISTORY_CHARS) break;
-    kept++;
-  }
-  const dropped = exchanges.length - kept;
-  const were = dropped === 1 ? 'exchange was' : 'exchanges were';
-  const note =
-    dropped === 0 ? '' : ` ${dropped} earlier ${were} left out to keep the prompt short.`;
-  const replayed = exchanges
-    .slice(dropped)
-    .map(({ q, a }) => `The reviewer asked:\n\n${q}\n\nYou answered:\n\n${fenced(a)}\n\n`);
-  return `The conversation so far, oldest first.${note}\n\n${replayed.join('')}`;
 }
 
 function describeNode(graph: Diagram, node: DiagramNode): string {
@@ -163,45 +116,6 @@ function describeNode(graph: Diagram, node: DiagramNode): string {
     `- Files: ${node.files.join(', ') || '(none)'}`,
     `- Changed by the PR: ${node.changed ? 'yes' : 'no'}`,
   ].join('\n');
-}
-
-// Stores a question and its answer as the thread's next two turns, in one transaction: a
-// question is only ever kept with its answer, so a failed, cancelled or interrupted turn leaves
-// nothing behind.
-export function saveExchange(
-  db: Db,
-  session: Session,
-  nodeId: string,
-  { question, answer }: { question: string; answer: string },
-  now: Date,
-): void {
-  const add = db.prepare(
-    `INSERT INTO node_chats (session_id, node_id, seq, role, text, head_sha, created_at)
-     SELECT ?, ?, COALESCE(MAX(seq), 0) + 1, ?, ?, ?, ? FROM node_chats
-     WHERE session_id = ? AND node_id = ?`,
-  );
-  const at = now.toISOString();
-  db.transaction(() => {
-    for (const [role, text] of [
-      ['user', question],
-      ['assistant', answer],
-    ])
-      add.run(session.id, nodeId, role, text, session.headSha, at, session.id, nodeId);
-  })();
-}
-
-export function listTurns(db: Db, sessionId: number, nodeId: string): ChatTurn[] {
-  return db
-    .prepare<[number, string], ChatTurn>(
-      `SELECT role, text, head_sha AS headSha, created_at AS createdAt FROM node_chats
-       WHERE session_id = ? AND node_id = ? ORDER BY seq`,
-    )
-    .all(sessionId, nodeId);
-}
-
-// Clear (#44): deletes the node's thread, so the next question starts a new one.
-export function clearThread(db: Db, sessionId: number, nodeId: string): void {
-  db.prepare('DELETE FROM node_chats WHERE session_id = ? AND node_id = ?').run(sessionId, nodeId);
 }
 
 // The nodes of the session's current map that have a thread (#45), in map order. Threads of

@@ -162,12 +162,25 @@ describe('Follow-ups tab (#80)', () => {
     expect(link.getAttribute('rel')).toContain('noopener');
     // The follow-up draft sits under its thread, with the existing controls.
     expect(first.textContent).toContain('Fair point');
-    await userEvent.click(within(first).getByRole('button', { name: 'Accept' }));
+    const firstFollowUps = within(first).getByRole('list', { name: 'Follow-up drafts' });
+    await userEvent.click(within(firstFollowUps).getByRole('button', { name: 'Add to review' }));
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/7',
       expect.objectContaining({ method: 'PATCH', body: JSON.stringify({ state: 'accepted' }) }),
     );
     expect(second.textContent).not.toContain('Fair point');
+  });
+
+  it("labels the agent's follow-up Add to review, leaving the thread box's Accept the only Accept in the thread", async () => {
+    stubApi([followUp(7, a, 'Fair point')], listOf([a]));
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+
+    const item = screen.getByRole('listitem', { name: /^Thread / });
+    const card = within(item).getByRole('list', { name: 'Follow-up drafts' });
+    expect(within(card).getByRole('button', { name: 'Add to review' })).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Accept' })).toBeNull();
+    expect(within(item).getAllByRole('button', { name: 'Accept' })).toHaveLength(1);
   });
 
   it('warns while a follow-up draft edit has changed text, and not once it is saved', async () => {
@@ -403,20 +416,36 @@ describe('Resolve a thread to answer (#82)', () => {
       actions,
       draftLoads,
       box: within(item).getByRole<HTMLTextAreaElement>('textbox', { name: 'Your reply' }),
-      resolveButton: within(item).getByRole<HTMLButtonElement>('button', { name: 'Resolve' }),
+      acceptButton: within(item).getByRole<HTMLButtonElement>('button', { name: 'Accept' }),
     };
   }
   const gone = () =>
     expect(screen.queryByRole('listitem', { name: 'Thread by me on src/app.ts:2' })).toBeNull();
 
+  it('offers Accept, as the primary button, then Comment, and no Resolve', async () => {
+    const { item } = await openThread(
+      () => Response.json(replied()),
+      () => Response.json(listOf([b])),
+    );
+
+    const box = within(item).getByRole('textbox', { name: 'Your reply' }).parentElement;
+    if (!box) throw new Error('expected the reply box');
+    const names = within(box)
+      .getAllByRole('button')
+      .map((button) => button.textContent);
+    expect(names).toEqual(['Accept', 'Comment']);
+    expect(within(box).getByRole('button', { name: 'Accept' }).className).toContain('btn-primary');
+    expect(within(item).queryByRole('button', { name: 'Resolve' })).toBeNull();
+  });
+
   it('only resolves when the box is empty, then shows the new list and reloads the drafts', async () => {
-    const { fetchMock, actions, draftLoads, resolveButton } = await openThread(
+    const { fetchMock, actions, draftLoads, acceptButton } = await openThread(
       () => Response.json(replied()),
       () => Response.json(listOf([b])),
     );
     const loadsBefore = draftLoads();
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     await vi.waitFor(gone);
     expect(actions()).toEqual(['resolve']);
@@ -428,26 +457,26 @@ describe('Resolve a thread to answer (#82)', () => {
   });
 
   it('only resolves when the box holds only whitespace', async () => {
-    const { actions, box, resolveButton } = await openThread(
+    const { actions, box, acceptButton } = await openThread(
       () => Response.json(replied()),
       () => Response.json(listOf([b])),
     );
     await userEvent.type(box, '  ');
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     await vi.waitFor(gone);
     expect(actions()).toEqual(['resolve']);
   });
 
   it('posts the text as a reply, then resolves', async () => {
-    const { fetchMock, actions, box, resolveButton } = await openThread(
+    const { fetchMock, actions, box, acceptButton } = await openThread(
       () => Response.json(replied()),
       () => Response.json(listOf([b])),
     );
     await userEvent.type(box, 'Done.');
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     await vi.waitFor(gone);
     expect(actions()).toEqual(['reply', 'resolve']);
@@ -458,13 +487,13 @@ describe('Resolve a thread to answer (#82)', () => {
   });
 
   it('keeps the text and does not resolve when the reply fails', async () => {
-    const { item, actions, box, resolveButton } = await openThread(
+    const { item, actions, box, acceptButton } = await openThread(
       failed('GitHub did not post the reply: Not allowed'),
       () => Response.json(listOf([b])),
     );
     await userEvent.type(box, 'Done.');
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     expect((await within(item).findByRole('alert')).textContent).toContain(
       'GitHub did not post the reply: Not allowed',
@@ -475,7 +504,7 @@ describe('Resolve a thread to answer (#82)', () => {
 
   it('clears the box when the reply posts but the resolve fails, shows the reply, and offers Retry resolve, which only resolves', async () => {
     let resolves = 0;
-    const { item, actions, box, resolveButton } = await openThread(
+    const { item, actions, box, acceptButton } = await openThread(
       () => Response.json(replied()),
       () =>
         resolves++ === 0
@@ -484,7 +513,7 @@ describe('Resolve a thread to answer (#82)', () => {
     );
     await userEvent.type(box, 'Done.');
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     expect((await within(item).findByRole('alert')).textContent).toContain(
       'GitHub did not resolve the thread: Not allowed',
@@ -501,17 +530,73 @@ describe('Resolve a thread to answer (#82)', () => {
 
   it("keeps the reply's warning in view when resolving the last thread removes the tabs", async () => {
     const warning = 'Your reply went into your pending review on GitHub.';
-    const { box, resolveButton } = await openThread(
+    const { box, acceptButton } = await openThread(
       () => Response.json({ ...listOf([answered]), warning }),
       () => Response.json(listOf([])),
       [a],
     );
     await userEvent.type(box, 'Done.');
 
-    await userEvent.click(resolveButton);
+    await userEvent.click(acceptButton);
 
     await vi.waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
     expect(within(panel()).getByRole('status').textContent).toContain(warning);
+  });
+});
+
+describe('Accept on a thread whose follow-up is added to the review', () => {
+  const a = thread('PRRT_a', '10');
+  const held = 'Your added reply goes out with the review. Undo it to resolve the thread now.';
+
+  async function openThread(state: Draft['state']) {
+    const fetchMock = stubApi(
+      [{ ...followUp(7, a, 'Fair point'), state }],
+      listOf([a]),
+      () => Response.json({ ...listOf([a]), warning: null }),
+      () => Response.json(listOf([])),
+    );
+    renderSession();
+    await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
+    const item = screen.getByRole('listitem', { name: 'Thread by me on src/app.ts:2' });
+    const followUps = within(item).getByRole('list', { name: 'Follow-up drafts' });
+    const sent = (action: string) =>
+      fetchMock.mock.calls.filter(([url]) => url === `/api/sessions/1/threads/PRRT_a/${action}`);
+    return {
+      item,
+      followUps,
+      sent,
+      accept: () => within(item).getByRole<HTMLButtonElement>('button', { name: 'Accept' }),
+    };
+  }
+
+  it('disables Accept with a line saying why once the follow-up is added, and Comment still posts', async () => {
+    const { item, followUps, sent, accept } = await openThread('suggested');
+    expect(accept().disabled).toBe(false);
+    expect(within(item).queryByText(held)).toBeNull();
+
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Add to review' }));
+
+    await vi.waitFor(() => expect(accept().disabled).toBe(true));
+    expect(within(item).getByText(held)).toBeTruthy();
+    await userEvent.click(accept());
+    expect(sent('resolve')).toHaveLength(0);
+    await userEvent.type(within(item).getByRole('textbox', { name: 'Your reply' }), 'Done.');
+    await userEvent.click(within(item).getByRole('button', { name: 'Comment' }));
+    await vi.waitFor(() => expect(sent('reply')).toHaveLength(1));
+    expect(sent('reply')[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify({ body: 'Done.' }) }),
+    );
+    expect(sent('resolve')).toHaveLength(0);
+  });
+
+  it('enables Accept again, without the line, when the added follow-up is undone', async () => {
+    const { item, followUps, accept } = await openThread('accepted');
+    expect(accept().disabled).toBe(true);
+
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Undo' }));
+
+    await vi.waitFor(() => expect(accept().disabled).toBe(false));
+    expect(within(item).queryByText(held)).toBeNull();
   });
 });
 
@@ -652,7 +737,9 @@ describe('Drafts panel keys follow the open tab (#83)', () => {
     });
     renderSession();
     await userEvent.click(await screen.findByRole('tab', { name: 'Follow-ups (1)' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Resolve' }));
+    const box = screen.getByRole('textbox', { name: 'Your reply' }).parentElement;
+    if (!box) throw new Error('expected the reply box');
+    await userEvent.click(within(box).getByRole('button', { name: 'Accept' }));
     await vi.waitFor(() => expect(screen.queryByRole('tablist')).toBeNull());
 
     await act(async () => {
@@ -704,7 +791,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
     ['working', 'security'],
     ['working', 'follow-up'],
   ] as const)(
-    'a %s %s agent disables Comment and Resolve, with a plain-text hint on every thread',
+    'a %s %s agent disables Comment and Accept, with a plain-text hint on every thread',
     async (status, agentKey) => {
       const { box, button } = await openThreads();
       FakeEventSource.all.emit('runs', [agentRun({ status, agentKey })]);
@@ -712,7 +799,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
 
       expect(box.value).toBe('Done.');
       expect(button('Comment').disabled).toBe(true);
-      expect(button('Resolve').disabled).toBe(true);
+      expect(button('Accept').disabled).toBe(true);
       const hints = screen.getAllByText(HINT);
       expect(hints).toHaveLength(2);
       expect(hints.every((h) => h.closest('[role="status"], [aria-live]') === null)).toBe(true);
@@ -723,7 +810,7 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
     const { item, box, button } = await openThreads();
     FakeEventSource.all.emit('runs', [agentRun({ status: 'done' })]);
     await userEvent.type(box, 'Done.');
-    await userEvent.click(button('Resolve'));
+    await userEvent.click(button('Accept'));
     await within(item).findByRole('button', { name: 'Retry resolve' });
     expect(button('Retry resolve').disabled).toBe(false);
 
@@ -741,11 +828,11 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
 
     FakeEventSource.all.emit('run', agentRun({ status: 'done', verdict: 'clean' }));
     expect(button('Comment').disabled).toBe(true); // Style is still queued
-    expect(button('Resolve').disabled).toBe(true);
+    expect(button('Accept').disabled).toBe(true);
 
     FakeEventSource.all.emit('run', { ...style, status: 'error', error: 'Timed out' });
     expect(button('Comment').disabled).toBe(false);
-    expect(button('Resolve').disabled).toBe(false);
+    expect(button('Accept').disabled).toBe(false);
     expect(screen.queryByText(HINT)).toBeNull();
     expect(box.value).toBe('Done.');
 
@@ -754,10 +841,11 @@ describe('Waiting for agents on the Follow-ups tab (#2)', () => {
   });
 
   it('a follow-up draft can still be accepted while an agent runs', async () => {
-    const { fetchMock, button } = await openThreads([followUp(7, a, 'Fair point')]);
+    const { fetchMock, item } = await openThreads([followUp(7, a, 'Fair point')]);
     FakeEventSource.all.emit('runs', [agentRun()]);
 
-    await userEvent.click(button('Accept'));
+    const followUps = within(item).getByRole('list', { name: 'Follow-up drafts' });
+    await userEvent.click(within(followUps).getByRole('button', { name: 'Add to review' }));
 
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/sessions/1/drafts/7',
@@ -864,7 +952,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
     expect(box(A).value).toBe('Half a');
   });
 
-  it('keeps Comment and Resolve disabled on coming back mid-send, then empties the box', async () => {
+  it('keeps Comment and Accept disabled on coming back mid-send, then empties the box', async () => {
     const reply = Promise.withResolvers<Response>();
     const { sent } = await openSession({ reply: () => reply.promise });
     await userEvent.type(box(A), 'Done.');
@@ -874,12 +962,12 @@ describe('Reply boxes are kept for the session (#7)', () => {
     await openFollowUps();
     expect(box(A).value).toBe('Done.');
     expect(button(A, 'Comment').disabled).toBe(true);
-    expect(button(A, 'Resolve').disabled).toBe(true);
-    expect(button(B, 'Resolve').disabled).toBe(false);
+    expect(button(A, 'Accept').disabled).toBe(true);
+    expect(button(B, 'Accept').disabled).toBe(false);
 
     reply.resolve(Response.json({ ...listOf([a, b]), warning: null }));
     await vi.waitFor(() => expect(box(A).value).toBe(''));
-    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    await vi.waitFor(() => expect(button(A, 'Accept').disabled).toBe(false));
     expect(sent).toEqual(['reply']);
   });
 
@@ -905,7 +993,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
       resolve: async () => Response.json({ error: 'Not allowed' }, { status: 502 }),
     });
     await userEvent.type(box(A), 'Done.');
-    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.click(button(A, 'Accept'));
     await on(A).findByRole('button', { name: 'Retry resolve' });
 
     await openDrafts();
@@ -922,7 +1010,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
   it('empties the box of a thread resolved here that left the list, if the thread comes back', async () => {
     const resolve = Promise.withResolvers<Response>();
     await openSession({ resolve: () => resolve.promise });
-    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.click(button(A, 'Accept'));
     await userEvent.type(box(A), 'Too late');
     await userEvent.type(box(B), 'Other');
 
@@ -933,14 +1021,14 @@ describe('Reply boxes are kept for the session (#7)', () => {
 
     await screen.findByRole('listitem', { name: A });
     expect(box(A).value).toBe('');
-    expect(button(A, 'Resolve').disabled).toBe(false);
+    expect(button(A, 'Accept').disabled).toBe(false);
     expect(box(B).value).toBe('Other');
   });
 
   it('keeps the box of a thread still listed after it was resolved', async () => {
     const resolve = Promise.withResolvers<Response>();
     await openSession({ resolve: () => resolve.promise });
-    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.click(button(A, 'Accept'));
     await userEvent.type(box(A), 'Next');
 
     await act(async () => resolve.resolve(Response.json(listOf([a, b], 'GitHub is down'))));
@@ -1007,7 +1095,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
         : stubbed(url, init),
     );
 
-    await userEvent.click(button(B, 'Resolve'));
+    await userEvent.click(button(B, 'Accept'));
 
     await vi.waitFor(() => expect(screen.queryByRole('listitem', { name: A })).toBeNull());
     expect(unloadBlocked()).toBe(true);
@@ -1028,11 +1116,11 @@ describe('Reply boxes are kept for the session (#7)', () => {
   it('warns while a resolve is being sent from an empty box, and not once it is done', async () => {
     const resolve = Promise.withResolvers<Response>();
     await openSession({ resolve: () => resolve.promise });
-    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.click(button(A, 'Accept'));
     expect(unloadBlocked()).toBe(true);
 
     await act(async () => resolve.resolve(Response.json(listOf([a, b]))));
-    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    await vi.waitFor(() => expect(button(A, 'Accept').disabled).toBe(false));
     expect(unloadBlocked()).toBe(false);
   });
 
@@ -1045,7 +1133,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
         resolves++ === 0 ? Response.json({ error: 'Not allowed' }, { status: 502 }) : retry.promise,
     });
     await userEvent.type(box(A), 'Done.');
-    await userEvent.click(button(A, 'Resolve'));
+    await userEvent.click(button(A, 'Accept'));
     await on(A).findByRole('button', { name: 'Retry resolve' });
     expect(unloadBlocked()).toBe(false);
 
@@ -1053,7 +1141,7 @@ describe('Reply boxes are kept for the session (#7)', () => {
     expect(unloadBlocked()).toBe(true);
 
     await act(async () => retry.resolve(Response.json(listOf([a, b]))));
-    await vi.waitFor(() => expect(button(A, 'Resolve').disabled).toBe(false));
+    await vi.waitFor(() => expect(button(A, 'Accept').disabled).toBe(false));
     expect(unloadBlocked()).toBe(false);
   });
 });

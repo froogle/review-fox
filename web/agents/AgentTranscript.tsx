@@ -97,6 +97,9 @@ function Entry({ entry: e }: { entry: TranscriptEntry }) {
         </li>
       );
     }
+    case 'retried': {
+      return <li className="muted">Retried after: {e.reason}</li>;
+    }
   }
 }
 

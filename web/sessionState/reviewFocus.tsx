@@ -59,7 +59,7 @@ export type ExplainOrigin = ExplainFrom & { code: CodeTarget };
 
 export interface Expanded {
   draftId: number;
-  show: 'code' | 'diagram';
+  show: 'code' | 'diagram' | 'chat';
 }
 
 export const toggled = (expanded: Expanded | null, to: Expanded): Expanded | null =>
@@ -233,7 +233,7 @@ export function useReviewFocusState(
       expanded,
       expand(to) {
         setExpanded(to);
-        if (to) setCurrent(to.draftId);
+        if (to && to.show !== 'chat') setCurrent(to.draftId);
       },
       canJump,
       select,

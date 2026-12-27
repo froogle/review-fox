@@ -7,6 +7,7 @@ import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy
 import { createRunner, type Run } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
+import { refusal } from './startupCheck';
 
 // The v1 AgentRunner backend: one `claude -p --output-format stream-json` child per run,
 // in the worktree, with the flags settled in docs/adr/0001-claude-cli-reviewer-flags.md.
@@ -100,7 +101,7 @@ function handleSystemEvent(e: JsonObject, run: Run) {
   if (e['subtype'] === 'init') {
     const problem = checkInit(e);
     if (problem !== null) {
-      run.fail(`Refusing to run: ${problem}`);
+      run.fail(refusal(problem));
       return;
     }
     run.push({ type: 'status', status: 'working' });

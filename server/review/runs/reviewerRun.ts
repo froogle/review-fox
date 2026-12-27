@@ -97,7 +97,8 @@ function dropUntouchedSuggestions(db: Db, runId: number, later: boolean) {
        JOIN agent_runs cur ON cur.id = ? AND cur.session_id = r.session_id AND cur.agent_key = r.agent_key
        WHERE r.id <> cur.id AND (? = 0 OR r.head_sha IS cur.head_sha) AND d.finding_id IS NOT NULL
          AND (d.state = 'suppressed' OR (d.state = 'suggested'
-         AND d.duplicate_of_draft_id IS NULL AND d.duplicate_of_thread_id IS NULL))`,
+         AND d.duplicate_of_draft_id IS NULL AND d.duplicate_of_thread_id IS NULL))
+         AND NOT EXISTS (SELECT 1 FROM draft_chats c WHERE c.draft_id = d.id)`,
     )
     .all(runId, later ? 1 : 0);
   for (const r of rows)
