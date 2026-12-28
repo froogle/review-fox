@@ -1,8 +1,10 @@
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCommandRunner } from '../agents/commandRunner';
 import {
   type AgentEvent,
   type AgentHandle,
@@ -11,6 +13,7 @@ import {
   EventQueue,
   type Usage,
 } from '../agents/runner';
+import { spawnAgent } from '../agents/spawn';
 import { type Db, openDb } from '../infra/db';
 import { exec } from '../infra/exec';
 import { getSession } from '../sessions/sessionStore';
@@ -491,5 +494,36 @@ describe('the providers a review API is given', () => {
     ["one with the default's name", named('default'), [named('default')], /default/],
   ])('are refused with %s', (_, runner, providers, problem) => {
     expect(() => create(runner, providers)).toThrow(problem);
+  });
+});
+
+describe('a review through a command-line tool', () => {
+  const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
+
+  it("gives the tool's finding as a comment that names the tool, with no model or token count", async () => {
+    const commandRunner = createCommandRunner({
+      command: tool,
+      spawn: spawnAgent,
+      env: { PATH: dirname(process.execPath), FAKE_TOOL_MODE: 'json' },
+    });
+    const { api, session } = await openApi({ provider: 'default', providers: [commandRunner] });
+
+    const handle = await api.startAgent(session, 'security', {
+      ...runOptions,
+      provider: 'fakeTool.mjs',
+    });
+    if (!handle) throw new Error('security not started');
+    const events = await collect(handle.events);
+
+    const found = events.flatMap((e) => (e.type === 'comment' ? [e.comment] : []));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ file: 'feature.ts', line: 1 });
+    expect(found[0]?.source).toMatchObject({
+      provider: 'fakeTool.mjs',
+      model: null,
+      runTokens: 'unknown',
+    });
+    expect(endings(events).map((r) => r.status)).toEqual(['done']);
+    expect(events.at(-1)?.type).toBe('agent-ended');
   });
 });
