@@ -35,6 +35,11 @@ const PROCESS_ENTRIES = [
 // code where synchronous filesystem calls are allowed (n/no-sync below).
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
+const CONTRACT_TESTS = ['**/*.contract.test.{ts,tsx}'];
+const FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL = [
+  'server/review/api.contract.test.ts',
+  'server/review/sessionMap.contract.test.ts',
+];
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
   rules: {
@@ -355,6 +360,12 @@ export default defineConfig(
         },
       ],
     },
+  },
+
+  {
+    files: CONTRACT_TESTS,
+    ignores: FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL,
+    rules: { 'vitest/prefer-strict-equal': 'error' },
   },
 
   // Plain JavaScript (scripts, config): no type information.
