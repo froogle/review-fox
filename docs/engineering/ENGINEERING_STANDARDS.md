@@ -117,6 +117,8 @@ cases apart; never `(e as Error)`.
   (`scripts/**/*.test.ts`, node) run a shell script as a subprocess in a temp clone, with stub
   commands on `PATH` and their own `HOME`, so they never act on the real checkout. The Vite
   config tests (`scripts/vite*.test.ts`) instead run Vite in-process with the app's own config.
+  `scripts/workflowTriggers.test.ts` reads `.github/workflows/` and fails if any workflow is
+  triggered by `pull_request_target`.
 - A test that only needs a session open starts from `openTestSession`; wait with `waitUntil`, not a
   fixed sleep.
 - Web tests build API objects with `web/testing/builders.ts` (`aSession`, `aDraft`, `aRun`, `aThread`,
