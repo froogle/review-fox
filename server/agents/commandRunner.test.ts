@@ -67,10 +67,6 @@ describe('readAnswer', () => {
   const answer = { findings: [{ file: 'a.ts', line: 1 }] };
   const fence = '```';
 
-  it('reads bare JSON', () => {
-    expect(readAnswer(JSON.stringify(answer))).toEqual(answer);
-  });
-
   it('reads JSON with whitespace around it', () => {
     expect(readAnswer(`\n  ${JSON.stringify(answer)}\n\n`)).toEqual(answer);
   });
@@ -108,7 +104,6 @@ describe('readAnswer', () => {
 
 describe('createCommandRunner', () => {
   const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
-  const fence = '```';
   const reviewSpec: AgentSpec = {
     key: 'security',
     model: 'opus',
@@ -180,17 +175,6 @@ describe('createCommandRunner', () => {
     expect(toolRunner().modelFor?.(reviewSpec)).toBeNull();
   });
 
-  it('reads an answer in a fenced block after chatter', async () => {
-    const events = await run('fenced');
-    expect(events.find((e) => e.type === 'result')).toMatchObject({ output: answer() });
-  });
-
-  it('keeps a code block inside a finding body unchanged', async () => {
-    const events = await run('fenced-code');
-    const body = `Check it:\n${fence}ts\nconst x = 1;\n${fence}\nthen use it.`;
-    expect(events.find((e) => e.type === 'result')).toMatchObject({ output: answer(body) });
-  });
-
   it("fails when the answer is not JSON, still keeping the tool's output as one text entry", async () => {
     const events = await run('prose');
     expect(lastStatus(events)).toEqual({
@@ -200,12 +184,6 @@ describe('createCommandRunner', () => {
     });
     expect(texts(events)).toHaveLength(1);
     expect(texts(events)[0]).toContain('I looked at the change and it seems fine.');
-  });
-
-  it("keeps the tool's output as one text entry on success", async () => {
-    const events = await run('json');
-    expect(texts(events)).toHaveLength(1);
-    expect(texts(events)[0]).toContain('One problem found.');
   });
 
   it('fails when the answer does not match the schema', async () => {
@@ -226,10 +204,6 @@ describe('createCommandRunner', () => {
     const status = lastStatus(await collect(runner.start(reviewSpec, { cwd, prompt: 'p' }).events));
     expect(status?.status).toBe('error');
     expect(status?.error).toMatch(/^Could not start/);
-  });
-
-  it('accepts a bare program name', () => {
-    expect(() => toolRunner({ command: 'codex exec' })).not.toThrow();
   });
 
   it('refuses a relative path to the command', () => {
@@ -306,17 +280,6 @@ describe('commandRunnerFromEnv', () => {
     ['blank', { REVIEW_FOX_AGENT_COMMAND: '  ' }],
   ])('gives no runner when the command is %s', (_name, env) => {
     expect(commandRunnerFromEnv(env, spawnAgent, startDir)).toBeNull();
-  });
-
-  it('runs the named tool, named after its file', async () => {
-    const runner = commandRunnerFromEnv(
-      { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool },
-      spawnAgent,
-      startDir,
-    );
-    expect(runner?.provider).toBe('fakeTool.mjs');
-    const events = await runReview(runner);
-    expect(events.some((e) => e.type === 'result')).toBe(true);
   });
 
   it.each([

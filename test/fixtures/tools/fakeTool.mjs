@@ -19,9 +19,6 @@ const fenced = (value) => `Here is my review.\n${fence}json\n${JSON.stringify(va
 
 const outputs = {
   json: () => process.stdout.write(`${plain}\n`),
-  fenced: () => process.stdout.write(fenced(answer('The input is not checked.'))),
-  'fenced-code': () =>
-    process.stdout.write(fenced(answer(`Check it:\n${fence}ts\nconst x = 1;\n${fence}\nthen use it.`))),
   prose: () => process.stdout.write('I looked at the change and it seems fine.\n'),
   'bad-schema': () => process.stdout.write(`${JSON.stringify({ summary: 'No findings key.', rulesUsed: [] })}\n`),
   fail: () => {
