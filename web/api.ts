@@ -34,7 +34,6 @@ export type {
   StoredFinding as Finding,
   PromptView,
   ReviewComment,
-  ReviewEvent as ReviewStreamEvent,
   SessionEvent,
   SessionMapView,
   StoredEntry,

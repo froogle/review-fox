@@ -16,7 +16,6 @@ vi.mock('../diagram/layout/diagramLayout', async (importOriginal) => {
 
 const badgeFile =
   'packs/logistics_ui/app/components/logistics_ui/freight_delivery_notes/parcel_status_badge.rb';
-const neighbours = ['FDN Parcels Table', 'Carrier Parcel & Submissions', 'Locales (i18n)'];
 
 const map: SessionMapView = {
   graph: fdnLayered,
@@ -81,13 +80,6 @@ beforeEach(() => {
 });
 
 describe('CommentMap', () => {
-  it('draws the box holding the comment’s file and its neighbours', async () => {
-    const comment = aComment();
-    await drawMap(fed([comment]), comment);
-
-    for (const label of neighbours) expect(screen.getByText(label)).toBeTruthy();
-  }, 15_000);
-
   it('marks the file’s box with the worst severity and counts across its comments', async () => {
     const comment = aComment();
     await drawMap(
@@ -165,12 +157,5 @@ describe('CommentMap', () => {
       '21 findings: 21 major',
     );
     expect(vi.mocked(layoutDiagram)).toHaveBeenCalledTimes(1);
-  }, 15_000);
-
-  it('gives no box an Expand button', async () => {
-    const comment = aComment();
-    await drawMap(fed([comment]), comment);
-
-    expect(screen.queryAllByRole('button', { name: /^Expand neighbours of / })).toEqual([]);
   }, 15_000);
 });

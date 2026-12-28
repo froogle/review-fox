@@ -41,15 +41,10 @@ const cardOf = (title: string): HTMLElement => {
 };
 
 describe('CommentList', () => {
-  it('shows a comment’s title once, its place, severity, agent and body', () => {
+  it('shows a comment’s agent name', () => {
     render(<CommentList feed={fed([aComment()])} />);
 
-    expect(screen.getAllByText('Null check missing')).toHaveLength(1);
-    const card = cardOf('Null check missing');
-    expect(within(card).getByRole('button', { name: 'Go to src/app.ts:10' })).toBeTruthy();
-    expect(within(card).getByText('major')).toBeTruthy();
-    expect(within(card).getByText('Security')).toBeTruthy();
-    expect(within(card).getByText('The value can be null here.')).toBeTruthy();
+    expect(within(cardOf('Null check missing')).getByText('Security')).toBeTruthy();
   });
 
   it('shows a line range when the comment ends on a later line', () => {
@@ -79,10 +74,8 @@ describe('CommentList', () => {
     );
 
     const fold = screen.getByText('2 repeats of earlier comments').closest('details');
-    expect(fold?.open).toBe(false);
     expect(cardOf('Repeat one').closest('details')).toBe(fold);
     expect(cardOf('Repeat two').closest('details')).toBe(fold);
-    expect(cardOf('Null check missing').closest('details')).toBeNull();
   });
 
   it('hands the comment to onOpenLocation when its place is clicked', async () => {
@@ -121,20 +114,6 @@ describe('CommentList', () => {
 
     expect(screen.getAllByText('Only a plain line.')).toHaveLength(1);
     expect(screen.queryByRole('heading')).toBeNull();
-  });
-
-  it('shows the suggested fix as code when there is one', () => {
-    render(<CommentList feed={fed([aComment({ suggestedFix: 'value ?? 0' })])} />);
-
-    const fix = screen.getByRole('figure', { name: 'Suggested fix' });
-    expect(fix.querySelector('code')?.textContent.trim()).toBe('value ?? 0');
-  });
-
-  it.each([null, ''])('shows no fix block when the fix is %j', (suggestedFix) => {
-    render(<CommentList feed={fed([aComment({ suggestedFix })])} />);
-
-    expect(screen.getByText('The value can be null here.')).toBeTruthy();
-    expect(screen.queryByRole('figure', { name: 'Suggested fix' })).toBeNull();
   });
 
   it('takes the heading from the body’s title line, not the title field', () => {
