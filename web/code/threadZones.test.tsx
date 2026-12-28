@@ -69,6 +69,8 @@ function stubEditor() {
     getLayoutInfo: () => ({ contentWidth: 800, verticalScrollbarWidth: 14 }),
     getDomNode: () => dom,
     onDidLayoutChange: () => ({ dispose: () => {} }),
+    getScrollLeft: () => 0,
+    onDidScrollChange: () => ({ dispose: () => {} }),
   };
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few diff editor members the hook uses
   const editor = {

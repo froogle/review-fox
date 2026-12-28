@@ -84,6 +84,11 @@ export function useThreadZones(
       for (const { node } of zones) node.style.maxWidth = `${w}px`;
     };
     keepThreadsWithinVisibleCode();
+    const keepThreadsAtViewLeft = () => {
+      const shift = `translateX(${head.getScrollLeft()}px)`;
+      for (const { node } of zones) node.style.transform = shift;
+    };
+    keepThreadsAtViewLeft();
     for (const { thread: t, node } of zones) {
       let afterLineNumber = t.line;
       if (t.side === 'LEFT') {
@@ -131,8 +136,12 @@ export function useThreadZones(
     };
     for (const { node } of zones) node.addEventListener('wheel', onWheel);
     const layoutSub = head.onDidLayoutChange(keepThreadsWithinVisibleCode);
+    const scrollSub = head.onDidScrollChange((e) => {
+      if (e.scrollLeftChanged) keepThreadsAtViewLeft();
+    });
     return () => {
       layoutSub.dispose();
+      scrollSub.dispose();
       for (const { node } of zones) node.removeEventListener('wheel', onWheel);
       for (const ro of observers) ro.disconnect();
       head.changeViewZones((acc) => {

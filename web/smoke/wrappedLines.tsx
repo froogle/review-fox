@@ -10,9 +10,10 @@ import { CodeEditor, DiffEditor, type EditorProps } from '../code/DiffEditor';
 import { lastShown } from '../code/fitRows';
 import { useThreadDisplay } from '../code/threadDisplay';
 import { ReviewFocusProvider } from '../sessionState/reviewFocus';
-import { aDraft, aReviewFocus } from '../testing/builders';
+import { aDraft, aReviewFocus, aThread } from '../testing/builders';
 
 const SLACK_PX = 1;
+const SIDEWAYS_SCROLL_PX = 400;
 const VIEW_WIDTH_PX = 590;
 const FULL_VIEW_HEIGHT_PX = 300;
 const CELL_WIDTHS = [48, 660, 95];
@@ -112,6 +113,7 @@ const twoLineDraft = aDraft({ id: 2, file: 'notes.md', line: 5, endLine: 6, onDi
 const tableDraft = aDraft({ id: 3, file: 'table.md', line: 10, endLine: 10, onDiff: true });
 const pastEndDraft = aDraft({ id: 4, file: 'prose.md', line: 40, endLine: 41, onDiff: false });
 const diffDraft = aDraft({ id: 5, file: 'modules.md', line: 6, endLine: 6, onDiff: true });
+const diffThreads = [aThread({ id: 'd', path: 'modules.md', line: 5, side: 'RIGHT' })];
 
 const FIT_A: LineRange = { line: 3, endLine: 6 };
 const FIT_B: LineRange = { line: 10, endLine: 10 };
@@ -258,7 +260,7 @@ function Harness(): JSX.Element {
               path="modules.md"
               original={baseTable}
               modified={headTable}
-              threads={[]}
+              threads={diffThreads}
               threadDisplay={display}
               drafts={[diffDraft]}
               currentDraftId={diffDraft.id}
@@ -476,8 +478,44 @@ function ready(): boolean {
   });
 }
 
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
+
+function threadButtonsOutside(card: Element, box: DOMRect): number {
+  return [...card.querySelectorAll('button')].filter((b) => {
+    const r = b.getBoundingClientRect();
+    return r.left < box.left - SLACK_PX || r.right > box.right + SLACK_PX;
+  }).length;
+}
+
+async function threadScrollProblems(): Promise<string[]> {
+  const section = sectionOf('d');
+  const editor = section && headEditor(section);
+  const card = section?.querySelector('.review-thread');
+  const box = editor?.getDomNode()?.getBoundingClientRect();
+  if (!editor || !card || !box) return ['D: no thread card in the view'];
+  const before = card.getBoundingClientRect().left;
+  editor.setScrollLeft(SIDEWAYS_SCROLL_PX);
+  await nextFrame();
+  await nextFrame();
+  const scrolled = editor.getScrollLeft();
+  const after = card.getBoundingClientRect().left;
+  const outside = threadButtonsOutside(card, box);
+  editor.setScrollLeft(0);
+  await nextFrame();
+  return [
+    ...(scrolled > 0 ? [] : ['the view does not scroll sideways']),
+    ...(Math.abs(after - before) <= SLACK_PX
+      ? []
+      : [
+          `the thread card moved ${after - before}px sideways when the view scrolled ${scrolled}px`,
+        ]),
+    ...(outside > 0 ? [`${outside} of the thread's buttons are outside the editor`] : []),
+  ].map((p) => `D: ${p}`);
+}
+
 Object.assign(window, {
   smokeReady: ready,
+  smokeThreadScroll: threadScrollProblems,
   smokeWraps: wrapProblems,
   smokeWrappedLines: () => Object.entries(EXPECTED).flatMap(([name, e]) => viewProblems(name, e)),
 });

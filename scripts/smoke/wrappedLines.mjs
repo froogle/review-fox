@@ -25,4 +25,11 @@ const problems = ready
   ? await page.evaluate('window.smokeWrappedLines()')
   : ['the five editors did not all show their drafts'];
 await page.report('views', [...problems, ...page.takeErrors().map((e) => `console: ${e}`)]);
+const threadScroll = ready
+  ? await page.evaluate('window.smokeThreadScroll()')
+  : ['the five editors did not all show their drafts'];
+await page.report('thread-scroll', [
+  ...threadScroll,
+  ...page.takeErrors().map((e) => `console: ${e}`),
+]);
 await page.finish();
