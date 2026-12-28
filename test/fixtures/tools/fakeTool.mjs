@@ -30,7 +30,7 @@ const outputs = {
   },
   slow: () => setTimeout(() => process.stdout.write(`${plain}\n`), 60_000),
   noisy: () => {
-    process.stdout.write('progress: still working on the review, please wait\n'.repeat(100_000));
+    for (let i = 0; i < 100_000; i++) process.stdout.write('progress: still working on the review, please wait\n');
     process.stdout.write(fenced(answer('The input is not checked.')));
   },
 };

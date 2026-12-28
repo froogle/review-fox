@@ -61,10 +61,10 @@ function watch(child: AgentProcess, provider: string, run: Run) {
   run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
   run.push({ type: 'status', status: 'working' });
 
-  let stdout = '';
+  const stdout = tailKeeper(STDOUT_KEPT);
   let stderrTail = '';
   child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (d: string) => (stdout = (stdout + d).slice(-STDOUT_KEPT)));
+  child.stdout.on('data', stdout.add);
   child.stderr.on('data', (d: Buffer) => (stderrTail = (stderrTail + d.toString()).slice(-2000)));
 
   child.onError((err) => {
@@ -75,13 +75,27 @@ function watch(child: AgentProcess, provider: string, run: Run) {
     exited = true;
     if (run.finished) return;
     if (code === 0) {
-      finishWithAnswer(stdout, run);
+      finishWithAnswer(stdout.text(), run);
       return;
     }
     const how = signal ?? `code ${String(code)}`;
     const tail = stderrTail.trim().split('\n').slice(-3).join('\n');
     run.fail(`${provider} exited (${how}) without a result${tail === '' ? '' : ': ' + tail}`);
   });
+}
+
+function tailKeeper(kept: number) {
+  let chunks: string[] = [];
+  let length = 0;
+  const text = () => chunks.join('').slice(-kept);
+  const add = (chunk: string) => {
+    chunks.push(chunk);
+    length += chunk.length;
+    if (length <= 2 * kept) return;
+    chunks = [text()];
+    length = kept;
+  };
+  return { add, text };
 }
 
 function finishWithAnswer(stdout: string, run: Run) {
