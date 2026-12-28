@@ -89,6 +89,7 @@ interface Expected {
   table: number[];
   deletedRows?: number;
   fit: LineRange | null;
+  wrap: 'on' | 'off';
 }
 
 const draftColour = (d: Draft) => (d.onDiff ? '--draft-on' : '--draft-off');
@@ -128,6 +129,7 @@ const EXPECTED: Record<string, Expected> = {
     short: [1],
     table: [],
     fit: FIT_A,
+    wrap: 'on',
   },
   b: {
     outlines: [draftOutline('the draft on a table row', tableDraft, false)],
@@ -135,6 +137,7 @@ const EXPECTED: Record<string, Expected> = {
     short: [],
     table: [8, 9, 10, 11, 12, 13, 14],
     fit: FIT_B,
+    wrap: 'off',
   },
   c: {
     outlines: [
@@ -153,6 +156,7 @@ const EXPECTED: Record<string, Expected> = {
     short: [1],
     table: [],
     fit: null,
+    wrap: 'on',
   },
   d: {
     outlines: [draftOutline('the current draft', diffDraft, true)],
@@ -161,6 +165,7 @@ const EXPECTED: Record<string, Expected> = {
     table: [3, 4, 5, 6, 7],
     deletedRows: 1,
     fit: FIT_D,
+    wrap: 'off',
   },
   e: {
     outlines: [],
@@ -168,6 +173,7 @@ const EXPECTED: Record<string, Expected> = {
     short: [],
     table: [8, 9, 10, 11, 12, 13],
     fit: FIT_E,
+    wrap: 'off',
   },
 };
 
@@ -442,6 +448,17 @@ function diffComputed(diff: monaco.editor.IDiffEditor | undefined): boolean {
   return diff.getLineChanges() !== null;
 }
 
+function wrapOf(name: string): string {
+  const section = sectionOf(name);
+  const editor = section && headEditor(section);
+  return editor ? editor.getOption(monaco.editor.EditorOption.wordWrap) : 'no editor';
+}
+
+const wrapProblems = () =>
+  Object.entries(EXPECTED)
+    .filter(([name, e]) => wrapOf(name) !== e.wrap)
+    .map(([name, e]) => `${name.toUpperCase()}: wrap is ${wrapOf(name)}, want ${e.wrap}`);
+
 function ready(): boolean {
   return Object.entries(EXPECTED).every(([name, e]) => {
     const section = sectionOf(name);
@@ -453,13 +470,15 @@ function ready(): boolean {
       editor &&
       (e.outlines.length === 0 ||
         section.querySelector('.rb-draft-on-gutter, .rb-draft-off-gutter')) &&
-      diffComputed(diff)
+      diffComputed(diff) &&
+      wrapOf(name) === e.wrap
     );
   });
 }
 
 Object.assign(window, {
   smokeReady: ready,
+  smokeWraps: wrapProblems,
   smokeWrappedLines: () => Object.entries(EXPECTED).flatMap(([name, e]) => viewProblems(name, e)),
 });
 

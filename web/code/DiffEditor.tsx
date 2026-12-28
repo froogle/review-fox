@@ -17,7 +17,7 @@ import type { Reveal } from '../sessionState/reviewFocus';
 import { defineDiffTheme, DIFF_THEME, monacoFontSize } from './diffTheme';
 import { useDraftLines } from './draftLines';
 import type { EditorGeometry } from './DraftMargin';
-import { fittedOptions, useFitLines } from './fitLines';
+import { fittedOptions, useFitLines, useShownLines } from './fitLines';
 import { languageFor } from './monacoLanguage';
 import { useReveal } from './reveal';
 import { useSelectionInView } from './selectionInView';
@@ -75,13 +75,13 @@ export function DiffEditor({
   const language = languageFor(path);
   useDiffModels(editor);
   const changes = useLineChanges(editor);
-  const { fit } = props;
+  const [shown, onLast] = useShownLines(props.fit);
   const wrap = useMemo(
-    () => wrapFor({ head: modified, base: original, fit, changes }),
-    [original, modified, fit, changes],
+    () => wrapFor({ head: modified, base: original, fit: shown, changes }),
+    [original, modified, shown, changes],
   );
   const threadZones = useThreadZones(editor, threads, threadDisplay);
-  const explain = useHeadEditor(editor?.getModifiedEditor() ?? null, props, editor);
+  const explain = useHeadEditor(editor?.getModifiedEditor() ?? null, props, onLast, editor);
   return (
     <>
       <MonacoDiffEditor
@@ -129,11 +129,11 @@ export function CodeEditor({ content, ...props }: EditorProps & { content: strin
   const { path } = props;
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const language = languageFor(path);
-  const explain = useHeadEditor(editor, props);
-  const { fit } = props;
+  const [shown, onLast] = useShownLines(props.fit);
+  const explain = useHeadEditor(editor, props, onLast);
   const wrap = useMemo(
-    () => wrapFor({ head: content, base: null, fit, changes: null }),
-    [content, fit],
+    () => wrapFor({ head: content, base: null, fit: shown, changes: null }),
+    [content, shown],
   );
   return (
     <>
@@ -162,12 +162,13 @@ export function CodeEditor({ content, ...props }: EditorProps & { content: strin
 function useHeadEditor(
   editor: monaco.editor.ICodeEditor | null,
   props: EditorProps,
+  onLast: (last: number) => void,
   diff?: monaco.editor.IDiffEditor | null, // when `editor` is a diff's head side
 ): ReactNode {
   const { path, drafts, onSelectLines, currentDraftId, onSelectDraft } = props;
   useDraftLines(editor, drafts, onSelectLines, currentDraftId, onSelectDraft);
   useReveal(editor, props.reveal, diff);
-  useFitLines(editor, props.fit, props.onFitHeight, diff);
+  useFitLines(editor, props.fit, props.onFitHeight, onLast, diff);
   useGeometry(editor, props.onGeometry);
   useSelectionInView(editor, props.commenting, props.fit !== null);
   return useExplainWidget(editor, props.sessionId, path, onSelectLines, props.commenting, diff);
