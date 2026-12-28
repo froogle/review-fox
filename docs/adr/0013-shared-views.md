@@ -20,7 +20,7 @@ review-fox should be embeddable and extensible: another program that brings it i
 
 1. Make one feed per `ReviewHandle`: `commentFeed(handle.runs)`. A re-run gives new comment ids, so it gets a new handle and a new feed. The feed replaces a comment it already has by id, but only to drop a repeat of the same event, not to follow a re-run.
 2. Send each event from `handle.events` to the page and `add` it to the feed. Before sending an `agent-ended` event, strip its run to `{id, agentKey, status}`: the full run holds error text, the user's typed instructions and cost, which the page doesn't need. A `comment` event, and a run stripped to those three fields, come through `JSON.stringify` and `JSON.parse` unchanged (pinned by `server/review/sessionMap.contract.test.ts`).
-3. Render `CommentList` and, for a chosen comment, `CommentMap` with `ReviewApi.sessionMap(session)`. Pass the same `map` object until it changes: the map lays out once per map object.
+3. Render `CommentList` and, for a chosen comment, `CommentMap` with `ReviewApi.sessionMap(session)`. Pass the same `map` object until it changes: the map lays out again only when the map object or the chosen comment's file changes.
 4. Import `web/views/views.css` once.
 
 ## What is promised
@@ -52,12 +52,12 @@ The failed reviewers and the theme ids are described here but not pinned yet: no
 - **`file` is unchecked agent output.** The views only show it and hand it back through callbacks. A parent must check it against the repo before reading a file with it.
 - **Comment bodies are agent output, and their relative links resolve against the parent page's address.** `Markdown` keeps relative links live (opening in a new tab), so a link such as `[details](/some/path)` written by a reviewer points at the parent's own origin, with its cookies, not at review-fox.
 - **Class names are not scoped.** `views.css` brings review-fox's class rules (`.badge`, `.review-card`, `.rows`, …) as they are; a parent must not use those names on its own elements.
-- **The HTTP-client rule stops at `web/views/`.** A part a view uses from outside the folder (`drafts/commentParts.tsx`, `drafts/CommentCard.tsx`, `diagram/FileMap.tsx`, the canvas) could add a value import of `web/api.ts` and neither rule would fail; the dependency tool can't follow only value imports along a whole chain. Today none of them does.
-- **A parent's own `data-theme`.** A parent whose `<html>`, or any other ancestor of the views, carries a `data-theme` attribute gets review-fox's size and font custom properties (`--sp-*`, `--radius*`, `--font-*`, `--fs-*`) on that element. If its value is also a review-fox theme id, it gets that theme's colours too.
+- **The HTTP-client rule stops at `web/views/`.** A part a view uses from outside the folder (`drafts/commentParts.tsx`, `drafts/CommentCard.tsx`, `drafts/Fold.tsx`, `ui/where.ts`, `diagram/FileMap.tsx`, the canvas, and what they import) could add a value import of `web/api.ts` and neither rule would fail; the dependency tool can't follow only value imports along a whole chain. Today none of them does.
+- **A parent's own `data-theme`.** A parent whose `<html>`, or any other ancestor of the views, carries a `data-theme` attribute gets every custom property in `tokens.css` on that element (`--sp-*`, `--radius*`, `--font-*`, `--fs-*`, `--lh*`, `--grid-size`, `--gear-reserve`, `--autogrow-*`). If its value is also a review-fox theme id, it gets that theme's colours too.
 
 ## What the frozen tests lean on
 
-The contract files are frozen; these helpers they use stay editable. Changing one of their signatures means a new contract file, never editing the frozen ones.
+The contract files are frozen; the helpers they use stay editable, except `openReviewSession`'s file, which ADR 0009 froze. Changing one of their signatures means a new contract file, never editing the frozen ones.
 
 - `server/testing/reviewApi.contract.fixtures.ts`: `openReviewSession` (itself frozen, ADR 0009);
 - `server/testing/fixtures.ts`: `collect`;

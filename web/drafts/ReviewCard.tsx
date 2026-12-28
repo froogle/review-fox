@@ -7,8 +7,6 @@ import { useSessionWords } from '../sessionState/sessionWords';
 import { Icon } from '../ui/Icon';
 import { CardHead, CommentBody, LocationChip } from './commentParts';
 
-// The parts of a review card, shared by the drafts (DraftCard.tsx) and agent detail's findings.
-
 function stateTitle(
   state: Draft['state'],
   words: ReturnType<typeof useSessionWords>,
