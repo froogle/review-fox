@@ -91,6 +91,15 @@ describe('CommentMap', () => {
     expect(list.getByText(/Security/)).toBeTruthy();
   });
 
+  it('takes a finding’s title from the body’s title line, not the title field', async () => {
+    const comment = aBadgeComment({ title: 'Field title', body: '**Body title**\n\nDetail.' });
+    await drawMap(aFeedHolding([comment]), comment);
+
+    const list = openFindings();
+    expect(list.getByText('Body title')).toBeTruthy();
+    expect(list.queryByText('Field title')).toBeNull();
+  });
+
   it('hands the comment to onOpenLocation from Go to code', async () => {
     const onOpenLocation = vi.fn();
     const comment = aBadgeComment();

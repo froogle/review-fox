@@ -1,8 +1,9 @@
-import { type JSX, useMemo } from 'react';
+import { type JSX, useCallback, useMemo } from 'react';
 
 import { placeOnNodes } from '../../shared/nodeFindings';
 import type { CallSite, DiagramNode, Finding, ReviewComment, SessionMapView } from '../api';
 import { FileMap, MapSection } from '../diagram/FileMap';
+import { splitTitle } from '../drafts/commentParts';
 import type { CommentFeed } from './commentFeed';
 import { useCommentFeed } from './useCommentFeed';
 
@@ -14,7 +15,7 @@ const asFinding = (c: ReviewComment): Finding & { agentName: string } => ({
   line: c.line,
   endLine: c.endLine,
   severity: c.severity,
-  title: c.title,
+  title: splitTitle(c.body).title ?? c.title,
   body: c.body,
   suggestedFix: c.suggestedFix,
   agentName: c.agent.name,
@@ -43,10 +44,14 @@ export function CommentMap({
     () => placeOnNodes(graph?.nodes ?? [], comments.filter((c) => !c.duplicate).map(asFinding)),
     [graph, comments],
   );
-  const openFinding = (finding: Finding) => {
-    const found = comments.find((c) => c.id === finding.id);
-    if (found) onOpenLocation?.(found);
-  };
+  const openFinding = useCallback(
+    (finding: Finding) => {
+      const found = comments.find((c) => c.id === finding.id);
+      if (found) onOpenLocation?.(found);
+    },
+    [comments, onOpenLocation],
+  );
+  const canOpen = useCallback(() => onOpenLocation !== undefined, [onOpenLocation]);
 
   return (
     <div className="review-fox-view" data-theme={theme}>
@@ -58,7 +63,7 @@ export function CommentMap({
           onOpenNode={onOpenNode}
           onOpenSite={onOpenSite}
           onOpenFinding={openFinding}
-          canOpen={() => onOpenLocation !== undefined}
+          canOpen={canOpen}
           note={<p className="diagram-note">{`${comment.file} isn’t on the map`}</p>}
         />
       ) : (
