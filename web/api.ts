@@ -33,6 +33,8 @@ export type {
   DiffSize,
   StoredFinding as Finding,
   PromptView,
+  ReviewComment,
+  ReviewEvent as ReviewStreamEvent,
   SessionEvent,
   StoredEntry,
 } from '../server/review/api';
