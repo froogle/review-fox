@@ -1,16 +1,10 @@
 import { type JSX, useMemo } from 'react';
 
 import { placeOnNodes } from '../../shared/nodeFindings';
-import type { CallSite, Diagram, DiagramLayout, DiagramNode, Finding, ReviewComment } from '../api';
+import type { CallSite, DiagramNode, Finding, ReviewComment, SessionMapView } from '../api';
 import { FileMap, MapSection } from '../diagram/FileMap';
 import type { CommentFeed } from './commentFeed';
 import { useCommentFeed } from './useCommentFeed';
-
-export interface CommentMapView {
-  graph: Diagram;
-  layout: DiagramLayout;
-  stale: boolean;
-}
 
 const ignore = (): void => undefined;
 
@@ -35,7 +29,7 @@ export function CommentMap({
   onOpenSite = ignore,
   theme = 'navy',
 }: {
-  map: CommentMapView | null;
+  map: SessionMapView | null;
   comment: ReviewComment;
   feed: CommentFeed;
   onOpenNode?: (node: DiagramNode) => void;

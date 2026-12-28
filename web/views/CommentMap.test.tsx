@@ -1,13 +1,13 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ReviewComment } from '../api';
+import type { ReviewComment, SessionMapView } from '../api';
 import type * as Layout from '../diagram/layout/diagramLayout';
 import { layoutDiagram } from '../diagram/layout/diagramLayout';
 import { fdnLayered } from '../testing/diagramFixtures';
 import { warmMap } from '../testing/warmMap';
 import { type CommentFeed, commentFeed } from './commentFeed';
-import { CommentMap, type CommentMapView } from './CommentMap';
+import { CommentMap } from './CommentMap';
 
 vi.mock('../diagram/layout/diagramLayout', async (importOriginal) => {
   const real = await importOriginal<typeof Layout>();
@@ -18,7 +18,7 @@ const badgeFile =
   'packs/logistics_ui/app/components/logistics_ui/freight_delivery_notes/parcel_status_badge.rb';
 const neighbours = ['FDN Parcels Table', 'Carrier Parcel & Submissions', 'Locales (i18n)'];
 
-const map: CommentMapView = {
+const map: SessionMapView = {
   graph: fdnLayered,
   layout: { positions: {}, layers: {}, groups: {} },
   stale: false,

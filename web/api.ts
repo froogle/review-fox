@@ -36,6 +36,7 @@ export type {
   ReviewComment,
   ReviewEvent as ReviewStreamEvent,
   SessionEvent,
+  SessionMapView,
   StoredEntry,
 } from '../server/review/api';
 export type { RunnerInfo, SessionConfig } from '../server/routes/agents';

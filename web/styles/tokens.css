@@ -1,4 +1,5 @@
-[data-theme]:not([data-theme] [data-theme]) {
+[data-theme]:not([data-theme] [data-theme]),
+.review-fox-view {
   --grid-size: 20px;
 
   --sp-1: 4px;
