@@ -67,7 +67,7 @@
   color: var(--text-muted);
   white-space: nowrap;
 }
-.code-tab > .truncate {
+.code-tab > .truncate-start {
   min-width: 0;
 }
 .code-tab::before {
