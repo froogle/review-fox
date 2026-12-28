@@ -269,7 +269,8 @@ validated with ajv; an invalid file is an error shown in the UI, never silently 
 Expected failures are small `Error` subclasses. A route lets them through, and the one error
 handler in `app.ts` answers `{ error: message }`: 400 for `BadPrRef`, `BadBase` and
 `OverrideError`; 404 for `NotFound`, which the loaders in `routes/context.ts` throw
-(`requireSession`, `requireOpenSession`, `requireRepo`, `requireSessionRepo`); 409 for
+(`requireSession`, `requireOpenSession`, `requireRepo`, `requireSessionRepo`), and for
+`SessionNotOpen`, which the review API throws when a session closes mid-request; 409 for
 `RebaseConflict`, `ActiveRunError`, `ConfigError` and `DraftsChanged`. Anything else gets Fastify's
 own answer (400 for a request its schema refuses, 500 for the rest).
 

@@ -10,7 +10,13 @@ import { ghGitHub } from './github/ghGitHub';
 import { type GitHub, NoGitHubRemote, withSlugCache } from './github/github';
 import { openDb } from './infra/db';
 import { type Exec, exec as realExec } from './infra/exec';
-import { ActiveRunError, ConfigError, createReviewApi, OverrideError } from './review/api';
+import {
+  ActiveRunError,
+  ConfigError,
+  createReviewApi,
+  OverrideError,
+  SessionNotOpen,
+} from './review/api';
 import { registerAgentRoutes } from './routes/agents';
 import { registerCodeRoutes } from './routes/code';
 import { NotFound, type RouteContext } from './routes/context';
@@ -49,7 +55,8 @@ export interface AppOptions {
 function answerError(error: unknown, _req: FastifyRequest, reply: FastifyReply): FastifyReply {
   if (error instanceof BadPrRef || error instanceof BadBase || error instanceof OverrideError)
     return reply.code(400).send({ error: error.message });
-  if (error instanceof NotFound) return reply.code(404).send({ error: error.message });
+  if (error instanceof NotFound || error instanceof SessionNotOpen)
+    return reply.code(404).send({ error: error.message });
   if (
     error instanceof RebaseConflict ||
     error instanceof ActiveRunError ||
