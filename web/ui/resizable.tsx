@@ -6,7 +6,7 @@ export interface ResizeOptions {
   storageKey: string;
   min: number;
   max?: number;
-  edge: 'left' | 'right';
+  handleSide: 'left' | 'right';
   room?: (el: HTMLElement) => number | undefined;
 }
 
@@ -28,7 +28,7 @@ const widthOf = (el: HTMLElement | null) => el?.getBoundingClientRect().width ??
 
 export function useResizableWidth(
   el: RefObject<HTMLElement | null>,
-  { storageKey, min, max = Infinity, edge, room }: ResizeOptions,
+  { storageKey, min, max = Infinity, handleSide, room }: ResizeOptions,
 ): Resize {
   // null until the user resizes: then the panel keeps its CSS width.
   const [width, setWidth] = useState<number | null>(() => {
@@ -56,7 +56,9 @@ export function useResizableWidth(
       onPointerMove(e: React.PointerEvent<HTMLElement>) {
         if (!dragging || !el.current) return;
         const rect = el.current.getBoundingClientRect();
-        dragged.current = clamp(edge === 'left' ? rect.right - e.clientX : e.clientX - rect.left);
+        dragged.current = clamp(
+          handleSide === 'left' ? rect.right - e.clientX : e.clientX - rect.left,
+        );
         setWidth(dragged.current);
       },
       onPointerUp() {
@@ -65,8 +67,8 @@ export function useResizableWidth(
         dragged.current = null;
       },
       onKeyDown(e: React.KeyboardEvent<HTMLElement>) {
-        const grow = edge === 'left' ? 'ArrowLeft' : 'ArrowRight';
-        const shrink = edge === 'left' ? 'ArrowRight' : 'ArrowLeft';
+        const grow = handleSide === 'left' ? 'ArrowLeft' : 'ArrowRight';
+        const shrink = handleSide === 'left' ? 'ArrowRight' : 'ArrowLeft';
         if (e.key !== grow && e.key !== shrink) return;
         const step = e.key === grow ? STEP : -STEP;
         e.preventDefault();
