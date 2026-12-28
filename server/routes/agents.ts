@@ -36,7 +36,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { schema: idParam },
     async (req) => {
       const session = await requireOpenSession(db, req.params.id);
-      return reviews.startReview(session);
+      return (await reviews.startReview(session)).runs;
     },
   );
 
@@ -65,10 +65,11 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
         return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
-      return reviews.rerunAll(session, {
+      const handle = await reviews.rerunAll(session, {
         wholePr: req.body?.wholePr === true,
         regenerateBaseMap: req.body?.regenerateBaseMap === true,
       });
+      return handle.runs;
     },
   );
 
@@ -80,8 +81,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     Body: { extraInstructions?: string; regenerateBaseMap?: boolean } | undefined;
   }>('/api/sessions/:id/agents/:key/run', { schema: agentParams }, async (req, reply) => {
     const session = await openSession(db, req.params.id);
-    const run =
+    const handle =
       session && (await reviews.startAgent(session, req.params.key, runOptions(req.body)));
+    const run = handle?.runs[0];
     if (!run) return reply.code(404).send({ error: 'No such open session or agent' });
     return run;
   });

@@ -9,8 +9,9 @@ import { EMPTY_CONFIG, largePrOptions } from './config';
 import { type DiffSize, getDiffSize } from './largePr';
 import { BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from './plan';
 import { overriddenAgents } from './promptOverrides';
-import { AgentRuns } from './runs/agentRuns';
+import { ActiveRunError, AgentRuns } from './runs/agentRuns';
 import type { AgentRun } from './runs/storedRuns';
+import { type ReviewEvent, watchRuns } from './runs/watchRuns';
 
 export interface ReviewApiOptions {
   db: Db;
@@ -27,6 +28,11 @@ export type ReviewSetup = Pick<
   'agents' | 'agent' | 'config' | 'reviewerErrors' | 'promptView' | 'savePrompt' | 'resetPrompt'
 >;
 
+export interface ReviewHandle {
+  runs: AgentRun[];
+  events: AsyncIterable<ReviewEvent>;
+}
+
 type PassThrough =
   | 'latest'
   | 'running'
@@ -42,16 +48,16 @@ type PassThrough =
 
 export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   readonly runner: AgentRunner;
-  startReview(session: Session): Promise<AgentRun[]>;
+  startReview(session: Session): Promise<ReviewHandle>;
   rerunAll(
     session: Session,
     opts: { wholePr: boolean; regenerateBaseMap: boolean },
-  ): Promise<AgentRun[]>;
+  ): Promise<ReviewHandle>;
   startAgent(
     session: Session,
     key: string,
     opts: { extraInstructions: string | null; regenerateBaseMap: boolean },
-  ): Promise<AgentRun | undefined>;
+  ): Promise<ReviewHandle | undefined>;
   setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
   diffSize(session: Session): Promise<DiffSize>;
   overriddenAgents(repo: string): string[];
@@ -69,6 +75,21 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   const plan = (session: Session, wholePr = false) =>
     reviewPlan({ db, exec, github }, session, { wholePr });
 
+  function watched(session: Session, start: () => AgentRun[]): ReviewHandle {
+    const watch = watchRuns(
+      (fn) => runs.subscribe(session.id, fn),
+      [runs.sessionSignal(session.id)],
+    );
+    try {
+      const started = start();
+      watch.track(started);
+      return { runs: started, events: watch.events };
+    } catch (e) {
+      watch.close();
+      throw e;
+    }
+  }
+
   return {
     runner,
     latest: (sessionId) => runs.latest(sessionId),
@@ -82,17 +103,23 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     cancelSession: (sessionId) => runs.cancelSession(sessionId),
     stopAll: () => runs.stopAll(),
     reviewOnOpen: (session) => runs.reviewOnOpen(session),
-    startReview: async (session) => runs.startReview(await plan(session)),
+    async startReview(session) {
+      const p = await plan(session);
+      return watched(session, () => runs.startReview(p));
+    },
     async rerunAll(session, { wholePr, regenerateBaseMap }) {
       const p = await plan(session, wholePr);
-      const started = p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap }));
+      if (runs.running(session.id)) throw new ActiveRunError('Agents are still running');
+      const handle = watched(session, () =>
+        p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap })),
+      );
       void runs.startFollowUp(p);
-      return started;
+      return handle;
     },
     async startAgent(session, key, runOpts) {
       const p = await plan(session);
       const agent = p.agent(key);
-      return agent && runs.start(p, agent, runOpts);
+      return agent && watched(session, () => [runs.start(p, agent, runOpts)]);
     },
     setup: (session, { wholePr } = {}) => plan(session, wholePr),
     async diffSize(session) {

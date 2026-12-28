@@ -7,6 +7,7 @@ export {
   createReviewApi,
   type ReviewApi,
   type ReviewApiOptions,
+  type ReviewHandle,
   type ReviewSetup,
 } from './reviewApi';
 export { ActiveRunError } from './runs/agentRuns';

@@ -1,0 +1,334 @@
+import { join } from 'node:path';
+
+import type { FastifyInstance } from 'fastify';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type AgentEvent,
+  type AgentHandle,
+  type AgentRunner,
+  type AgentSpec,
+  EventQueue,
+  type Usage,
+} from '../agents/runner';
+import { type Db, openDb } from '../infra/db';
+import { exec } from '../infra/exec';
+import { getSession } from '../sessions/sessionStore';
+import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
+import { ActiveRunError, type AgentRun, createReviewApi, type ReviewEvent } from './api';
+import { AgentRuns } from './runs/agentRuns';
+
+let tmp: string;
+let home: string;
+let root: string;
+let removeTmp: () => void;
+let openedApp: FastifyInstance | undefined;
+let openedDb: Db | undefined;
+let live: number;
+
+beforeEach(() => {
+  ({ tmp, home, root, remove: removeTmp } = makeTempHome());
+  live = 0;
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- called with apply on the instance
+  const subscribe = AgentRuns.prototype.subscribe;
+  vi.spyOn(AgentRuns.prototype, 'subscribe').mockImplementation(function (
+    this: AgentRuns,
+    ...args: Parameters<AgentRuns['subscribe']>
+  ) {
+    const off = subscribe.apply(this, args);
+    live++;
+    let removed = false;
+    return () => {
+      if (!removed) live--;
+      removed = true;
+      off();
+    };
+  });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await openedApp?.close();
+  openedApp = undefined;
+  openedDb?.close();
+  openedDb = undefined;
+  removeTmp();
+});
+
+const USAGE: Usage = {
+  inputTokens: 10,
+  freshInputTokens: 10,
+  cacheReadTokens: 0,
+  cacheCreationTokens: 0,
+  outputTokens: 5,
+  numTurns: 1,
+  costUsd: null,
+};
+
+const finding = (title: string) => ({
+  severity: 'major',
+  file: 'feature.ts',
+  line: 1,
+  title,
+  body: `${title}: details.`,
+});
+
+type Answer = { findings: ReturnType<typeof finding>[] } | { error: string };
+
+function holdingRunner(answers: Record<string, Answer>) {
+  let holding = true;
+  const held: (() => void)[] = [];
+  const cancels = new Map<AgentHandle, () => void>();
+  const runner: AgentRunner = {
+    start<T>(spec: AgentSpec<T>): AgentHandle<T> {
+      const queue = new EventQueue<AgentEvent<T>>();
+      queue.push({ type: 'status', status: 'working' });
+      const fail = (error: string) => {
+        queue.push({ type: 'status', status: 'error', error });
+        queue.end();
+      };
+      const finish = () => {
+        const answer = answers[spec.key] ?? { error: `No answer for ${spec.key}` };
+        if ('error' in answer) {
+          fail(answer.error);
+          return;
+        }
+        const read = spec.readOutput({ summary: 'S.', findings: answer.findings, rulesUsed: [] });
+        if ('problem' in read) {
+          fail(read.problem);
+          return;
+        }
+        queue.push({ type: 'result', output: read.output, usage: USAGE, model: 'sonnet' });
+        queue.push({ type: 'status', status: 'done' });
+        queue.end();
+      };
+      const handle = { events: queue };
+      cancels.set(handle, () => fail('Cancelled'));
+      if (holding) held.push(finish);
+      else finish();
+      return handle;
+    },
+    cancel: (handle) => cancels.get(handle)?.(),
+  };
+  const release = () => {
+    holding = false;
+    for (const finish of held.splice(0)) finish();
+  };
+  return { runner, release, started: () => held.length };
+}
+
+const ANSWERS: Record<string, Answer> = {
+  security: { findings: [finding('Injection'), finding('Secret')] },
+  performance: { findings: [finding('Slow loop')] },
+  standards: { findings: [] },
+};
+
+async function openApi({
+  answers = ANSWERS,
+  baseFiles = {},
+}: { answers?: Record<string, Answer>; baseFiles?: Record<string, string> } = {}) {
+  const fake = holdingRunner(answers);
+  const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
+  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, { baseFiles });
+  const { app, session: opened } = await openTestSession(
+    { home, roots: [root], github, runner: fake.runner },
+    fixture.path,
+  );
+  openedApp = app;
+  const db = openDb(home);
+  openedDb = db;
+  const session = await getSession(db, opened.id);
+  if (!session) throw new Error(`no session ${opened.id}`);
+  const api = createReviewApi({
+    db,
+    exec,
+    github,
+    home,
+    runner: fake.runner,
+    now: () => new Date(),
+  });
+  return { api, app, db, session, ...fake };
+}
+
+const comments = (events: ReviewEvent[], runId: number) =>
+  events.filter((e) => e.type === 'comment' && e.comment.runId === runId);
+const endings = (events: ReviewEvent[]) =>
+  events.flatMap((e) => (e.type === 'agent-ended' ? [e.run] : []));
+const endingOf = (events: ReviewEvent[], runId: number) =>
+  events.findIndex((e) => e.type === 'agent-ended' && e.run.id === runId);
+const tick = () => new Promise((r) => setTimeout(r, 20));
+
+function reading(events: AsyncIterable<ReviewEvent>) {
+  const state = { ended: false };
+  const all = collect(events).then((es) => {
+    state.ended = true;
+    return es;
+  });
+  return { state, all };
+}
+
+const agentRunCount = (db: Db) =>
+  db.prepare<[], { n: number }>('SELECT count(*) AS n FROM agent_runs').get()?.n;
+
+const runOptions = { extraInstructions: null, regenerateBaseMap: false };
+
+describe('a started review returns a handle', () => {
+  it("yields each run's comments before its ending, one ending per started run, then ends", async () => {
+    const { api, session, release } = await openApi();
+    const handle = await api.startReview(session);
+    const read = reading(handle.events);
+    release();
+    const events = await read.all;
+
+    expect(
+      endings(events)
+        .map((r) => r.id)
+        .toSorted((a, b) => a - b),
+    ).toEqual(handle.runs.map((r) => r.id).toSorted((a, b) => a - b));
+    const byKey = (key: string) => handle.runs.find((r) => r.agentKey === key);
+    const security = byKey('security');
+    const performance = byKey('performance');
+    if (!security || !performance) throw new Error('reviewers not started');
+    expect(comments(events, security.id)).toHaveLength(2);
+    expect(comments(events, performance.id)).toHaveLength(1);
+    const afterTheirEnding = events.filter(
+      (e, i) => e.type === 'comment' && i > endingOf(events, e.comment.runId),
+    );
+    expect(afterTheirEnding).toEqual([]);
+  });
+
+  it('ends a run that fails with its ending, status error', async () => {
+    const { api, session, release } = await openApi({ answers: { security: { error: 'Boom' } } });
+    const handle = await api.startAgent(session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    release();
+    const events = await collect(handle.events);
+
+    expect(events).toMatchObject([
+      { type: 'agent-ended', run: { status: 'error', error: 'Boom' } },
+    ]);
+  });
+
+  it('ends Domain without domain rules with its ending and no comment', async () => {
+    const { api, session } = await openApi();
+    const handle = await api.startAgent(session, 'domain', runOptions);
+    if (!handle) throw new Error('domain not started');
+    const events = await collect(handle.events);
+
+    expect(events).toMatchObject([
+      { type: 'agent-ended', run: { agentKey: 'domain', status: 'done' } },
+    ]);
+  });
+
+  it('leaves out an agent that is already running', async () => {
+    const { api, session, release } = await openApi();
+    await api.startAgent(session, 'security', runOptions);
+    const handle = await api.startReview(session);
+    release();
+    const events = await collect(handle.events);
+
+    expect(handle.runs.map((r) => r.agentKey)).not.toContain('security');
+    expect(handle.runs.length).toBeGreaterThan(0);
+    expect(endings(events).map((r) => r.agentKey)).not.toContain('security');
+  });
+
+  it('starts nothing and ends at once when every agent is already running', async () => {
+    const { api, session } = await openApi();
+    await api.startReview(session);
+    const handle = await api.startReview(session);
+
+    expect(handle.runs).toEqual([]);
+    expect(await collect(handle.events)).toEqual([]);
+  });
+
+  it('ends a run stored as failed at start (invalid repo config) with its ending', async () => {
+    const { api, session } = await openApi({
+      baseFiles: { '.pr-review/config.json': '{ not json' },
+    });
+    const handle = await api.startAgent(session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    const events = await collect(handle.events);
+
+    expect(endings(events)).toMatchObject([{ status: 'error' }]);
+  });
+
+  it('ends when the session is cancelled mid-run', async () => {
+    const { api, session, started } = await openApi();
+    const handle = await api.startAgent(session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    await waitUntil(() => started() === 1);
+    const read = reading(handle.events);
+    await tick();
+    expect(read.state.ended).toBe(false);
+
+    api.cancelSession(session.id);
+    const events = await read.all;
+
+    expect(endings(events)).toMatchObject([{ status: 'error' }]);
+  });
+
+  it('ends when the API is stopped mid-run', async () => {
+    const { api, session, started } = await openApi();
+    const handle = await api.startAgent(session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    await waitUntil(() => started() === 1);
+    const read = reading(handle.events);
+    await tick();
+    expect(read.state.ended).toBe(false);
+
+    api.stopAll();
+    await read.all;
+
+    expect(read.state.ended).toBe(true);
+  });
+
+  it('returns undefined for an unknown agent', async () => {
+    const { api, session } = await openApi();
+
+    expect(await api.startAgent(session, 'nope', runOptions)).toBeUndefined();
+  });
+
+  it('refuses to re-run while an agent is running, starting nothing and leaving no listener', async () => {
+    const { api, db, session } = await openApi();
+    await api.startAgent(session, 'standards', runOptions);
+    const runsBefore = agentRunCount(db);
+    const listenersBefore = live;
+
+    await expect(
+      api.rerunAll(session, { wholePr: false, regenerateBaseMap: false }),
+    ).rejects.toThrow(ActiveRunError);
+
+    expect(agentRunCount(db)).toBe(runsBefore);
+    expect(live).toBe(listenersBefore);
+  });
+
+  it('removes its listener once its runs end, though its events are never read', async () => {
+    const { api, session, release } = await openApi();
+    const before = live;
+    const handle = await api.startReview(session);
+    expect(live).toBe(before + 1);
+
+    release();
+    await waitUntil(() => handle.runs.every((r) => isEnded(api.get(r.id))));
+
+    expect(live).toBe(before);
+  });
+});
+
+const isEnded = (run: AgentRun | undefined) => run?.status === 'done' || run?.status === 'error';
+
+describe('POST /review through the app', () => {
+  it('leaves the session with no listener once its runs end', async () => {
+    const { app, session, release } = await openApi();
+    const res = await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    expect(res.statusCode).toBe(200);
+    expect(live).toBe(1);
+
+    release();
+    await waitUntil(async () => (await listAgents(app, session.id)).every(isEnded));
+
+    expect(live).toBe(0);
+  });
+});
