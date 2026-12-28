@@ -1,11 +1,11 @@
-import { act, render } from '@testing-library/react';
+import { act, render, renderHook } from '@testing-library/react';
 import type * as monaco from 'monaco-editor';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReviewThread } from '../api';
 import { aThread } from '../testing/builders';
 import { initialThreadDisplay, type ThreadDisplay } from './threadDisplay';
-import { anchorBaseLine, useThreadZones } from './threadZones';
+import { anchorBaseLine, useLineChanges, useThreadZones } from './threadZones';
 
 // Line changes as Monaco's getLineChanges() reports them (end 0 = empty range on that side).
 const change = (os: number, oe: number, ms: number, me: number) => ({
@@ -69,6 +69,8 @@ function stubEditor() {
     getLayoutInfo: () => ({ contentWidth: 800, verticalScrollbarWidth: 14 }),
     getDomNode: () => dom,
     onDidLayoutChange: () => ({ dispose: () => {} }),
+    getScrollLeft: () => 0,
+    onDidScrollChange: () => ({ dispose: () => {} }),
   };
   // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few diff editor members the hook uses
   const editor = {
@@ -133,7 +135,7 @@ function Zones({
   editor: monaco.editor.IStandaloneDiffEditor;
   threads: ReviewThread[];
 }) {
-  return <>{useThreadZones(editor, threads, display)}</>;
+  return <>{useThreadZones(editor, threads, display, null)}</>;
 }
 
 function showThreads(threads: ReviewThread[]) {
@@ -175,5 +177,49 @@ describe('useThreadZones (a thread zone starts at its card’s height)', () => {
     cardHeight = 50;
     reflow();
     expect(laidOut).toEqual([{ id: added[0]?.id, heightInPx: 50 + CARD_MARGIN }]);
+  });
+});
+
+describe('useLineChanges (the diff’s line changes, for wrapping and thread zones)', () => {
+  function diffEditor(first: monaco.editor.ILineChange[]) {
+    let current = first;
+    let onUpdate = () => {};
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the two diff editor members the hook uses
+    const editor = {
+      getLineChanges: () => current,
+      onDidUpdateDiff: (cb: () => void) => {
+        onUpdate = cb;
+        return { dispose() {} };
+      },
+    } as unknown as monaco.editor.IStandaloneDiffEditor;
+    const update = (next: monaco.editor.ILineChange[]) => {
+      current = next;
+      act(() => onUpdate());
+    };
+    return { editor, update };
+  }
+  const lineChange = (...args: [number, number, number, number]) => ({
+    ...change(...args),
+    charChanges: undefined,
+  });
+
+  it('gives the changes the diff already has, with no update event', () => {
+    const computed = [lineChange(3, 3, 3, 3)];
+    const { editor } = diffEditor(computed);
+    const { result } = renderHook(() => useLineChanges(editor));
+    expect(result.current).toEqual(computed);
+  });
+
+  it('replaces them when the diff updates', () => {
+    const { editor, update } = diffEditor([lineChange(3, 3, 3, 3)]);
+    const { result } = renderHook(() => useLineChanges(editor));
+    const next = [lineChange(5, 6, 5, 0)];
+    update(next);
+    expect(result.current).toEqual(next);
+  });
+
+  it('gives null with no editor', () => {
+    const { result } = renderHook(() => useLineChanges(null));
+    expect(result.current).toBeNull();
   });
 });

@@ -29,7 +29,7 @@
     "audit:security": "npm audit --audit-level=moderate",
     "quality": "npm run format:check && npm run typecheck && npm run lint && npm run deadcode && npm run architecture && npm run duplication && npm run test:coverage && npm run build",
     "validate:release": "npm run quality && npm run audit:security",
-    "smoke": "npm run smoke:monaco && npm run smoke:post-review && npm run smoke:layout && npm run smoke:fox && npm run smoke:call-sites && npm run smoke:comment-box && npm run smoke:draft-chat && npm run smoke:map-canvas",
+    "smoke": "npm run smoke:monaco && npm run smoke:post-review && npm run smoke:layout && npm run smoke:fox && npm run smoke:call-sites && npm run smoke:comment-box && npm run smoke:draft-chat && npm run smoke:map-canvas && npm run smoke:wrapped-lines",
     "smoke:monaco": "node scripts/smoke/monaco.mjs",
     "smoke:post-review": "node scripts/smoke/postReview.mjs",
     "smoke:layout": "node scripts/smoke/layout.mjs",
@@ -37,7 +37,8 @@
     "smoke:call-sites": "node scripts/smoke/callSites.mjs",
     "smoke:comment-box": "node scripts/smoke/commentBox.mjs",
     "smoke:draft-chat": "node scripts/smoke/draftChat.mjs",
-    "smoke:map-canvas": "node scripts/smoke/mapCanvas.mjs"
+    "smoke:map-canvas": "node scripts/smoke/mapCanvas.mjs",
+    "smoke:wrapped-lines": "node scripts/smoke/wrappedLines.mjs"
   },
   "dependencies": {
     "@fastify/static": "^11.0.0",
