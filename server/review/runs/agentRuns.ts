@@ -6,6 +6,7 @@ import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
 import { type AgentRunsDeps, type RunControl, RunDriver } from './runDriver';
+import type { SessionEvent } from './sessionEvent';
 import {
   type AgentRun,
   anyRunActive,
@@ -13,7 +14,6 @@ import {
   latestRunIds,
   readRun,
   readTranscript,
-  type SessionEvent,
   type StoredEntry,
 } from './storedRuns';
 

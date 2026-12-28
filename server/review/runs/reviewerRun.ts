@@ -6,7 +6,9 @@ import { type DuplicateLink, matchDuplicates } from '../matching';
 import { findingLines, heldByPlace } from '../placeRule';
 import type { ReviewerBrief } from '../plan';
 import type { Finding } from '../reviewers';
+import { readComments } from './comments';
 import type { RunDriver } from './runDriver';
+import { readRun } from './storedRuns';
 
 export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise<void> {
   const r = run.orFail(await run.runAgent(brief.spec, brief.prompt, { diff: brief.diff }));
@@ -35,15 +37,25 @@ export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise
     const i = rest[j]?.[0];
     if (i !== undefined) held.set(i, link);
   }
+  const draftIds: number[] = [];
   run.finishWith(
     r,
     () => {
       dropUntouchedSuggestions(db, run.id, brief.later);
-      for (const [i, f] of findings.entries()) addFinding(run, f, changed, held.get(i));
+      for (const [i, f] of findings.entries())
+        draftIds.push(addFinding(run, f, changed, held.get(i)));
       return summary;
     },
     matched.note,
+    () => emitComments(run, draftIds),
   );
+}
+
+function emitComments(run: RunDriver, draftIds: number[]) {
+  const { db, names } = run.deps;
+  const saved = readRun(db, run.id, names);
+  if (!saved) return;
+  for (const c of readComments(db, saved, draftIds)) run.emit({ event: 'comment', data: c });
 }
 
 function addFinding(
@@ -51,7 +63,7 @@ function addFinding(
   f: Finding,
   changed: ChangedFile[],
   duplicate: DuplicateLink | undefined,
-) {
+): number {
   const { id, session } = run;
   const { db } = run.deps;
   const { lastInsertRowid } = db
@@ -71,7 +83,7 @@ function addFinding(
     );
   const { line, endLine } = findingLines(f);
   const hunks = changed.find((c) => c.path === f.file)?.hunks ?? [];
-  addDraft(db, {
+  return addDraft(db, {
     sessionId: session.id,
     origin: 'agent',
     agentRunId: id,
@@ -86,7 +98,7 @@ function addFinding(
     suggestedFix: f.suggestedFix ?? null,
     anchoredSha: session.headSha,
     onDiff: isOnDiff(hunks, line, endLine),
-  });
+  }).id;
 }
 
 function dropUntouchedSuggestions(db: Db, runId: number, later: boolean) {

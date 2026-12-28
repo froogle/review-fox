@@ -184,6 +184,46 @@ async function waitFor(
   );
 }
 
+async function openSavingSession(script: FakeScript, onDiff: () => Promise<void>) {
+  let agentRan = false;
+  const spawn = fakeClaude(script);
+  const exec: Exec = async (cmd, args, opts) => {
+    const result = await realExec(cmd, args, opts);
+    if (agentRan && cmd === 'git' && args[0] === 'diff') await onDiff();
+    return result;
+  };
+  return openTestSession(
+    {
+      home,
+      roots: [root],
+      exec,
+      github: prGitHub(),
+      runner: createCliRunner({
+        spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
+        userHome: '/home/user',
+      }),
+    },
+    repoPath,
+    8,
+  );
+}
+
+const failDiff = () => Promise.reject(new Error('fatal: Unable to read current working directory'));
+
+function holdDiff() {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const held = {
+    saving: false,
+    release: () => release(),
+    diff: async () => {
+      held.saving = true;
+      await gate;
+    },
+  };
+  return held;
+}
+
 describe('starting a review', () => {
   it('runs the Security reviewer and records the run, usage, cost and findings', async () => {
     const { app, session } = await openSession();
@@ -383,27 +423,7 @@ describe('starting a review', () => {
   it('ends the run as an error when its result cannot be saved (git fails after the agent ran)', async () => {
     // The repo's git fails once the agent has run: the diff saveResult reads is gone (as when a
     // test's temp dir, or the repo, is removed mid-save). It used to escape as an unhandled rejection.
-    let agentRan = false;
-    const spawn = fakeClaude({ events: sample });
-    const exec: Exec = async (cmd, args, opts) => {
-      if (agentRan && cmd === 'git' && args[0] === 'diff')
-        throw new Error('fatal: Unable to read current working directory');
-      return realExec(cmd, args, opts);
-    };
-    const { app, session } = await openTestSession(
-      {
-        home,
-        roots: [root],
-        exec,
-        github: prGitHub(),
-        runner: createCliRunner({
-          spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
-          userHome: '/home/user',
-        }),
-      },
-      repoPath,
-      8,
-    );
+    const { app, session } = await openSavingSession({ events: sample }, failDiff);
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
 
     const [run] = await waitFor(app, session.id, 'error');
@@ -415,38 +435,13 @@ describe('starting a review', () => {
 
   it('saves nothing when its session closes while the result is being saved', async () => {
     // Hold the diff saveResult reads, once the agent has run, until the session has been closed.
-    let agentRan = false;
-    let saving = false;
-    let release = () => {};
-    const gate = new Promise<void>((r) => (release = r));
-    const spawn = fakeClaude({ events: sample });
-    const exec: Exec = async (cmd, args, opts) => {
-      const result = await realExec(cmd, args, opts);
-      if (agentRan && cmd === 'git' && args[0] === 'diff') {
-        saving = true;
-        await gate;
-      }
-      return result;
-    };
-    const { app, session } = await openTestSession(
-      {
-        home,
-        roots: [root],
-        exec,
-        github: prGitHub(),
-        runner: createCliRunner({
-          spawn: (cmd, args, opts) => ((agentRan = true), spawn(cmd, args, opts)),
-          userHome: '/home/user',
-        }),
-      },
-      repoPath,
-      8,
-    );
+    const held = holdDiff();
+    const { app, session } = await openSavingSession({ events: sample }, held.diff);
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
-    await waitUntil(() => saving);
+    await waitUntil(() => held.saving);
 
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
-    release();
+    held.release();
     await new Promise((r) => setTimeout(r, 50)); // time for a save that should not happen
 
     const [run] = await listAgents(app, session.id);
@@ -2088,6 +2083,253 @@ describe('the app retries a run refused at start-up (#70)', () => {
     const [run] = await listAgents(app, session.id);
     expect(run).toMatchObject({ status: 'error', error: 'Cancelled: the session was closed' });
     expect(fake.names).toHaveLength(1);
+    await app.close();
+  });
+});
+
+describe('each comment is emitted once its reviewer has saved it', () => {
+  type Streamed = { event: string; data: unknown };
+
+  async function listen(app: App, sessionId: number) {
+    const address = await app.listen({ host: '127.0.0.1', port: 0 });
+    const res = await fetch(`${address}/api/sessions/${sessionId}/events`);
+    if (!res.body) throw new Error('no response body');
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    const events: Streamed[] = [];
+    let text = '';
+    const pump = async () => {
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return;
+        text += value;
+        for (let i = text.indexOf('\n\n'); i >= 0; i = text.indexOf('\n\n')) {
+          const [ev = '', data = ''] = text.slice(0, i).split('\n', 2);
+          text = text.slice(i + 2);
+          events.push({
+            event: ev.slice('event: '.length),
+            data: parseJson(data.slice('data: '.length)),
+          });
+        }
+      }
+    };
+    void pump();
+    const until = async (what: string, seen: (es: Streamed[]) => boolean) => {
+      for (let i = 0; i < 300; i++) {
+        if (seen(events)) return;
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      throw new Error(`never saw ${what}: ${JSON.stringify(events.map((e) => e.event))}`);
+    };
+    await until('the current runs', (es) => es.some((e) => e.event === 'runs'));
+    return { events, until };
+  }
+
+  const isRunDone = (e: Streamed, agentKey: string) =>
+    e.event === 'run' &&
+    isJsonObject(e.data) &&
+    e.data['agentKey'] === agentKey &&
+    e.data['status'] === 'done';
+  const commentsIn = (events: Streamed[]) =>
+    events.flatMap((e) => (e.event === 'comment' && isJsonObject(e.data) ? [e.data] : []));
+
+  const finding = (title: string, line: number) => ({
+    severity: 'major',
+    file: 'auth.js',
+    line,
+    title,
+    body: `${title}: details.`,
+  });
+  const reviewing = (...findings: ReturnType<typeof finding>[]) => ({
+    events: withResult(sample, {
+      structured_output: { summary: 'S.', findings, rulesUsed: [] },
+    }),
+  });
+  const twoFindings = reviewing(finding('First', 2), finding('Second', 1));
+
+  async function runSecurity(app: App, sessionId: number) {
+    await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/agents/security/run` });
+  }
+
+  it("emits one comment per stored draft, all before the run's done event", async () => {
+    const { app, session } = await openSession(twoFindings);
+    const { events, until } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+
+    const comments = commentsIn(events);
+    expect(comments).toHaveLength(2);
+    const done = events.findIndex((e) => isRunDone(e, 'security'));
+    const lastComment = events.findLastIndex((e) => e.event === 'comment');
+    expect(lastComment).toBeLessThan(done);
+    const drafts = (
+      await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/drafts` })
+    ).json<DraftView[]>();
+    expect(new Set(comments.map((c) => c['id']))).toEqual(new Set(drafts.map((d) => d.id)));
+    await app.close();
+  });
+
+  it('names the model the agent reported, not the one its spec asked for', async () => {
+    const { app, session } = await openSession(twoFindings);
+    const { events, until } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+
+    const comments = commentsIn(events);
+    expect(comments).toHaveLength(2);
+    for (const c of comments)
+      expect(c['source']).toMatchObject({ provider: 'claude-code', model: 'claude-haiku-5-5' });
+    await app.close();
+  });
+
+  it("carries the run's stored tokens, the duplicate check's included", async () => {
+    const { app, session } = await openSession(twoFindings);
+    const { events, until } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+
+    const [run] = await waitFor(app, session.id, 'done');
+    expect(run.inputTokens).toBe(22_654 + 100);
+    const comments = commentsIn(events);
+    expect(comments).toHaveLength(2);
+    for (const c of comments)
+      expect(c['source']).toMatchObject({
+        runTokens: {
+          input: run.inputTokens,
+          freshInput: run.freshInputTokens,
+          cacheRead: run.cacheReadTokens,
+          cacheCreation: run.cacheCreationTokens,
+          output: run.outputTokens,
+        },
+      });
+    await app.close();
+  });
+
+  it('marks a finding held as a duplicate', async () => {
+    const threadId = (prompt: string): string => {
+      const line = prompt
+        .split('\n')
+        .find((l) => l.startsWith('- id ') && l.includes(': auth.js:2 (GitHub thread'));
+      if (line === undefined) throw new Error(`no GitHub thread on auth.js:2 in:\n${prompt}`);
+      return line.slice('- id '.length, line.indexOf(':'));
+    };
+    const { app, session } = await openMatchingSession(
+      (prompt) => [{ finding: 'F0', of: threadId(prompt) }],
+      twoFindings,
+    );
+    const { events, until } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+
+    const drafts = (
+      await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/drafts` })
+    ).json<DraftView[]>();
+    expect(drafts.map((d) => d.state)).toEqual(expect.arrayContaining(['suggested', 'suppressed']));
+    expect(commentsIn(events).map((c) => [c['title'], c['duplicate']])).toEqual(
+      expect.arrayContaining([
+        ['First', true],
+        ['Second', false],
+      ]),
+    );
+    await app.close();
+  });
+
+  it('emits no comment when the reviewer finds nothing', async () => {
+    const { app, session } = await openSession(reviewing());
+    const { events, until } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+
+    expect(commentsIn(events)).toEqual([]);
+    await app.close();
+  });
+
+  it('emits no comment when the result cannot be saved', async () => {
+    const { app, session } = await openSavingSession(twoFindings, failDiff);
+    const { events } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await waitFor(app, session.id, 'error');
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(commentsIn(events)).toEqual([]);
+    await app.close();
+  });
+
+  it('emits no comment when its session closes while the result is being saved', async () => {
+    const held = holdDiff();
+    const { app, session } = await openSavingSession(twoFindings, held.diff);
+    const { events } = await listen(app, session.id);
+
+    await runSecurity(app, session.id);
+    await waitUntil(() => held.saving);
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/close` });
+    held.release();
+    await new Promise((r) => setTimeout(r, 50));
+
+    expect(commentsIn(events)).toEqual([]);
+    await app.close();
+  });
+
+  it('emits comments only for reviewers: none for the Cartographer or a follow-up', async () => {
+    const followUp = createCliRunner({
+      spawn: fakeClaude({
+        events: withResult(sample, {
+          structured_output: {
+            followUps: [{ thread: 'T1', stance: 'explain', body: 'Still stands.' }],
+          },
+        }),
+      }),
+      userHome: '/home/user',
+    });
+    const { app, session, github } = await openWrappedSession(
+      {
+        wrap: (inner) => ({
+          start: (spec, input) =>
+            spec.key === 'follow-up' ? followUp.start(spec, input) : inner.start(spec, input),
+          cancel: (handle) => {
+            inner.cancel(handle);
+            followUp.cancel(handle);
+          },
+        }),
+      },
+      () => [],
+      twoFindings,
+    );
+    github.viewerLogin = 'alice';
+    const { events, until } = await listen(app, session.id);
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
+    await until('every run ended', (es) => {
+      const runs = new Set<unknown>();
+      const ended = new Set<unknown>();
+      for (const e of es) {
+        if (e.event !== 'run' || !isJsonObject(e.data)) continue;
+        const { id, status } = e.data;
+        runs.add(id);
+        if (status === 'done' || status === 'error') ended.add(id);
+        else ended.delete(id);
+      }
+      return runs.size >= 4 && ended.size === runs.size;
+    });
+
+    const runs = await listAgents(app, session.id);
+    const keyOf = new Map(runs.map((r) => [r.id, r.agentKey]));
+    expect(runs.find((r) => r.agentKey === 'follow-up')).toMatchObject({
+      status: 'done',
+      summary: 'Answered 1 of 1 thread',
+    });
+    expect(runs.some((r) => r.agentKey === 'cartographer')).toBe(true);
+    const comments = commentsIn(events);
+    expect(comments.length).toBeGreaterThan(0);
+    for (const c of comments)
+      expect(['security', 'performance', 'standards', 'domain']).toContain(
+        keyOf.get(Number(c['runId'])),
+      );
     await app.close();
   });
 });

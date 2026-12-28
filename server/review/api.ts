@@ -11,4 +11,5 @@ export {
 } from './reviewApi';
 export { ActiveRunError } from './runs/agentRuns';
 export type { ResultSource, ReviewComment, TokenCounts } from './runs/comments';
-export type { AgentRun, SessionEvent, StoredEntry, StoredFinding } from './runs/storedRuns';
+export type { SessionEvent } from './runs/sessionEvent';
+export type { AgentRun, StoredEntry, StoredFinding } from './runs/storedRuns';

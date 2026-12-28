@@ -15,7 +15,8 @@ import { agentInput, runName } from '../../sessions/runNames';
 import type { Session } from '../../sessions/session';
 import { ConfigError } from '../config';
 import type { Brief } from '../plan';
-import { sentRules, type SessionEvent } from './storedRuns';
+import type { SessionEvent } from './sessionEvent';
+import { sentRules } from './storedRuns';
 
 export interface AgentRunsDeps {
   db: Db;
@@ -188,6 +189,7 @@ export class RunDriver {
     { output, model }: Success<T>,
     saveRows: () => string | null,
     note: string | null = null,
+    afterSave?: () => void,
   ): void {
     if (this.isOver()) return;
     const { db } = this.deps;
@@ -202,7 +204,13 @@ export class RunDriver {
       this.failSave(e);
       return;
     }
+    afterSave?.();
     this.finish(note);
+  }
+
+  emit(e: SessionEvent): void {
+    if (this.isOver()) return;
+    this.control.emit(this.session.id, e);
   }
 
   failSave(e: unknown): void {
