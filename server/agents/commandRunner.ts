@@ -15,3 +15,32 @@ export function commandPrompt(spec: AgentSpec, input: AgentInput): string {
     JSON.stringify(spec.outputSchema),
   ].join('\n\n');
 }
+
+export function readAnswer(stdout: string): unknown {
+  const block = lastFencedBlock(stdout);
+  return parseJson(stdout.trim()) ?? (block === undefined ? undefined : parseJson(block));
+}
+
+function parseJson(text: string): unknown {
+  try {
+    return JSON.parse(text) as unknown;
+  } catch {
+    return undefined;
+  }
+}
+
+function lastFencedBlock(text: string): string | undefined {
+  let open: string[] | undefined;
+  let last: string | undefined;
+  for (const line of text.split('\n')) {
+    if (open === undefined) {
+      if (/^```\w*$/.test(line)) open = [];
+    } else if (line === '```') {
+      last = open.join('\n');
+      open = undefined;
+    } else {
+      open.push(line);
+    }
+  }
+  return last;
+}
