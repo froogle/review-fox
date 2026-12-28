@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { mkdirSync, realpathSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,16 +12,25 @@ import {
   EventQueue,
   type Usage,
 } from '../agents/runner';
+import { ensureRepo } from '../github/github';
 import { type Db, openDb } from '../infra/db';
-import { exec } from '../infra/exec';
-import { getSession } from '../sessions/sessionStore';
+import { type Exec, exec } from '../infra/exec';
+import { getSession, SessionStore } from '../sessions/sessionStore';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
-import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import {
+  collect,
+  listAgents,
+  makeFixtureRepo,
+  makeTempHome,
+  runGit,
+  waitUntil,
+} from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
 import {
   ActiveRunError,
   type AgentRun,
   createReviewApi,
+  NotARepo,
   type ReviewEvent,
   SessionNotOpen,
 } from './api';
@@ -33,10 +43,12 @@ let removeTmp: () => void;
 let openedApp: FastifyInstance | undefined;
 let openedDb: Db | undefined;
 let live: number;
+let dbs: Db[];
 
 beforeEach(() => {
   ({ tmp, home, root, remove: removeTmp } = makeTempHome());
   live = 0;
+  dbs = [];
   // eslint-disable-next-line @typescript-eslint/unbound-method -- called with apply on the instance
   const subscribe = AgentRuns.prototype.subscribe;
   vi.spyOn(AgentRuns.prototype, 'subscribe').mockImplementation(function (
@@ -60,6 +72,7 @@ afterEach(async () => {
   openedApp = undefined;
   openedDb?.close();
   openedDb = undefined;
+  for (const db of dbs) db.close();
   removeTmp();
 });
 
@@ -339,5 +352,160 @@ describe('a listener that throws', () => {
       { type: 'comment' },
       { type: 'agent-ended', run: { status: 'done', error: null } },
     ]);
+  });
+});
+
+function gatedExec(holds: (args: string[], cwd: string | undefined) => boolean) {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  const gated: Exec = async (cmd, args, opts) => {
+    if (cmd === 'git' && holds(args, opts?.cwd)) await gate;
+    return exec(cmd, args, opts);
+  };
+  return { exec: gated, release };
+}
+
+const addingWorktree = (pr: number) => (args: string[]) =>
+  args[0] === 'worktree' && args[1] === 'add' && (args[3] ?? '').endsWith(`-${pr}`);
+
+async function sessionsSetup() {
+  const github = fakeGitHub({ prs: [fakePr({ number: 7 }), fakePr({ number: 8 })] });
+  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
+  await runGit(join(tmp, 'seed'), 'push', join(tmp, 'origin.git'), 'feature:refs/pull/8/head');
+  const api = (apiExec: Exec = exec) => {
+    const db = openDb(home);
+    dbs.push(db);
+    const reviews = createReviewApi({
+      db,
+      exec: apiExec,
+      github,
+      home,
+      runner: holdingRunner(ANSWERS).runner,
+      now: () => new Date(),
+    });
+    return { api: reviews, db };
+  };
+  return { github, repoPath: fixture.path, api };
+}
+
+const makingWorktree = async (db: Db, id: number) =>
+  (await getSession(db, id))?.steps.at(-1)?.status === 'active';
+
+const repoCount = (db: Db) =>
+  db.prepare<[], { n: number }>('SELECT count(*) AS n FROM repos').get()?.n;
+
+describe('opening a session through the API', () => {
+  it('names one repo by its git top level, whatever path points into it', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const { api, db } = make();
+    mkdirSync(join(repoPath, 'sub'));
+
+    const ids = [];
+    for (const repo of [relative(process.cwd(), repoPath), `${repoPath}/`, join(repoPath, 'sub')]) {
+      const { done } = await api.openSession({ repo, pr: 7 });
+      ids.push((await done).id);
+    }
+
+    expect(new Set(ids).size).toBe(1);
+    expect(repoCount(db)).toBe(1);
+  });
+
+  it('refuses a path that does not exist or is not a git repo, adding no repo row', async () => {
+    const { api: make } = await sessionsSetup();
+    const { api, db } = make();
+    const plain = join(tmp, 'plain');
+    mkdirSync(plain);
+
+    await expect(api.openSession({ repo: join(tmp, 'nope'), pr: 7 })).rejects.toThrow(NotARepo);
+    await expect(api.openSession({ repo: plain, pr: 7 })).rejects.toThrow(NotARepo);
+
+    expect(repoCount(db)).toBe(0);
+  });
+
+  it('fails a stale creating session left by an earlier process and opens a new one', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const { api, db } = make();
+    const repo = ensureRepo(db, realpathSync(repoPath));
+    const stale = Number(
+      db
+        .prepare(
+          `INSERT INTO sessions (repo_id, kind, pr_number, base_ref, title, base_sha, head_sha, worktree_path, status, created_at, steps)
+           VALUES (?, 'pr', 7, NULL, '', '', '', ?, 'creating', ?, '[]')`,
+        )
+        .run(repo.id, join(home, 'worktrees', 'widgets-7'), new Date().toISOString())
+        .lastInsertRowid,
+    );
+
+    const { done } = await api.openSession({ repo: repoPath, pr: 7 });
+    const opened = await done;
+
+    expect(opened).toMatchObject({ status: 'open' });
+    expect(opened.id).not.toBe(stale);
+    expect(await getSession(db, stale)).toMatchObject({ status: 'failed' });
+  });
+
+  it('opens a second PR while the first is still making its worktree', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const gate = gatedExec(addingWorktree(7));
+    const { api, db } = make(gate.exec);
+    const first = await api.openSession({ repo: repoPath, pr: 7 });
+    await waitUntil(() => makingWorktree(db, first.session.id));
+
+    const second = await api.openSession({ repo: repoPath, pr: 8 });
+
+    expect(await second.done).toMatchObject({ status: 'open', prNumber: 8 });
+    gate.release();
+    expect(await first.done).toMatchObject({ status: 'open', prNumber: 7 });
+  });
+
+  it('starts no review when it opens a session', async () => {
+    const stores: SessionStore[] = [];
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- called with apply on the instance
+    const create = SessionStore.prototype.create;
+    vi.spyOn(SessionStore.prototype, 'create').mockImplementation(function (
+      this: SessionStore,
+      ...args: Parameters<SessionStore['create']>
+    ) {
+      stores.push(this);
+      return create.apply(this, args);
+    });
+    const { repoPath, api: make } = await sessionsSetup();
+    const { api } = make();
+
+    const opened = await (await api.openSession({ repo: repoPath, pr: 7 })).done;
+    await Promise.all(stores.map((store) => store.settled()));
+
+    expect(stores).not.toEqual([]);
+    expect(api.latest(opened.id)).toEqual([]);
+  });
+
+  it('reopens an open session at its stored head after the PR moved on', async () => {
+    const { github, repoPath, api: make } = await sessionsSetup();
+    const { api } = make();
+    const first = await (await api.openSession({ repo: repoPath, pr: 7 })).done;
+    const pr = github.prs.get(7);
+    if (!pr) throw new Error('no PR 7');
+    github.prs.set(7, { ...pr, headSha: 'f'.repeat(40) });
+
+    const again = await (await api.openSession({ repo: repoPath, pr: 7 })).done;
+
+    expect(again).toMatchObject({ id: first.id, headSha: first.headSha });
+  });
+
+  it('fails a session another API on the same home is still opening', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const gate = gatedExec(addingWorktree(7));
+    const one = make(gate.exec);
+    const other = make();
+    const held = await one.api.openSession({ repo: repoPath, pr: 7 });
+    await waitUntil(() => makingWorktree(one.db, held.session.id));
+
+    await (
+      await other.api.openSession({ repo: repoPath, pr: 8 })
+    ).done;
+
+    expect(await getSession(one.db, held.session.id)).toMatchObject({ status: 'failed' });
+    gate.release();
+    await held.done;
   });
 });
