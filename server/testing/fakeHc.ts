@@ -48,9 +48,6 @@ interface EventStream {
 
 const reply = (stdout: string) => ({ stdout, stderr: '' });
 
-// A fake `hc`: an Exec for the one-shot commands (run, get, keys, kill, rm) and a SpawnAgent
-// for `hc events`, which streams JSON-RPC lines the test emits through the HcRun passed to
-// `onRun`. Terminals named in `existing` are there before any run.
 export function fakeHc(
   onRun: (run: HcRun) => void = () => {},
   existing: FakeTerminal[] = [],
