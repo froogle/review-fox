@@ -236,8 +236,8 @@ Every comment says what produced it: provider, model, the rules the reviewer cit
 (_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
 refuses any pull request that changes, renames or removes a `*.contract.*` file; new contract files
 are added beside it. A calling program can pass `reviewers` and `rules` functions to `createReviewApi`,
-each handed the set review-fox ships and returning the set to use; `reviewPlan` applies them on every
-plan build (ADR 0010, pinned by `server/review/sources.contract.test.ts`).
+each handed the set review-fox ships and returning the set to use; `reviewPlan` calls `reviewers` on every
+plan build, and `rules` once per agent when a run first needs the review context (ADR 0010, pinned by `server/review/sources.contract.test.ts`).
 Sessions are opened and closed through the same API (`openSession`, `closeSession`,
 ADR 0012), pinned by `server/review/sessionApi.contract.test.ts`.
 
