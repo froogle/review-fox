@@ -1,10 +1,14 @@
+import { resolve } from 'node:path';
+
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
 import type { AgentRunner } from '../agents/runner';
-import type { GitHub } from '../github/github';
+import { ensureRepo, findRepo, type GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
+import { parsePrRef } from '../sessions/prSessions';
 import { type Session, sessionRange } from '../sessions/session';
+import { SessionStore } from '../sessions/sessionStore';
 import { EMPTY_CONFIG, largePrOptions } from './config';
 import { type DiffSize, getDiffSize } from './largePr';
 import { BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from './plan';
@@ -18,6 +22,22 @@ export class SessionNotOpen extends Error {
   constructor(id: number) {
     super(`Session ${id} is not open`);
   }
+}
+
+export class NotARepo extends Error {
+  constructor(path: string, options?: ErrorOptions) {
+    super(`Not a git repository: ${path}`, options);
+  }
+}
+
+export interface OpenSessionInput {
+  repo: string;
+  pr: string | number;
+}
+
+export interface OpeningSession {
+  session: Session;
+  done: Promise<Session>;
 }
 
 export interface ReviewApiOptions {
@@ -70,11 +90,28 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
   diffSize(session: Session): Promise<DiffSize>;
   overriddenAgents(repo: string): string[];
+  openSession(input: OpenSessionInput): Promise<OpeningSession>;
+  closeSession(id: number): Promise<Session | undefined>;
+}
+
+async function topLevel(exec: Exec, path: string): Promise<string> {
+  try {
+    return (await exec('git', ['rev-parse', '--show-toplevel'], { cwd: path })).stdout.trim();
+  } catch (cause) {
+    throw new NotARepo(path, { cause });
+  }
 }
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
+  return createReviewServer({ ...opts, reviewOnOpen: false }).reviews;
+}
+
+export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: boolean }): {
+  reviews: ReviewApi;
+  sessions: SessionStore;
+} {
   const { db, exec, github, home, now, reviewers, rules } = opts;
   const sources = { ...(reviewers && { reviewers }), ...(rules && { rules }) };
   const runner = retryStartupRefusal(
@@ -110,7 +147,17 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     }
   }
 
-  return {
+  const sessions = new SessionStore({
+    db,
+    exec,
+    github,
+    home,
+    now,
+    agents: runs,
+    reviewOnOpen: opts.reviewOnOpen,
+  });
+
+  const reviews: ReviewApi = {
     runner,
     latest: (sessionId) => runs.latest(sessionId),
     running: (sessionId) => runs.running(sessionId),
@@ -150,5 +197,31 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
       );
     },
     overriddenAgents: (repo) => overriddenAgents(db, repo),
+    async openSession({ repo, pr }) {
+      await sessions.recover();
+      const row =
+        findRepo(db, resolve(repo)) ?? ensureRepo(db, await topLevel(exec, resolve(repo)));
+      const session = await sessions.create(row, {
+        kind: 'pr',
+        prNumber: parsePrRef(pr, await github.slug(row)),
+      });
+      return {
+        session,
+        done: sessions.opened(session.id).then(
+          (s) =>
+            s ?? {
+              ...session,
+              status: 'failed',
+              error: 'The session could not be read once opening ended',
+            },
+        ),
+      };
+    },
+    async closeSession(id) {
+      const closed = await sessions.close(id);
+      if (closed) runs.closed(id);
+      return closed;
+    },
   };
+  return { reviews, sessions };
 }

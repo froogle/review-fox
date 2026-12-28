@@ -1,3 +1,5 @@
+import { basename } from 'node:path';
+
 import type { Db } from '../infra/db';
 
 export interface RepoRow {
@@ -164,6 +166,14 @@ export function findRepo(db: Db, path: string): RepoRow | undefined {
   return db
     .prepare<[string], RepoRow>('SELECT id, path, owner, name FROM repos WHERE path = ?')
     .get(path);
+}
+
+export function ensureRepo(db: Db, path: string): RepoRow {
+  db.prepare('INSERT INTO repos (path, name) VALUES (?, ?) ON CONFLICT(path) DO NOTHING').run(
+    path,
+    basename(path),
+  );
+  return knownRepo(db, path);
 }
 
 // The repo at `path`, which must be there: a session's repo row exists for as long as the session.
