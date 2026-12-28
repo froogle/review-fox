@@ -52,7 +52,7 @@ describe('FileMap', () => {
       expect(map.getByRole('button', { name: `Expand neighbours of ${label}` })).toBeTruthy();
     fireEvent.click(map.getByRole('button', { name: 'Expand neighbours of FDN Parcels Table' }));
     expect(onExpand.mock.calls).toEqual([[nodeLabelled('FDN Parcels Table')]]);
-  }, 15_000);
+  });
 
   it('draws the boxes and their Open buttons with no Expand button when onExpand is not given', async () => {
     const map = await drawMap();
@@ -62,5 +62,5 @@ describe('FileMap', () => {
       expect(map.getByRole('button', { name: `Open ${label}` })).toBeTruthy();
     }
     expect(map.queryAllByRole('button', { name: /^Expand neighbours of / })).toEqual([]);
-  }, 15_000);
+  });
 });

@@ -73,14 +73,14 @@ describe('CommentMap', () => {
     expect(badgesOf('ParcelStatusBadge')?.getAttribute('aria-label')).toBe(
       '2 findings: 1 major, 1 minor',
     );
-  }, 15_000);
+  });
 
   it('adds no badge for a repeat of an earlier comment', async () => {
     const comment = aBadgeComment();
     await drawMap(aFeedHolding([comment, aBadgeComment({ id: 2, duplicate: true })]), comment);
 
     expect(badgesOf('ParcelStatusBadge')?.getAttribute('aria-label')).toBe('1 finding: 1 major');
-  }, 15_000);
+  });
 
   it('lists a comment’s title and agent name in the box’s findings', async () => {
     const comment = aBadgeComment();
@@ -89,7 +89,7 @@ describe('CommentMap', () => {
     const list = openFindings();
     expect(list.getByText('Null check missing')).toBeTruthy();
     expect(list.getByText(/Security/)).toBeTruthy();
-  }, 15_000);
+  });
 
   it('hands the comment to onOpenLocation from Go to code', async () => {
     const onOpenLocation = vi.fn();
@@ -99,7 +99,7 @@ describe('CommentMap', () => {
     fireEvent.click(openFindings().getByRole('button', { name: 'Go to code' }));
 
     expect(onOpenLocation.mock.calls).toEqual([[comment]]);
-  }, 15_000);
+  });
 
   it('disables Go to code when no onOpenLocation is given', async () => {
     const comment = aBadgeComment();
@@ -108,7 +108,7 @@ describe('CommentMap', () => {
     expect(
       openFindings().getByRole<HTMLButtonElement>('button', { name: 'Go to code' }).disabled,
     ).toBe(true);
-  }, 15_000);
+  });
 
   it('says the file isn’t on the map when no box holds it', () => {
     const comment = aReviewComment({ file: 'src/elsewhere.ts' });
@@ -140,5 +140,5 @@ describe('CommentMap', () => {
       '21 findings: 21 major',
     );
     expect(vi.mocked(layoutDiagram)).toHaveBeenCalledTimes(1);
-  }, 15_000);
+  });
 });

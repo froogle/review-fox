@@ -268,7 +268,7 @@ describe('suppressed drafts (#22)', () => {
     await enterCodeView();
     await editorEl();
     expect(within(margin()).queryByText('Missing rate limit')).toBeNull();
-  }, 15_000);
+  });
 });
 
 describe('selection sync', () => {
