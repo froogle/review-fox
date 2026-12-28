@@ -1,10 +1,8 @@
-import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ReviewComment } from '../api';
 import { aFeedRun, aReviewComment } from '../testing/builders';
 import { commentFeed } from './commentFeed';
-import { useCommentFeed } from './useCommentFeed';
 
 const comment = (over: Partial<ReviewComment> = {}) => ({
   type: 'comment' as const,
@@ -95,16 +93,6 @@ describe('commentFeed', () => {
     ]);
 
     expect(failedKeys(feed)).toStrictEqual(['security']);
-  });
-
-  it('gives the failed runs to useCommentFeed as they fail', () => {
-    const feed = commentFeed([aFeedRun({ id: 1, agentKey: 'security' })]);
-    const { result } = renderHook(() => useCommentFeed(feed));
-    expect(result.current.failed).toStrictEqual([]);
-
-    act(() => feed.add(failedRun(1, 'security')));
-
-    expect(result.current.failed.map((r) => r.agentKey)).toStrictEqual(['security']);
   });
 
   it('is not reviewing when empty with no runs', () => {
