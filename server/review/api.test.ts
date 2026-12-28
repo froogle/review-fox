@@ -341,3 +341,32 @@ describe('a listener that throws', () => {
     ]);
   });
 });
+
+describe('the runner a review API starts agents with', () => {
+  const options = () => {
+    openedDb = openDb(home);
+    return { db: openedDb, exec, github: fakeGitHub(), home, now: () => new Date() };
+  };
+
+  it('is Claude Code when no runner is given and env is', () => {
+    const api = createReviewApi({ ...options(), env: {} });
+
+    expect(api.runner.provider).toBe('claude-code');
+  });
+
+  it('is refused when neither a runner nor env is given', () => {
+    expect(() => createReviewApi(options())).toThrow(/env.*runner|runner.*env/);
+  });
+
+  it('is the runner given, even with env', () => {
+    const runner: AgentRunner = {
+      provider: 'given',
+      start: () => ({ events: new EventQueue() }),
+      cancel: () => undefined,
+    };
+
+    const api = createReviewApi({ ...options(), runner, env: {} });
+
+    expect(api.runner.provider).toBe('given');
+  });
+});

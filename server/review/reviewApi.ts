@@ -1,3 +1,4 @@
+import { claudeCodeRunner } from '../agents/claudeCodeRunner';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
 import type { AgentRunner } from '../agents/runner';
@@ -24,7 +25,8 @@ export interface ReviewApiOptions {
   exec: Exec;
   github: GitHub;
   home: string;
-  runner: AgentRunner;
+  runner?: AgentRunner | undefined;
+  env?: Record<string, string | undefined> | undefined;
   now: () => Date;
   retryWait?: RetryWait | undefined;
 }
@@ -71,10 +73,18 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
+function defaultRunner({ runner, env }: ReviewApiOptions): AgentRunner {
+  if (runner) return runner;
+  if (env) return claudeCodeRunner(env);
+  throw new Error(
+    'createReviewApi needs a runner, or env (for example process.env) to start Claude Code with',
+  );
+}
+
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   const { db, exec, github, home, now } = opts;
   const runner = retryStartupRefusal(
-    limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
+    limitConcurrency(defaultRunner(opts), MAX_CONCURRENT_AGENTS),
     opts.retryWait,
   );
   const runs = new AgentRuns({ db, exec, github, home, runner, now, names: agentName });
