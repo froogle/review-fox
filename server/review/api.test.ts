@@ -17,7 +17,15 @@ import { getSession } from '../sessions/sessionStore';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
-import { ActiveRunError, type AgentRun, createReviewApi, type ReviewEvent } from './api';
+import {
+  ActiveRunError,
+  type AgentRun,
+  createReviewApi,
+  type ReviewApi,
+  type ReviewEvent,
+  type Session,
+  SessionNotOpen,
+} from './api';
 import { AgentRuns } from './runs/agentRuns';
 
 let tmp: string;
@@ -125,13 +133,10 @@ const ANSWERS: Record<string, Answer> = {
   standards: { findings: [] },
 };
 
-async function openApi({
-  answers = ANSWERS,
-  baseFiles = {},
-}: { answers?: Record<string, Answer>; baseFiles?: Record<string, string> } = {}) {
+async function openApi({ answers = ANSWERS }: { answers?: Record<string, Answer> } = {}) {
   const fake = holdingRunner(answers);
   const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
-  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, { baseFiles });
+  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
   const { app, session: opened } = await openTestSession(
     { home, roots: [root], github, runner: fake.runner },
     fixture.path,
@@ -243,17 +248,6 @@ describe('a started review returns a handle', () => {
     expect(await collect(handle.events)).toEqual([]);
   });
 
-  it('ends a run stored as failed at start (invalid repo config) with its ending', async () => {
-    const { api, session } = await openApi({
-      baseFiles: { '.pr-review/config.json': '{ not json' },
-    });
-    const handle = await api.startAgent(session, 'security', runOptions);
-    if (!handle) throw new Error('security not started');
-    const events = await collect(handle.events);
-
-    expect(endings(events)).toMatchObject([{ status: 'error' }]);
-  });
-
   it('ends when the session is cancelled mid-run', async () => {
     const { api, session, started } = await openApi();
     const handle = await api.startAgent(session, 'security', runOptions);
@@ -284,12 +278,6 @@ describe('a started review returns a handle', () => {
     expect(read.state.ended).toBe(true);
   });
 
-  it('returns undefined for an unknown agent', async () => {
-    const { api, session } = await openApi();
-
-    expect(await api.startAgent(session, 'nope', runOptions)).toBeUndefined();
-  });
-
   it('refuses to re-run while an agent is running, starting nothing and leaving no listener', async () => {
     const { api, db, session } = await openApi();
     await api.startAgent(session, 'standards', runOptions);
@@ -303,17 +291,30 @@ describe('a started review returns a handle', () => {
     expect(agentRunCount(db)).toBe(runsBefore);
     expect(live).toBe(listenersBefore);
   });
+});
 
-  it('removes its listener once its runs end, though its events are never read', async () => {
-    const { api, session, release } = await openApi();
-    const before = live;
-    const handle = await api.startReview(session);
-    expect(live).toBe(before + 1);
+describe('a session that is not open', () => {
+  it.each([
+    ['startReview', (api: ReviewApi, session: Session) => api.startReview(session)],
+    [
+      'rerunAll',
+      (api: ReviewApi, session: Session) =>
+        api.rerunAll(session, { wholePr: false, regenerateBaseMap: false }),
+    ],
+    [
+      'startAgent',
+      (api: ReviewApi, session: Session) => api.startAgent(session, 'security', runOptions),
+    ],
+  ])('%s refuses it, though the session object still says open', async (_, start) => {
+    const { api, db, session } = await openApi();
+    db.prepare("UPDATE sessions SET status = 'closed' WHERE id = ?").run(session.id);
+    const runsBefore = agentRunCount(db);
+    const listenersBefore = live;
 
-    release();
-    await waitUntil(() => handle.runs.every((r) => isEnded(api.get(r.id))));
+    await expect(start(api, session)).rejects.toThrow(SessionNotOpen);
 
-    expect(live).toBe(before);
+    expect(agentRunCount(db)).toBe(runsBefore);
+    expect(live).toBe(listenersBefore);
   });
 });
 

@@ -13,6 +13,12 @@ import { ActiveRunError, AgentRuns } from './runs/agentRuns';
 import type { AgentRun } from './runs/storedRuns';
 import { type ReviewEvent, watchRuns } from './runs/watchRuns';
 
+export class SessionNotOpen extends Error {
+  constructor(id: number) {
+    super(`Session ${id} is not open`);
+  }
+}
+
 export interface ReviewApiOptions {
   db: Db;
   exec: Exec;
@@ -74,6 +80,10 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   const runs = new AgentRuns({ db, exec, github, home, runner, now, names: agentName });
   const plan = (session: Session, wholePr = false) =>
     reviewPlan({ db, exec, github }, session, { wholePr });
+  const openPlan = (session: Session, wholePr = false) => {
+    if (!runs.isOpen(session.id)) throw new SessionNotOpen(session.id);
+    return plan(session, wholePr);
+  };
 
   function watched(session: Session, start: () => AgentRun[]): ReviewHandle {
     const watch = watchRuns(
@@ -104,11 +114,11 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     stopAll: () => runs.stopAll(),
     reviewOnOpen: (session) => runs.reviewOnOpen(session),
     async startReview(session) {
-      const p = await plan(session);
+      const p = await openPlan(session);
       return watched(session, () => runs.startReview(p));
     },
     async rerunAll(session, { wholePr, regenerateBaseMap }) {
-      const p = await plan(session, wholePr);
+      const p = await openPlan(session, wholePr);
       if (runs.running(session.id)) throw new ActiveRunError('Agents are still running');
       const handle = watched(session, () =>
         p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap })),
@@ -117,7 +127,7 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
       return handle;
     },
     async startAgent(session, key, runOpts) {
-      const p = await plan(session);
+      const p = await openPlan(session);
       const agent = p.agent(key);
       return agent && watched(session, () => [runs.start(p, agent, runOpts)]);
     },

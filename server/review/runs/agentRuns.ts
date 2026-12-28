@@ -98,16 +98,6 @@ export class AgentRuns {
     for (const fn of listeners) fn(e);
   }
 
-  private isOpen(sessionId: number): boolean {
-    return (
-      this.deps.db
-        .prepare<[number], { id: number }>(
-          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
-        )
-        .get(sessionId) !== undefined
-    );
-  }
-
   private failStart(session: Session, error: string) {
     for (const agent of BUILT_IN_AGENTS)
       if (agent.kind !== 'follow-up') this.insertRun(session, agent, { error });
@@ -139,6 +129,16 @@ export class AgentRuns {
     const id = Number(lastInsertRowid);
     this.emitRun(id);
     return id;
+  }
+
+  isOpen(sessionId: number): boolean {
+    return (
+      this.deps.db
+        .prepare<[number], { id: number }>(
+          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
+        )
+        .get(sessionId) !== undefined
+    );
   }
 
   subscribe(sessionId: number, fn: (e: SessionEvent) => void): () => void {

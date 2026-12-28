@@ -17,6 +17,7 @@ export {
   type ReviewApiOptions,
   type ReviewHandle,
   type ReviewSetup,
+  SessionNotOpen,
 } from './reviewApi';
 export { ActiveRunError } from './runs/agentRuns';
 export type { ResultSource, ReviewComment, TokenCounts } from './runs/comments';
