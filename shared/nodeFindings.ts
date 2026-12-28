@@ -64,14 +64,22 @@ export function nodeFindings<F extends MatchedFinding>(
       .map((d) => d.findingId),
   );
 
+  const findings = runs
+    .filter((r) => r.status === 'done')
+    .flatMap((r) =>
+      r.findings.filter((f) => !hidden.has(f.id)).map((f) => ({ ...f, agentName: r.name })),
+    );
+  return placeOnNodes(nodes, findings);
+}
+
+function placeOnNodes<F extends MatchedFinding>(
+  nodes: MatchedNode[],
+  findings: NodeFinding<F>[],
+): Map<string, NodeFindings<F>> {
   const byFile = new Map<string, NodeFinding<F>[]>();
-  for (const r of runs) {
-    if (r.status !== 'done') continue;
-    for (const f of r.findings) {
-      if (hidden.has(f.id)) continue;
-      const file = norm(f.file);
-      byFile.set(file, [...(byFile.get(file) ?? []), { ...f, file, agentName: r.name }]);
-    }
+  for (const f of findings) {
+    const file = norm(f.file);
+    byFile.set(file, [...(byFile.get(file) ?? []), { ...f, file }]);
   }
 
   const result = new Map<string, NodeFindings<F>>();
