@@ -6,6 +6,8 @@ export type {
   AgentSpec,
   Usage,
 } from '../agents/runner';
+export type { Diagram } from '../diagram/diagram';
+export type { DiagramLayout } from '../diagram/sessionDiagram';
 export type { Session } from '../sessions/session';
 export { ConfigError } from './config';
 export type { DiffSize } from './largePr';
@@ -17,6 +19,7 @@ export {
   type ReviewApiOptions,
   type ReviewHandle,
   type ReviewSetup,
+  type SessionMapView,
   SessionNotOpen,
 } from './reviewApi';
 export { ActiveRunError } from './runs/agentRuns';

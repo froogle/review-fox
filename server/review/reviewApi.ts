@@ -1,6 +1,8 @@
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
 import type { AgentRunner } from '../agents/runner';
+import type { Diagram } from '../diagram/diagram';
+import { type DiagramLayout, getSessionDiagram } from '../diagram/sessionDiagram';
 import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
@@ -33,6 +35,12 @@ export type ReviewSetup = Pick<
   ReviewPlan,
   'agents' | 'agent' | 'config' | 'reviewerErrors' | 'promptView' | 'savePrompt' | 'resetPrompt'
 >;
+
+export interface SessionMapView {
+  graph: Diagram;
+  layout: DiagramLayout;
+  stale: boolean;
+}
 
 export interface ReviewHandle {
   runs: AgentRun[];
@@ -67,6 +75,7 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
   diffSize(session: Session): Promise<DiffSize>;
   overriddenAgents(repo: string): string[];
+  sessionMap(session: Session): SessionMapView | null;
 }
 
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
@@ -137,5 +146,9 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
       );
     },
     overriddenAgents: (repo) => overriddenAgents(db, repo),
+    sessionMap(session) {
+      const map = getSessionDiagram(db, session.id);
+      return map ? { graph: map.graph, layout: map.layout, stale: map.stale } : null;
+    },
   };
 }
