@@ -111,7 +111,7 @@ describe('the providers contract', () => {
     expectTypeOf<Record<string, never>>().toExtend<ReviewStartOptions>();
   });
 
-  it('starts agents with Claude Code when given env and no runner', async () => {
+  it('gives a Claude Code runner when given env and no runner', async () => {
     opened = await openReviewSession();
 
     const api = createReviewApi({ ...opened.options, env: {} });
