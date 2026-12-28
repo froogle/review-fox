@@ -107,7 +107,6 @@ const where = ({ thread: t }: Pushback): string =>
     ? `${t.path} (comment on the whole file)`
     : span(t.path, t.startLine ?? t.line, t.line);
 
-// The head's code around a thread, numbered; '' when the file is gone at the head.
 function excerpt({ thread: t }: Pushback, content: string | null): string {
   if (content === null) return `(${t.path} is not in the PR head)`;
   const lines = content.split('\n');
