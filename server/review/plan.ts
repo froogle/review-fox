@@ -126,7 +126,10 @@ export async function reviewPlan(
   const config = parseRepoConfig(await readRepoConfig(deps.exec, session.repo, session.baseSha), [
     ...new Set([...shipped, ...agents].map((a) => a.key)),
   ]);
-  const definedInRepo = (agent: Agent): boolean => extras.reviewers.some((r) => r === agent);
+  const definedInRepo = (agent: Agent): boolean =>
+    extras.reviewers.some(
+      (r) => r.key === agent.key && agent.kind === 'reviewer' && r.guidance === agent.guidance,
+    );
   const agentOf = (key: string) => [...agents, FOLLOW_UP].find((a) => a.key === key);
   // An agent's spec with its repo config entry applied: what its runs are started with.
   const specOf = (agent: Agent): AgentSpec<ReviewResult | Diagram | FollowUpOutput> => {

@@ -12,7 +12,7 @@ import { openTestSession } from '../testing/testApp';
 import { ConfigError } from './config';
 import { FOLLOW_UP } from './followUp';
 import { reviewPlan } from './plan';
-import { saveOverride } from './promptOverrides';
+import { OverrideError, saveOverride } from './promptOverrides';
 import type { Reviewer } from './reviewers';
 import { type ChooseReviewers, type ChooseRules, ReviewersError } from './sources';
 
@@ -273,6 +273,21 @@ describe('chosen reviewers', () => {
     const view = plan.promptView('privacy');
     expect(view).toMatchObject({ editable: true, text: PRIVACY.guidance });
     expect(view).not.toHaveProperty('file');
+  });
+
+  it('keeps a copied repo extra edited in its file, briefed with the copy', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => shipped.map((r) => ({ ...r, model: 'haiku' })),
+    });
+    expect(plan.promptView('a11y')).toMatchObject({
+      editable: false,
+      file: '.pr-review/reviewers/a11y.md',
+    });
+    expect(() => plan.savePrompt('a11y', 'You are edited.', new Date())).toThrow(OverrideError);
+    const a11y = plan.agent('a11y');
+    if (a11y?.kind !== 'reviewer') throw new Error('no a11y reviewer');
+    expect((await plan.brief(a11y)).spec.model).toBe('haiku');
   });
 
   it("briefs a caller's reviewer that replaces a built-in with the repo's stored override for that key", async () => {
