@@ -30,6 +30,8 @@ claude -p \
   --json-schema '<review result JSON schema>'
 ```
 
+Since #33, `--effort medium` is passed to every agent, right after `--model`, and the child's environment leaves out `CLAUDE_CODE_EFFORT_LEVEL`, which the CLI ranks above `--effort`.
+
 `SETTINGS_JSON` is built by the server, with `$HOME` and the worktree path filled in:
 
 ```json
