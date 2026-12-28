@@ -104,6 +104,11 @@ if (process.stdout.isTTY) console.log(foxBanner().join('\n'));
 const hcNote = useHc ? ' (agents in hc terminals)' : '';
 const agentsIn = commandRunner ? ` (agents through ${commandRunner.provider})` : hcNote;
 console.log(`review-fox running${agentsIn} at:\n${urlList}`);
+if (commandRunner) {
+  console.log(
+    `Agents run through ${commandRunner.provider} with none of Claude Code's isolation: give it flags that keep it read-only and ignore project config (docs/adr/0011-ai-providers.md).`,
+  );
+}
 if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
   console.log(
     `Reachable from the network on ${host} WITHOUT authentication. Use --host 127.0.0.1 to keep it local.`,
