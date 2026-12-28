@@ -1,6 +1,3 @@
-// The colour themes. Each id has a `[data-theme="<id>"]` token block in web/styles/themes.css (Navy's is
-// also the `:root` fallback). Pure data shared by the UI and the server, which validates PUT
-// /api/settings against it.
 export interface Theme {
   id: string;
   name: string;

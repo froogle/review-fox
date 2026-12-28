@@ -3,8 +3,6 @@
    See docs/engineering/STYLING.md. */
 
 :root {
-  /* Colour tokens (surfaces, text, accent, status, severity, diff, code) live in web/styles/themes.css,
-     one block per theme; Navy's block is also the :root fallback. */
   --grid-size: 20px;
 
   /* Spacing scale (4px base) */

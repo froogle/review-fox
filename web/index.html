@@ -7,6 +7,7 @@
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <script>
       // Apply the cached theme and text size before first paint (web/settings/useSettings.ts writes the cache).
+      document.documentElement.dataset.theme = 'navy';
       try {
         var s = JSON.parse(localStorage.getItem('review-fox.settings') || '{}');
         if (typeof s.theme === 'string') document.documentElement.dataset.theme = s.theme;

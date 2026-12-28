@@ -9,7 +9,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Themes and font scale
 
-- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/styles/themes.css` defining every colour token below as `#rrggbb` (Navy's block is also the `:root` fallback)
+- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/styles/themes.css` defining every colour token below as `#rrggbb` (Monaco appends alpha to them, `web/code/diffTheme.ts`). No theme block sets `:root`: `web/index.html` sets `data-theme` before first paint, `navy` when nothing is cached
 - `data-theme` sits on `<html>`; an element with its own `data-theme` (the settings swatches) renders in that theme
 - A new colour token goes in **every** block.
 - `--shadow` is the box-shadow colour (black on dark themes, a slate on light ones), used as `color-mix(in srgb, var(--shadow) N%, transparent)`; no stylesheet hard-codes a colour or falls back on a defined token (checked in `web/styles/themes.test.tsx`).
