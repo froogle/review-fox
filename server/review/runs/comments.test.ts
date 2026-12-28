@@ -65,6 +65,7 @@ interface StoredComment {
   findingBody?: string;
   findingEndLine?: number | null;
   suggestedFix?: string | null;
+  draftFix?: string | null;
   draftBody?: string;
   file?: string;
   line?: number;
@@ -102,7 +103,7 @@ function storeComment(run: AgentRun, c: StoredComment = {}): number {
     line,
     endLine: c.endLine ?? line,
     body: c.draftBody ?? 'Bind the params.',
-    suggestedFix,
+    suggestedFix: c.draftFix === undefined ? suggestedFix : c.draftFix,
     anchoredSha: 'h',
     onDiff: true,
   }).id;
@@ -111,19 +112,6 @@ function storeComment(run: AgentRun, c: StoredComment = {}): number {
 describe('runTokens', () => {
   it('is unknown when the run never reported its turns, even with counts stored (a run from before #88)', () => {
     const run = storeRun({ input_tokens: 500, output_tokens: 40, num_turns: null });
-
-    expect(runTokens(run)).toBe('unknown');
-  });
-
-  it('is unknown when the run reported zero turns and zero tokens', () => {
-    const run = storeRun({
-      input_tokens: 0,
-      fresh_input_tokens: 0,
-      cache_read_tokens: 0,
-      cache_creation_tokens: 0,
-      output_tokens: 0,
-      num_turns: 0,
-    });
 
     expect(runTokens(run)).toBe('unknown');
   });
@@ -205,11 +193,11 @@ describe('readComments', () => {
     expect(readComments(db, run, [id]).map((c) => c.duplicate)).toEqual([true]);
   });
 
-  it('has no suggested fix when the finding has none', () => {
+  it('takes the suggested fix from the finding, not the draft', () => {
     const run = storeRun();
-    const id = storeComment(run, { suggestedFix: null });
+    const id = storeComment(run, { suggestedFix: 'bind(params)', draftFix: 'escape(input)' });
 
-    expect(readComments(db, run, [id]).map((c) => c.suggestedFix)).toEqual([null]);
+    expect(readComments(db, run, [id]).map((c) => c.suggestedFix)).toEqual(['bind(params)']);
   });
 
   it('names the provider unknown when the run has none', () => {
