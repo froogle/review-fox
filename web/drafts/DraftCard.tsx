@@ -6,8 +6,9 @@ import { useExpandedBody } from '../sessionState/expandedBody';
 import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Markdown } from '../ui/Markdown';
+import { Chevron, splitTitle } from './commentParts';
 import { DraftControls } from './DraftControls';
-import { Chevron, Location, ReviewCardHead, splitTitle } from './ReviewCard';
+import { Location, ReviewCardHead } from './ReviewCard';
 
 export function DraftCard({
   draft: d,

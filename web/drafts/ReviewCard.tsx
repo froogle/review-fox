@@ -1,51 +1,13 @@
-import { type JSX, type ReactNode, useState } from 'react';
+import type { JSX, ReactNode } from 'react';
 
-import { type ReadFix, readFix } from '../../shared/fix';
 import type { Draft, LineRange } from '../api';
 import { type DraftRef, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Icon } from '../ui/Icon';
-import { languageOf, Markdown } from '../ui/Markdown';
+import { CardHead, CommentBody, LocationChip } from './commentParts';
 
 // The parts of a review card, shared by the drafts (DraftCard.tsx) and agent detail's findings.
-
-// Agent drafts start with a `**title**` line: that line becomes the card's heading.
-export function splitTitle(body: string): { title: string | null; rest: string } {
-  const m = /^\*\*([^*\n]+)\*\*[ \t]*(?:\n+|$)/.exec(body);
-  const title = m?.[1];
-  return m && title !== undefined
-    ? { title: title.trim(), rest: body.slice(m[0].length) }
-    : { title: null, rest: body };
-}
-
-export const joinTitle = (title: string, rest: string): string =>
-  title.trim() === '' ? rest : `**${title.trim()}**\n\n${rest}`;
-
-// Opens and closes a decided draft's card (#41).
-export function Chevron({
-  open,
-  onToggle,
-  label,
-}: {
-  open: boolean;
-  onToggle: () => void;
-  label: string;
-}): JSX.Element {
-  return (
-    <button
-      type="button"
-      className="btn-subtle icon-button chevron"
-      aria-expanded={open}
-      aria-label={`${open ? 'Collapse' : 'Expand'} ${label}`}
-      onClick={onToggle}
-    >
-      <Icon size={14} strokeWidth={1.5}>
-        <path d={open ? 'M4 10l4-4 4 4' : 'M4 6l4 4 4-4'} />
-      </Icon>
-    </button>
-  );
-}
 
 function stateTitle(
   state: Draft['state'],
@@ -82,23 +44,22 @@ export function ReviewCardHead({
 }): JSX.Element {
   const words = useSessionWords();
   return (
-    <div className="review-card-head">
-      {badge}
-      {title !== null && title !== '' && (
-        <Heading className="review-card-title">
-          <Markdown inline>{title}</Markdown>
-        </Heading>
-      )}
-      {state && (
-        <span
-          className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
-          title={stateTitle(state, words, stale)}
-        >
-          {state}
-        </span>
-      )}
-      {after}
-    </div>
+    <CardHead
+      badge={badge}
+      title={title}
+      Heading={Heading}
+      after={after}
+      pill={
+        state && (
+          <span
+            className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
+            title={stateTitle(state, words, stale)}
+          >
+            {state}
+          </span>
+        )
+      }
+    />
   );
 }
 
@@ -121,23 +82,14 @@ export function Location({
   let title = `Not one of ${words.changedFiles}`;
   if (can) title = open ? 'Close code' : 'Open in code view';
   return (
-    <button
-      className="location"
-      aria-label={`Go to ${label}`}
-      aria-expanded={open}
-      disabled={!can}
+    <LocationChip
+      label={label}
       title={title}
-      onClick={(e) => {
-        if (open) {
-          e.stopPropagation(); // the card would select (and so reopen) it
-          jump.close();
-          return;
-        }
-        jump.jumpTo(file, range.line, draftRef);
-      }}
-    >
-      {label}
-    </button>
+      open={open}
+      disabled={!can}
+      onOpen={() => jump.jumpTo(file, range.line, draftRef)}
+      onClose={jump.close}
+    />
   );
 }
 
@@ -178,50 +130,5 @@ export function ReviewBody({ text, from }: { text: string; from?: number | undef
           ...focus,
           jumpTo: (file: string, line: number) => focus.jumpTo(file, line, undefined, from),
         };
-  const long = text.length > 600 || text.split('\n').length > 12;
-  const [open, setOpen] = useState(false);
-  if (!text.trim()) return null;
-  return (
-    <div className="review-body">
-      <Markdown className={long && !open ? 'clamped' : undefined} jump={jump}>
-        {text}
-      </Markdown>
-      {long && (
-        <button
-          className="btn-subtle show-more"
-          aria-expanded={open}
-          onClick={() => setOpen(!open)}
-        >
-          {open ? 'Show less' : 'Show more'}
-        </button>
-      )}
-    </div>
-  );
-}
-
-export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element | null {
-  const markdown = fixMarkdown(readFix(fix));
-  if (markdown === null) return null;
-  return (
-    <figure className="suggested-fix" aria-label="Suggested fix">
-      <figcaption>Suggested fix</figcaption>
-      <Markdown language={languageOf(file)}>{markdown}</Markdown>
-    </figure>
-  );
-}
-
-function fixMarkdown(read: ReadFix): string | null {
-  switch (read.kind) {
-    case 'none': {
-      return null;
-    }
-    case 'text': {
-      return read.text;
-    }
-    case 'code': {
-      const longest = Math.max(2, ...(read.code.match(/`+/g) ?? []).map((run) => run.length));
-      const fence = '`'.repeat(longest + 1);
-      return `${fence}\n${read.code}\n${fence}`;
-    }
-  }
+  return <CommentBody text={text} jump={jump} />;
 }
