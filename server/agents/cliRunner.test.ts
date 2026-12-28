@@ -403,4 +403,8 @@ describe('CLI AgentRunner', () => {
     expect((await iter.next()).done).toBe(true);
     expect(spawn.killed).toEqual(['SIGTERM']);
   });
+
+  it('names its provider claude-code', () => {
+    expect(runner().runner.provider).toBe('claude-code');
+  });
 });

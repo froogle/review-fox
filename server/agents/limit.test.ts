@@ -86,4 +86,19 @@ describe('limitConcurrency', () => {
     ]);
     expect((await collect(next.events)).at(-1)).toEqual({ type: 'status', status: 'done' });
   });
+
+  it("names the inner runner's provider, and none when the inner runner names none", () => {
+    const cli = createCliRunner({ spawn: fakeClaude({ events: sample }), userHome: '/home/user' });
+    const named: AgentRunner = {
+      provider: 'some-provider',
+      start: (s, i) => cli.start(s, i),
+      cancel: (handle) => cli.cancel(handle),
+    };
+    const unnamed: AgentRunner = {
+      start: (s, i) => cli.start(s, i),
+      cancel: (handle) => cli.cancel(handle),
+    };
+    expect(limitConcurrency(named, 1).provider).toBe('some-provider');
+    expect(limitConcurrency(unnamed, 1).provider).toBeUndefined();
+  });
 });

@@ -19,7 +19,7 @@ export interface CliRunnerOptions {
 }
 
 export function createCliRunner(opts: CliRunnerOptions): AgentRunner {
-  return createRunner((spec, input, run) => launch(opts, spec, input, run));
+  return createRunner((spec, input, run) => launch(opts, spec, input, run), 'claude-code');
 }
 
 function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run: Run) {
