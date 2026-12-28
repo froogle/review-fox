@@ -81,8 +81,6 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
     opts.retryWait,
   );
-  const plan = (session: Session, wholePr = false) =>
-    reviewPlan({ db, exec, github }, session, { wholePr, ...sources });
   const runs = new AgentRuns({
     db,
     exec,
@@ -93,6 +91,8 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     names: agentName,
     planFor: (session) => plan(session),
   });
+  const plan = (session: Session, wholePr = false) =>
+    reviewPlan({ db, exec, github }, session, { wholePr, ...sources });
   const openPlan = (session: Session, wholePr = false) => {
     if (!runs.isOpen(session.id)) throw new SessionNotOpen(session.id);
     return plan(session, wholePr);
