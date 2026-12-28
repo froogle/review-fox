@@ -75,6 +75,21 @@ const createPr = async () => {
   return storedSession(id);
 };
 
+function holdWorktreeAdd() {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  let reached = () => {};
+  const atWorktree = new Promise<void>((r) => (reached = r));
+  storeExec = async (cmd, args, opts) => {
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
+      reached();
+      await gate;
+    }
+    return exec(cmd, args, opts);
+  };
+  return { atWorktree, release };
+}
+
 async function pushToPr() {
   const seed = join(tmp, 'seed');
   await runGit(seed, 'checkout', 'feature');
@@ -288,5 +303,93 @@ describe('SessionStore', () => {
     release();
     await Promise.all([first, second]);
     expect(await storedSession(id)).toMatchObject({ status: 'open', worktreeOk: true });
+  });
+});
+
+describe('SessionStore.opened', () => {
+  it('resolves once a new PR session is open at its head', async () => {
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await store.opened(id)).toMatchObject({
+      id,
+      status: 'open',
+      headSha: fixture.headSha,
+    });
+  });
+
+  it('resolves failed with the error for a PR GitHub does not know', async () => {
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 99 });
+    const failed = await store.opened(id);
+    expect(failed).toMatchObject({ status: 'failed' });
+    expect(failed?.error).toBeTruthy();
+  });
+
+  it('resolves closed for a session closed while its worktree was being made', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+    const opening = store.opened(id);
+    await store.close(id);
+    release();
+    expect(await opening).toMatchObject({ status: 'closed' });
+  });
+
+  it('returns an open session without waiting for other sessions still opening', async () => {
+    const s = await createPr();
+    const { atWorktree, release } = holdWorktreeAdd();
+    await store.create(repo, { kind: 'local', baseRef: 'origin/main' });
+    await atWorktree;
+    const opened = await store.opened(s.id);
+    release();
+    expect(opened).toMatchObject({ id: s.id, status: 'open' });
+  });
+
+  it('gives undefined for an unknown id', async () => {
+    expect(await store.opened(4242)).toBeUndefined();
+  });
+
+  it('does not wait for the review on open', async () => {
+    let finishReview = () => {};
+    const reviewing = new Promise<void>((r) => (finishReview = r));
+    const reviewed: number[] = [];
+    const reviewingStore = new SessionStore({
+      db,
+      exec,
+      github,
+      home,
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+      agents: {
+        latest: () => [],
+        running: () => false,
+        cancelSession: () => {},
+        reviewOnOpen: (session) => {
+          reviewed.push(session.id);
+          return reviewing;
+        },
+      },
+      reviewOnOpen: true,
+    });
+    const { id } = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await reviewingStore.opened(id)).toMatchObject({ status: 'open' });
+    finishReview();
+    await reviewingStore.settled();
+    expect(reviewed).toEqual([id]);
+  });
+
+  it('resolves every caller waiting on the same session', async () => {
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    const [a, b] = await Promise.all([store.opened(id), store.opened(id)]);
+    expect(a).toMatchObject({ status: 'open' });
+    expect(b).toMatchObject({ status: 'open' });
+  });
+
+  it('resolves undefined, not a rejection, when the database closes mid-open', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+    const opening = store.opened(id);
+    db.close();
+    release();
+    await expect(opening).resolves.toBeUndefined();
+    await store.settled().catch(() => undefined);
   });
 });

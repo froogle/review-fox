@@ -97,6 +97,7 @@ export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
   private readonly rebuilding = new Map<number, Promise<Session | undefined>>();
+  private readonly building = new Map<number, Promise<boolean>>();
   private recovering?: Promise<void>;
   private readonly at = () => this.deps.now().toISOString();
 
@@ -104,8 +105,9 @@ export class SessionStore {
 
   private track(work: Promise<void>) {
     this.pending.add(work);
-    // build() and runRebase() handle their own failures; settled() awaits `work` itself.
-    void work.finally(() => this.pending.delete(work));
+    void work
+      .catch((e: unknown) => console.error(`Session work failed: ${errorMessage(e)}`))
+      .finally(() => this.pending.delete(work));
   }
 
   // The head resolver for the session's kind. `previous` (a rebase) lets a local snapshot of an
@@ -154,6 +156,26 @@ export class SessionStore {
     steps: SessionStep[],
     resolver: HeadResolver,
   ): Promise<void> {
+    const opening = this.open(session, steps, resolver);
+    this.building.set(
+      session.id,
+      opening.catch(() => false),
+    );
+    let opened: boolean;
+    try {
+      opened = await opening;
+    } finally {
+      this.building.delete(session.id);
+    }
+    if (opened && this.deps.reviewOnOpen)
+      await this.deps.agents.reviewOnOpen(await savedSession(this.deps.db, session.id));
+  }
+
+  private async open(
+    session: Session,
+    steps: SessionStep[],
+    resolver: HeadResolver,
+  ): Promise<boolean> {
     const { db, exec } = this.deps;
     const { id, repo, worktreePath } = session;
     const { step, fail } = this.stepper(steps, () =>
@@ -183,8 +205,7 @@ export class SessionStore {
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
       ).run(errorMessage(e), id);
     }
-    if (opened && this.deps.reviewOnOpen)
-      await this.deps.agents.reviewOnOpen(await savedSession(db, id));
+    return opened;
   }
 
   private async runRebase(
@@ -438,6 +459,15 @@ export class SessionStore {
   recover(): Promise<void> {
     this.recovering ??= this.recoverNow();
     return this.recovering;
+  }
+
+  async opened(id: number): Promise<Session | undefined> {
+    await Promise.allSettled([this.building.get(id)]);
+    try {
+      return await getSession(this.deps.db, id);
+    } catch {
+      return undefined;
+    }
   }
 
   // Resolves once the background creations and rebases have finished (app close, tests).
