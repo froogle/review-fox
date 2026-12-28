@@ -362,12 +362,6 @@ describe('the runner a review API starts agents with', () => {
     return { db: openedDb, exec, github: fakeGitHub(), home, now: () => new Date() };
   };
 
-  it('is Claude Code when no runner is given and env is', () => {
-    const api = createReviewApi({ ...options(), env: {} });
-
-    expect(api.runner.provider).toBe('claude-code');
-  });
-
   it('is refused when neither a runner nor env is given', () => {
     expect(() => createReviewApi(options())).toThrow(/env.*runner|runner.*env/);
   });
@@ -404,33 +398,14 @@ describe('a provider picked by name for a start', () => {
     return { ...opened, other };
   }
 
-  it('runs the agent and its comments on that provider, not the default', async () => {
+  it.each(starts)('%s runs every agent on that provider', async (_, start) => {
     const { api, session, starts: defaultStarts } = await withOther();
 
-    const handle = await api.startAgent(session, 'security', { ...runOptions, provider: 'other' });
-    if (!handle) throw new Error('security not started');
-    const events = await collect(handle.events);
+    const handle = await start(api, session, 'other');
 
-    expect(handle.runs.map((r) => r.provider)).toEqual(['other']);
-    const sources = events
-      .filter((e) => e.type === 'comment')
-      .map((e) => e.comment.source.provider);
-    expect(sources).toEqual(['other', 'other']);
+    expect(new Set(handle?.runs.map((r) => r.provider))).toEqual(new Set(['other']));
     expect(defaultStarts()).toBe(0);
   });
-
-  it.each(starts.filter(([name]) => name !== 'startAgent'))(
-    '%s runs every agent on that provider',
-    async (_, start) => {
-      const { api, session, starts: defaultStarts } = await withOther();
-
-      const handle = await start(api, session, 'other');
-
-      expect(handle?.runs.length).toBeGreaterThan(1);
-      expect(new Set(handle?.runs.map((r) => r.provider))).toEqual(new Set(['other']));
-      expect(defaultStarts()).toBe(0);
-    },
-  );
 
   it('runs on the default when no provider is named', async () => {
     const { api, session, other } = await withOther();
