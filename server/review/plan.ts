@@ -35,7 +35,7 @@ import { deleteOverride, OverrideError, readOverride, saveOverride } from './pro
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';
 import type { ReviewerRules } from './rules';
-import { chosenReviewers, type ReviewSources } from './sources';
+import { chosenReviewers, chosenRules, type ReviewSources } from './sources';
 
 export type Agent = Reviewer | Cartographer | FollowUpAgent;
 
@@ -112,7 +112,7 @@ const EDITABLE = '\0editable\0';
 export async function reviewPlan(
   deps: { db: Db; exec: Exec; github: GitHub },
   session: Session,
-  { wholePr = false, reviewers }: { wholePr?: boolean } & ReviewSources = {},
+  { wholePr = false, reviewers, rules }: { wholePr?: boolean } & ReviewSources = {},
 ): Promise<ReviewPlan> {
   // Read from the main repo, which holds the fetched commits and outlives the worktree.
   const extras = await discoverExtraReviewers(
@@ -158,7 +158,15 @@ export async function reviewPlan(
   let context: Promise<ReviewContext> | undefined;
   const gathered = () => {
     if (!config.ok) throw new ConfigError(config.error);
-    context ??= gatherContext(deps, session, config.config, wholePr);
+    context ??= gatherContext(deps, session, config.config, wholePr).then(async (ctx) => ({
+      ...ctx,
+      rules: await chosenRules(
+        ctx.rules,
+        [...agents.map((a) => a.key), FOLLOW_UP.key],
+        session,
+        rules,
+      ),
+    }));
     return context;
   };
   // A head file's contents, or null when it isn't there (read in the main repo, as diffs are).
