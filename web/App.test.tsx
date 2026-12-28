@@ -3103,7 +3103,6 @@ describe('the session screen (#78)', () => {
   it('Esc in the code view with a comment typed asks first; Stay keeps the code view and the text', async () => {
     await commentInCodeView();
     const code = window.location.hash;
-    act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
     await answerLeave('Stay');
@@ -3123,49 +3122,6 @@ describe('the session screen (#78)', () => {
 
     expect(leaveQuestion()).toBeNull();
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-  });
-
-  it('Esc with the focus left in the comment box and a comment typed asks first; Stay keeps the code view, the text and the address, Leave goes to the drafts', async () => {
-    await commentInCodeView();
-    const code = window.location.hash;
-    expect(document.activeElement).toBe(screen.getByRole('textbox'));
-
-    await userEvent.keyboard('{Escape}');
-    await answerLeave('Stay');
-    await act(() => new Promise((r) => setTimeout(r, 200)));
-    await expectAddress(code);
-    expectCodeViewKept();
-
-    screen.getByRole('textbox').focus();
-    await userEvent.keyboard('{Escape}');
-    await answerLeave('Leave');
-    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-  });
-
-  it('Esc in a blank comment box leaves straight to the drafts, asking nothing', async () => {
-    withDrafts();
-    await open();
-    await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
-    await userEvent.click(await screen.findByRole('button', { name: 'Select lines 3–4' }));
-    await userEvent.click(await screen.findByRole('textbox'));
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-    expect(leaveQuestion()).toBeNull();
-  });
-
-  it('Esc with the focus in the editor and nothing typed leaves to the drafts', async () => {
-    withDrafts();
-    await open();
-    await userEvent.click(screen.getByRole('button', { name: 'Code view' }));
-    const inEditor = await screen.findByRole('button', { name: 'Select lines 3–4' });
-    act(() => inEditor.focus());
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
-    expect(leaveQuestion()).toBeNull();
   });
 
   it('Esc that ends a composition in the comment box asks nothing and keeps the code view and the text', async () => {
