@@ -531,6 +531,17 @@ function handleTrouble(
 
 const MIN_NAME = 120;
 
+const endCoveredBy = (el: HTMLElement): string | null =>
+  coveredBy(el, 2 * (el.getBoundingClientRect().width - 2 * SLACK));
+
+function tabCut(tab: HTMLElement, tabs: HTMLElement): string | null {
+  tab.scrollIntoView({ block: 'nearest', inline: 'start' });
+  if (tabs.clientWidth < MIN_NAME) return `in ${px(tabs.clientWidth)}`;
+  if (tab.offsetWidth > tabs.clientWidth)
+    return `${px(tab.offsetWidth)} wide in a ${px(tabs.clientWidth)} strip`;
+  return endCoveredBy(tab);
+}
+
 function codeBarProblems({
   code: open = false,
   full = false,
@@ -560,10 +571,7 @@ function codeBarProblems({
   const tabs = find('[role=tablist]', pane);
   if (!tabs) return problems;
   for (const tab of findAll('[role=tab]', tabs)) {
-    tab.scrollIntoView({ block: 'nearest', inline: 'start' });
-    const room = Math.min(tab.offsetWidth, tabs.clientWidth);
-    const why = tabs.clientWidth < MIN_NAME ? `in ${px(tabs.clientWidth)}` : coveredBy(tab, room);
-    problems.push(...problem(`code tab "${nameOf(tab)}"`, why));
+    problems.push(...problem(`code tab "${nameOf(tab)}"`, tabCut(tab, tabs)));
   }
   tabs.scrollLeft = 0;
   if (scroller) scroller.scrollLeft = 0; // bringing a tab into view may have moved it

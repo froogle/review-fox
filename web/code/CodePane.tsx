@@ -263,7 +263,7 @@ function CodeTabs({
           title={t.diff ? `${t.path} (changed)` : `${t.path} (unchanged, read-only)`}
           onClick={() => onOpen(t.path)}
         >
-          {labels.get(t.path)}
+          <span className="truncate">{labels.get(t.path)}</span>
         </button>
       ))}
       {view.chat && (
