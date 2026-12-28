@@ -234,7 +234,6 @@ export class RunDriver {
     let ready: B;
     try {
       const b = await brief();
-      // Nothing to review against (Domain without domain rules): record it instead of a false pass.
       this.update(`rules_sent = ?`, JSON.stringify(sentRules(b.rules)));
       const { missing } = b.rules;
       if (missing !== null) {

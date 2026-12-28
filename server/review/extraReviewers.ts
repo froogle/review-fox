@@ -23,7 +23,6 @@ export const isReviewerKey = (key: string): boolean => KEY.test(key);
 // The repo file that defines the extra reviewer `key`.
 export const extraReviewerFile = (key: string): string => `${DIR}${key}.md`;
 
-// `reserved` = keys an extra may not take (built-in reviewers, Cartographer).
 export async function discoverExtraReviewers(
   exec: Exec,
   cwd: string,

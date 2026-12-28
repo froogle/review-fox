@@ -39,7 +39,6 @@ import { chosenReviewers, chosenRules, type ReviewSources } from './sources';
 
 export type Agent = Reviewer | Cartographer | FollowUpAgent;
 
-// The agents every repo has; an extra reviewer may not take their keys.
 export const BUILT_IN_AGENTS: Agent[] = [...REVIEWERS, CARTOGRAPHER, FOLLOW_UP];
 
 // What one agent is started with; T is its spec's output type.
