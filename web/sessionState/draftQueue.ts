@@ -7,8 +7,7 @@ import { SEVERITIES } from '../../shared/nodeFindings';
 import { del, type Draft, getJson, type LineRange, patchJson, postJson } from '../api';
 import { useSessionEvents } from './sessionEvents';
 
-export const where = (file: string, { line, endLine }: LineRange): string =>
-  endLine === line ? `${file}:${line}` : `${file}:${line}–${endLine}`;
+export { where } from '../ui/where';
 
 export interface DraftTextEdit {
   body: string;
