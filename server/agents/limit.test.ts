@@ -4,7 +4,7 @@ import { fakeClaude, loadFixtureSchema, loadTranscript } from '../testing/fakeCl
 import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
 import { limitConcurrency } from './limit';
-import type { AgentRunner, AgentSpec } from './runner';
+import { type AgentRunner, type AgentSpec, EventQueue } from './runner';
 
 const sample = loadTranscript('security-sample');
 const spec: AgentSpec = {
@@ -88,16 +88,11 @@ describe('limitConcurrency', () => {
   });
 
   it("names the inner runner's provider, and none when the inner runner names none", () => {
-    const cli = createCliRunner({ spawn: fakeClaude({ events: sample }), userHome: '/home/user' });
-    const named: AgentRunner = {
-      provider: 'some-provider',
-      start: (s, i) => cli.start(s, i),
-      cancel: (handle) => cli.cancel(handle),
-    };
     const unnamed: AgentRunner = {
-      start: (s, i) => cli.start(s, i),
-      cancel: (handle) => cli.cancel(handle),
+      start: () => ({ events: new EventQueue() }),
+      cancel: () => {},
     };
+    const named: AgentRunner = { ...unnamed, provider: 'some-provider' };
     expect(limitConcurrency(named, 1).provider).toBe('some-provider');
     expect(limitConcurrency(unnamed, 1).provider).toBeUndefined();
   });

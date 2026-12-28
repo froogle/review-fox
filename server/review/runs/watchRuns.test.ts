@@ -161,7 +161,7 @@ describe('watchRuns', () => {
     stop.abort();
 
     expect(s.listeners()).toBe(0);
-    await expect(read(watch.events)).resolves.toBeDefined();
+    await expect(read(watch.events)).resolves.toEqual([]);
   });
 
   it('ends and stops listening when closed', async () => {
