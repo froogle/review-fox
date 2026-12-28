@@ -286,6 +286,21 @@ export default defineConfig(
     rules: { 'n/no-sync': 'error' },
   },
 
+  {
+    files: ['server/**/*.ts'],
+    ignores: [...TESTS, 'server/infra/json.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='JSON'][callee.property.name='parse']",
+          message:
+            'Parse untrusted text through server/infra/json.ts (parseJson, tryParseJsonObject, …), not JSON.parse.',
+        },
+      ],
+    },
+  },
+
   // Startup and command-line entry points may block and read the environment.
   {
     files: PROCESS_ENTRIES,
