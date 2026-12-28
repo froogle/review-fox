@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>comment feed smoke</title>
+    <script>
+      const parentTheme = new URLSearchParams(location.search).get('parent');
+      if (parentTheme) document.documentElement.dataset.theme = parentTheme;
+    </script>
+    <style>
+      :root {
+        --bg: #f4f1ea;
+        --text: #2b2b2b;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: 'DejaVu Sans', sans-serif;
+      }
+      .parent-box {
+        margin-bottom: 16px;
+        padding: 12px;
+        background: #ffffff;
+        color: #4a3b2a;
+        font-family: 'DejaVu Sans', sans-serif;
+      }
+      .parent-layout {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 16px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="parent-box">A parent page showing review-fox's comments and a comment's map.</div>
+    <div id="root"></div>
+    <script type="module" src="./commentFeed.tsx"></script>
+  </body>
+</html>

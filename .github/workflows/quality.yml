@@ -112,6 +112,11 @@ jobs:
         env:
           CHROME: google-chrome
 
+      - name: Comment feed check
+        run: npm run smoke:comment-feed -- screenshots
+        env:
+          CHROME: google-chrome
+
       - name: Upload screenshots
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
