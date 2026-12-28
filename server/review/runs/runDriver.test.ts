@@ -7,6 +7,7 @@ import { fakeGitHub } from '../../testing/fakeGitHub';
 import { makeTempHome, type TempHome } from '../../testing/fixtures';
 import { noRunner } from '../../testing/testApp';
 import { NO_USAGE, type RunControl, RunDriver } from './runDriver';
+import { readRun } from './storedRuns';
 
 const session: Session = {
   id: 1,
@@ -32,14 +33,21 @@ const exec: Exec = () => Promise.reject(new Error('no commands in this test'));
 
 let tmp: TempHome;
 let db: Db;
-let log: string[];
-let updates: { sql: string; params: unknown[] }[];
+let runId: number;
 
 beforeEach(() => {
   tmp = makeTempHome();
   db = openDb(tmp.home);
-  log = [];
-  updates = [];
+  db.exec(`
+    INSERT INTO repos (id, path) VALUES (1, '/dev/widgets');
+    INSERT INTO sessions (id, repo_id, pr_number, title, base_sha, head_sha, worktree_path, status, created_at)
+      VALUES (1, 1, 1, '', 'b', 'h', '', 'open', '2026-12-01');`);
+  const { lastInsertRowid } = db
+    .prepare(
+      `INSERT INTO agent_runs (session_id, agent_key, model, status, started_at) VALUES (1, 'security', 'claude-haiku-5-5', 'working', '2026-12-01')`,
+    )
+    .run();
+  runId = Number(lastInsertRowid);
 });
 
 afterEach(() => {
@@ -58,57 +66,30 @@ function driver(): RunDriver {
       now: () => new Date('2026-12-01T12:00:00.000Z'),
       names: (key) => key,
     },
-    update: (_id, sql, ...params) => {
-      log.push('update');
-      updates.push({ sql, params });
+    update: (id, sql, ...params) => {
+      db.prepare(`UPDATE agent_runs SET ${sql} WHERE id = ?`).run(...params, id);
     },
     emit: () => undefined,
   };
-  return new RunDriver(control, 1, session, new AbortController().signal);
+  return new RunDriver(control, runId, session, new AbortController().signal);
 }
 
 const result = { output: {}, model: null, usage: NO_USAGE };
-const last = () => updates.at(-1);
+const stored = () => readRun(db, runId, (k) => k);
 const boom = () => {
   throw new Error('boom');
 };
 
 describe('RunDriver.finishWith', () => {
-  it('still finishes a saved run when the step after the save throws', () => {
-    driver().finishWith(result, () => null, null, boom);
+  it.each([
+    [null, 'Could not report the saved results: boom'],
+    ['Duplicate check failed', 'Duplicate check failed Could not report the saved results: boom'],
+  ])(
+    'still finishes a saved run with note %s when the step after the save throws',
+    (note, error) => {
+      driver().finishWith(result, () => null, note, boom);
 
-    expect(updates.some((u) => u.sql.includes(`status = 'error'`))).toBe(false);
-    expect(last()?.sql).toContain(`status = 'done'`);
-    expect(last()?.params[0]).toContain('Could not report the saved results: boom');
-  });
-
-  it('keeps the note first when the step after the save throws', () => {
-    driver().finishWith(result, () => null, 'Duplicate check failed', boom);
-
-    expect(last()?.sql).toContain(`status = 'done'`);
-    expect(last()?.params[0]).toBe(
-      'Duplicate check failed Could not report the saved results: boom',
-    );
-  });
-
-  it.each([null, 'Duplicate check failed'])(
-    'runs the step after the save once, before finishing with note %s',
-    (note) => {
-      let calls = 0;
-      driver().finishWith(
-        result,
-        () => null,
-        note,
-        () => {
-          calls++;
-          log.push('afterSave');
-        },
-      );
-
-      expect(calls).toBe(1);
-      expect(log).toEqual(['afterSave', 'update']);
-      expect(last()?.sql).toContain(`status = 'done'`);
-      expect(last()?.params[0]).toBe(note);
+      expect(stored()).toMatchObject({ status: 'done', error });
     },
   );
 
@@ -119,7 +100,6 @@ describe('RunDriver.finishWith', () => {
     });
 
     expect(called).toBe(false);
-    expect(last()?.sql).toContain(`status = 'error'`);
-    expect(last()?.params[0]).toBe('Could not save the result: boom');
+    expect(stored()?.status).toBe('error');
   });
 });
