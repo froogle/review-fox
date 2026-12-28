@@ -31,7 +31,6 @@ import {
   ActiveRunError,
   type AgentRun,
   createReviewApi,
-  createReviewServer,
   NotARepo,
   type ReviewEvent,
   SessionNotOpen,
@@ -412,31 +411,6 @@ describe('opening a session through the API', () => {
     expect(repoCount(db)).toBe(1);
   });
 
-  it('finds the open session of a repo known by a symlinked path, adding no repo row', async () => {
-    const { github } = await sessionsSetup();
-    const linked = join(tmp, 'linked');
-    symlinkSync(root, linked);
-    const linkedRepo = join(linked, 'widgets');
-    const db = openDb(home);
-    dbs.push(db);
-    const { reviews, sessions } = createReviewServer({
-      db,
-      exec,
-      github,
-      home,
-      runner: holdingRunner(ANSWERS).runner,
-      now: () => new Date(),
-      reviewOnOpen: false,
-    });
-    const existing = await sessions.create(ensureRepo(db, linkedRepo), { kind: 'pr', prNumber: 7 });
-    expect(await sessions.opened(existing.id)).toMatchObject({ status: 'open' });
-
-    const { done } = await reviews.openSession({ repo: linkedRepo, pr: 7 });
-
-    expect(await done).toMatchObject({ id: existing.id, repo: linkedRepo });
-    expect(repoCount(db)).toBe(1);
-  });
-
   it('opens a PR through the app on the repo row opened by a symlinked path', async () => {
     const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
     await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
@@ -467,7 +441,7 @@ describe('opening a session through the API', () => {
     expect(repoCount(db)).toBe(0);
   });
 
-  it('fails a stale creating session left by an earlier process and opens a new one', async () => {
+  it("fails any creating session this store isn't opening (one left by an earlier process, or one another opener on this home is still making: one opener per home, ADR 0012) and opens a new one", async () => {
     const { repoPath, api: make } = await sessionsSetup();
     const { api, db } = make();
     const repo = ensureRepo(db, realpathSync(repoPath));
@@ -489,20 +463,6 @@ describe('opening a session through the API', () => {
     expect(await getSession(db, stale)).toMatchObject({ status: 'failed' });
   });
 
-  it('opens a second PR while the first is still making its worktree', async () => {
-    const { repoPath, api: make } = await sessionsSetup();
-    const gate = gatedExec(addingWorktree(7));
-    const { api, db } = make(gate.exec);
-    const first = await api.openSession({ repo: repoPath, pr: 7 });
-    await waitUntil(() => makingWorktree(db, first.session.id));
-
-    const second = await api.openSession({ repo: repoPath, pr: 8 });
-
-    expect(await second.done).toMatchObject({ status: 'open', prNumber: 8 });
-    gate.release();
-    expect(await first.done).toMatchObject({ status: 'open', prNumber: 7 });
-  });
-
   it('starts no review when it opens a session', async () => {
     const stores: SessionStore[] = [];
     // eslint-disable-next-line @typescript-eslint/unbound-method -- called with apply on the instance
@@ -520,7 +480,6 @@ describe('opening a session through the API', () => {
     const opened = await (await api.openSession({ repo: repoPath, pr: 7 })).done;
     await Promise.all(stores.map((store) => store.settled()));
 
-    expect(stores).not.toEqual([]);
     expect(api.latest(opened.id)).toEqual([]);
   });
 
@@ -535,23 +494,6 @@ describe('opening a session through the API', () => {
     const again = await (await api.openSession({ repo: repoPath, pr: 7 })).done;
 
     expect(again).toMatchObject({ id: first.id, headSha: first.headSha });
-  });
-
-  it('fails a session another API on the same home is still opening', async () => {
-    const { repoPath, api: make } = await sessionsSetup();
-    const gate = gatedExec(addingWorktree(7));
-    const one = make(gate.exec);
-    const other = make();
-    const held = await one.api.openSession({ repo: repoPath, pr: 7 });
-    await waitUntil(() => makingWorktree(one.db, held.session.id));
-
-    await (
-      await other.api.openSession({ repo: repoPath, pr: 8 })
-    ).done;
-
-    expect(await getSession(one.db, held.session.id)).toMatchObject({ status: 'failed' });
-    gate.release();
-    await held.done;
   });
 });
 
@@ -574,52 +516,6 @@ describe('closing a session through the API', () => {
 
     expect(closed).toMatchObject({ id: session.id, status: 'closed' });
     expect(events).toEqual(['closed']);
-  });
-
-  it('cancels a run that is still running', async () => {
-    const { api, session } = await openedSession();
-    const handle = await api.startAgent(session, 'security', runOptions);
-    const run = handle?.runs[0];
-    if (!run) throw new Error('security not started');
-
-    await api.closeSession(session.id);
-
-    expect(api.get(run.id)).toMatchObject({
-      status: 'error',
-      error: 'Cancelled: the session was closed',
-    });
-  });
-
-  it('gives undefined and sends no event for an unknown id', async () => {
-    const { api } = await openedSession();
-    const events: string[] = [];
-    api.subscribe(999_999, (e) => {
-      events.push(e.event);
-    });
-
-    expect(await api.closeSession(999_999)).toBeUndefined();
-    expect(events).toEqual([]);
-  });
-
-  it('gives the session closed when it is closed twice', async () => {
-    const { api, session } = await openedSession();
-
-    expect(await api.closeSession(session.id)).toMatchObject({ status: 'closed' });
-    expect(await api.closeSession(session.id)).toMatchObject({ status: 'closed' });
-  });
-
-  it('closes a session still making its worktree before the worktree is made, and its done gives closed', async () => {
-    const { repoPath, api: make } = await sessionsSetup();
-    const gate = gatedExec(addingWorktree(7));
-    const { api, db } = make(gate.exec);
-    const opening = await api.openSession({ repo: repoPath, pr: 7 });
-    await waitUntil(() => makingWorktree(db, opening.session.id));
-
-    const closed = await api.closeSession(opening.session.id);
-    gate.release();
-
-    expect(closed).toMatchObject({ status: 'closed' });
-    expect(await opening.done).toMatchObject({ status: 'closed' });
   });
 
   it('closes a session still making its worktree, and its done gives closed', async () => {

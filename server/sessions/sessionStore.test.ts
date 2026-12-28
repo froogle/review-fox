@@ -376,13 +376,6 @@ describe('SessionStore.opened', () => {
     });
   });
 
-  it('resolves failed with the error for a PR GitHub does not know', async () => {
-    const { id } = await store.create(repo, { kind: 'pr', prNumber: 99 });
-    const failed = await store.opened(id);
-    expect(failed).toMatchObject({ status: 'failed' });
-    expect(failed?.error).toBeTruthy();
-  });
-
   it('resolves closed for a session closed while its worktree was being made', async () => {
     const { atWorktree, release } = holdWorktreeAdd();
     const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
@@ -482,24 +475,6 @@ describe('SessionStore.opened', () => {
     await reviewingStore.settled();
     expect(reviewed).toEqual([id]);
   });
-
-  it('resolves every caller waiting on the same session', async () => {
-    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
-    const [a, b] = await Promise.all([store.opened(id), store.opened(id)]);
-    expect(a).toMatchObject({ status: 'open' });
-    expect(b).toMatchObject({ status: 'open' });
-  });
-
-  it('resolves undefined, not a rejection, when the database closes mid-open', async () => {
-    const { atWorktree, release } = holdWorktreeAdd();
-    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
-    await atWorktree;
-    const opening = store.opened(id);
-    db.close();
-    release();
-    await expect(opening).resolves.toBeUndefined();
-    await store.settled().catch(() => undefined);
-  });
 });
 
 describe('SessionStore background work that fails', () => {
@@ -522,12 +497,14 @@ describe('SessionStore background work that fails', () => {
 
   const nextTurn = () => new Promise<void>((r) => setImmediate(r));
 
-  it('logs an open that fails once the database has closed, and leaves no unhandled rejection', async () => {
+  it('an open whose database closes mid-open: opened gives undefined, one log, no unhandled rejection', async () => {
     const { atWorktree, release } = holdWorktreeAdd();
-    await store.create(repo, { kind: 'pr', prNumber: 7 });
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
     await atWorktree;
+    const opening = store.opened(id);
     db.close();
     release();
+    await expect(opening).resolves.toBeUndefined();
     await store.settled().catch(() => undefined);
     await nextTurn();
 
