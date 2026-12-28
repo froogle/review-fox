@@ -23,7 +23,7 @@ npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API 
 npm run demo [-- --shots <dir> [--width <px>]]  # the app on made-up data in its own /tmp folder; --shots saves home, repo and session screenshots, then stops
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
-npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots
+npm run smoke    # the browser checks, also run by CI: every smoke:* script in package.json (the three below among them), in headless Chromium (CHROME=<binary>), saving screenshots
 npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
 npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font; the stale-preview notices and Rebuild preview
 npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text; the draft editor's box sizes (in the list and the code-view margin); the new-draft and reply boxes grow
