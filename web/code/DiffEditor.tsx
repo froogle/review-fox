@@ -22,7 +22,7 @@ import { languageFor } from './monacoLanguage';
 import { useReveal } from './reveal';
 import { useSelectionInView } from './selectionInView';
 import type { ThreadDisplay } from './threadDisplay';
-import { useThreadZones } from './threadZones';
+import { useLineChanges, useThreadZones } from './threadZones';
 import { wrapFor } from './wrapFor';
 
 // Bundle Monaco locally instead of @monaco-editor/react's default CDN load. Workers come from
@@ -80,7 +80,7 @@ export function DiffEditor({
     () => wrapFor({ head: modified, base: original, fit: shown, changes }),
     [original, modified, shown, changes],
   );
-  const threadZones = useThreadZones(editor, threads, threadDisplay);
+  const threadZones = useThreadZones(editor, threads, threadDisplay, changes);
   const explain = useHeadEditor(editor?.getModifiedEditor() ?? null, props, onLast, editor);
   return (
     <>
@@ -194,16 +194,6 @@ function useDiffModels(editor: monaco.editor.IStandaloneDiffEditor | null) {
       models?.modified.dispose();
     };
   }, [editor]);
-}
-
-function useLineChanges(editor: monaco.editor.IStandaloneDiffEditor | null) {
-  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
-  useEffect(() => {
-    if (!editor) return;
-    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
-    return () => sub.dispose();
-  }, [editor]);
-  return changes;
 }
 
 // Handed up in a layout effect, so the margin has it in the commit that shows the editor.

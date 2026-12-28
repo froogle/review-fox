@@ -52,6 +52,7 @@ export function useThreadZones(
   editor: monaco.editor.IStandaloneDiffEditor | null,
   threads: ReviewThread[],
   display: ThreadDisplay,
+  changes: monaco.editor.ILineChange[] | null,
 ): ReactPortal[] {
   // Each thread with the node its portal renders into.
   const zones = useMemo(
@@ -63,15 +64,6 @@ export function useThreadZones(
       }),
     [threads],
   );
-
-  // LEFT threads need the computed diff, which arrives asynchronously.
-  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
-  useEffect(() => {
-    if (!editor) return;
-    setChanges(editor.getLineChanges());
-    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
-    return () => sub.dispose();
-  }, [editor]);
 
   const removedLabels = useMemo(
     () =>
@@ -159,4 +151,17 @@ export function useThreadZones(
       t.id,
     ),
   );
+}
+
+export function useLineChanges(
+  editor: monaco.editor.IStandaloneDiffEditor | null,
+): monaco.editor.ILineChange[] | null {
+  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    setChanges(editor.getLineChanges());
+    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
+    return () => sub.dispose();
+  }, [editor]);
+  return changes;
 }
