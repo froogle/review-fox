@@ -3,7 +3,27 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
 import { aFeedHolding, aFeedRun, aReviewComment } from '../testing/builders';
+import type * as MarkdownModule from '../ui/Markdown';
 import { CommentList } from './CommentList';
+
+const markdownRenders = vi.hoisted(() => [] as string[]);
+
+vi.mock('../ui/Markdown', async (importActual) => {
+  const actual = await importActual<typeof MarkdownModule>();
+  return {
+    ...actual,
+    Markdown: (props: Parameters<typeof actual.Markdown>[0]) => {
+      markdownRenders.push(props.children);
+      return <actual.Markdown {...props} />;
+    },
+  };
+});
+
+const rendersOf = (word: string): number =>
+  markdownRenders.filter((text) => text.includes(word)).length;
+
+const titled = (id: number, word: string) =>
+  aReviewComment({ id, title: word, body: `**${word}**\n\n${word} detail.` });
 
 const cardOf = (title: string): HTMLElement => {
   const card = screen.getByRole('heading', { name: title }).closest('li');
@@ -121,5 +141,27 @@ describe('CommentList', () => {
     expect(screen.getAllByText('Null check missing')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Null check missing' })).toBeTruthy();
     expect(screen.queryByText('Stale title')).toBeNull();
+  });
+
+  it('draws only the new card when a comment arrives', () => {
+    const feed = aFeedHolding([titled(1, 'First'), titled(2, 'Second')]);
+    render(<CommentList feed={feed} />);
+    const before = [rendersOf('First'), rendersOf('Second')];
+
+    act(() => feed.add({ type: 'comment', comment: titled(3, 'Third') }));
+
+    expect([rendersOf('First'), rendersOf('Second')]).toEqual(before);
+    expect(rendersOf('Third')).toBeGreaterThan(0);
+  });
+
+  it('redraws only the card whose comment is replaced by id', () => {
+    const feed = aFeedHolding([titled(1, 'First'), titled(2, 'Second')]);
+    render(<CommentList feed={feed} />);
+    const [first, second] = [rendersOf('First'), rendersOf('Second')];
+
+    act(() => feed.add({ type: 'comment', comment: titled(1, 'First') }));
+
+    expect(rendersOf('First')).toBeGreaterThan(first);
+    expect(rendersOf('Second')).toBe(second);
   });
 });

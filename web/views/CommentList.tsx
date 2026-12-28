@@ -1,4 +1,4 @@
-import type { JSX } from 'react';
+import { type JSX, memo } from 'react';
 
 import type { ReviewComment } from '../api';
 import { CommentCard } from '../drafts/CommentCard';
@@ -51,7 +51,7 @@ export function CommentList({
   );
 }
 
-function FeedCard({
+const FeedCard = memo(function DrawCard({
   comment,
   onOpenLocation,
 }: {
@@ -83,4 +83,4 @@ function FeedCard({
       agent={comment.agent.name}
     />
   );
-}
+});
