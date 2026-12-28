@@ -1,10 +1,9 @@
-import { type JSX, lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { type JSX, useCallback, useMemo } from 'react';
 
-import { mapAroundFile, nodeFindings } from '../../shared/nodeFindings';
+import { nodeFindings } from '../../shared/nodeFindings';
 import {
   type CallSite,
   type Diagram,
-  type DiagramLayout,
   type DiagramNode,
   type Draft,
   type Finding,
@@ -15,13 +14,8 @@ import { useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
+import { FileMap, LoadingMap, MapSection } from './FileMap';
 import { couldNotLoad, type MapState, mapState, useSessionMap } from './sessionMap';
-
-const DiagramCanvas = lazy(() =>
-  import('./DiagramCanvas').then((m) => ({ default: m.DiagramCanvas })),
-);
-
-const EMPTY_LAYOUT: DiagramLayout = { positions: {}, layers: {}, groups: {} };
 
 export function DraftDiagram({
   draft,
@@ -35,10 +29,11 @@ export function DraftDiagram({
   const { sessionId, file } = draft;
   const map = useSessionMap();
   const { runs, diagram, showGraph, expansion } = map;
-  const cut = useMemo(() => diagram?.graph && mapAroundFile(diagram.graph, file), [diagram, file]);
-  const findings = useMemo(() => nodeFindings(cut?.nodes ?? [], runs, drafts), [cut, runs, drafts]);
-  const [layout, setLayout] = useState(EMPTY_LAYOUT);
-  const [height, setHeight] = useState<number | null>(null);
+  const graph = diagram?.graph;
+  const findings = useMemo(
+    () => nodeFindings(graph?.nodes ?? [], runs, drafts),
+    [graph, runs, drafts],
+  );
   const { jumpTo, canJump } = useReviewFocus();
   const openSite = useCallback((site: CallSite) => jumpTo(site.file, site.line), [jumpTo]);
   const openFinding = useCallback(
@@ -46,47 +41,24 @@ export function DraftDiagram({
     [jumpTo],
   );
 
-  let body = cut ? null : waiting(mapState(map));
-  if (cut?.nodes.length === 0)
-    body = <NoBox sessionId={sessionId} file={file} onGraph={showGraph} />;
+  if (!graph) return <MapSection file={file}>{waiting(mapState(map))}</MapSection>;
   return (
-    <section
-      aria-label={`Map around ${file}`}
-      className="diagram draft-diagram"
-      style={height === null ? undefined : { ['--map-h' as string]: `${height}px` }}
+    <FileMap
+      graph={graph}
+      file={file}
+      findings={findings}
+      onOpenNode={onOpen}
+      onOpenSite={openSite}
+      onOpenFinding={openFinding}
+      canOpen={canJump}
+      onExpand={expansion.start}
+      expandingId={expansion.pending?.node.id ?? null}
+      note={<NoBox sessionId={sessionId} file={file} onGraph={showGraph} />}
     >
-      {body ??
-        (cut && (
-          <Suspense fallback={<Loading />}>
-            <DiagramCanvas
-              graph={cut}
-              layout={layout}
-              onLayoutChange={setLayout}
-              refitKey={0}
-              findings={findings}
-              openNodeId={null}
-              onOpen={onOpen}
-              onExpand={expansion.start}
-              onChat={undefined}
-              chatNodeIds={undefined}
-              expandingId={expansion.pending?.node.id ?? null}
-              onFitHeight={setHeight}
-              onOpenSite={openSite}
-              onOpenFinding={openFinding}
-              canOpen={canJump}
-            />
-            <ExpansionStatus expansion={expansion} />
-          </Suspense>
-        ))}
-    </section>
+      <ExpansionStatus expansion={expansion} />
+    </FileMap>
   );
 }
-
-const Loading = () => (
-  <p role="status" className="diagram-message">
-    <Spinner /> Loading the map…
-  </p>
-);
 
 function waiting(state: MapState): JSX.Element {
   switch (state.kind) {
@@ -129,7 +101,7 @@ function waiting(state: MapState): JSX.Element {
     case 'connecting':
     case 'loading':
     case 'loaded': {
-      return <Loading />;
+      return <LoadingMap />;
     }
   }
 }
