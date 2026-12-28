@@ -14,6 +14,8 @@ import { aDraft, aReviewFocus, aThread } from '../testing/builders';
 
 const SLACK_PX = 1;
 const SIDEWAYS_SCROLL_PX = 400;
+const BUBBLE_SCROLL_PX = 300;
+const BUBBLE_SETTLE_FRAMES = 5;
 const VIEW_WIDTH_PX = 590;
 const FULL_VIEW_HEIGHT_PX = 300;
 const CELL_WIDTHS = [48, 660, 95];
@@ -480,6 +482,10 @@ function ready(): boolean {
 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(undefined)));
 
+async function bubbleSettled(): Promise<void> {
+  for (let i = 0; i < BUBBLE_SETTLE_FRAMES; i++) await nextFrame();
+}
+
 function threadButtonsOutside(card: Element, box: DOMRect): number {
   return [...card.querySelectorAll('button')].filter((b) => {
     const r = b.getBoundingClientRect();
@@ -513,8 +519,65 @@ async function threadScrollProblems(): Promise<string[]> {
   ].map((p) => `D: ${p}`);
 }
 
+function bubbleProblems(
+  section: Element,
+  editor: monaco.editor.ICodeEditor,
+  line: number,
+): string[] {
+  const bubble = section.querySelector('.explain-actions');
+  const box = editor.getDomNode()?.getBoundingClientRect();
+  if (!box || !bubble?.isConnected) return ['no Comment / Ask bubble in the view'];
+  const b = bubble.getBoundingClientRect();
+  const rowHeight = editor.getOption(monaco.editor.EditorOption.lineHeight);
+  const inside =
+    b.width > 0 &&
+    b.left >= box.left - SLACK_PX &&
+    b.right <= box.right + SLACK_PX &&
+    b.top >= box.top - SLACK_PX &&
+    b.bottom <= box.bottom + SLACK_PX;
+  const covers = rowsOf(editor, line).some(
+    (r) => b.top < r.top + rowHeight - SLACK_PX && b.bottom > r.top + SLACK_PX,
+  );
+  return [
+    ...(inside
+      ? []
+      : [`the Comment / Ask bubble is outside the editor (left ${b.left}px, top ${b.top}px)`]),
+    ...(covers ? [`the Comment / Ask bubble covers line ${line}`] : []),
+  ];
+}
+
+async function selectedRowProblems(): Promise<string[]> {
+  const section = sectionOf('b');
+  const editor = section && headEditor(section);
+  const line = FIT_B.line;
+  const model = editor?.getModel();
+  if (!section || !editor || !model) return ['B: no editor'];
+  const maxColumn = model.getLineMaxColumn(line);
+  editor.setSelection(new monaco.Selection(line, 1, line, maxColumn));
+  await bubbleSettled();
+  const atStart = bubbleProblems(section, editor, line);
+  editor.setScrollLeft(BUBBLE_SCROLL_PX);
+  await bubbleSettled();
+  const scrolled = editor.getScrollLeft();
+  const atScrolled = bubbleProblems(section, editor, line);
+  return [
+    ...atStart,
+    ...(scrolled > 0 ? [] : ['the view does not scroll sideways']),
+    ...atScrolled.map((p) => `${p}, scrolled ${scrolled}px`),
+  ].map((p) => `B: ${p}`);
+}
+
+function clearSelectedRow(): void {
+  const section = sectionOf('b');
+  const editor = section && headEditor(section);
+  editor?.setSelection(new monaco.Selection(1, 1, 1, 1));
+  editor?.setScrollLeft(0);
+}
+
 Object.assign(window, {
   smokeReady: ready,
+  smokeSelectedRow: selectedRowProblems,
+  smokeClearSelectedRow: clearSelectedRow,
   smokeThreadScroll: threadScrollProblems,
   smokeWraps: wrapProblems,
   smokeWrappedLines: () => Object.entries(EXPECTED).flatMap(([name, e]) => viewProblems(name, e)),

@@ -32,4 +32,12 @@ await page.report('thread-scroll', [
   ...threadScroll,
   ...page.takeErrors().map((e) => `console: ${e}`),
 ]);
+const selectedRow = ready
+  ? await page.evaluate('window.smokeSelectedRow()')
+  : ['the five editors did not all show their drafts'];
+await page.report('selected-row', [
+  ...selectedRow,
+  ...page.takeErrors().map((e) => `console: ${e}`),
+]);
+if (ready) await page.evaluate('window.smokeClearSelectedRow()');
 await page.finish();
