@@ -379,7 +379,7 @@ export default defineConfig(
         {
           selector: "CallExpression[callee.property.name='toEqualTypeOf']",
           message:
-            'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<{}>().toExtend<Options>() for an optional field.',
+            'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<Record<string, never>>().toExtend<Options>() for an optional field.',
         },
       ],
     },
