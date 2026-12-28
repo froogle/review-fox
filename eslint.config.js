@@ -40,6 +40,12 @@ const FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL = [
   'server/review/api.contract.test.ts',
   'server/review/sessionMap.contract.test.ts',
 ];
+const BARE_GET_BY = {
+  selector:
+    'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
+  message:
+    'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
+};
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
   rules: {
@@ -350,15 +356,7 @@ export default defineConfig(
       '@typescript-eslint/no-empty-function': 'off',
       // Test files export nothing; test helpers are typed by their callers.
       '@typescript-eslint/explicit-module-boundary-types': 'off',
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
-          message:
-            'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
-        },
-      ],
+      'no-restricted-syntax': ['error', BARE_GET_BY],
     },
   },
 
@@ -366,6 +364,22 @@ export default defineConfig(
     files: CONTRACT_TESTS,
     ignores: FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL,
     rules: { 'vitest/prefer-strict-equal': 'error' },
+  },
+
+  {
+    files: CONTRACT_TESTS,
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        BARE_GET_BY,
+        {
+          selector:
+            ':matches(CallExpression[callee.property.name=/^(find(All)?By|waitFor)/], CallExpression[callee.name=/^(find(All)?By|waitFor)/]) Property[key.name="timeout"][value.value<=5000]',
+          message:
+            'A wait of 5 seconds or less in a contract test can time out on a slow CI run, and a contract test can never be fixed once merged. Fix: raise the timeout to about 12_000 and give the test a timeout above it, e.g. 15_000.',
+        },
+      ],
+    },
   },
 
   // Plain JavaScript (scripts, config): no type information.
