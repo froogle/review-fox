@@ -10,6 +10,7 @@ import { type Exec, exec } from '../infra/exec';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import { type FixtureRepo, makeFixtureRepo, runGit } from '../testing/fixtures';
 import { RebaseConflict } from './rebase';
+import type { Session } from './session';
 import { getSession, SessionStore } from './sessionStore';
 
 // The Session store directly: creation, rebase, busy, close and startup recovery, against a real
@@ -80,14 +81,39 @@ function holdWorktreeAdd() {
   const gate = new Promise<void>((r) => (release = r));
   let reached = () => {};
   const atWorktree = new Promise<void>((r) => (reached = r));
+  const worktreeCalls: string[] = [];
   storeExec = async (cmd, args, opts) => {
+    if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
     if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
       reached();
       await gate;
     }
     return exec(cmd, args, opts);
   };
-  return { atWorktree, release };
+  return { atWorktree, release, worktreeCalls };
+}
+
+function storeWith({
+  reviewOnOpen,
+  review,
+}: {
+  reviewOnOpen: boolean;
+  review: (s: Session) => Promise<void>;
+}) {
+  return new SessionStore({
+    db,
+    exec: (cmd, args, opts) => storeExec(cmd, args, opts),
+    github,
+    home,
+    now: () => new Date('2026-11-28T12:00:00.000Z'),
+    agents: {
+      latest: () => [],
+      running: () => false,
+      cancelSession: () => {},
+      reviewOnOpen: review,
+    },
+    reviewOnOpen,
+  });
 }
 
 async function addSameNamedRepo() {
@@ -300,19 +326,7 @@ describe('SessionStore', () => {
 
   it('a later recover leaves alone a session this store is opening', async () => {
     await store.recover();
-    let release = () => {};
-    const gate = new Promise<void>((r) => (release = r));
-    let reached = () => {};
-    const atWorktree = new Promise<void>((r) => (reached = r));
-    const worktreeCalls: string[] = [];
-    storeExec = async (cmd, args, opts) => {
-      if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
-      if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
-        reached();
-        await gate;
-      }
-      return exec(cmd, args, opts);
-    };
+    const { atWorktree, release, worktreeCalls } = holdWorktreeAdd();
     const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
     await atWorktree;
 
@@ -394,28 +408,20 @@ describe('SessionStore.opened', () => {
     const stillCreating = () =>
       db.prepare<[number], { status: string }>('SELECT status FROM sessions WHERE id = ?').get(id)
         ?.status === 'creating';
+    const held = storeExec;
+    storeExec = async (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree' && args[1] !== 'add' && stillCreating()) {
+        await cleanupHeld;
+      }
+      return held(cmd, args, opts);
+    };
     const reviewed: number[] = [];
-    const reviewingStore = new SessionStore({
-      db,
-      exec: async (cmd, args, opts) => {
-        if (cmd === 'git' && args[0] === 'worktree' && args[1] !== 'add' && stillCreating()) {
-          await cleanupHeld;
-        }
-        return storeExec(cmd, args, opts);
-      },
-      github,
-      home,
-      now: () => new Date('2026-11-28T12:00:00.000Z'),
-      agents: {
-        latest: () => [],
-        running: () => false,
-        cancelSession: () => {},
-        reviewOnOpen: (session) => {
-          reviewed.push(session.id);
-          return Promise.resolve();
-        },
-      },
+    const reviewingStore = storeWith({
       reviewOnOpen: true,
+      review: (session) => {
+        reviewed.push(session.id);
+        return Promise.resolve();
+      },
     });
     const created = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
     id = created.id;
@@ -452,22 +458,12 @@ describe('SessionStore.opened', () => {
     let finishReview = () => {};
     const reviewing = new Promise<void>((r) => (finishReview = r));
     const reviewed: number[] = [];
-    const reviewingStore = new SessionStore({
-      db,
-      exec,
-      github,
-      home,
-      now: () => new Date('2026-11-28T12:00:00.000Z'),
-      agents: {
-        latest: () => [],
-        running: () => false,
-        cancelSession: () => {},
-        reviewOnOpen: (session) => {
-          reviewed.push(session.id);
-          return reviewing;
-        },
-      },
+    const reviewingStore = storeWith({
       reviewOnOpen: true,
+      review: (session) => {
+        reviewed.push(session.id);
+        return reviewing;
+      },
     });
     const { id } = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
     expect(await reviewingStore.opened(id)).toMatchObject({ status: 'open' });
@@ -529,19 +525,9 @@ describe('SessionStore background work that fails', () => {
   });
 
   it('logs a rebase whose work rejects, and leaves no unhandled rejection', async () => {
-    const rejectingStore = new SessionStore({
-      db,
-      exec,
-      github,
-      home,
-      now: () => new Date('2026-11-28T12:00:00.000Z'),
-      agents: {
-        latest: () => [],
-        running: () => false,
-        cancelSession: () => {},
-        reviewOnOpen: () => Promise.reject(new Error('review failed')),
-      },
+    const rejectingStore = storeWith({
       reviewOnOpen: false,
+      review: () => Promise.reject(new Error('review failed')),
     });
     const { id } = await rejectingStore.create(repo, { kind: 'pr', prNumber: 7 });
     await rejectingStore.settled();
