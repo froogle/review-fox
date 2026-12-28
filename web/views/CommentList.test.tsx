@@ -78,6 +78,34 @@ describe('CommentList', () => {
     act(() => feed.add({ type: 'agent-ended', run: aFeedRun({ id: 2, status: 'done' }) }));
     expect(screen.getByText('No comments yet')).toBeTruthy();
     expect(screen.queryByText('Reviewing…')).toBeNull();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('names every failed reviewer instead of saying there are no comments', () => {
+    const security = aFeedRun({ id: 1, agentKey: 'security' });
+    const correctness = aFeedRun({ id: 2, agentKey: 'correctness' });
+    const feed = aFeedHolding([], [security, correctness]);
+    render(<CommentList feed={feed} />);
+
+    act(() => feed.add({ type: 'agent-ended', run: { ...security, status: 'error' } }));
+    act(() => feed.add({ type: 'agent-ended', run: { ...correctness, status: 'error' } }));
+
+    expect(screen.getByRole('alert').textContent).toBe('2 reviewers failed: security, correctness');
+    expect(screen.queryByText('No comments yet')).toBeNull();
+  });
+
+  it('shows the comments of the reviewers that finished beside the one that failed', () => {
+    const security = aFeedRun({ id: 1, agentKey: 'security' });
+    const correctness = aFeedRun({ id: 2, agentKey: 'correctness' });
+    const feed = aFeedHolding([], [security, correctness]);
+    render(<CommentList feed={feed} />);
+
+    act(() => feed.add({ type: 'comment', comment: aReviewComment({ runId: 2 }) }));
+    act(() => feed.add({ type: 'agent-ended', run: { ...correctness, status: 'done' } }));
+    act(() => feed.add({ type: 'agent-ended', run: { ...security, status: 'error' } }));
+
+    expect(screen.getByRole('heading', { name: 'Null check missing' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('1 reviewer failed: security');
   });
 
   it('shows the first line once when the body has no title line', () => {

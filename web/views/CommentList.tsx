@@ -21,7 +21,7 @@ export function CommentList({
   onOpenLocation?: OpenLocation;
   theme?: string;
 }): JSX.Element {
-  const { comments, reviewing } = useCommentFeed(feed);
+  const { comments, reviewing, failed } = useCommentFeed(feed);
   const repeats = comments.filter((c) => c.duplicate);
   const cards = (list: ReviewComment[]) =>
     list.map((c) => <FeedCard key={c.id} comment={c} onOpenLocation={onOpenLocation} />);
@@ -37,10 +37,15 @@ export function CommentList({
           </ul>
         </Fold>
       )}
+      {failed.length > 0 && (
+        <p role="alert">
+          {`${failed.length} ${failed.length === 1 ? 'reviewer' : 'reviewers'} failed: ${failed.map((r) => r.agentKey).join(', ')}`}
+        </p>
+      )}
       {reviewing ? (
         <p role="status">Reviewing…</p>
       ) : (
-        comments.length === 0 && <p role="status">No comments yet</p>
+        comments.length === 0 && failed.length === 0 && <p role="status">No comments yet</p>
       )}
     </div>
   );
