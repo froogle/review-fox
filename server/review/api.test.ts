@@ -15,11 +15,12 @@ import {
   type Usage,
 } from '../agents/runner';
 import { spawnAgent } from '../agents/spawn';
+import type { GhReviewThread } from '../github/github';
 import { type Db, openDb } from '../infra/db';
 import { exec } from '../infra/exec';
 import { getSession } from '../sessions/sessionStore';
 import { fakeClaude } from '../testing/fakeClaude';
-import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
 import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
 import {
@@ -32,6 +33,7 @@ import {
   SessionNotOpen,
   UnknownProvider,
 } from './api';
+import { FOLLOW_UP } from './followUp';
 import { AgentRuns } from './runs/agentRuns';
 
 let tmp: string;
@@ -146,9 +148,17 @@ async function openApi({
   answers = ANSWERS,
   provider,
   providers,
-}: { answers?: Record<string, Answer>; provider?: string; providers?: AgentRunner[] } = {}) {
+  threads = [],
+}: {
+  answers?: Record<string, Answer>;
+  provider?: string;
+  providers?: AgentRunner[];
+  threads?: GhReviewThread[];
+} = {}) {
   const fake = holdingRunner(answers, provider);
   const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
+  github.threads.set(7, threads);
+  github.viewerLogin = 'me';
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
   const { app, session: opened } = await openTestSession(
     { home, roots: [root], github, runner: fake.runner },
@@ -400,10 +410,10 @@ describe('a provider picked by name for a start', () => {
   };
   const starts = Object.entries(startsWith);
 
-  async function withOther() {
+  async function withOther(threads: GhReviewThread[] = []) {
     const other = holdingRunner(ANSWERS, 'other');
     other.release();
-    const opened = await openApi({ provider: 'default', providers: [other.runner] });
+    const opened = await openApi({ provider: 'default', providers: [other.runner], threads });
     opened.release();
     return { ...opened, other };
   }
@@ -414,6 +424,24 @@ describe('a provider picked by name for a start', () => {
     const handle = await start(api, session, 'other');
 
     expect(new Set(handle?.runs.map((r) => r.provider))).toEqual(new Set(['other']));
+    expect(defaultStarts()).toBe(0);
+  });
+
+  it("rerunAll's follow-up runs on that provider", async () => {
+    const pushedBack = fakeThread('PRRT_1', [
+      fakeComment('101', 'me', 'Rename `x`.'),
+      fakeComment('102', 'octocat', 'No, `x` is fine.', 1),
+    ]);
+    const { api, session, starts: defaultStarts } = await withOther([pushedBack]);
+
+    await api.rerunAll(session, { wholePr: false, regenerateBaseMap: false, provider: 'other' });
+
+    const followUp = await vi.waitFor(() => {
+      const run = api.latest(session.id).find((r) => r.agentKey === FOLLOW_UP.key);
+      if (!run) throw new Error('no follow-up run yet');
+      return run;
+    });
+    expect(followUp.provider).toBe('other');
     expect(defaultStarts()).toBe(0);
   });
 
