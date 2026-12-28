@@ -24,7 +24,7 @@ const ZERO_USAGE: Usage = {
 };
 const STDOUT_KEPT = 1024 * 1024;
 const TRANSCRIPT_KEPT = 64 * 1024;
-const CUT_MARKER = '…(cut)';
+const CUT_MARKER = '[truncated]\n';
 
 type ToolOptions = Omit<CommandRunnerOptions, 'command'>;
 

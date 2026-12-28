@@ -217,8 +217,8 @@ describe('createCommandRunner', () => {
     expect(lastStatus(events)?.status).toBe('done');
     expect(texts(events)).toHaveLength(1);
     const [text = ''] = texts(events);
-    expect(text.length).toBeLessThanOrEqual(64 * 1024 + '…(cut)'.length);
-    expect(text.startsWith('…(cut)')).toBe(true);
+    expect(text.length).toBeLessThanOrEqual(64 * 1024 + '[truncated]\n'.length);
+    expect(text.startsWith('[truncated]\n')).toBe(true);
     expect(text).toContain('One problem found.');
   });
 
