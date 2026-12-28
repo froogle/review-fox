@@ -2,7 +2,7 @@ import { basename, isAbsolute, resolve } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { tryParseJsonObject } from '../infra/json';
-import { createRunner, type Run } from './runLifecycle';
+import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
 
@@ -58,30 +58,12 @@ function toolRunner(program: string, args: string[], opts: ToolOptions): AgentRu
 }
 
 function watch(child: AgentProcess, provider: string, run: Run) {
-  let exited = false;
-  run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
   run.push({ type: 'status', status: 'working' });
-
   const stdout = tailKeeper(STDOUT_KEPT);
-  let stderrTail = '';
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', stdout.add);
-  child.stderr.on('data', (d: Buffer) => (stderrTail = (stderrTail + d.toString()).slice(-2000)));
-
-  child.onError((err) => {
-    exited = true;
-    run.fail(`Could not start ${provider}: ${err.message}`);
-  });
-  child.onClose((code, signal) => {
-    exited = true;
-    if (run.finished) return;
-    if (code === 0) {
-      finishWithAnswer(stdout.text(), run);
-      return;
-    }
-    const how = signal ?? `code ${String(code)}`;
-    const tail = stderrTail.trim().split('\n').slice(-3).join('\n');
-    run.fail(`${provider} exited (${how}) without a result${tail === '' ? '' : ': ' + tail}`);
+  watchProcess(child, run, provider, (code) => {
+    if (code === 0 && !run.finished) finishWithAnswer(stdout.text(), run);
   });
 }
 
