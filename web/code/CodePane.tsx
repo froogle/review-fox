@@ -1,4 +1,4 @@
-import { type JSX, useEffect, useEffectEvent, useRef, useState } from 'react';
+import { type JSX, type RefObject, useEffect, useEffectEvent, useRef, useState } from 'react';
 
 import { FOX_PEEK } from '../../shared/foxSprites';
 import type { ChangedFile, ReviewThread } from '../api';
@@ -54,7 +54,7 @@ export function CodePane({
     room: (el) => (el.parentElement?.clientWidth ?? 0) - MIN_DIAGRAM,
   });
 
-  const [closing, startClosing] = useClosing(focus.close);
+  const [closing, startClosing] = useClosing(focus.close, pane);
   const display = useThreadDisplay();
 
   return (
@@ -130,7 +130,10 @@ export function CodePane({
   );
 }
 
-function useClosing(close: () => void): [closing: boolean, startClosing: () => void] {
+function useClosing(
+  close: () => void,
+  pane: RefObject<HTMLElement | null>,
+): [closing: boolean, startClosing: () => void] {
   const [closing, setClosing] = useState(false);
   const closingRef = useRef(false);
   const startClosing = async () => {
@@ -147,15 +150,20 @@ function useClosing(close: () => void): [closing: boolean, startClosing: () => v
   }, [closing]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented || modalIsOpen()) return; // the modal's own Esc
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing || modalIsOpen()) return;
       const t = e.target;
-      if (t instanceof Element && t.closest('textarea, input, select, .monaco-editor')) return;
+      if (
+        t instanceof Element &&
+        t.closest('textarea, input, select, .monaco-editor') &&
+        !pane.current?.contains(t)
+      )
+        return;
       e.preventDefault();
       void startClosing();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, []);
+  }, [pane]);
   return [closing, startClosing];
 }
 
