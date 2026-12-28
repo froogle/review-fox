@@ -153,6 +153,14 @@ async function scrollLineNearBottom(n) {
     : [`could not scroll line ${n} to about 2 lines from the bottom (${JSON.stringify(placed)})`];
 }
 
+const codeOpen = `!!document.querySelector('${CODE}')`;
+const ESCAPE = { key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 };
+async function pressEscape() {
+  await page.send('Input.dispatchKeyEvent', { type: 'keyDown', ...ESCAPE });
+  await page.send('Input.dispatchKeyEvent', { type: 'keyUp', ...ESCAPE });
+  await sleep(300);
+}
+
 async function openFile(theme) {
   await page.open(`theme=${theme}`);
   await page.waitFor(`!!document.querySelector('ul[aria-label="Changed files"] button')`);
@@ -298,6 +306,29 @@ for (const theme of ['navy', 'paper']) {
     ...page.takeErrors().map((e) => `console: ${e}`),
   ]);
   if (after.box) break;
+
+  await openFile(theme);
+  const selecting = await drag(22, 24);
+  await page.waitFor(boxName);
+  const selected = await page.evaluate(wordSelected);
+  await page.evaluate(`document.querySelector('${HEAD} .native-edit-context').focus()`);
+  await pressEscape();
+  const firstEsc = {
+    selected: await page.evaluate(wordSelected),
+    open: await page.evaluate(codeOpen),
+  };
+  await pressEscape();
+  const closed = !(await page.evaluate(codeOpen));
+  await page.report(`${theme}-esc-clears-selection-first`, [
+    ...selecting.problems,
+    ...(selected ? [] : ['the drag over lines 22–24 left no selection']),
+    ...(firstEsc.selected ? ['the first Esc did not clear the selection'] : []),
+    ...(firstEsc.open
+      ? []
+      : ['the first Esc closed the code view instead of clearing the selection']),
+    ...(closed ? [] : ['the second Esc did not close the code view']),
+    ...page.takeErrors().map((e) => `console: ${e}`),
+  ]);
 }
 
 await page.finish();
