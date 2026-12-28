@@ -27,8 +27,7 @@ const TRANSCRIPT_KEPT = 64 * 1024;
 const CUT_MARKER = '[truncated]\n';
 
 export function toolRunner(program: string, args: string[], opts: ToolRunnerOptions): AgentRunner {
-  if (program.includes('/') && !isAbsolute(program))
-    throw new Error(`The command's path must be absolute: ${program}`);
+  if (!isAbsolute(program)) throw new Error(`Give the tool's absolute path, not ${program}`);
   const provider = opts.provider ?? basename(program);
   if (namesClaudeCode(provider))
     throw new Error(

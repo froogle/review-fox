@@ -18,7 +18,7 @@ import { loadFixtureSchema } from '../testing/fakeClaude';
 import { collect } from '../testing/fixtures';
 import { commandPrompt, commandRunnerFromEnv, readAnswer, toolRunner } from './commandRunner';
 import type { AgentEvent, AgentRunner, AgentSpec } from './runner';
-import { type SpawnAgent, spawnAgent } from './spawn';
+import { spawnAgent } from './spawn';
 
 const schema = { type: 'object', properties: { findings: { type: 'array' } } };
 
@@ -203,9 +203,12 @@ describe('toolRunner', () => {
     expect(status?.error).toMatch(/^Could not start/);
   });
 
-  it('refuses a relative path to the program', () => {
-    expect(() => fakeToolRunner({ program: 'tools/fakeTool.mjs' })).toThrow(/absolute/);
-  });
+  it.each(['node', 'tools/fakeTool.mjs', '~/bin/tool', '$TOOL'])(
+    'refuses %j as the program because it is not an absolute path',
+    (program) => {
+      expect(() => fakeToolRunner({ program })).toThrow(/absolute/);
+    },
+  );
 
   it('refuses a program whose file is named claude-code', () => {
     expect(() => fakeToolRunner({ program: '/opt/x/claude-code' })).toThrow(/claude-code/);
@@ -306,19 +309,10 @@ describe('commandRunnerFromEnv', () => {
     ).toThrow(/claude-code/);
   });
 
-  it('starts a bare program name as given, not as a path', async () => {
-    const spawned: { cmd: string; args: string[] }[] = [];
-    const spawn: SpawnAgent = (cmd, args) => {
-      spawned.push({ cmd, args });
-      throw new Error('not started in this test');
-    };
-    const runner = commandRunnerFromEnv(
-      { REVIEW_FOX_AGENT_COMMAND: 'codex exec' },
-      spawn,
-      startDir,
-    );
-    await runReview(runner);
-    expect(spawned).toEqual([{ cmd: 'codex', args: ['exec'] }]);
+  it('refuses a bare program name', () => {
+    expect(() =>
+      commandRunnerFromEnv({ REVIEW_FOX_AGENT_COMMAND: 'codex exec' }, spawnAgent, startDir),
+    ).toThrow(/absolute/);
   });
 
   it.each([
