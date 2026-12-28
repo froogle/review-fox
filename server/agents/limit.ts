@@ -22,7 +22,7 @@ export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
 
   return {
     provider: inner.provider,
-    ...(inner.modelFor && { modelFor: (spec: AgentSpec) => inner.modelFor?.(spec) ?? null }),
+    ...(inner.modelFor && { modelFor: inner.modelFor.bind(inner) }),
     start<T>(spec: AgentSpec<T>, input: AgentInput) {
       const queue = new EventQueue<AgentEvent<T>>();
       const handle: AgentHandle<T> = { events: queue };
