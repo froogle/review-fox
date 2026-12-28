@@ -213,6 +213,54 @@ describe('SessionStore', () => {
     expect(await runGit(pr.worktreePath, 'rev-parse', 'HEAD')).toBe(pr.headSha);
   });
 
+  it('recovers once per store: two calls at once and one after clean up a stale creation once', async () => {
+    const { id } = await store.create(repo, { kind: 'local', baseRef: 'origin/main' });
+    await store.settled();
+    const stale = await storedSession(id);
+    db.prepare(`UPDATE sessions SET status = 'creating' WHERE id = ?`).run(id);
+    const worktreeCalls: string[] = [];
+    storeExec = (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
+      return exec(cmd, args, opts);
+    };
+
+    await Promise.all([store.recover(), store.recover()]);
+    await store.recover();
+
+    expect(await storedSession(id)).toMatchObject({
+      status: 'failed',
+      error: 'Interrupted by a server restart',
+    });
+    expect(existsSync(stale.worktreePath)).toBe(false);
+    expect(worktreeCalls).toEqual(['remove', 'prune']);
+  });
+
+  it('a later recover leaves alone a session this store is opening', async () => {
+    await store.recover();
+    let release = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    let reached = () => {};
+    const atWorktree = new Promise<void>((r) => (reached = r));
+    const worktreeCalls: string[] = [];
+    storeExec = async (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
+      if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
+        reached();
+        await gate;
+      }
+      return exec(cmd, args, opts);
+    };
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+
+    await store.recover();
+    release();
+    await store.settled();
+
+    expect(await storedSession(id)).toMatchObject({ status: 'open' });
+    expect(worktreeCalls).not.toContain('remove');
+  });
+
   it('closes: cancels the agents, removes the worktree, marks it closed; closing again changes nothing', async () => {
     const s = await createPr();
     const closed = await store.close(s.id);

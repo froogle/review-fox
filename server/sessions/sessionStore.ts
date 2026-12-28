@@ -97,6 +97,7 @@ export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
   private readonly rebuilding = new Map<number, Promise<Session | undefined>>();
+  private recovering?: Promise<void>;
   private readonly at = () => this.deps.now().toISOString();
 
   constructor(private readonly deps: SessionStoreDeps) {}
@@ -308,6 +309,38 @@ export class SessionStore {
     return savedSession(db, session.id);
   }
 
+  private async recoverNow(): Promise<void> {
+    const { db, exec } = this.deps;
+    const error = 'Interrupted by a server restart';
+    const where = (sql: string) =>
+      Promise.all(db.prepare<[], Row>(`${SELECT} WHERE ${sql}`).all().map(toSession));
+    const failActive = (steps: SessionStep[]) =>
+      steps.map((st) =>
+        st.status === 'active' ? { ...st, status: 'failed' as const, finishedAt: this.at() } : st,
+      );
+    const creating = await where(`s.status = 'creating'`);
+    for (const s of creating) {
+      db.prepare(`UPDATE sessions SET status = 'failed', error = ?, steps = ? WHERE id = ?`).run(
+        error,
+        JSON.stringify(failActive(s.steps)),
+        s.id,
+      );
+      await removeWorktree(exec, s.repo, s.worktreePath).catch(() => undefined);
+    }
+    const rebasing = await where(`json_extract(s.rebase, '$.status') = 'running'`);
+    for (const s of rebasing) {
+      const { rebase } = s;
+      if (!rebase) continue;
+      this.saveRebase(s.id, {
+        ...rebase,
+        status: 'failed',
+        steps: failActive(rebase.steps),
+        error,
+      });
+      await checkout(exec, s.worktreePath, s.headSha).catch(() => undefined);
+    }
+  }
+
   async rebuildWorktree(id: number): Promise<Session | undefined> {
     const running = this.rebuilding.get(id);
     if (running) {
@@ -402,40 +435,9 @@ export class SessionStore {
   // At startup. A session still 'creating' fails (at the step that was running) and its half-made
   // worktree goes. A rebase still 'running' fails; the DB still has the old head, so the worktree
   // is put back there too.
-  async recover(): Promise<void> {
-    const { db, exec } = this.deps;
-    const error = 'Interrupted by a server restart';
-    const where = (sql: string) =>
-      Promise.all(db.prepare<[], Row>(`${SELECT} WHERE ${sql}`).all().map(toSession));
-    const failActive = (steps: SessionStep[]) =>
-      steps.map((st) =>
-        st.status === 'active' ? { ...st, status: 'failed' as const, finishedAt: this.at() } : st,
-      );
-    const creating = await where(`s.status = 'creating'`);
-    for (const s of creating) {
-      db.prepare(`UPDATE sessions SET status = 'failed', error = ?, steps = ? WHERE id = ?`).run(
-        error,
-        JSON.stringify(failActive(s.steps)),
-        s.id,
-      );
-      await removeWorktree(exec, s.repo, s.worktreePath).catch(() => {
-        // Best effort: the session is already marked failed, and a retry makes its own worktree.
-      });
-    }
-    const rebasing = await where(`json_extract(s.rebase, '$.status') = 'running'`);
-    for (const s of rebasing) {
-      const { rebase } = s;
-      if (!rebase) continue; // the query only matches sessions with a rebase
-      this.saveRebase(s.id, {
-        ...rebase,
-        status: 'failed',
-        steps: failActive(rebase.steps),
-        error,
-      });
-      await checkout(exec, s.worktreePath, s.headSha).catch(() => {
-        // Best effort: the worktree stays where the interrupted rebase left it.
-      });
-    }
+  recover(): Promise<void> {
+    this.recovering ??= this.recoverNow();
+    return this.recovering;
   }
 
   // Resolves once the background creations and rebases have finished (app close, tests).
