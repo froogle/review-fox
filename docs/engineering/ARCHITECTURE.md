@@ -192,6 +192,8 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/`, and the session's
     features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` imports the
     `home/` and `session/` screens, and only `main.tsx` imports `App.tsx`.
+12. Outside `server/review/`, code (tests aside) imports the review layer only through
+    `server/review/api.ts`.
 
 ### Adding a module
 
