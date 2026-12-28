@@ -1,4 +1,4 @@
-import { basename, isAbsolute } from 'node:path';
+import { basename, delimiter, isAbsolute } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { type JsonObject, tryParseJsonObject } from '../infra/json';
@@ -25,6 +25,7 @@ const ZERO_USAGE: Usage = {
 const STDOUT_KEPT = 1024 * 1024;
 const TRANSCRIPT_KEPT = 64 * 1024;
 const CUT_MARKER = '[truncated]\n';
+const FALLBACK_PATH = '/usr/bin:/bin';
 
 export function toolRunner(program: string, args: string[], opts: ToolRunnerOptions): AgentRunner {
   if (!isAbsolute(program)) throw new Error(`Give the tool's absolute path, not ${program}`);
@@ -38,7 +39,7 @@ export function toolRunner(program: string, args: string[], opts: ToolRunnerOpti
     try {
       child = opts.spawn(program, args, {
         cwd: input.cwd,
-        env: opts.env,
+        env: absolutePathOnly(opts.env),
         stdin: commandPrompt(spec, input),
       });
     } catch (e) {
@@ -48,6 +49,13 @@ export function toolRunner(program: string, args: string[], opts: ToolRunnerOpti
     watch(child, provider, run);
   };
   return { ...createRunner(launch, provider), modelFor: () => null };
+}
+
+function absolutePathOnly(env: Record<string, string | undefined>) {
+  const path = env['PATH'];
+  if (path === undefined) return env;
+  const kept = path.split(delimiter).filter(isAbsolute);
+  return { ...env, PATH: kept.length > 0 ? kept.join(delimiter) : FALLBACK_PATH };
 }
 
 function watch(child: AgentProcess, provider: string, run: Run) {

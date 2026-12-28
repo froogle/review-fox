@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -229,6 +237,42 @@ describe('toolRunner', () => {
     await collect(runner.start(reviewSpec, input).events);
     expect(readFileSync(join(cwd, 'stdin.txt'), 'utf8')).toBe(commandPrompt(reviewSpec, input));
   });
+
+  const plant = (name: string) => {
+    const checkout = join(cwd, 'checkout');
+    const marker = join(cwd, 'planted-ran');
+    mkdirSync(checkout);
+    writeFileSync(join(checkout, name), `#!/bin/sh\n: > '${marker}'\nexit 9\n`, { mode: 0o755 });
+    return { checkout, marker };
+  };
+
+  it.each([':', '.:'])(
+    'does not run a node planted in the review folder when PATH starts with %j',
+    async (relative) => {
+      const bin = join(cwd, 'bin');
+      mkdirSync(bin);
+      symlinkSync(process.execPath, join(bin, 'node'));
+      const { checkout, marker } = plant('node');
+      const runner = fakeToolRunner({ env: { FAKE_TOOL_MODE: 'json', PATH: `${relative}${bin}` } });
+      const events = await collect(runner.start(reviewSpec, { cwd: checkout, prompt: 'p' }).events);
+      expect(existsSync(marker)).toBe(false);
+      expect(events.find((e) => e.type === 'result')).toMatchObject({ output: answer() });
+      expect(lastStatus(events)?.status).toBe('done');
+    },
+  );
+
+  it.each(['.', ''])(
+    'does not run an interpreter planted in the review folder when PATH is %j',
+    async (path) => {
+      const interpreter = 'review-fox-planted-interpreter';
+      const { checkout, marker } = plant(interpreter);
+      const program = join(cwd, 'tool');
+      writeFileSync(program, `#!/usr/bin/env ${interpreter}\n`, { mode: 0o755 });
+      const runner = fakeToolRunner({ program, env: { PATH: path } });
+      await collect(runner.start(reviewSpec, { cwd: checkout, prompt: 'p' }).events);
+      expect(existsSync(marker)).toBe(false);
+    },
+  );
 
   it('ends a cancelled run and kills the tool', async () => {
     const pidFile = join(cwd, 'pid');
