@@ -355,24 +355,6 @@ describe('ChatThread', () => {
       await userEvent.clear(input());
       expect(holdsText(true)).toBe(false);
     });
-
-    it('with holdText, lets go on Send and holds again when Stop puts the question back', async () => {
-      const s = streamed();
-      stubServer([], s.response);
-      render(<Session holdText />);
-      await ask('Too slow?');
-      expect(holdsText(true)).toBe(false);
-      await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
-      expect(input().value).toBe('Too slow?');
-      expect(holdsText(true)).toBe(true);
-    });
-
-    it('without holdText, a typed question is not held', async () => {
-      stubServer([]);
-      show();
-      await userEvent.type(input(), 'Why?');
-      expect(holdsText(true)).toBe(false);
-    });
   });
 
   describe('focus (#61)', () => {

@@ -938,4 +938,21 @@ describe('closing the code pane with a comment typed', () => {
 
     await waitFor(() => expect(pane()).toBeNull());
   });
+
+  it('Esc in the chat box with a question typed asks; Stay keeps the pane and the question', async () => {
+    await show();
+    render(<LeaveQuestion />);
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Chat about App routes' }));
+    const ask = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask about App routes',
+    });
+    await userEvent.type(ask, 'Why?');
+
+    await userEvent.keyboard('{Escape}');
+    await answer('Stay');
+
+    expect(pane()).toBeTruthy();
+    expect(ask.value).toBe('Why?');
+  });
 });
