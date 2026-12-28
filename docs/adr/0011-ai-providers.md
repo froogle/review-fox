@@ -25,7 +25,7 @@ review-fox should be embeddable and extensible: a program that brings it in shou
 
 ## Safety
 
-Other tools run with no isolation from review-fox. The read-only flags of ADR 0001, the start-up check and `allowedCommands` are Claude Code flags; review-fox cannot hold an arbitrary tool to them. A tool named in `REVIEW_FOX_AGENT_COMMAND` runs in a checkout of the PR (for the Cartographer's base map, of its base commit) with the server's whole environment, and the PR can carry config files the tool reads from that checkout. The user who names the tool is responsible for a wrapper script that gives it flags that keep it read-only and make it ignore project config.
+Other tools run with no isolation from review-fox. The read-only flags of ADR 0001, the start-up check and `allowedCommands` are Claude Code flags; review-fox cannot hold an arbitrary tool to them. A tool named in `REVIEW_FOX_AGENT_COMMAND` runs in a checkout of the PR (for the Cartographer's base map, of its base commit) with the server's whole environment except `PATH`, which keeps only absolute entries, and the PR can carry config files the tool reads from that checkout. The user who names the tool is responsible for a wrapper script that gives it flags that keep it read-only and make it ignore project config.
 
 The tool's `PATH` keeps only the absolute entries of the server's `PATH`, so an empty, `.` or other relative entry cannot find a file in the checkout; when none is left it becomes `/usr/bin:/bin`, never empty. An environment with no `PATH` is passed unchanged.
 
@@ -35,6 +35,7 @@ The absolute-path rule covers only the program review-fox starts. It does not co
 - A `#!/usr/bin/env` shebang, in the wrapper or in the tool it runs, which is still a `PATH` lookup: a version-manager shim on `PATH` reads the PR's version files. Give the wrapper a fixed shebang (`#!/bin/sh`) and call the tool through its interpreter's absolute path.
 - The tool's own project config, which it may read from the checkout unless its flags stop it.
 - The `args` an embedder passes to `toolRunner`, which are passed as given.
+- Any variable but `PATH`. Only `PATH` is cleaned; other search-path variables in the server's environment (`PYTHONPATH`, `NODE_PATH`, `LD_LIBRARY_PATH`, `LD_PRELOAD`, `PERL5LIB`, `RUBYLIB`, `CLASSPATH`) are passed as they are, so an empty or relative entry in one of them resolves in the tool's working folder, the PR's checkout. Set them in the wrapper script.
 
 ## Consequences
 
