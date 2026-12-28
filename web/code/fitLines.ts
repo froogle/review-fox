@@ -12,6 +12,11 @@ export const fittedOptions = (
   scrollbar: { alwaysConsumeMouseWheel: !fit },
 });
 
+const scrollbarRoom = (editor: monaco.editor.ICodeEditor): number =>
+  editor.getOption(monaco.editor.EditorOption.wordWrap) === 'off'
+    ? editor.getLayoutInfo().horizontalScrollbarHeight
+    : 0;
+
 export function useFitLines(
   editor: monaco.editor.ICodeEditor | null,
   fit: LineRange | null,
@@ -27,13 +32,14 @@ export function useFitLines(
       const row = editor.getOption(monaco.editor.EditorOption.lineHeight);
       const tall = (n: number) => editor.getBottomForLineNumber(n) - top;
       const last = lastShown(Math.min(fit.endLine, lines), lines, tall, row);
-      onHeight(tall(last));
+      onHeight(tall(last) + scrollbarRoom(editor));
       onLast(last);
       editor.setScrollTop(top);
     };
     show();
     const subs = [
       editor.onDidContentSizeChange(show),
+      editor.onDidChangeConfiguration(show),
       ...(diff ? [diff.onDidUpdateDiff(show)] : []),
     ];
     return () => {
