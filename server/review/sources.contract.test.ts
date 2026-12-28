@@ -113,6 +113,10 @@ const PRIVACY_RULE: Rule = {
   content: 'Never log an email address.',
 };
 
+const failingRules: ChooseRules = () => {
+  throw new Error('Rules unavailable');
+};
+
 const DROPPED_RULE = 'default/security/injection.md';
 
 const keys = (runs: { agentKey: string }[]) => runs.map((r) => r.agentKey);
@@ -253,6 +257,30 @@ describe('rule and reviewer sources', () => {
     expect(keys(runs)).toContain('privacy');
     expect(keys(runs)).not.toContain('security');
     expect(sentNames(runs.find((r) => r.agentKey === 'privacy'))).toContain(PRIVACY_RULE.name);
+  });
+
+  it('ends every run in error, and starts no follow-up, when rules throws', async () => {
+    const { api, session } = await openApi({ rules: failingRules });
+
+    const handle = await api.startReview(session);
+    await collect(handle.events);
+
+    const shipped = ['security', 'performance', 'standards', 'domain', 'cartographer'];
+    expect(keys(handle.runs)).toEqual(shipped);
+    const runs = api.latest(session.id);
+    expect(keys(runs)).not.toContain('follow-up');
+    for (const key of shipped) {
+      const run = runs.find((r) => r.agentKey === key);
+      expect(run?.status).toBe('error');
+      expect(run?.error).toContain('Rules unavailable');
+    }
+  });
+
+  it('builds the setup and the diff size when rules throws', async () => {
+    const { api, session } = await openApi({ rules: failingRules });
+
+    await expect(api.setup(session)).resolves.toBeDefined();
+    await expect(api.diffSize(session)).resolves.toBeDefined();
   });
 
   it.each<[string, Reviewer]>([
