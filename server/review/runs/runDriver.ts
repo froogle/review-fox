@@ -252,7 +252,8 @@ export class RunDriver {
       this.fail(message);
       return undefined;
     }
-    this.update(`model = ?`, ready.spec.model);
+    const { modelFor } = this.runner;
+    this.update(`model = ?`, modelFor ? (modelFor(ready.spec) ?? '') : ready.spec.model);
     if (this.isOver()) return undefined;
     return ready;
   }

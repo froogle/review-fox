@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import type { AgentRunner, AgentSpec } from '../../agents/runner';
 import { type Db, openDb } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
 import type { Session } from '../../sessions/session';
@@ -55,7 +56,7 @@ afterEach(() => {
   tmp.remove();
 });
 
-function driver(): RunDriver {
+function driver(runner: AgentRunner = noRunner): RunDriver {
   const control: RunControl = {
     deps: {
       db,
@@ -71,7 +72,7 @@ function driver(): RunDriver {
     },
     emit: () => undefined,
   };
-  return new RunDriver(control, runId, session, new AbortController().signal, noRunner);
+  return new RunDriver(control, runId, session, new AbortController().signal, runner);
 }
 
 const result = { output: {}, model: null, usage: NO_USAGE };
@@ -101,5 +102,56 @@ describe('RunDriver.finishWith', () => {
 
     expect(called).toBe(false);
     expect(stored()?.status).toBe('error');
+  });
+});
+
+const spec: AgentSpec = {
+  key: 'security',
+  model: 'claude-sonnet-5-6',
+  systemPrompt: '',
+  outputSchema: {},
+  readOutput: (output) => ({ output }),
+};
+
+const brief = () =>
+  Promise.resolve({
+    rules: { rules: [], missing: null, skipped: [] },
+    spec,
+    prompt: '',
+    diff: { section: '', files: [], note: '', diff: null },
+  });
+
+const reporting = (model: string | null): AgentRunner => ({
+  ...noRunner,
+  modelFor: () => model,
+});
+
+describe('RunDriver.prepare', () => {
+  it("records the spec's model when the runner does not say which model it runs", async () => {
+    await driver().prepare(brief, null);
+
+    expect(stored()?.model).toBe('claude-sonnet-5-6');
+  });
+
+  it('records the model the runner says it runs', async () => {
+    await driver(reporting('gpt-x')).prepare(brief, null);
+
+    expect(stored()?.model).toBe('gpt-x');
+  });
+
+  it('records no model when the runner says it runs none, and a result without one keeps it so', async () => {
+    const run = driver(reporting(null));
+    await run.prepare(brief, null);
+    run.finishWith(result, () => null);
+
+    expect(stored()?.model).toBe('');
+  });
+
+  it('lets the model a result reports win over a runner that says none', async () => {
+    const run = driver(reporting(null));
+    await run.prepare(brief, null);
+    run.finishWith({ ...result, model: 'm2' }, () => null);
+
+    expect(stored()?.model).toBe('m2');
   });
 });
