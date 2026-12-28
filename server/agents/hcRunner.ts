@@ -3,6 +3,7 @@ import { join } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { readStoredJson } from '../infra/json';
+import { builtInClaudeCode, CLAUDE_CODE } from './claudeCode';
 import { restoreTrust, trustLedger } from './claudeTrust';
 import { claudePaths } from './hcClaude';
 import { type HcRunnerContext, type HcRunnerOptions, HcTerminalRun, type RunRecord } from './hcRun';
@@ -45,8 +46,8 @@ export function createHcRunner(
         .start()
         .catch((e: unknown) => run.fail(errorMessage(e))),
     );
-  }, 'claude-code');
-  return {
+  }, CLAUDE_CODE);
+  return builtInClaudeCode({
     provider: runner.provider,
     start: (spec, input) => runner.start(spec, input),
     cancel: (handle) => {
@@ -57,7 +58,7 @@ export function createHcRunner(
       runner.cancelAll();
       await settled();
     },
-  };
+  });
 }
 
 // At startup, before any run: every run dir left in runsDir belongs to a run that died with the
