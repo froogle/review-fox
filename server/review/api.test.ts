@@ -19,6 +19,7 @@ import { spawnAgent } from '../agents/spawn';
 import type { GhReviewThread } from '../github/github';
 import { type Db, openDb } from '../infra/db';
 import { exec } from '../infra/exec';
+import { parseJsonObject } from '../infra/json';
 import { getSession } from '../sessions/sessionStore';
 import { fakeClaude } from '../testing/fakeClaude';
 import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
@@ -557,7 +558,7 @@ describe('the env given to a review API', () => {
     bin = join(tmp, 'bin');
     mkdirSync(bin);
     symlinkSync(tool, join(bin, 'claude'));
-    // eslint-disable-next-line n/no-process-env -- keeps git on PATH while a stale claude lookup finds the fake
+    // eslint-disable-next-line n/no-process-env -- the fake claude goes first on the process PATH too, so a build that wrongly spawns with process.env finds the fake, never the real claude
     vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
     vi.stubEnv('REVIEW_FOX_ONLY_IN_PROCESS', '1');
   });
@@ -585,7 +586,9 @@ describe('the env given to a review API', () => {
     if (!handle) throw new Error('security not started');
     await collect(handle.events);
 
-    const seen: unknown = JSON.parse(readFileSync(file, 'utf8'));
-    expect(seen).toEqual({ mark: 'given', onlyInProcess: false });
+    expect(parseJsonObject(readFileSync(file, 'utf8'))).toEqual({
+      mark: 'given',
+      onlyInProcess: false,
+    });
   });
 });
