@@ -72,7 +72,7 @@ export function nodeFindings<F extends MatchedFinding>(
   return placeOnNodes(nodes, findings);
 }
 
-function placeOnNodes<F extends MatchedFinding>(
+export function placeOnNodes<F extends MatchedFinding>(
   nodes: MatchedNode[],
   findings: NodeFinding<F>[],
 ): Map<string, NodeFindings<F>> {
