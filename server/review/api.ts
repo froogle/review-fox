@@ -1,3 +1,11 @@
+export type {
+  AgentEvent,
+  AgentHandle,
+  AgentInput,
+  AgentRunner,
+  AgentSpec,
+  Usage,
+} from '../agents/runner';
 export type { Session } from '../sessions/session';
 export { ConfigError } from './config';
 export type { DiffSize } from './largePr';
