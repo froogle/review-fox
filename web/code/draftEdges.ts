@@ -1,23 +1,23 @@
 import type { Draft } from '../api';
 
-// Head-side draft outlines (web/code/draftLines.ts): one outline per draft, as plain line ranges with
-// classes, so it is testable without Monaco. The first line has the top edge, the last the bottom
-// edge, every line the sides; on-diff/off-diff and the current draft pick the outline's colour.
+export type DraftEdge = {
+  line: number;
+  endLine: number;
+  className: string;
+  edge: 'sides' | 'top' | 'bottom';
+};
+
 export function draftEdges(
   drafts: Pick<Draft, 'id' | 'line' | 'endLine' | 'onDiff'>[],
   currentDraftId: number | null,
-): { line: number; endLine: number; className: string }[] {
-  return drafts.flatMap((d) => {
+): DraftEdge[] {
+  return drafts.flatMap((d): DraftEdge[] => {
     const current = d.id === currentDraftId ? ' rb-draft-current' : '';
-    const base = `${d.onDiff ? 'rb-draft-on' : 'rb-draft-off'}${current} rb-draft-sides`;
-    if (d.line === d.endLine)
-      return { line: d.line, endLine: d.line, className: `${base} rb-draft-top rb-draft-bottom` };
-    const middle =
-      d.endLine - d.line > 1 ? [{ line: d.line + 1, endLine: d.endLine - 1, className: base }] : [];
+    const base = `${d.onDiff ? 'rb-draft-on' : 'rb-draft-off'}${current}`;
     return [
-      { line: d.line, endLine: d.line, className: `${base} rb-draft-top` },
-      ...middle,
-      { line: d.endLine, endLine: d.endLine, className: `${base} rb-draft-bottom` },
+      { line: d.line, endLine: d.endLine, className: `${base} rb-draft-sides`, edge: 'sides' },
+      { line: d.line, endLine: d.line, className: `${base} rb-draft-top`, edge: 'top' },
+      { line: d.endLine, endLine: d.endLine, className: `${base} rb-draft-bottom`, edge: 'bottom' },
     ];
   });
 }
