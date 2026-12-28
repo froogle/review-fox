@@ -88,6 +88,7 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   diffSize(session: Session): Promise<DiffSize>;
   overriddenAgents(repo: string): string[];
   openSession(input: OpenSessionInput): Promise<OpeningSession>;
+  closeSession(id: number): Promise<Session | undefined>;
 }
 
 async function topLevel(exec: Exec, path: string): Promise<string> {
@@ -191,6 +192,11 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
         prNumber: parsePrRef(pr, await github.slug(row)),
       });
       return { session, done: sessions.opened(session.id).then((s) => s ?? session) };
+    },
+    async closeSession(id) {
+      const closed = await sessions.close(id);
+      if (closed) runs.closed(id);
+      return closed;
     },
   };
   return { reviews, sessions };

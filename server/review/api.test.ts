@@ -509,3 +509,85 @@ describe('opening a session through the API', () => {
     await held.done;
   });
 });
+
+describe('closing a session through the API', () => {
+  async function openedSession(apiExec: Exec = exec) {
+    const { repoPath, api: make } = await sessionsSetup();
+    const { api, db } = make(apiExec);
+    const opening = await api.openSession({ repo: repoPath, pr: 7 });
+    return { api, db, opening, session: await opening.done };
+  }
+
+  it('sends its subscribers one closed event and gives the session closed', async () => {
+    const { api, session } = await openedSession();
+    const events: string[] = [];
+    api.subscribe(session.id, (e) => {
+      events.push(e.event);
+    });
+
+    const closed = await api.closeSession(session.id);
+
+    expect(closed).toMatchObject({ id: session.id, status: 'closed' });
+    expect(events).toEqual(['closed']);
+  });
+
+  it('cancels a run that is still running', async () => {
+    const { api, session } = await openedSession();
+    const handle = await api.startAgent(session, 'security', runOptions);
+    const run = handle?.runs[0];
+    if (!run) throw new Error('security not started');
+
+    await api.closeSession(session.id);
+
+    expect(api.get(run.id)).toMatchObject({
+      status: 'error',
+      error: 'Cancelled: the session was closed',
+    });
+  });
+
+  it('gives undefined and sends no event for an unknown id', async () => {
+    const { api } = await openedSession();
+    const events: string[] = [];
+    api.subscribe(999_999, (e) => {
+      events.push(e.event);
+    });
+
+    expect(await api.closeSession(999_999)).toBeUndefined();
+    expect(events).toEqual([]);
+  });
+
+  it('gives the session closed when it is closed twice', async () => {
+    const { api, session } = await openedSession();
+
+    expect(await api.closeSession(session.id)).toMatchObject({ status: 'closed' });
+    expect(await api.closeSession(session.id)).toMatchObject({ status: 'closed' });
+  });
+
+  it('closes a session still making its worktree before the worktree is made, and its done gives closed', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const gate = gatedExec(addingWorktree(7));
+    const { api, db } = make(gate.exec);
+    const opening = await api.openSession({ repo: repoPath, pr: 7 });
+    await waitUntil(() => makingWorktree(db, opening.session.id));
+
+    const closed = await api.closeSession(opening.session.id);
+    gate.release();
+
+    expect(closed).toMatchObject({ status: 'closed' });
+    expect(await opening.done).toMatchObject({ status: 'closed' });
+  });
+
+  it('closes a session still making its worktree, and its done gives closed', async () => {
+    const { repoPath, api: make } = await sessionsSetup();
+    const gate = gatedExec(addingWorktree(7));
+    const { api, db } = make(gate.exec);
+    const opening = await api.openSession({ repo: repoPath, pr: 7 });
+    await waitUntil(() => makingWorktree(db, opening.session.id));
+
+    const closing = api.closeSession(opening.session.id);
+    gate.release();
+
+    expect(await closing).toMatchObject({ status: 'closed' });
+    expect(await opening.done).toMatchObject({ status: 'closed' });
+  });
+});

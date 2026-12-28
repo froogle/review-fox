@@ -381,6 +381,54 @@ describe('SessionStore.opened', () => {
     expect(await opening).toMatchObject({ status: 'closed' });
   });
 
+  it('a close not awaited wins over a worktree that finishes meanwhile: closed, no review, no worktree', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    let id = 0;
+    let releaseCleanup = () => {};
+    const cleanupHeld = new Promise<void>((r) => (releaseCleanup = r));
+    const stillCreating = () =>
+      db.prepare<[number], { status: string }>('SELECT status FROM sessions WHERE id = ?').get(id)
+        ?.status === 'creating';
+    const reviewed: number[] = [];
+    const reviewingStore = new SessionStore({
+      db,
+      exec: async (cmd, args, opts) => {
+        if (cmd === 'git' && args[0] === 'worktree' && args[1] !== 'add' && stillCreating()) {
+          await cleanupHeld;
+        }
+        return storeExec(cmd, args, opts);
+      },
+      github,
+      home,
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+      agents: {
+        latest: () => [],
+        running: () => false,
+        cancelSession: () => {},
+        reviewOnOpen: (session) => {
+          reviewed.push(session.id);
+          return Promise.resolve();
+        },
+      },
+      reviewOnOpen: true,
+    });
+    const created = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    id = created.id;
+    await atWorktree;
+
+    const closing = reviewingStore.close(id);
+    release();
+    const opened = await reviewingStore.opened(id);
+    releaseCleanup();
+    await closing;
+    await reviewingStore.settled();
+
+    expect(opened).toMatchObject({ status: 'closed' });
+    expect(opened?.closedAt).toBeTruthy();
+    expect(reviewed).toEqual([]);
+    expect(existsSync(created.worktreePath)).toBe(false);
+  });
+
   it('returns an open session without waiting for other sessions still opening', async () => {
     const s = await createPr();
     const { atWorktree, release } = holdWorktreeAdd();
