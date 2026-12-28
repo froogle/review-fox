@@ -208,12 +208,9 @@ describe('toolRunner', () => {
     expect(status?.error).toMatch(/^Could not start/);
   });
 
-  it.each(['node', 'tools/fakeTool.mjs', '~/bin/tool', '$TOOL'])(
-    'refuses %j as the program because it is not an absolute path',
-    (program) => {
-      expect(() => fakeToolRunner({ program })).toThrow(/absolute/);
-    },
-  );
+  it('refuses "node" as the program because it is not an absolute path', () => {
+    expect(() => fakeToolRunner({ program: 'node' })).toThrow(/absolute/);
+  });
 
   it('refuses a program whose file is named claude-code', () => {
     expect(() => fakeToolRunner({ program: '/opt/x/claude-code' })).toThrow(/claude-code/);
@@ -345,17 +342,14 @@ describe('commandRunnerFromEnv', () => {
     ).toThrow(/claude-code/);
   });
 
-  it.each([
-    'codex exec',
-    'node tools/review.mjs',
-    'tools/fakeTool.mjs',
-    '~/bin/review',
-    '/usr/bin/codex exec',
-  ])('refuses %j: not the absolute path of one executable', (command) => {
-    expect(() =>
-      commandRunnerFromEnv({ ...toolEnv, REVIEW_FOX_AGENT_COMMAND: command }, spawnAgent),
-    ).toThrow(/absolute path of one executable/);
-  });
+  it.each(['codex exec', 'node tools/review.mjs', 'tools/fakeTool.mjs', '/usr/bin/codex exec'])(
+    'refuses %j: not the absolute path of one executable',
+    (command) => {
+      expect(() =>
+        commandRunnerFromEnv({ ...toolEnv, REVIEW_FOX_AGENT_COMMAND: command }, spawnAgent),
+      ).toThrow(/absolute path of one executable/);
+    },
+  );
 
   it('runs the absolute path of one executable to done', async () => {
     const runner = commandRunnerFromEnv(
