@@ -3,7 +3,7 @@ import type { Session } from '../sessions/session';
 import { isReviewerKey } from './extraReviewers';
 import { FOLLOW_UP } from './followUp';
 import type { Reviewer } from './reviewers';
-import type { ReviewerRules } from './rules';
+import type { DiscoveredRules, ReviewerRules } from './rules';
 
 export type ChooseReviewers = (
   shipped: Reviewer[],
@@ -48,4 +48,21 @@ export async function chosenReviewers(
     seen.add(reviewer.key);
   }
   return chosen;
+}
+
+export async function chosenRules(
+  discovered: DiscoveredRules,
+  keys: string[],
+  session: Session,
+  choose?: ChooseRules,
+): Promise<DiscoveredRules> {
+  if (!choose) return discovered;
+  const chosen = await Promise.all(
+    keys.map(async (agentKey) => {
+      const given = structuredClone(discovered.forReviewer(agentKey));
+      return [agentKey, await choose(given, { agentKey, session })] as const;
+    }),
+  );
+  const table = new Map<string, ReviewerRules>(chosen);
+  return { forReviewer: (key) => table.get(key) ?? discovered.forReviewer(key) };
 }
