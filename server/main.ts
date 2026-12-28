@@ -42,7 +42,7 @@ const webDir = fileURLToPath(new URL('../web/dist', import.meta.url));
 // REVIEW_FOX_RUNNER=cli|hc overrides.
 let commandRunner: ReturnType<typeof commandRunnerFromEnv>;
 try {
-  commandRunner = commandRunnerFromEnv(env, spawnAgent, process.cwd());
+  commandRunner = commandRunnerFromEnv(env, spawnAgent);
 } catch (err) {
   console.error(errorMessage(err));
   process.exit(2);

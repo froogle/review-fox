@@ -1,13 +1,4 @@
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -260,14 +251,11 @@ describe('commandRunnerFromEnv', () => {
   };
   const toolEnv = { PATH: dirname(process.execPath), FAKE_TOOL_MODE: 'json' };
 
-  let startDir: string;
   let cwd: string;
   beforeEach(() => {
-    startDir = mkdtempSync(join(tmpdir(), 'review-fox-start-'));
     cwd = mkdtempSync(join(tmpdir(), 'review-fox-worktree-'));
   });
   afterEach(() => {
-    rmSync(startDir, { recursive: true, force: true });
     rmSync(cwd, { recursive: true, force: true });
   });
 
@@ -283,7 +271,7 @@ describe('commandRunnerFromEnv', () => {
     ['empty', { REVIEW_FOX_AGENT_COMMAND: '' }],
     ['blank', { REVIEW_FOX_AGENT_COMMAND: '  ' }],
   ])('gives no runner when the command is %s', (_name, env) => {
-    expect(commandRunnerFromEnv(env, spawnAgent, startDir)).toBeNull();
+    expect(commandRunnerFromEnv(env, spawnAgent)).toBeNull();
   });
 
   it.each([
@@ -294,7 +282,6 @@ describe('commandRunnerFromEnv', () => {
     const runner = commandRunnerFromEnv(
       { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: name },
       spawnAgent,
-      startDir,
     );
     expect(runner?.provider).toBe(provider);
   });
@@ -304,38 +291,30 @@ describe('commandRunnerFromEnv', () => {
       commandRunnerFromEnv(
         { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: ' Claude-Code ' },
         spawnAgent,
-        startDir,
       ),
     ).toThrow(/claude-code/);
   });
 
-  it('refuses a bare program name', () => {
+  it.each([
+    'codex exec',
+    'node tools/review.mjs',
+    'tools/fakeTool.mjs',
+    '~/bin/review',
+    '/usr/bin/codex exec',
+  ])('refuses %j: not the absolute path of one executable', (command) => {
     expect(() =>
-      commandRunnerFromEnv({ REVIEW_FOX_AGENT_COMMAND: 'codex exec' }, spawnAgent, startDir),
-    ).toThrow(/absolute/);
+      commandRunnerFromEnv({ ...toolEnv, REVIEW_FOX_AGENT_COMMAND: command }, spawnAgent),
+    ).toThrow(/absolute path of one executable/);
   });
 
-  it.each([
-    ['a plain name', 'plain'],
-    ['a space in its name', 'My Projects'],
-  ])(
-    "runs a relative path from the start folder (%s), not from the review's folder",
-    async (_name, folder) => {
-      const start = join(startDir, folder);
-      mkdirSync(join(start, 'tools'), { recursive: true });
-      copyFileSync(tool, join(start, 'tools', 'fakeTool.mjs'));
-      chmodSync(join(start, 'tools', 'fakeTool.mjs'), 0o755);
-      mkdirSync(join(cwd, 'tools'));
-      writeFileSync(join(cwd, 'tools', 'fakeTool.mjs'), '#!/bin/sh\nexit 9\n', { mode: 0o755 });
-      const runner = commandRunnerFromEnv(
-        { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: 'tools/fakeTool.mjs' },
-        spawnAgent,
-        start,
-      );
-      const events = await runReview(runner);
-      expect(lastStatus(events)?.status).toBe('done');
-    },
-  );
+  it('runs the absolute path of one executable to done', async () => {
+    const runner = commandRunnerFromEnv(
+      { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: ` ${tool} ` },
+      spawnAgent,
+    );
+    const events = await runReview(runner);
+    expect(lastStatus(events)?.status).toBe('done');
+  });
 });
 
 function isAlive(pid: number): boolean {

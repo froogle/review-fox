@@ -1,4 +1,4 @@
-import { basename, isAbsolute, resolve } from 'node:path';
+import { basename, isAbsolute } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { tryParseJsonObject } from '../infra/json';
@@ -135,13 +135,14 @@ function lastFencedBlock(text: string): string | undefined {
 export function commandRunnerFromEnv(
   env: Record<string, string | undefined>,
   spawn: SpawnAgent,
-  startDir: string,
 ): AgentRunner | null {
   const command = env['REVIEW_FOX_AGENT_COMMAND']?.trim() ?? '';
   if (command === '') return null;
-  const [program = '', ...args] = command.split(/\s+/);
-  const absolute =
-    program.includes('/') && !isAbsolute(program) ? resolve(startDir, program) : program;
+  if (!isAbsolute(command) || /\s/.test(command)) {
+    throw new Error(
+      'REVIEW_FOX_AGENT_COMMAND must be the absolute path of one executable; put arguments in a wrapper script',
+    );
+  }
   const provider = env['REVIEW_FOX_AGENT_NAME']?.trim() ?? '';
-  return toolRunner(absolute, args, { spawn, env, ...(provider !== '' && { provider }) });
+  return toolRunner(command, [], { spawn, env, ...(provider !== '' && { provider }) });
 }
