@@ -1,0 +1,31 @@
+name: Contract guard
+
+on:
+  pull_request_target:
+
+permissions:
+  pull-requests: read
+
+jobs:
+  contract-guard:
+    name: Contract guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      PR: ${{ github.event.pull_request.number }}
+    steps:
+      - name: Refuse changes to contract files
+        shell: bash
+        run: |
+          changed=$(gh api "repos/$REPO/pulls/$PR/files" --paginate | jq -r '
+            .[]
+            | select(.status != "added" and .status != "copied")
+            | select((.filename | test("\\.contract\\.")) or ((.previous_filename // "") | test("\\.contract\\.")))
+            | .filename')
+          if [ -n "$changed" ]; then
+            echo "::error::Contract files can be added, never changed: add a new *.contract.test.ts"
+            echo "$changed"
+            exit 1
+          fi

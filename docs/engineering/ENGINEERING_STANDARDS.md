@@ -144,6 +144,10 @@ cases apart; never `(e as Error)`.
 - No real network, credentials or user configuration. Temp directories are removed in
   `afterEach`.
 - Coverage thresholds in `vitest.config.ts` are a floor and only go up.
+- A `*.contract.test.ts` file (and anything else named `*.contract.*`) is frozen once merged: it
+  can be added, never changed, renamed or removed. To change a contract, add a new contract file
+  beside it. The `Contract guard` CI check (`.github/workflows/contract-guard.yml`) refuses a PR
+  that does otherwise.
 
 ## Dependencies
 
