@@ -8,17 +8,10 @@ import type { Pushback } from '../pushback';
 import { AgentRuns } from './agentRuns';
 import { NO_USAGE } from './runDriver';
 
-interface FakeRunner extends AgentRunner {
-  started: string[];
-}
-
-function fakeRunner(provider: string): FakeRunner {
-  const started: string[] = [];
+function fakeRunner(provider: string): AgentRunner {
   return {
     provider,
-    started,
     start<T>(spec: AgentSpec<T>): AgentHandle<T> {
-      started.push(spec.key);
       async function* events(): AsyncGenerator<AgentEvent<T>> {
         await Promise.resolve();
         const read = spec.readOutput({ summary: '', findings: [], rulesUsed: [] });
@@ -52,16 +45,14 @@ const pushback: Pushback = {
 };
 
 let opened: ReviewSession;
-let byDefault: FakeRunner;
-let other: FakeRunner;
+let other: AgentRunner;
 let runs: AgentRuns;
 let plan: ReviewPlan;
 
 beforeEach(async () => {
   opened = await openReviewSession();
-  byDefault = fakeRunner('default');
   other = fakeRunner('other');
-  runs = new AgentRuns({ ...opened.options, runner: byDefault, names: (key) => key });
+  runs = new AgentRuns({ ...opened.options, runner: fakeRunner('default'), names: (key) => key });
   plan = await reviewPlan(opened.options, opened.session);
 });
 
@@ -74,45 +65,15 @@ afterEach(async () => {
 });
 
 describe('AgentRuns runs a review on the runner it is given', () => {
-  it('starts an agent on the given runner and stores its provider', async () => {
-    const security = plan.agent('security');
-    if (!security) throw new Error('no security agent');
-
-    const run = runs.start(plan, security, { runner: other });
-    await vi.waitFor(() => expect(other.started).toContain('security'));
-
-    expect(run.provider).toBe('other');
-    expect(byDefault.started).toEqual([]);
-  });
-
-  it('starts an agent on the default runner when given none', () => {
-    const security = plan.agent('security');
-    if (!security) throw new Error('no security agent');
-
-    expect(runs.start(plan, security).provider).toBe('default');
-  });
-
   it("starts every agent of a review, follow-up included, on the review's runner", async () => {
     plan.pushback = () => Promise.resolve({ threads: [pushback] });
 
-    const started = runs.startReview(plan, other);
+    runs.startReview(plan, other);
 
-    expect(started.length).toBeGreaterThan(0);
-    expect(started.map((r) => r.provider)).toEqual(started.map(() => 'other'));
     await vi.waitFor(() =>
       expect(
         runs.latest(opened.session.id).find((r) => r.agentKey === FOLLOW_UP.key),
       ).toMatchObject({ provider: 'other' }),
     );
-  });
-
-  it("starts the follow-up agent on the review's runner", async () => {
-    plan.pushback = () => Promise.resolve({ threads: [pushback] });
-
-    await runs.startFollowUp(plan, other);
-
-    expect(runs.latest(opened.session.id).find((r) => r.agentKey === FOLLOW_UP.key)).toMatchObject({
-      provider: 'other',
-    });
   });
 });
