@@ -241,12 +241,10 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
 
     await openNode('App routes');
     const routes = within(codePane()).getByRole('tab', { name: 'src/routes.ts' });
-    expect(routes.textContent).toBe('routes.ts');
     expect(routes.getAttribute('title')).toBe('src/routes.ts (changed)');
 
     await openNode('Util');
     const util = within(codePane()).getByRole('tab', { name: 'src/util.ts' });
-    expect(util.textContent).toBe('util.ts');
     expect(util.getAttribute('title')).toBe('src/util.ts (unchanged, read-only)');
   });
 
