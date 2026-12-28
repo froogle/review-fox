@@ -71,7 +71,7 @@ function driver(): RunDriver {
     },
     emit: () => undefined,
   };
-  return new RunDriver(control, runId, session, new AbortController().signal);
+  return new RunDriver(control, runId, session, new AbortController().signal, noRunner);
 }
 
 const result = { output: {}, model: null, usage: NO_USAGE };

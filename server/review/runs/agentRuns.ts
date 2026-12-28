@@ -1,4 +1,5 @@
 import { errorMessage } from '../../../shared/errors';
+import type { AgentRunner } from '../../agents/runner';
 import type { Session } from '../../sessions/session';
 import { FOLLOW_UP } from '../followUp';
 import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from '../plan';
@@ -106,12 +107,13 @@ export class AgentRuns {
 
   private failStart(session: Session, error: string) {
     for (const agent of BUILT_IN_AGENTS)
-      if (agent.kind !== 'follow-up') this.insertRun(session, agent, { error });
+      if (agent.kind !== 'follow-up') this.insertRun(session, agent, this.deps.runner, { error });
   }
 
   private insertRun(
     session: Session,
     agent: Agent,
+    runner: AgentRunner,
     { extraInstructions = null, error }: { extraInstructions?: string | null; error?: string },
   ): number {
     const at = this.deps.now().toISOString();
@@ -130,7 +132,7 @@ export class AgentRuns {
         error ?? null,
         extraInstructions,
         session.headSha,
-        this.deps.runner.provider ?? null,
+        runner.provider ?? null,
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);
@@ -200,8 +202,9 @@ export class AgentRuns {
       .get(session.id, reviewer.key);
     if (active !== undefined) throw new ActiveRunError(`${reviewer.name} is already running`);
 
-    const id = this.insertRun(session, reviewer, { extraInstructions });
-    const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id));
+    const { runner } = this.deps;
+    const id = this.insertRun(session, reviewer, runner, { extraInstructions });
+    const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id), runner);
     void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap }).catch(
       (e: unknown) => failQuietly(run, e),
     );
