@@ -90,7 +90,7 @@ async function read(events: AsyncIterable<ReviewEvent>): Promise<string[]> {
 describe('watchRuns', () => {
   it('delivers what was pushed before track once track names the runs, only for those runs', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     s.push(comment(11, 1), comment(31, 3), runEvent(1, 'done'));
     watch.track([aRun(1)]);
@@ -100,7 +100,7 @@ describe('watchRuns', () => {
 
   it('ends a run already failed when tracked, and yields nothing after it', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.track([aRun(1, 'error')]);
     s.push(comment(11, 1), runEvent(1, 'done'));
@@ -110,7 +110,7 @@ describe('watchRuns', () => {
 
   it('ends at once and stops listening when tracking no runs', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.track([]);
 
@@ -120,7 +120,7 @@ describe('watchRuns', () => {
 
   it('never yields transcript entries', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     s.push(transcript(1));
     watch.track([aRun(1)]);
@@ -131,7 +131,7 @@ describe('watchRuns', () => {
 
   it("does not yield another run's comments or endings", async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.track([aRun(1)]);
     s.push(comment(31, 3), runEvent(3, 'done'), comment(11, 1), runEvent(1, 'done'));
@@ -141,7 +141,7 @@ describe('watchRuns', () => {
 
   it('stops listening once the last tracked run ends, even when nothing reads the events', () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.track([aRun(1), aRun(2)]);
     s.push(runEvent(1, 'done'));
@@ -151,11 +151,10 @@ describe('watchRuns', () => {
     expect(s.listeners()).toBe(0);
   });
 
-  it('ends and stops listening when any signal aborts', async () => {
+  it('ends and stops listening when its signal aborts', async () => {
     const s = stream();
-    const quiet = new AbortController();
     const stop = new AbortController();
-    const watch = watchRuns(s.subscribe, [quiet.signal, stop.signal]);
+    const watch = watchRuns(s.subscribe, stop.signal);
 
     watch.track([aRun(1)]);
     stop.abort();
@@ -166,7 +165,7 @@ describe('watchRuns', () => {
 
   it('ends and stops listening when closed', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.close();
 
@@ -176,7 +175,7 @@ describe('watchRuns', () => {
 
   it('keeps every comment and ending in order for a reader that starts after all runs ended', async () => {
     const s = stream();
-    const watch = watchRuns(s.subscribe, []);
+    const watch = watchRuns(s.subscribe, new AbortController().signal);
 
     watch.track([aRun(1), aRun(2)]);
     s.push(

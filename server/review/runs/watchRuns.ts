@@ -1,3 +1,4 @@
+import { EventQueue } from '../../agents/runner';
 import type { ReviewComment } from './comments';
 import type { SessionEvent } from './sessionEvent';
 import type { AgentRun } from './storedRuns';
@@ -20,13 +21,12 @@ const kept = (e: SessionEvent): e is Kept =>
 
 export function watchRuns(
   subscribe: (fn: (e: SessionEvent) => void) => () => void,
-  signals: AbortSignal[],
+  signal: AbortSignal,
 ): RunWatch {
-  const queue: ReviewEvent[] = [];
+  const queue = new EventQueue<ReviewEvent>();
   const open = new Set<number>();
   let early: Kept[] | null = [];
   let finished = false;
-  let wake: (() => void) | undefined;
 
   const end = (run: AgentRun) => {
     open.delete(run.id);
@@ -42,7 +42,6 @@ export function watchRuns(
 
   const settle = () => {
     if (open.size === 0) close();
-    wake?.();
   };
 
   const unsubscribe = subscribe((e) => {
@@ -60,8 +59,8 @@ export function watchRuns(
     finished = true;
     early = null;
     unsubscribe();
-    for (const s of signals) s.removeEventListener('abort', close);
-    wake?.();
+    signal.removeEventListener('abort', close);
+    queue.end();
   }
 
   function track(runs: AgentRun[]) {
@@ -73,17 +72,8 @@ export function watchRuns(
     settle();
   }
 
-  async function* drain(): AsyncGenerator<ReviewEvent> {
-    for (;;) {
-      const next = queue.shift();
-      if (next) yield next;
-      else if (finished) return;
-      else await new Promise<void>((resolve) => (wake = resolve));
-    }
-  }
+  signal.addEventListener('abort', close, { once: true });
+  if (signal.aborted) close();
 
-  for (const s of signals) s.addEventListener('abort', close, { once: true });
-  if (signals.some((s) => s.aborted)) close();
-
-  return { events: { [Symbol.asyncIterator]: drain }, track, close };
+  return { events: queue, track, close };
 }

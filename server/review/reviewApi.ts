@@ -86,10 +86,7 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   };
 
   function watched(session: Session, start: () => AgentRun[]): ReviewHandle {
-    const watch = watchRuns(
-      (fn) => runs.subscribe(session.id, fn),
-      [runs.sessionSignal(session.id)],
-    );
+    const watch = watchRuns((fn) => runs.subscribe(session.id, fn), runs.sessionSignal(session.id));
     try {
       const started = start();
       watch.track(started);
