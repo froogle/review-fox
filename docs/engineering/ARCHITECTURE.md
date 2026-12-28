@@ -36,13 +36,13 @@ flowchart LR
 
 **Style.** A modular monolith organised by feature, with the two runtimes as the top-level split.
 Inside the server, dependencies point one way: routes → features → review → diagram → agents →
-infrastructure. The exceptions are the session record and the drafts, which `review/`
-and `diagram/` read too. There is no separate domain layer: the domain logic (re-anchoring drafts,
+infrastructure. The exceptions are `sessions/` and `drafts/`, which `review/`
+and `diagram/` import too (`review/` builds the session store, ADR 0012). There is no separate domain layer: the domain logic (re-anchoring drafts,
 reviewer policy, plan resolution, the posting preview) is plain functions next to the feature
 that owns it, which keeps an app of this size navigable without indirection.
 
 **Why not `src/modules/<feature>/{domain,application,infrastructure}`.** The application is
-about 24k lines of source with a single deployment and a single user. The feature boundaries that
+about 30k lines of source with a single deployment and a single user. The feature boundaries that
 matter are already visible as folders (`server/review/`, `server/drafts/`, `web/diagram/`, …), and the seams that make it testable (`Exec`, `SpawnAgent`, `AgentRunner`,
 `GitHub`, `EditorGeometry`) exist. More layers would add files and import paths without isolating
 anything that changes independently.
@@ -54,10 +54,10 @@ anything that changes independently.
 | `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                                                                                                                  |
 | `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                                                                                                                   |
 | `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the empty-review rule and its message, the severities, which review findings land on which diagram node, the part of a map around one file, and whether a fix is blank. Imports nothing from `server/` or `web/` |
-| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, browser checks); shell scripts tested as subprocesses, Vite config in-process                                                                                                      |
+| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, demo, browser checks, custom lint rules); shell scripts tested as subprocesses, Vite config in-process                                                                                             |
 | `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                                                                                                                            |
 | `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                                                                                                                       |
-| `docs/`          | –                                         | ADRs, engineering docs, agent-skill docs, screenshots                                                                                                                                                                                                                                                    |
+| `docs/`          | –                                         | ADRs, engineering docs, the product spec, screenshots                                                                                                                                                                                                                                                    |
 
 ## Server modules
 
@@ -114,7 +114,7 @@ by `ui/route.ts`; it also holds the home lists and the settings, so they outlive
 | Folder               | What lives there                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `home/`              | Everything before a session is open: the home screen (`Home`, its data in `useHome`), the repo list and its name filter (`fuzzy`), one repo's page (the PR lists and search, Review my changes), open session cards, creating or recreating a session's workspace.                                                                                                          |
-| `session/`           | The session screen's frame: `SessionView`, header, agents rail, the drafts list and the Comments \| Diagram switch (`ViewSwitch`), the rail's open state, width and key (`sessionPanels`), new-commits banner and rebase outcome, the local-session parts. It puts the features below together.                                                                             |
+| `session/`           | The session screen's frame: `SessionView`, header, agents rail, the Drafts \| Diagram switch (`ViewSwitch`), the rail's open state, width and key (`sessionPanels`), new-commits banner and rebase outcome, the local-session parts. It puts the features below together.                                                                                                   |
 | `agents/`            | Agent cards in the rail, agent detail and transcript, an agent's prompt, open in terminal, re-run everything.                                                                                                                                                                                                                                                               |
 | `code/`              | The code pane: tabs and file view (`CodePane`, `CodeFileView`), Monaco (`DiffEditor`, theme, languages), draft outlines and the draft margin, GitHub threads shown in the code.                                                                                                                                                                                             |
 | `diagram/`           | The change map: the session's map both views share (`sessionMap`), `SystemDiagram`, a draft's diagram (`DraftDiagram`), `DiagramCanvas` (lazy chunk, React Flow), its cards, badges and tips, and what the boxes share (`canvasContext`). `diagram/layout/` is the geometry, without React: ELK layout, lanes, groups, edges, level of detail, `mapView`.                   |
@@ -133,7 +133,7 @@ doesn't import another, except `drafts/` (its cards and threads) and `ask/`.
 [MODULES.md](MODULES.md) describes behaviour that spans several modules, and
 [STYLING.md](STYLING.md) the styling.
 
-`web/api.ts` is the only module that talks to the server and the only one that imports from
+`web/api.ts` is the only module that sends requests to the server (the session's SSE stream is opened in `sessionState/sessionEvents.tsx`) and the only one that imports from
 `server/`, type-only, so the browser and server share one definition of every API shape and no
 server code reaches the bundle.
 
@@ -187,10 +187,10 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 7. `web/` imports `server/` only from `web/api.ts`, and only types.
 8. Inside the server, `infra/` imports no other server folder; `git/` and `github/` import only
    each other and `infra/`; `agents/` imports only `infra/`; `diagram/` never imports `review/`.
-9. Only `server/app.ts` (and other route modules) import `server/routes/`.
+9. Only `server/app.ts`, other route modules and tests import `server/routes/`.
 10. Only process startup (`main.ts`, `start.ts`) and tests import the composition root.
-11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/`, and the session's
-    features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` imports the
+11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/` and `api.ts`, and the session's
+    features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` (and the smoke pages) import the
     `home/` and `session/` screens, and only `main.tsx` imports `App.tsx`.
 12. Outside `server/review/`, code (tests aside) imports the review layer only through
     `server/review/api.ts`.
@@ -214,14 +214,14 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 
 ## Runtime flows
 
-**Starting.** `main.ts` parses flags and env, chooses the agent runner (`hc` when its server
-answers, else `claude -p`), recovers hc runs a previous process left, and starts Fastify.
+**Starting.** `main.ts` parses flags and env, chooses the agent runner (`REVIEW_FOX_RUNNER`, else `hc` when its server
+answers and its terminals can start claude, else `claude -p`), recovers hc runs a previous process left, and starts Fastify.
 On `onReady` the session store marks creations and rebases a restart interrupted as
 failed, removing a half-made worktree and putting a half-rebased one back at its head.
 
 **Reviewing a PR.** `POST /api/sessions` → `ReviewApi.openSession` (ADR 0012) → `SessionStore.create` runs the head resolver
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
-steps the UI polls. Once the session is open, the store starts its review (`ReviewApi.reviewOnOpen`,
+steps the UI polls. Once the session is open, the store starts its review (`AgentRuns.reviewOnOpen`,
 ADR 0007): it resolves the review plan (agents, repo config and rules from the **base** commit)
 and starts each agent through the capped runner, recording the head it reviews. Opening an open PR
 session again rebases it first when GitHub reports a new head, then reviews that head (#77);
@@ -243,9 +243,8 @@ accepted follow-ups;
 `POST consolidated-preview` asks a one-shot agent to merge them; `POST posted-reviews` posts one
 review through `gh api` after the user confirms.
 
-**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, the hc
-runner waits for its terminals, folder trust and session logs to be cleaned up, then SQLite is
-closed. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the launcher is
+**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, SQLite is closed once session work settles; then the hc
+runner waits for its terminals, folder trust and session logs to be cleaned up. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the launcher is
 forwarded to it.
 
 **Updating.** The launcher (`bin/review-fox`) runs the server in a loop, with
@@ -273,7 +272,7 @@ handler in `app.ts` answers `{ error: message }`: 400 for `BadPrRef`, `BadBase` 
 `OverrideError`; 404 for `NotFound`, which the loaders in `routes/context.ts` throw
 (`requireSession`, `requireOpenSession`, `requireRepo`, `requireSessionRepo`), and for
 `SessionNotOpen`, which the review API throws when a session closes mid-request; 409 for
-`RebaseConflict`, `ActiveRunError`, `ConfigError` and `DraftsChanged`. Anything else gets Fastify's
+`RebaseConflict`, `ActiveRunError`, `ConfigError`, `DraftsChanged` and `NoGitHubRemote`. Anything else gets Fastify's
 own answer (400 for a request its schema refuses, 500 for the rest).
 
 A route catches an error itself only when its answer needs more than the message: a prefix (502 for
