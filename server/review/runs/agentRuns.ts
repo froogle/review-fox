@@ -121,7 +121,7 @@ export class AgentRuns {
     const at = this.deps.now().toISOString();
     const { lastInsertRowid } = this.deps.db
       .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha, provider) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.id,
@@ -134,6 +134,7 @@ export class AgentRuns {
         error ?? null,
         extraInstructions,
         session.headSha,
+        this.deps.runner.provider ?? null,
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);

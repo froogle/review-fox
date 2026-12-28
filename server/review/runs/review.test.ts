@@ -240,6 +240,30 @@ describe('starting a review', () => {
     await app.close();
   });
 
+  it('records the provider the runner names', async () => {
+    const { app, session } = await openSession();
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+    expect(run).toMatchObject({ provider: 'claude-code' });
+    await app.close();
+  });
+
+  it('records no provider when the runner names none', async () => {
+    const { app, session } = await openWrappedSession(
+      {
+        wrap: (inner) => ({
+          start: (spec, input) => inner.start(spec, input),
+          cancel: (handle) => inner.cancel(handle),
+        }),
+      },
+      () => [],
+    );
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await waitFor(app, session.id, 'done');
+    expect(run).toMatchObject({ provider: null });
+    await app.close();
+  });
+
   it('is green when the result has no blocker', async () => {
     const events = withResult(sample, {
       structured_output: {
