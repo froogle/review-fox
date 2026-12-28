@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { act, render } from '@testing-library/react';
+import type * as monaco from 'monaco-editor';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { anchorBaseLine } from './threadZones';
+import type { ReviewThread } from '../api';
+import { aThread } from '../testing/builders';
+import { initialThreadDisplay, type ThreadDisplay } from './threadDisplay';
+import { anchorBaseLine, useThreadZones } from './threadZones';
 
 // Line changes as Monaco's getLineChanges() reports them (end 0 = empty range on that side).
 const change = (os: number, oe: number, ms: number, me: number) => ({
@@ -31,5 +36,144 @@ describe('anchorBaseLine (LEFT threads in the inline diff)', () => {
     expect(anchorBaseLine(c, 6)).toEqual({ afterLineNumber: 4, removed: true });
     expect(anchorBaseLine(c, 7)).toEqual({ afterLineNumber: 5, removed: false });
     expect(anchorBaseLine(c, 11)).toEqual({ afterLineNumber: 11, removed: false });
+  });
+});
+
+const CARD_MARGIN = 8;
+const ZONE_WIDTH = '770px';
+
+function stubEditor() {
+  const dom = document.createElement('div');
+  document.body.append(dom);
+  const zones = new Map<string, monaco.editor.IViewZone>();
+  const added: { id: string; afterLineNumber: number; heightInPx: number | undefined }[] = [];
+  const laidOut: { id: string; heightInPx: number | undefined }[] = [];
+  let next = 0;
+  const accessor = {
+    addZone: (zone: monaco.editor.IViewZone) => {
+      const id = String(++next);
+      zones.set(id, zone);
+      added.push({ id, afterLineNumber: zone.afterLineNumber, heightInPx: zone.heightInPx });
+      return id;
+    },
+    layoutZone: (id: string) => {
+      laidOut.push({ id, heightInPx: zones.get(id)?.heightInPx });
+    },
+    removeZone: (id: string) => {
+      zones.get(id)?.domNode.remove();
+      zones.delete(id);
+    },
+  };
+  const head = {
+    changeViewZones: (cb: (acc: typeof accessor) => void) => cb(accessor),
+    getLayoutInfo: () => ({ contentWidth: 800, verticalScrollbarWidth: 14 }),
+    getDomNode: () => dom,
+    onDidLayoutChange: () => ({ dispose: () => {} }),
+  };
+  // eslint-disable-next-line @typescript-eslint/no-unsafe-type-assertion -- a stub of the few diff editor members the hook uses
+  const editor = {
+    getModifiedEditor: () => head,
+    getLineChanges: () => null,
+    onDidUpdateDiff: () => ({ dispose() {} }),
+  } as unknown as monaco.editor.IStandaloneDiffEditor;
+  const monacoRenders = () => {
+    for (const zone of zones.values()) dom.append(zone.domNode);
+  };
+  return { editor, dom, added, laidOut, monacoRenders };
+}
+
+let cardHeight = 0;
+let editorDom: HTMLElement | null = null;
+const observers: { cb: ResizeObserverCallback; ro: ResizeObserver }[] = [];
+const ownHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetHeight');
+
+beforeEach(() => {
+  cardHeight = 0;
+  observers.length = 0;
+  Object.defineProperty(HTMLElement.prototype, 'offsetHeight', {
+    configurable: true,
+    get(this: HTMLElement) {
+      const laidOutInEditor =
+        this.classList.contains('rb-thread-zone') &&
+        editorDom?.contains(this) === true &&
+        this.style.maxWidth === ZONE_WIDTH;
+      return laidOutInEditor ? cardHeight : 0;
+    },
+  });
+  vi.stubGlobal(
+    'ResizeObserver',
+    class implements ResizeObserver {
+      constructor(cb: ResizeObserverCallback) {
+        observers.push({ cb, ro: this });
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  if (ownHeight) Object.defineProperty(HTMLElement.prototype, 'offsetHeight', ownHeight);
+  editorDom?.remove();
+  editorDom = null;
+});
+
+const display: ThreadDisplay = {
+  state: initialThreadDisplay('all'),
+  setMode: () => {},
+  toggle: () => {},
+  hide: () => {},
+};
+
+function Zones({
+  editor,
+  threads,
+}: {
+  editor: monaco.editor.IStandaloneDiffEditor;
+  threads: ReviewThread[];
+}) {
+  return <>{useThreadZones(editor, threads, display)}</>;
+}
+
+function showThreads(threads: ReviewThread[]) {
+  const stub = stubEditor();
+  editorDom = stub.dom;
+  render(<Zones editor={stub.editor} threads={threads} />);
+  return stub;
+}
+
+const reflow = () => {
+  act(() => {
+    for (const { cb, ro } of observers) cb([], ro);
+  });
+};
+
+describe('useThreadZones (a thread zone starts at its card’s height)', () => {
+  const onLine47 = aThread({ line: 47 });
+
+  it('adds the zone under the thread’s line at the card’s measured height', () => {
+    cardHeight = 28;
+    const { dom, added } = showThreads([onLine47]);
+    expect(
+      added.map(({ afterLineNumber, heightInPx }) => ({ afterLineNumber, heightInPx })),
+    ).toEqual([{ afterLineNumber: 47, heightInPx: 28 + CARD_MARGIN }]);
+    expect(dom.childElementCount).toBe(0);
+  });
+
+  it('falls back to 60px when the card measures 0', () => {
+    const { added } = showThreads([onLine47]);
+    expect(added.map((z) => z.heightInPx)).toEqual([60]);
+  });
+
+  it('resizes the zone when the card reflows, and only when its height changes', () => {
+    cardHeight = 28;
+    const { added, laidOut, monacoRenders } = showThreads([onLine47]);
+    monacoRenders();
+    reflow();
+    expect(laidOut).toEqual([]);
+    cardHeight = 50;
+    reflow();
+    expect(laidOut).toEqual([{ id: added[0]?.id, heightInPx: 50 + CARD_MARGIN }]);
   });
 });
