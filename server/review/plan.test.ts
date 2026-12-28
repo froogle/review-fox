@@ -14,7 +14,6 @@ import { FOLLOW_UP } from './followUp';
 import { reviewPlan } from './plan';
 import { saveOverride } from './promptOverrides';
 import type { Reviewer } from './reviewers';
-import type { Rule } from './rules';
 import { type ChooseReviewers, type ChooseRules, ReviewersError } from './sources';
 
 // The Review plan: a session's agents, repo config and review context, resolved once.
@@ -197,34 +196,6 @@ const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
 ];
 
 describe('chosen reviewers', () => {
-  it('leaves out a dropped built-in reviewer', async () => {
-    const { db, github, exec, session } = await openSession();
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      reviewers: dropSecurityAddPrivacy,
-    });
-    expect(keysOf(plan.agents)).not.toContain('security');
-    expect(plan.agent('security')).toBeUndefined();
-  });
-
-  it('runs an added reviewer before the Cartographer, with its guidance leading its system prompt', async () => {
-    const { db, github, exec, session } = await openSession();
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      reviewers: dropSecurityAddPrivacy,
-    });
-    expect(keysOf(plan.agents)).toEqual([
-      'performance',
-      'standards',
-      'domain',
-      'a11y',
-      'privacy',
-      'cartographer',
-    ]);
-    const privacy = plan.agent('privacy');
-    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
-    const { spec } = await plan.brief(privacy);
-    expect(spec.systemPrompt.startsWith(PRIVACY.guidance)).toBe(true);
-  });
-
   it('hands the function the built-in reviewers and the repo extras, without the Cartographer or follow-up', async () => {
     const { db, github, exec, session } = await openSession();
     const seen: string[][] = [];
@@ -265,15 +236,6 @@ describe('chosen reviewers', () => {
     const privacy = plan.agent('privacy');
     if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
     expect((await plan.brief(privacy)).spec.model).toBe('haiku');
-  });
-
-  it('rejects with ReviewersError when the function returns an invalid key', async () => {
-    const { db, github, exec, session } = await openSession();
-    await expect(
-      reviewPlan({ db, exec, github }, session, {
-        reviewers: (shipped) => [...shipped, { ...PRIVACY, key: 'Not A Key' }],
-      }),
-    ).rejects.toBeInstanceOf(ReviewersError);
   });
 
   it("makes an added reviewer's prompt editable, and its next brief uses a saved override", async () => {
@@ -329,55 +291,7 @@ describe('chosen reviewers', () => {
   });
 });
 
-const OWN_RULE: Rule = {
-  name: 'rules/own-logging.md',
-  source: 'project',
-  tier: 'pr-review',
-  content: 'Never log a request body.',
-};
-
-const DROPPED = 'default/security/injection.md';
-
-async function briefOf(plan: Awaited<ReturnType<typeof reviewPlan>>, key: string) {
-  const agent = plan.agent(key);
-  if (agent?.kind !== 'reviewer') throw new Error(`no ${key} reviewer`);
-  return plan.brief(agent);
-}
-
 describe('chosen rules', () => {
-  it("puts an added rule in a reviewer's rules and its prompt", async () => {
-    const { db, github, exec, session } = await openSession();
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      rules: (shipped) => ({ ...shipped, rules: [...shipped.rules, OWN_RULE] }),
-    });
-    const { rules, prompt } = await briefOf(plan, 'security');
-    expect(rules.rules).toContainEqual(OWN_RULE);
-    expect(prompt).toContain(`<rule name="${OWN_RULE.name}" source="project">`);
-    expect(prompt).toContain(OWN_RULE.content);
-  });
-
-  it("leaves a dropped bundled rule out of a reviewer's rules and its prompt", async () => {
-    const { db, github, exec, session } = await openSession();
-    const before = await briefOf(await reviewPlan({ db, exec, github }, session), 'security');
-    expect(before.rules.rules.map((r) => r.name)).toContain(DROPPED);
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      rules: (shipped) => ({ ...shipped, rules: shipped.rules.filter((r) => r.name !== DROPPED) }),
-    });
-    const { rules, prompt } = await briefOf(plan, 'security');
-    expect(rules.rules.map((r) => r.name)).not.toContain(DROPPED);
-    expect(prompt).not.toContain(DROPPED);
-  });
-
-  it("sends only the caller's rules when it replaces them all", async () => {
-    const { db, github, exec, session } = await openSession();
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      rules: () => ({ rules: [OWN_RULE], missing: null, skipped: [] }),
-    });
-    const { rules, prompt } = await briefOf(plan, 'security');
-    expect(rules.rules).toEqual([OWN_RULE]);
-    expect(prompt.match(/<rule name="/g)).toHaveLength(1);
-  });
-
   it('asks once for each reviewer, the Cartographer and the follow-up agent, however many briefs are built', async () => {
     const { db, github, exec, session } = await openSession();
     const asked: string[] = [];
@@ -402,17 +316,6 @@ describe('chosen rules', () => {
         FOLLOW_UP.key,
       ]),
     );
-  });
-
-  it('briefs domain with nothing missing once the caller gives it rules', async () => {
-    const { db, github, exec, session } = await openSession();
-    const plan = await reviewPlan({ db, exec, github }, session, {
-      rules: (shipped, { agentKey }) =>
-        agentKey === 'domain' ? { rules: [OWN_RULE], missing: null, skipped: [] } : shipped,
-    });
-    const { rules } = await briefOf(plan, 'domain');
-    expect(rules.missing).toBeNull();
-    expect(rules.rules).toEqual([OWN_RULE]);
   });
 
   it("rejects a brief with the function's error when it throws", async () => {

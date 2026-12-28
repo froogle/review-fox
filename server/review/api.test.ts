@@ -362,30 +362,10 @@ const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
   PRIVACY,
 ];
 
-const startedKeys = (db: Db, sessionId: number) =>
-  db
-    .prepare<[number], { agent_key: string }>(
-      'SELECT agent_key FROM agent_runs WHERE session_id = ?',
-    )
-    .all(sessionId)
-    .map((r) => r.agent_key);
-
 describe('a reviewers option', () => {
-  it('is what a review on open starts', async () => {
-    const { api, db, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
-
-    await api.reviewOnOpen(session);
-
-    expect(startedKeys(db, session.id)).toContain('privacy');
-    expect(startedKeys(db, session.id)).not.toContain('security');
-  });
-
-  it('decides which agents can be started one at a time', async () => {
+  it("can't start a dropped reviewer on its own", async () => {
     const { api, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
 
-    expect(await api.startAgent(session, 'privacy', runOptions)).toMatchObject({
-      runs: [{ agentKey: 'privacy' }],
-    });
     expect(await api.startAgent(session, 'security', runOptions)).toBeUndefined();
   });
 

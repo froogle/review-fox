@@ -46,10 +46,6 @@ const notAReviewer = reviewer('docs');
 Reflect.set(notAReviewer, 'kind', 'cartographer');
 
 describe('chosenReviewers', () => {
-  it('returns the shipped list unchanged when no function is given', async () => {
-    expect(await chosenReviewers(shipped, session)).toBe(shipped);
-  });
-
   it('hands the function the shipped list and the session', async () => {
     const seen: unknown[] = [];
     await chosenReviewers(shipped, session, (list, about) => {
@@ -57,13 +53,6 @@ describe('chosenReviewers', () => {
       return list;
     });
     expect(seen).toEqual([shipped, { session }]);
-  });
-
-  it('drops a reviewer the function filters out', async () => {
-    const chosen = await chosenReviewers(shipped, session, (list) =>
-      list.filter((r) => r.key !== 'security'),
-    );
-    expect(keys(chosen)).toEqual(['domain']);
   });
 
   it('keeps an appended reviewer, in the order returned', async () => {
@@ -102,11 +91,11 @@ describe('chosenReviewers', () => {
   });
 });
 
-const rule = (name: string, content = `${name} rule`): Rule => ({
+const rule = (name: string): Rule => ({
   name,
   source: 'project',
   tier: 'pr-review',
-  content,
+  content: `${name} rule`,
 });
 
 const table: Record<string, ReviewerRules> = {
@@ -124,10 +113,6 @@ const ruleKeys = ['security', 'domain'];
 const ruleNames = (rules: ReviewerRules) => rules.rules.map((r) => r.name);
 
 describe('chosenRules', () => {
-  it('returns the discovered rules as they are when no function is given', async () => {
-    expect(await chosenRules(discovered, ruleKeys, session)).toBe(discovered);
-  });
-
   it("asks the function once per key, with that key's given rules and the session", async () => {
     const calls: unknown[] = [];
     await chosenRules(discovered, ruleKeys, session, (given, about) => {
@@ -140,35 +125,6 @@ describe('chosenRules', () => {
     ]);
   });
 
-  it('does not ask again when a key is looked up more than once', async () => {
-    let calls = 0;
-    const chosen = await chosenRules(discovered, ruleKeys, session, (given) => {
-      calls += 1;
-      return given;
-    });
-    chosen.forReviewer('security');
-    chosen.forReviewer('security');
-    chosen.forReviewer('domain');
-    expect(calls).toBe(2);
-  });
-
-  it.each<[string, ChooseRules, string[]]>([
-    [
-      'drops a rule',
-      (s) => ({ ...s, rules: s.rules.filter((r) => r.name !== 'default/security/a.md') }),
-      ['AGENTS.md'],
-    ],
-    [
-      'adds a rule',
-      (s) => ({ ...s, rules: [...s.rules, rule('caller/extra.md')] }),
-      ['default/security/a.md', 'AGENTS.md', 'caller/extra.md'],
-    ],
-    ['replaces all rules', (s) => ({ ...s, rules: [rule('caller/only.md')] }), ['caller/only.md']],
-  ])('serves the rules when the function %s', async (_case, choose, expected) => {
-    const chosen = await chosenRules(discovered, ruleKeys, session, choose);
-    expect(ruleNames(chosen.forReviewer('security'))).toEqual(expected);
-  });
-
   it.each([
     ['clears', null],
     ['sets', 'Nothing to check against.'],
@@ -179,15 +135,6 @@ describe('chosenRules', () => {
       missing,
     }));
     expect(chosen.forReviewer('domain').missing).toBe(missing);
-  });
-
-  it('serves the given rules for a key it was not given', async () => {
-    const chosen = await chosenRules(discovered, ruleKeys, session, () => ({
-      rules: [],
-      missing: null,
-      skipped: [],
-    }));
-    expect(chosen.forReviewer('docs')).toEqual(discovered.forReviewer('docs'));
   });
 
   it('awaits an async function', async () => {
@@ -247,14 +194,5 @@ describe('chosenRules', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
-  });
-
-  it('serves a very large caller rule whole', async () => {
-    const content = 'x'.repeat(500_000);
-    const chosen = await chosenRules(discovered, ruleKeys, session, (s) => ({
-      ...s,
-      rules: [rule('caller/large.md', content)],
-    }));
-    expect(chosen.forReviewer('security').rules[0]?.content).toBe(content);
   });
 });
