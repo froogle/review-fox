@@ -13,6 +13,7 @@ export type { PromptView } from './plan';
 export { OverrideError } from './promptOverrides';
 export {
   createReviewApi,
+  createReviewServer,
   type ReviewApi,
   type ReviewApiOptions,
   type ReviewHandle,

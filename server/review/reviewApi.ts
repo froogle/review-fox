@@ -5,6 +5,7 @@ import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { type Session, sessionRange } from '../sessions/session';
+import { SessionStore } from '../sessions/sessionStore';
 import { EMPTY_CONFIG, largePrOptions } from './config';
 import { type DiffSize, getDiffSize } from './largePr';
 import { BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from './plan';
@@ -72,6 +73,13 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
+  return createReviewServer({ ...opts, reviewOnOpen: false }).reviews;
+}
+
+export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: boolean }): {
+  reviews: ReviewApi;
+  sessions: SessionStore;
+} {
   const { db, exec, github, home, now } = opts;
   const runner = retryStartupRefusal(
     limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
@@ -97,7 +105,17 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     }
   }
 
-  return {
+  const sessions = new SessionStore({
+    db,
+    exec,
+    github,
+    home,
+    now,
+    agents: runs,
+    reviewOnOpen: opts.reviewOnOpen,
+  });
+
+  const reviews: ReviewApi = {
     runner,
     latest: (sessionId) => runs.latest(sessionId),
     running: (sessionId) => runs.running(sessionId),
@@ -138,4 +156,5 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     },
     overriddenAgents: (repo) => overriddenAgents(db, repo),
   };
+  return { reviews, sessions };
 }
