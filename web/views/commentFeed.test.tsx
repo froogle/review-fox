@@ -1,36 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { ReviewComment } from '../api';
-import { commentFeed, type FeedRun } from './commentFeed';
-
-const aComment = (over: Partial<ReviewComment> = {}): ReviewComment => ({
-  id: 1,
-  runId: 1,
-  agent: { key: 'security', name: 'Security' },
-  file: 'src/app.ts',
-  line: 10,
-  endLine: null,
-  severity: 'minor',
-  title: 'A title',
-  body: 'A title\n\nThe body.',
-  suggestedFix: null,
-  duplicate: false,
-  source: { provider: 'claude', model: null, rules: [], runTokens: 'unknown' },
-  ...over,
-});
+import { aFeedRun, aReviewComment } from '../testing/builders';
+import { commentFeed } from './commentFeed';
 
 const comment = (over: Partial<ReviewComment> = {}) => ({
   type: 'comment' as const,
-  comment: aComment(over),
+  comment: aReviewComment(over),
 });
 
-const run = (id: number, status: FeedRun['status'] = 'working'): FeedRun => ({
-  id,
-  agentKey: `agent-${id}`,
-  status,
+const ended = (id: number) => ({
+  type: 'agent-ended' as const,
+  run: aFeedRun({ id, status: 'done' }),
 });
-
-const ended = (id: number) => ({ type: 'agent-ended' as const, run: run(id, 'done') });
 
 const ids = (feed: ReturnType<typeof commentFeed>) => feed.comments().map((c) => c.id);
 
@@ -56,17 +38,27 @@ describe('commentFeed', () => {
 
     expect(feed.comments().map((c) => [c.id, c.title])).toStrictEqual([
       [1, 'Second'],
-      [2, 'A title'],
+      [2, 'Null check missing'],
     ]);
   });
 
   it('counts a run that is already done or failed at creation as ended', () => {
-    expect(commentFeed([run(1, 'done'), run(2, 'error')]).reviewing()).toBe(false);
-    expect(commentFeed([run(1, 'done'), run(2, 'queued')]).reviewing()).toBe(true);
+    expect(
+      commentFeed([
+        aFeedRun({ id: 1, status: 'done' }),
+        aFeedRun({ id: 2, status: 'error' }),
+      ]).reviewing(),
+    ).toBe(false);
+    expect(
+      commentFeed([
+        aFeedRun({ id: 1, status: 'done' }),
+        aFeedRun({ id: 2, status: 'queued' }),
+      ]).reviewing(),
+    ).toBe(true);
   });
 
   it('ignores the end of a run it was not expecting', () => {
-    const feed = commentFeed([run(1)]);
+    const feed = commentFeed([aFeedRun({ id: 1 })]);
     feed.add(ended(7));
 
     expect(feed.reviewing()).toBe(true);
@@ -80,7 +72,7 @@ describe('commentFeed', () => {
   });
 
   it('tells subscribers of every add, and stops after they unsubscribe', () => {
-    const feed = commentFeed([run(1)]);
+    const feed = commentFeed([aFeedRun({ id: 1 })]);
     const heard = vi.fn();
     const unsubscribe = feed.subscribe(heard);
 

@@ -4,12 +4,14 @@ import type {
   Draft,
   PrSummary,
   RepoPrs,
+  ReviewComment,
   ReviewThread,
   Session,
 } from '../api';
 import type { DraftsApi } from '../sessionState/draftQueue';
 import type { Rebase } from '../sessionState/rebase';
 import type { ReviewFocus } from '../sessionState/reviewFocus';
+import { type CommentFeed, commentFeed, type FeedRun } from '../views/commentFeed';
 
 // Full API objects for the web tests: plain defaults, with what the test is about in `over`.
 
@@ -111,6 +113,35 @@ export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   rulesSent: [],
   ...over,
 });
+
+export const aFeedRun = (over: Partial<FeedRun> = {}): FeedRun => ({
+  id: 1,
+  agentKey: 'security',
+  status: 'working',
+  ...over,
+});
+
+export const aReviewComment = (over: Partial<ReviewComment> = {}): ReviewComment => ({
+  id: 1,
+  runId: 1,
+  agent: { key: 'security', name: 'Security' },
+  file: 'src/app.ts',
+  line: 10,
+  endLine: null,
+  severity: 'major',
+  title: 'Null check missing',
+  body: '**Null check missing**\n\nThe value can be null here.',
+  suggestedFix: null,
+  duplicate: false,
+  source: { provider: 'claude', model: null, rules: [], runTokens: 'unknown' },
+  ...over,
+});
+
+export const aFeedHolding = (comments: ReviewComment[], runs: FeedRun[] = []): CommentFeed => {
+  const feed = commentFeed(runs);
+  for (const comment of comments) feed.add({ type: 'comment', comment });
+  return feed;
+};
 
 export const aChangedFile = (over: Partial<ChangedFile> = {}): ChangedFile => ({
   path: 'src/app.ts',

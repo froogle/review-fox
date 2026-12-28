@@ -2,37 +2,8 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { ReviewComment } from '../api';
-import { type CommentFeed, commentFeed, type FeedRun } from './commentFeed';
+import { aFeedHolding, aFeedRun, aReviewComment } from '../testing/builders';
 import { CommentList } from './CommentList';
-
-const aComment = (over: Partial<ReviewComment> = {}): ReviewComment => ({
-  id: 1,
-  runId: 1,
-  agent: { key: 'security', name: 'Security' },
-  file: 'src/app.ts',
-  line: 10,
-  endLine: null,
-  severity: 'major',
-  title: 'Null check missing',
-  body: '**Null check missing**\n\nThe value can be null here.',
-  suggestedFix: null,
-  duplicate: false,
-  source: { provider: 'claude', model: null, rules: [], runTokens: 'unknown' },
-  ...over,
-});
-
-const run = (id: number, status: FeedRun['status'] = 'working'): FeedRun => ({
-  id,
-  agentKey: `agent-${id}`,
-  status,
-});
-
-const fed = (comments: ReviewComment[], runs: FeedRun[] = []): CommentFeed => {
-  const feed = commentFeed(runs);
-  for (const comment of comments) feed.add({ type: 'comment', comment });
-  return feed;
-};
 
 const cardOf = (title: string): HTMLElement => {
   const card = screen.getByRole('heading', { name: title }).closest('li');
@@ -42,22 +13,22 @@ const cardOf = (title: string): HTMLElement => {
 
 describe('CommentList', () => {
   it('shows a comment’s agent name', () => {
-    render(<CommentList feed={fed([aComment()])} />);
+    render(<CommentList feed={aFeedHolding([aReviewComment()])} />);
 
     expect(within(cardOf('Null check missing')).getByText('Security')).toBeTruthy();
   });
 
   it('shows a line range when the comment ends on a later line', () => {
-    render(<CommentList feed={fed([aComment({ line: 10, endLine: 14 })])} />);
+    render(<CommentList feed={aFeedHolding([aReviewComment({ line: 10, endLine: 14 })])} />);
 
     expect(screen.getByRole('button', { name: 'Go to src/app.ts:10–14' })).toBeTruthy();
   });
 
   it('shows a comment added after mount', () => {
-    const feed = fed([], [run(1)]);
+    const feed = aFeedHolding([], [aFeedRun({ id: 1 })]);
     render(<CommentList feed={feed} />);
 
-    act(() => feed.add({ type: 'comment', comment: aComment() }));
+    act(() => feed.add({ type: 'comment', comment: aReviewComment() }));
 
     expect(screen.getByRole('heading', { name: 'Null check missing' })).toBeTruthy();
   });
@@ -65,10 +36,10 @@ describe('CommentList', () => {
   it('puts repeats of earlier comments in a closed fold, not the list', () => {
     render(
       <CommentList
-        feed={fed([
-          aComment({ id: 1 }),
-          aComment({ id: 2, duplicate: true, body: '**Repeat one**\n\nAgain.' }),
-          aComment({ id: 3, duplicate: true, body: '**Repeat two**\n\nAgain.' }),
+        feed={aFeedHolding([
+          aReviewComment({ id: 1 }),
+          aReviewComment({ id: 2, duplicate: true, body: '**Repeat one**\n\nAgain.' }),
+          aReviewComment({ id: 3, duplicate: true, body: '**Repeat two**\n\nAgain.' }),
         ])}
       />,
     );
@@ -79,9 +50,9 @@ describe('CommentList', () => {
   });
 
   it('hands the comment to onOpenLocation when its place is clicked', async () => {
-    const comment = aComment();
+    const comment = aReviewComment();
     const onOpenLocation = vi.fn();
-    render(<CommentList feed={fed([comment])} onOpenLocation={onOpenLocation} />);
+    render(<CommentList feed={aFeedHolding([comment])} onOpenLocation={onOpenLocation} />);
 
     await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:10' }));
 
@@ -89,7 +60,7 @@ describe('CommentList', () => {
   });
 
   it('disables the place button when there is no onOpenLocation', () => {
-    render(<CommentList feed={fed([aComment()])} />);
+    render(<CommentList feed={aFeedHolding([aReviewComment()])} />);
 
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Go to src/app.ts:10' }).disabled,
@@ -97,27 +68,27 @@ describe('CommentList', () => {
   });
 
   it('says it is reviewing until every expected run ends, then that there are no comments', () => {
-    const feed = fed([], [run(1), run(2)]);
+    const feed = aFeedHolding([], [aFeedRun({ id: 1 }), aFeedRun({ id: 2 })]);
     render(<CommentList feed={feed} />);
 
-    act(() => feed.add({ type: 'agent-ended', run: run(1, 'done') }));
+    act(() => feed.add({ type: 'agent-ended', run: aFeedRun({ id: 1, status: 'done' }) }));
     expect(screen.getByText('Reviewing…')).toBeTruthy();
     expect(screen.queryByText('No comments yet')).toBeNull();
 
-    act(() => feed.add({ type: 'agent-ended', run: run(2, 'done') }));
+    act(() => feed.add({ type: 'agent-ended', run: aFeedRun({ id: 2, status: 'done' }) }));
     expect(screen.getByText('No comments yet')).toBeTruthy();
     expect(screen.queryByText('Reviewing…')).toBeNull();
   });
 
   it('shows the first line once when the body has no title line', () => {
-    render(<CommentList feed={fed([aComment({ body: 'Only a plain line.' })])} />);
+    render(<CommentList feed={aFeedHolding([aReviewComment({ body: 'Only a plain line.' })])} />);
 
     expect(screen.getAllByText('Only a plain line.')).toHaveLength(1);
     expect(screen.queryByRole('heading')).toBeNull();
   });
 
   it('takes the heading from the body’s title line, not the title field', () => {
-    render(<CommentList feed={fed([aComment({ title: 'Stale title' })])} />);
+    render(<CommentList feed={aFeedHolding([aReviewComment({ title: 'Stale title' })])} />);
 
     expect(screen.getAllByText('Null check missing')).toHaveLength(1);
     expect(screen.getByRole('heading', { name: 'Null check missing' })).toBeTruthy();
