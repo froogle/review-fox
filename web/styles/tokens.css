@@ -1,0 +1,31 @@
+[data-theme]:not([data-theme] [data-theme]) {
+  --grid-size: 20px;
+
+  --sp-1: 4px;
+  --sp-2: 8px;
+  --sp-3: 12px;
+  --sp-4: 16px;
+  --sp-5: 24px;
+  --sp-6: 32px;
+  --gear-reserve: calc(var(--sp-3) + 36px + var(--sp-4));
+
+  --radius-sm: 4px;
+  --radius: 6px;
+  --radius-lg: 10px;
+
+  --font-sans: "Inter", "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono:
+    "JetBrains Mono", "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --font-scale: 1;
+  --fs-xs: calc(11px * var(--font-scale));
+  --fs-sm: calc(12px * var(--font-scale));
+  --fs: calc(13px * var(--font-scale));
+  --fs-md: calc(15px * var(--font-scale));
+  --fs-lg: calc(18px * var(--font-scale));
+  --fs-read: calc(15px * var(--font-scale));
+  --lh-read: 1.6;
+  --lh: 1.45;
+
+  --autogrow-max: 60vh;
+  --autogrow-in-card-max: 28vh;
+}

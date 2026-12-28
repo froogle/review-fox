@@ -1,0 +1,47 @@
+.btn-subtle {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-muted);
+}
+.btn-subtle:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: transparent;
+  color: var(--text);
+}
+
+ul.rows {
+  list-style: none;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+ul.rows > li + li {
+  border-top: 1px solid var(--border);
+}
+ul.rows > li > button {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: var(--sp-2);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 5px var(--sp-3);
+}
+ul.rows > li > button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+ul.rows > li > button:focus-visible {
+  outline-offset: -2px;
+}
+ul.rows > li > button[aria-current] {
+  background: var(--accent-bg);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+ul.rows > li > button strong {
+  font-weight: 500;
+  color: var(--text-strong);
+}

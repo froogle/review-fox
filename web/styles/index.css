@@ -2,9 +2,12 @@
    (components.css), and one sheet per feature, kept in that feature's folder. Where two rules weigh the same the later sheet wins, so reordering these
    lines can change the look. The colour themes (themes.css) load after this file (web/main.tsx).
    See docs/engineering/STYLING.md. */
+@import "./tokens.css";
 @import "./base.css";
+@import "./controls.css";
 @import "../home/home.css"; /* before components.css: a notice on a session card keeps the notice look */
 @import "./components.css";
+@import "./cards.css";
 @import "../diagram/diagram.css";
 @import "../session/session.css";
 @import "../update/update.css";
