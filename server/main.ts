@@ -38,8 +38,6 @@ const home = env['REVIEW_FOX_HOME'] ?? join(homedir(), '.review-fox');
 const roots = (env['REVIEW_FOX_ROOTS'] ?? join(homedir(), 'develops')).split(':').filter(Boolean);
 const webDir = fileURLToPath(new URL('../web/dist', import.meta.url));
 
-// Agents run in herdr-core terminals when hc is available (spec §6.8, ADR 0002), else `claude -p`.
-// REVIEW_FOX_RUNNER=cli|hc overrides.
 let commandRunner: ReturnType<typeof commandRunnerFromEnv>;
 try {
   commandRunner = commandRunnerFromEnv(env, spawnAgent);
@@ -106,7 +104,7 @@ const agentsIn = commandRunner ? ` (agents through ${commandRunner.provider})` :
 console.log(`review-fox running${agentsIn} at:\n${urlList}`);
 if (commandRunner) {
   console.log(
-    `Agents run through ${commandRunner.provider} with none of Claude Code's isolation: give it flags that keep it read-only and ignore project config (docs/adr/0011-ai-providers.md).`,
+    `Agents run through ${commandRunner.provider} with none of Claude Code's isolation: its wrapper script must keep it read-only, make it ignore project config and use absolute paths (docs/adr/0011-ai-providers.md).`,
   );
 }
 if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
