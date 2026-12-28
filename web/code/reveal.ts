@@ -2,6 +2,7 @@ import type * as monaco from 'monaco-editor';
 import { useEffect } from 'react';
 
 import type { Reveal } from '../sessionState/reviewFocus';
+import { edgeMark } from './edgeMark';
 
 export type RevealEditor = Pick<monaco.editor.ICodeEditor, 'revealLineNearTop' | 'setPosition'> & {
   createDecorationsCollection: (marks: monaco.editor.IModelDeltaDecoration[]) => {
@@ -38,6 +39,8 @@ export function useReveal(
           linesDecorationsClassName: 'rb-link-target-gutter',
         },
       },
+      edgeMark({ line, endLine: line, className: 'rb-link-target-top', edge: 'top' }),
+      edgeMark({ line, endLine: line, className: 'rb-link-target-bottom', edge: 'bottom' }),
     ]);
     return () => mark.clear();
   }, [editor, reveal]);

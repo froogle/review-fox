@@ -52,6 +52,7 @@ export function useThreadZones(
   editor: monaco.editor.IStandaloneDiffEditor | null,
   threads: ReviewThread[],
   display: ThreadDisplay,
+  changes: monaco.editor.ILineChange[] | null,
 ): ReactPortal[] {
   // Each thread with the node its portal renders into.
   const zones = useMemo(
@@ -63,15 +64,6 @@ export function useThreadZones(
       }),
     [threads],
   );
-
-  // LEFT threads need the computed diff, which arrives asynchronously.
-  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
-  useEffect(() => {
-    if (!editor) return;
-    setChanges(editor.getLineChanges());
-    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
-    return () => sub.dispose();
-  }, [editor]);
 
   const removedLabels = useMemo(
     () =>
@@ -92,6 +84,11 @@ export function useThreadZones(
       for (const { node } of zones) node.style.maxWidth = `${w}px`;
     };
     keepThreadsWithinVisibleCode();
+    const keepThreadsAtViewLeft = () => {
+      const shift = `translateX(${head.getScrollLeft()}px)`;
+      for (const { node } of zones) node.style.transform = shift;
+    };
+    keepThreadsAtViewLeft();
     for (const { thread: t, node } of zones) {
       let afterLineNumber = t.line;
       if (t.side === 'LEFT') {
@@ -139,8 +136,12 @@ export function useThreadZones(
     };
     for (const { node } of zones) node.addEventListener('wheel', onWheel);
     const layoutSub = head.onDidLayoutChange(keepThreadsWithinVisibleCode);
+    const scrollSub = head.onDidScrollChange((e) => {
+      if (e.scrollLeftChanged) keepThreadsAtViewLeft();
+    });
     return () => {
       layoutSub.dispose();
+      scrollSub.dispose();
       for (const { node } of zones) node.removeEventListener('wheel', onWheel);
       for (const ro of observers) ro.disconnect();
       head.changeViewZones((acc) => {
@@ -159,4 +160,17 @@ export function useThreadZones(
       t.id,
     ),
   );
+}
+
+export function useLineChanges(
+  editor: monaco.editor.IStandaloneDiffEditor | null,
+): monaco.editor.ILineChange[] | null {
+  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    setChanges(editor.getLineChanges());
+    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
+    return () => sub.dispose();
+  }, [editor]);
+  return changes;
 }

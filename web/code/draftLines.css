@@ -17,19 +17,20 @@
   pointer-events: none;
 }
 .rb-draft-sides {
-  --edge-top: 0px;
-  --edge-bottom: 0px;
   box-shadow:
     inset var(--edge-w) 0 0 var(--edge-c),
-    inset calc(-1 * var(--edge-w)) 0 0 var(--edge-c),
-    inset 0 var(--edge-top) 0 var(--edge-c),
-    inset 0 calc(-1 * var(--edge-bottom)) 0 var(--edge-c);
+    inset calc(-1 * var(--edge-w)) 0 0 var(--edge-c);
+}
+.rb-draft-top,
+.rb-draft-bottom {
+  left: 0 !important;
+  width: 100% !important;
 }
 .rb-draft-top {
-  --edge-top: var(--edge-w);
+  box-shadow: inset 0 var(--edge-w) 0 var(--edge-c);
 }
 .rb-draft-bottom {
-  --edge-bottom: var(--edge-w);
+  box-shadow: inset 0 calc(-1 * var(--edge-w)) 0 var(--edge-c);
 }
 .rb-draft-on-gutter {
   background: var(--draft-on);
@@ -43,9 +44,17 @@
 }
 .rb-link-target {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow:
-    inset 0 2px 0 var(--accent),
-    inset 0 -2px 0 var(--accent);
+}
+.rb-link-target-top,
+.rb-link-target-bottom {
+  left: 0 !important;
+  width: 100% !important;
+}
+.rb-link-target-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.rb-link-target-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .rb-link-target-gutter {
   background: var(--accent);
