@@ -40,7 +40,7 @@ export async function chosenReviewers(
   choose?: ChooseReviewers,
 ): Promise<Reviewer[]> {
   if (!choose) return shipped;
-  const chosen = await choose(shipped, { session });
+  const chosen = await choose(structuredClone(shipped), { session });
   const seen = new Set<string>();
   for (const reviewer of chosen) {
     const problem = problemWith(reviewer, seen);

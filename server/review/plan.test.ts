@@ -306,6 +306,61 @@ describe('chosen reviewers', () => {
   });
 });
 
+describe('reviewers handed copies', () => {
+  const ADDED = ' Also check the caller marker.';
+  const appendInPlace: ChooseReviewers = (shipped) => {
+    for (const r of shipped) r.guidance += ADDED;
+    return shipped;
+  };
+  const securityPrompt = async (plan: Awaited<ReturnType<typeof reviewPlan>>) => {
+    const security = plan.agent('security');
+    if (security?.kind !== 'reviewer') throw new Error('no security reviewer');
+    return (await plan.brief(security)).spec.systemPrompt;
+  };
+
+  it('keeps in-place guidance edits to the build that made them', async () => {
+    const { db, github, exec, session } = await openSession();
+    await reviewPlan({ db, exec, github }, session, { reviewers: appendInPlace });
+    const second = await reviewPlan({ db, exec, github }, session, { reviewers: appendInPlace });
+    expect((await securityPrompt(second)).split(ADDED)).toHaveLength(2);
+    const plain = await reviewPlan({ db, exec, github }, session);
+    expect(await securityPrompt(plain)).not.toContain(ADDED);
+    expect(plain.promptView('security')?.text).not.toContain(ADDED);
+  });
+
+  it("makes a repo extra's prompt editable when the function edits its guidance in place", async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        const a11y = shipped.find((r) => r.key === 'a11y');
+        if (a11y) a11y.guidance = 'You are the caller Accessibility reviewer.';
+        return shipped;
+      },
+    });
+    const view = plan.promptView('a11y');
+    expect(view).toMatchObject({ editable: true });
+    expect(view).not.toHaveProperty('file');
+    expect(() => plan.savePrompt('a11y', 'You are edited.', new Date())).not.toThrow();
+  });
+
+  it('accepts a repo config entry for a reviewer the function splices out of what it was given', async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { security: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        shipped.splice(
+          shipped.findIndex((r) => r.key === 'security'),
+          1,
+        );
+        return shipped;
+      },
+    });
+    expect(plan.config.ok).toBe(true);
+    expect(keysOf(plan.agents)).not.toContain('security');
+  });
+});
+
 describe('chosen rules', () => {
   it('asks once for each reviewer, the Cartographer and the follow-up agent, however many briefs are built', async () => {
     const { db, github, exec, session } = await openSession();

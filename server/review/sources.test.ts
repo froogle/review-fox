@@ -71,6 +71,20 @@ describe('chosenReviewers', () => {
     expect(keys(chosen)).toEqual(['security', 'domain', 'docs']);
   });
 
+  it('leaves the list it was given unchanged, and returns an added reviewer as given', async () => {
+    const given = [reviewer('security'), reviewer('domain')];
+    const before = structuredClone(given);
+    const added = reviewer('docs');
+    const chosen = await chosenReviewers(given, session, (list) => {
+      list.shift();
+      for (const r of list) r.guidance = 'edited';
+      list.push(added);
+      return list;
+    });
+    expect(given).toEqual(before);
+    expect(chosen.at(-1)).toBe(added);
+  });
+
   it('allows an empty list', async () => {
     expect(await chosenReviewers(shipped, session, () => [])).toEqual([]);
   });
