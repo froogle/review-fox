@@ -66,12 +66,9 @@ export interface PriorIssues {
   kept: Draft[];
 }
 
-// A review of a session at its base..head: the agents that apply, the repo config, and the
-// review context, gathered once on the first brief and shared by every agent briefed after it.
 export interface ReviewPlan {
   session: Session;
   agents: Agent[];
-  // Any of those, or the follow-up agent (#23), which a Run review starts only on pushback.
   agent(key: string): Agent | undefined;
   config: ParsedConfig; // `error` is shown in the UI, and every brief fails with it
   reviewerErrors: string[]; // .pr-review/reviewers/ files that could not become a reviewer
