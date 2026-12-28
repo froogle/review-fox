@@ -21,8 +21,11 @@ import {
   ActiveRunError,
   type AgentRun,
   createReviewApi,
+  type ReviewApi,
   type ReviewEvent,
+  type Session,
   SessionNotOpen,
+  UnknownProvider,
 } from './api';
 import { AgentRuns } from './runs/agentRuns';
 
@@ -83,12 +86,15 @@ const finding = (title: string) => ({
 
 type Answer = { findings: ReturnType<typeof finding>[] } | { error: string };
 
-function holdingRunner(answers: Record<string, Answer>) {
+function holdingRunner(answers: Record<string, Answer>, provider?: string) {
   let holding = true;
+  let starts = 0;
   const held: (() => void)[] = [];
   const cancels = new Map<AgentHandle, () => void>();
   const runner: AgentRunner = {
+    provider,
     start<T>(spec: AgentSpec<T>): AgentHandle<T> {
+      starts++;
       const queue = new EventQueue<AgentEvent<T>>();
       queue.push({ type: 'status', status: 'working' });
       const fail = (error: string) => {
@@ -122,7 +128,7 @@ function holdingRunner(answers: Record<string, Answer>) {
     holding = false;
     for (const finish of held.splice(0)) finish();
   };
-  return { runner, release, started: () => held.length };
+  return { runner, release, started: () => held.length, starts: () => starts };
 }
 
 const ANSWERS: Record<string, Answer> = {
@@ -131,8 +137,12 @@ const ANSWERS: Record<string, Answer> = {
   standards: { findings: [] },
 };
 
-async function openApi({ answers = ANSWERS }: { answers?: Record<string, Answer> } = {}) {
-  const fake = holdingRunner(answers);
+async function openApi({
+  answers = ANSWERS,
+  provider,
+  providers,
+}: { answers?: Record<string, Answer>; provider?: string; providers?: AgentRunner[] } = {}) {
+  const fake = holdingRunner(answers, provider);
   const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
   const { app, session: opened } = await openTestSession(
@@ -150,6 +160,7 @@ async function openApi({ answers = ANSWERS }: { answers?: Record<string, Answer>
     github,
     home,
     runner: fake.runner,
+    providers,
     now: () => new Date(),
   });
   return { api, app, db, session, ...fake };
@@ -368,5 +379,117 @@ describe('the runner a review API starts agents with', () => {
     const api = createReviewApi({ ...options(), runner, env: {} });
 
     expect(api.runner.provider).toBe('given');
+  });
+});
+
+describe('a provider picked by name for a start', () => {
+  const startsWith = {
+    startReview: (api: ReviewApi, session: Session, provider: string) =>
+      api.startReview(session, { provider }),
+    rerunAll: (api: ReviewApi, session: Session, provider: string) =>
+      api.rerunAll(session, { wholePr: false, regenerateBaseMap: false, provider }),
+    startAgent: (api: ReviewApi, session: Session, provider: string) =>
+      api.startAgent(session, 'security', { ...runOptions, provider }),
+  };
+  const starts = Object.entries(startsWith);
+
+  async function withOther() {
+    const other = holdingRunner(ANSWERS, 'other');
+    other.release();
+    const opened = await openApi({ provider: 'default', providers: [other.runner] });
+    opened.release();
+    return { ...opened, other };
+  }
+
+  it('runs the agent and its comments on that provider, not the default', async () => {
+    const { api, session, starts: defaultStarts } = await withOther();
+
+    const handle = await api.startAgent(session, 'security', { ...runOptions, provider: 'other' });
+    if (!handle) throw new Error('security not started');
+    const events = await collect(handle.events);
+
+    expect(handle.runs.map((r) => r.provider)).toEqual(['other']);
+    const sources = events
+      .filter((e) => e.type === 'comment')
+      .map((e) => e.comment.source.provider);
+    expect(sources).toEqual(['other', 'other']);
+    expect(defaultStarts()).toBe(0);
+  });
+
+  it.each(starts.filter(([name]) => name !== 'startAgent'))(
+    '%s runs every agent on that provider',
+    async (_, start) => {
+      const { api, session, starts: defaultStarts } = await withOther();
+
+      const handle = await start(api, session, 'other');
+
+      expect(handle?.runs.length).toBeGreaterThan(1);
+      expect(new Set(handle?.runs.map((r) => r.provider))).toEqual(new Set(['other']));
+      expect(defaultStarts()).toBe(0);
+    },
+  );
+
+  it('runs on the default when no provider is named', async () => {
+    const { api, session, other } = await withOther();
+
+    const handle = await api.startAgent(session, 'security', runOptions);
+
+    expect(handle?.runs.map((r) => r.provider)).toEqual(['default']);
+    expect(other.starts()).toBe(0);
+  });
+
+  it("runs on the default when the default's own name is given", async () => {
+    const { api, session, other } = await withOther();
+
+    const handle = await api.startAgent(session, 'security', {
+      ...runOptions,
+      provider: 'default',
+    });
+
+    expect(handle?.runs.map((r) => r.provider)).toEqual(['default']);
+    expect(other.starts()).toBe(0);
+  });
+
+  it.each(starts)('%s refuses an unknown name, leaving no run or listener', async (_, start) => {
+    const { api, db, session } = await withOther();
+    const runsBefore = agentRunCount(db);
+    const listenersBefore = live;
+
+    const refusal: unknown = await start(api, session, 'nobody').catch((e: unknown) => e);
+
+    expect(refusal).toBeInstanceOf(UnknownProvider);
+    expect(refusal).toHaveProperty('message', 'No provider named "nobody"');
+
+    expect(agentRunCount(db)).toBe(runsBefore);
+    expect(api.latest(session.id)).toEqual([]);
+    expect(live).toBe(listenersBefore);
+  });
+});
+
+describe('the providers a review API is given', () => {
+  const named = (provider?: string): AgentRunner => ({
+    provider,
+    start: () => ({ events: new EventQueue() }),
+    cancel: () => undefined,
+  });
+  const create = (runner: AgentRunner, providers: AgentRunner[]) => {
+    openedDb = openDb(home);
+    return createReviewApi({
+      db: openedDb,
+      exec,
+      github: fakeGitHub(),
+      home,
+      runner,
+      providers,
+      now: () => new Date(),
+    });
+  };
+
+  it.each([
+    ['one without a name', named('default'), [named()], /name/],
+    ['two with the same name', named('default'), [named('other'), named('other')], /other/],
+    ["one with the default's name", named('default'), [named('default')], /default/],
+  ])('are refused with %s', (_, runner, providers, problem) => {
+    expect(() => create(runner, providers)).toThrow(problem);
   });
 });

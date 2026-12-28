@@ -20,6 +20,16 @@ export class SessionNotOpen extends Error {
   }
 }
 
+export class UnknownProvider extends Error {
+  constructor(name: string) {
+    super(`No provider named "${name}"`);
+  }
+}
+
+export interface ReviewStartOptions {
+  provider?: string | undefined;
+}
+
 export interface ReviewApiOptions {
   db: Db;
   exec: Exec;
@@ -27,6 +37,7 @@ export interface ReviewApiOptions {
   home: string;
   runner?: AgentRunner | undefined;
   env?: Record<string, string | undefined> | undefined;
+  providers?: AgentRunner[] | undefined;
   now: () => Date;
   retryWait?: RetryWait | undefined;
 }
@@ -56,15 +67,15 @@ type PassThrough =
 
 export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   readonly runner: AgentRunner;
-  startReview(session: Session): Promise<ReviewHandle>;
+  startReview(session: Session, opts?: ReviewStartOptions): Promise<ReviewHandle>;
   rerunAll(
     session: Session,
-    opts: { wholePr: boolean; regenerateBaseMap: boolean },
+    opts: { wholePr: boolean; regenerateBaseMap: boolean } & ReviewStartOptions,
   ): Promise<ReviewHandle>;
   startAgent(
     session: Session,
     key: string,
-    opts: { extraInstructions: string | null; regenerateBaseMap: boolean },
+    opts: { extraInstructions: string | null; regenerateBaseMap: boolean } & ReviewStartOptions,
   ): Promise<ReviewHandle | undefined>;
   setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
   diffSize(session: Session): Promise<DiffSize>;
@@ -81,12 +92,36 @@ function defaultRunner({ runner, env }: ReviewApiOptions): AgentRunner {
   );
 }
 
+function providersByName(runner: AgentRunner, providers: AgentRunner[]): Map<string, AgentRunner> {
+  const byName = new Map<string, AgentRunner>();
+  for (const r of providers) {
+    const name = r.provider;
+    if (name === undefined || name === '') {
+      throw new Error('Every provider given to createReviewApi needs a name');
+    }
+    if (byName.has(name) || name === runner.provider) {
+      throw new Error(`Two providers are named "${name}"`);
+    }
+    byName.set(name, r);
+  }
+  return byName;
+}
+
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   const { db, exec, github, home, now } = opts;
-  const runner = retryStartupRefusal(
-    limitConcurrency(defaultRunner(opts), MAX_CONCURRENT_AGENTS),
-    opts.retryWait,
+  const wrap = (r: AgentRunner) =>
+    retryStartupRefusal(limitConcurrency(r, MAX_CONCURRENT_AGENTS), opts.retryWait);
+  const given = defaultRunner(opts);
+  const runner = wrap(given);
+  const providers = new Map(
+    [...providersByName(given, opts.providers ?? [])].map(([name, r]) => [name, wrap(r)]),
   );
+  const pick = (provider: string | undefined): AgentRunner => {
+    if (provider === undefined || provider === given.provider) return runner;
+    const picked = providers.get(provider);
+    if (!picked) throw new UnknownProvider(provider);
+    return picked;
+  };
   const runs = new AgentRuns({ db, exec, github, home, runner, now, names: agentName });
   const plan = (session: Session, wholePr = false) =>
     reviewPlan({ db, exec, github }, session, { wholePr });
@@ -120,23 +155,31 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
     cancelSession: (sessionId) => runs.cancelSession(sessionId),
     stopAll: () => runs.stopAll(),
     reviewOnOpen: (session) => runs.reviewOnOpen(session),
-    async startReview(session) {
+    async startReview(session, { provider } = {}) {
+      const r = pick(provider);
       const p = await openPlan(session);
-      return watched(session, () => runs.startReview(p));
+      return watched(session, () => runs.startReview(p, r));
     },
-    async rerunAll(session, { wholePr, regenerateBaseMap }) {
+    async rerunAll(session, { wholePr, regenerateBaseMap, provider }) {
+      const r = pick(provider);
       const p = await openPlan(session, wholePr);
       if (runs.running(session.id)) throw new ActiveRunError('Agents are still running');
       const handle = watched(session, () =>
-        p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap })),
+        p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap, runner: r })),
       );
-      void runs.startFollowUp(p);
+      void runs.startFollowUp(p, r);
       return handle;
     },
-    async startAgent(session, key, runOpts) {
+    async startAgent(session, key, { extraInstructions, regenerateBaseMap, provider }) {
+      const r = pick(provider);
       const p = await openPlan(session);
       const agent = p.agent(key);
-      return agent && watched(session, () => [runs.start(p, agent, runOpts)]);
+      return (
+        agent &&
+        watched(session, () => [
+          runs.start(p, agent, { extraInstructions, regenerateBaseMap, runner: r }),
+        ])
+      );
     },
     setup: (session, { wholePr } = {}) => plan(session, wholePr),
     async diffSize(session) {
