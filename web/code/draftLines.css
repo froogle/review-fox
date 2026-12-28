@@ -44,9 +44,17 @@
 }
 .rb-link-target {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
-  box-shadow:
-    inset 0 2px 0 var(--accent),
-    inset 0 -2px 0 var(--accent);
+}
+.rb-link-target-top,
+.rb-link-target-bottom {
+  left: 0 !important;
+  width: 100% !important;
+}
+.rb-link-target-top {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+.rb-link-target-bottom {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 .rb-link-target-gutter {
   background: var(--accent);

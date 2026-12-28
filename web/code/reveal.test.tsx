@@ -46,10 +46,23 @@ describe('useReveal', () => {
       initialProps: { reveal: linked },
     });
     const [marks] = editor.createDecorationsCollection.mock.calls[0] ?? [];
-    expect(marks).toMatchObject([
+    const end = Number.MAX_SAFE_INTEGER;
+    expect(marks).toEqual([
       {
         range: { startLineNumber: 54, startColumn: 1, endLineNumber: 54, endColumn: 1 },
-        options: { isWholeLine: true, className: 'rb-link-target' },
+        options: {
+          isWholeLine: true,
+          className: 'rb-link-target',
+          linesDecorationsClassName: 'rb-link-target-gutter',
+        },
+      },
+      {
+        range: { startLineNumber: 54, startColumn: 1, endLineNumber: 54, endColumn: 1 },
+        options: { className: 'rb-link-target-top', showIfCollapsed: true },
+      },
+      {
+        range: { startLineNumber: 54, startColumn: end, endLineNumber: 54, endColumn: end },
+        options: { className: 'rb-link-target-bottom', showIfCollapsed: true },
       },
     ]);
     view.rerender({ reveal: { file: 'a.ts', line: 54 } });
