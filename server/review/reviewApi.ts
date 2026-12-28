@@ -1,3 +1,4 @@
+import { CLAUDE_CODE, isBuiltInClaudeCode } from '../agents/claudeCode';
 import { claudeCodeRunner } from '../agents/claudeCodeRunner';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
@@ -92,6 +93,14 @@ function defaultRunner({ runner, env }: ReviewApiOptions): AgentRunner {
   );
 }
 
+function refuseImpostor(runner: AgentRunner): void {
+  if (runner.provider === CLAUDE_CODE && !isBuiltInClaudeCode(runner)) {
+    throw new Error(
+      'Only the built-in Claude Code runner may be named "claude-code"; give this runner another name',
+    );
+  }
+}
+
 function providersByName(runner: AgentRunner, providers: AgentRunner[]): Map<string, AgentRunner> {
   const byName = new Map<string, AgentRunner>();
   for (const r of providers) {
@@ -112,6 +121,7 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   const wrap = (r: AgentRunner) =>
     retryStartupRefusal(limitConcurrency(r, MAX_CONCURRENT_AGENTS), opts.retryWait);
   const given = defaultRunner(opts);
+  for (const r of [given, ...(opts.providers ?? [])]) refuseImpostor(r);
   const runner = wrap(given);
   const providers = new Map(
     [...providersByName(given, opts.providers ?? [])].map(([name, r]) => [name, wrap(r)]),

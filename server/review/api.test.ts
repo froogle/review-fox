@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createCliRunner } from '../agents/cliRunner';
 import { toolRunner } from '../agents/commandRunner';
 import {
   type AgentEvent,
@@ -17,6 +18,7 @@ import { spawnAgent } from '../agents/spawn';
 import { type Db, openDb } from '../infra/db';
 import { exec } from '../infra/exec';
 import { getSession } from '../sessions/sessionStore';
+import { fakeClaude } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
@@ -377,6 +379,14 @@ describe('the runner a review API starts agents with', () => {
 
     expect(api.runner.provider).toBe('given');
   });
+
+  it('accepts the built-in Claude Code given as the runner', () => {
+    const runner = createCliRunner({ spawn: fakeClaude({ events: [] }), userHome: home });
+
+    const api = createReviewApi({ ...options(), runner });
+
+    expect(api.runner.provider).toBe('claude-code');
+  });
 });
 
 describe('a provider picked by name for a start', () => {
@@ -467,6 +477,18 @@ describe('the providers a review API is given', () => {
     ['one without a name', named('default'), [named()], /name/],
     ['two with the same name', named('default'), [named('other'), named('other')], /other/],
     ["one with the default's name", named('default'), [named('default')], /default/],
+    [
+      'a runner that is not the built-in Claude Code named claude-code',
+      named('claude-code'),
+      [],
+      /claude-code/,
+    ],
+    [
+      'one that is not the built-in Claude Code named claude-code',
+      named('default'),
+      [named('claude-code')],
+      /claude-code/,
+    ],
   ])('are refused with %s', (_, runner, providers, problem) => {
     expect(() => create(runner, providers)).toThrow(problem);
   });
