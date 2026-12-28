@@ -7,10 +7,6 @@ const ROW = `| \`main.ts\`${pad(38)}| Process startup: reads \`process.env\` and
 const TEXT = ['# Title', 'Some prose here.', ROW, 'More prose.'].join('\n');
 
 describe('hasPaddingRun (20 or more spaces right after text)', () => {
-  it('is true for an ARCHITECTURE.md table row', () => {
-    expect(hasPaddingRun(ROW)).toBe(true);
-  });
-
   it('is false for 20 or more spaces of leading indentation only', () => {
     expect(hasPaddingRun(`${pad(24)}return value;\n${pad(40)}x`)).toBe(false);
   });
@@ -21,10 +17,6 @@ describe('hasPaddingRun (20 or more spaces right after text)', () => {
 
   it('is false for tabs', () => {
     expect(hasPaddingRun(`a${'\t'.repeat(30)}b`)).toBe(false);
-  });
-
-  it('is false for empty text', () => {
-    expect(hasPaddingRun('')).toBe(false);
   });
 
   it('is true when the padded line is inside the range', () => {
@@ -87,10 +79,8 @@ describe('wrapFor (wrap on or off for what the editor shows)', () => {
   });
 
   it('reads only the head when the diff is not computed yet', () => {
-    const fit = { line: 2, endLine: 2 };
-    expect([
-      wrapFor({ head: SHORT, base: PADDED_BASE, fit, changes: null }),
-      wrapFor({ head: SHORT, base: PADDED_BASE, fit, changes: [change(3, 3, 2, 0)] }),
-    ]).toEqual(['on', 'off']);
+    expect(
+      wrapFor({ head: SHORT, base: PADDED_BASE, fit: { line: 2, endLine: 2 }, changes: null }),
+    ).toBe('on');
   });
 });

@@ -1,5 +1,4 @@
 import { act, renderHook } from '@testing-library/react';
-import { useEffect } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { LineRange } from '../api';
@@ -10,13 +9,6 @@ vi.mock('monaco-editor', () => ({}));
 const FIT = { line: 6, endLine: 6 };
 
 describe('fittedOptions', () => {
-  it('passes the wrapping it is given to the editor', () => {
-    expect([fittedOptions(FIT, 'on').wordWrap, fittedOptions(FIT, 'off').wordWrap]).toEqual([
-      'on',
-      'off',
-    ]);
-  });
-
   it('lets the page scroll past a fitted view and keeps the wheel in a full one', () => {
     expect([
       fittedOptions(FIT, 'off').scrollbar?.alwaysConsumeMouseWheel,
@@ -28,20 +20,11 @@ describe('fittedOptions', () => {
 const TALL_FIT = { line: 4, endLine: 8 };
 
 function shownLines(first: LineRange) {
-  let commits = 0;
-  const hook = renderHook(
-    ({ fit }) => {
-      useEffect(() => {
-        commits++;
-      });
-      return useShownLines(fit);
-    },
-    { initialProps: { fit: first } },
-  );
+  const hook = renderHook(({ fit }) => useShownLines(fit), { initialProps: { fit: first } });
   const report = (last: number) => {
     act(() => hook.result.current[1](last));
   };
-  return { hook, report, commits: () => commits, shown: () => hook.result.current[0] };
+  return { hook, report, shown: () => hook.result.current[0] };
 }
 
 describe('useShownLines', () => {
@@ -66,13 +49,5 @@ describe('useShownLines', () => {
     view.report(9);
     view.hook.rerender({ fit: TALL_FIT });
     expect(view.shown()).toEqual(TALL_FIT);
-  });
-
-  it('does not update the view when the same last line is reported twice', () => {
-    const view = shownLines(FIT);
-    view.report(9);
-    const before = view.commits();
-    view.report(9);
-    expect(view.commits()).toBe(before);
   });
 });

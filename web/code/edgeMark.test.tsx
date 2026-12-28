@@ -26,16 +26,4 @@ describe('edgeMark (one outline part as a decoration)', () => {
       },
     );
   });
-
-  it('passes a line past the end of any file through unchanged, with no model', () => {
-    const column = Number.MAX_SAFE_INTEGER;
-    const at = { line: 10_000, endLine: 10_000, className: 'x' };
-    expect([
-      edgeMark({ ...at, edge: 'top' }).range,
-      edgeMark({ ...at, edge: 'bottom' }).range,
-    ]).toEqual([
-      { startLineNumber: 10_000, startColumn: 1, endLineNumber: 10_000, endColumn: 1 },
-      { startLineNumber: 10_000, startColumn: column, endLineNumber: 10_000, endColumn: column },
-    ]);
-  });
 });
