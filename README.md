@@ -165,15 +165,15 @@ review-fox --version           # print the version
 review-fox --help
 ```
 
-| Flag            | Default                     | Meaning                                                                                                                                                      |
-| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `--host <addr>` | `0.0.0.0` (every interface) | Address to bind (env `HOST`)                                                                                                                                 |
-| `--port <n>`    | `4317`                      | Port (env `PORT`)                                                                                                                                            |
-| `--no-open`     |                             | Don't open the browser (env `REVIEW_FOX_NO_OPEN`)                                                                                                            |
-| `--version`     |                             | Print the version and exit                                                                                                                                   |
-| `--rebuild`     |                             | Rebuild the UI before starting. The launcher already rebuilds when files under `web/`, `vite.config.ts` or `package-lock.json` are newer than the last build |
+| Flag            | Default                     | Meaning                                                                                                                                                                   |
+| --------------- | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--host <addr>` | `0.0.0.0` (every interface) | Address to bind (env `HOST`)                                                                                                                                              |
+| `--port <n>`    | `4317`                      | Port (env `PORT`)                                                                                                                                                         |
+| `--no-open`     |                             | Don't open the browser (env `REVIEW_FOX_NO_OPEN`)                                                                                                                         |
+| `--version`     |                             | Print the version and exit                                                                                                                                                |
+| `--rebuild`     |                             | Rebuild the UI before starting. The launcher already rebuilds when files under `web/` or `shared/`, `vite.config.ts` or `package-lock.json` are newer than the last build |
 
-At startup it prints the localhost URL and, when bound to every interface, each network URL.
+At startup it prints the URL it answers on: for a single address, that address; when bound to every interface, the localhost URL and each network URL.
 
 **Reviewing a PR**
 
@@ -237,7 +237,7 @@ With the hc runner, a running agent's card has **Open in terminal**. The server 
 
 Keys under `reviewers`: `security`, `performance`, `standards`, `domain`, `cartographer`, plus any extra reviewer's key (below). `exclusions` are added to the default large-PR exclusions; `"!<glob>"` removes the default written exactly that way (e.g. `"!**/package-lock.json"` to review the lockfile; the defaults are listed in `server/review/largePr.ts`). Each allowed command is plain words (no shell operators, quotes, wildcards or colons) and becomes a `Bash(<cmd>:*)` rule for that reviewer only, still in `dontAsk` mode inside the sandbox (read-only worktree, no network).
 
-Extra reviewers: each `.pr-review/reviewers/<key>.md` at the **base** commit is one more reviewer, run alongside the built-ins with the same prompt contract, output schema, verdict colours and suggested drafts, and its own card. The file name is the key (lowercase letters, digits, `-`, `_`), which is also its key under `reviewers` in `config.json` and its `.pr-review/rules/<key>/` folder. The name is front matter `name:` if present, else the first `# Heading`, else the key. The rest of the file is the reviewer's instructions. Default model `sonnet`; model, timeout and allowed commands come only from `config.json` (front matter other than `name` is refused, so a prompt file can't grant itself tools). Files named after a built-in agent (`security`, `performance`, `standards`, `domain`, `cartographer`) or otherwise unusable are not run and are listed as errors in the rail.
+Extra reviewers: each `.pr-review/reviewers/<key>.md` at the **base** commit is one more reviewer, run alongside the built-ins with the same prompt contract, output schema, verdict colours and suggested drafts, and its own card. The file name is the key (lowercase letters, digits, `-`, `_`), which is also its key under `reviewers` in `config.json` and its `.pr-review/rules/<key>/` folder. The name is front matter `name:` if present, else the first `# Heading`, else the key. The rest of the file is the reviewer's instructions. Default model `sonnet`; model, timeout and allowed commands come only from `config.json` (front matter other than `name` is refused, so a prompt file can't grant itself tools). Files named after a built-in agent (`security`, `performance`, `standards`, `domain`, `cartographer`, `follow-up`) or otherwise unusable are not run and are listed as errors in the rail.
 
 ```markdown
 ---
