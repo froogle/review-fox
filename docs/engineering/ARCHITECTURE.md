@@ -234,7 +234,7 @@ a `ReviewApi` whose methods take a stored session. Starting a review returns a `
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
 Every comment says what produced it: provider, model, the rules the reviewer cited
 (_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
-refuses any pull request that changes, renames or removes a `*.contract.*` file; new contract files
+fails on a pull request that changes, renames or removes a `*.contract.*` file (ADR 0009 says what that does and does not stop); new contract files
 are added beside it. Sessions are opened and closed through the same API (`openSession`, `closeSession`,
 ADR 0012), pinned by `server/review/sessionApi.contract.test.ts`.
 
