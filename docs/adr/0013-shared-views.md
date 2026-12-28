@@ -27,10 +27,16 @@ review-fox should be embeddable and extensible: another program that brings it i
 
 - The exports of `web/views/index.ts`: `commentFeed`, `useCommentFeed`, `CommentList`, `CommentMap`, and the types `CommentFeed`, `FeedEvent`, `FeedRun`, `SessionMapView`, `ReviewComment`. More may be added.
 - The props as a caller sees them: `CommentList({feed, onOpenLocation?, theme?})`, `CommentMap({map, comment, feed, onOpenNode?, onOpenLocation?, onOpenSite?, theme?})`. A missing `onOpenLocation` disables the list's file:line chips and the map's "Go to code" buttons; a missing `onOpenNode` or `onOpenSite` leaves the boxes and call sites clickable, and a click does nothing.
-- Each view renders inside one `div.review-fox-view` carrying `data-theme`: one of the theme ids in `shared/themes.ts` (`navy` when none is given).
+- `CommentList` says which reviewers failed: the expected runs (those passed to `commentFeed`) that ended with `status: 'error'`, from `feed.failed()` (or `useCommentFeed(feed).failed`), runs that had already failed when the feed was made first, then the rest in the order they end.
+- Each view renders inside one `div.review-fox-view` carrying `data-theme` (`navy` when none is given). `theme` must be one of the theme ids in `shared/themes.ts`; an unknown id renders with review-fox's sizes and fonts but no colours.
 - React 19. A new React major is a new contract.
 
-These are pinned by two new frozen contract files, `server/review/sessionMap.contract.test.ts` and `web/views/views.contract.test.tsx`, under the guard ADR 0009 describes.
+Two new frozen contract files, under the guard ADR 0009 describes, pin part of this:
+
+- `web/views/views.contract.test.tsx`: the four value exports; the events a parent sends; the `feed`, `map`, `comment` and `onOpenLocation` props; `useCommentFeed` returning `comments` and `reviewing`; and, through the entry, `CommentList` showing a comment's title once with its file:line, severity and body, keeping one card for a repeated id, folding repeats away and saying "Reviewing…" until every expected run has ended, and `CommentMap` putting a badge on the box holding the comment's file.
+- `server/review/sessionMap.contract.test.ts`: `ReviewApi.sessionMap` (no map before the Cartographer has run, its map once the run has ended, `null` for an unknown session, a closed session's map still readable) and comments and stripped runs passing through JSON unchanged.
+
+The failed reviewers and the theme ids are described here but not pinned yet: no frozen test covers them. Ordinary tests cover the failed list, and the `comment-feed` browser check renders the views under two known theme ids, but nothing pins the `div.review-fox-view` root, the `theme` prop or what an unknown id does.
 
 ## Requirements on the parent
 
@@ -41,9 +47,10 @@ These are pinned by two new frozen contract files, `server/review/sessionMap.con
 ## Limits
 
 - **A comment is a snapshot**, taken when its reviewer saved. A later accept, discard, edit or re-run is not reported. A re-run gives new ids and leaves the old comments in the old feed.
-- **`duplicate` is the only state shown**: duplicates go in a closed fold, "N repeats of earlier comments".
+- **`duplicate` is the only state shown**: duplicates go in a closed fold, "N repeats of earlier comments". It is the session screen's "suppressed" fold under another name: `duplicate` is true when the draft's state is `suppressed`, a repeat of an earlier draft or of an existing GitHub review thread, resolved or not.
 - **A map can be `stale`**: built for an earlier head. The views show it as it is.
 - **`file` is unchecked agent output.** The views only show it and hand it back through callbacks. A parent must check it against the repo before reading a file with it.
+- **Comment bodies are agent output, and their relative links resolve against the parent page's address.** `Markdown` keeps relative links live (opening in a new tab), so a link such as `[details](/some/path)` written by a reviewer points at the parent's own origin, with its cookies, not at review-fox.
 - **Class names are not scoped.** `views.css` brings review-fox's class rules (`.badge`, `.review-card`, `.rows`, …) as they are; a parent must not use those names on its own elements.
 - **The HTTP-client rule stops at `web/views/`.** A part a view uses from outside the folder (`drafts/commentParts.tsx`, `drafts/CommentCard.tsx`, `diagram/FileMap.tsx`, the canvas) could add a value import of `web/api.ts` and neither rule would fail; the dependency tool can't follow only value imports along a whole chain. Today none of them does.
 - **A parent's own `data-theme`.** A parent whose `<html>`, or any other ancestor of the views, carries a `data-theme` attribute gets review-fox's size and font custom properties (`--sp-*`, `--radius*`, `--font-*`, `--fs-*`) on that element. If its value is also a review-fox theme id, it gets that theme's colours too.
