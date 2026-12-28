@@ -115,6 +115,7 @@ const diffDraft = aDraft({ id: 5, file: 'modules.md', line: 6, endLine: 6, onDif
 const FIT_A: LineRange = { line: 3, endLine: 6 };
 const FIT_B: LineRange = { line: 10, endLine: 10 };
 const FIT_D: LineRange = { line: 4, endLine: 6 };
+const FIT_E: LineRange = { line: 6, endLine: 6 };
 const TARGET_LINE = 3;
 
 const EXPECTED: Record<string, Expected> = {
@@ -160,6 +161,13 @@ const EXPECTED: Record<string, Expected> = {
     table: [3, 4, 5, 6, 7],
     deletedRows: 1,
     fit: FIT_D,
+  },
+  e: {
+    outlines: [],
+    wraps: [],
+    short: [],
+    table: [8, 9, 10, 11, 12, 13],
+    fit: FIT_E,
   },
 };
 
@@ -249,6 +257,17 @@ function Harness(): JSX.Element {
               drafts={[diffDraft]}
               currentDraftId={diffDraft.id}
               fit={FIT_D}
+              onFitHeight={onFitHeight}
+            />
+          )}
+        </View>
+        <View name="e" title="E: fitted on prose, table in the lines below">
+          {(onFitHeight) => (
+            <CodeEditor
+              {...head}
+              path="below.md"
+              content={docs}
+              fit={FIT_E}
               onFitHeight={onFitHeight}
             />
           )}
@@ -424,7 +443,7 @@ function diffComputed(diff: monaco.editor.IDiffEditor | undefined): boolean {
 }
 
 function ready(): boolean {
-  return Object.keys(EXPECTED).every((name) => {
+  return Object.entries(EXPECTED).every(([name, e]) => {
     const section = sectionOf(name);
     const editor = section && headEditor(section);
     const diff = monaco.editor
@@ -432,7 +451,8 @@ function ready(): boolean {
       .find((d) => section?.contains(d.getContainerDomNode()));
     return (
       editor &&
-      section.querySelector('.rb-draft-on-gutter, .rb-draft-off-gutter') &&
+      (e.outlines.length === 0 ||
+        section.querySelector('.rb-draft-on-gutter, .rb-draft-off-gutter')) &&
       diffComputed(diff)
     );
   });
