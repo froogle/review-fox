@@ -55,7 +55,7 @@ describe('chosenReviewers', () => {
     expect(seen).toEqual([shipped, { session }]);
   });
 
-  it('keeps an appended reviewer, in the order returned', async () => {
+  it('keeps an added reviewer, in the order returned', async () => {
     const chosen = await chosenReviewers(shipped, session, (list) => [
       reviewer('accessibility'),
       ...list,
