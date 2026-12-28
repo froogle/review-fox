@@ -2,10 +2,6 @@ import { type JSX, type RefObject, useRef, useState } from 'react';
 
 import { readStored, writeStored } from './stored';
 
-// A panel width set by dragging one of its edges (or arrow keys on the handle), remembered per
-// browser. `edge` is the side the handle sits on: 'left' for a panel on the right (code pane,
-// drafts), 'right' for one on the left (rail). `room` gives an extra, measured upper limit
-// (ignored unless positive: under jsdom it measures nothing).
 export interface ResizeOptions {
   storageKey: string;
   min: number;
