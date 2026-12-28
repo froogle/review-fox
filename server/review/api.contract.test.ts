@@ -13,6 +13,7 @@ import {
   createReviewApi,
   type ReviewApi,
   type ReviewEvent,
+  SessionNotOpen,
   type Usage,
 } from './api';
 
@@ -108,7 +109,13 @@ async function securityEvents(usage: Usage | null = USAGE) {
 describe('the review API contract', () => {
   it('exports its entry points', () => {
     expect(Object.keys(reviewApi)).toEqual(
-      expect.arrayContaining(['createReviewApi', 'ActiveRunError', 'ConfigError', 'OverrideError']),
+      expect.arrayContaining([
+        'createReviewApi',
+        'ActiveRunError',
+        'ConfigError',
+        'OverrideError',
+        'SessionNotOpen',
+      ]),
     );
   });
 
@@ -204,6 +211,17 @@ describe('the review API contract', () => {
 
     release();
     await collect(first.events);
+  });
+
+  it('refuses to start anything on a closed session', async () => {
+    const { api, session } = await openApi();
+    await opened?.closeSession();
+
+    await expect(api.startReview(session)).rejects.toThrow(SessionNotOpen);
+    await expect(api.startAgent(session, 'security', runOptions)).rejects.toThrow(SessionNotOpen);
+    await expect(
+      api.rerunAll(session, { wholePr: false, regenerateBaseMap: false }),
+    ).rejects.toThrow(SessionNotOpen);
   });
 
   it('returns undefined for an unknown agent', async () => {

@@ -11,6 +11,7 @@ import { openTestSession } from './testApp';
 export interface ReviewSession {
   options: Omit<ReviewApiOptions, 'runner'>;
   session: Session;
+  closeSession: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -28,6 +29,10 @@ export async function openReviewSession(): Promise<ReviewSession> {
   return {
     options: { db, exec, github, home, now: () => new Date() },
     session,
+    closeSession: async () => {
+      const res = await app.inject({ method: 'POST', url: `/api/sessions/${opened.id}/close` });
+      if (res.statusCode >= 300) throw new Error(`close ${opened.id}: ${res.statusCode}`);
+    },
     close: async () => {
       await app.close();
       db.close();

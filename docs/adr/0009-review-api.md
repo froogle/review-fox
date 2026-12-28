@@ -19,7 +19,8 @@ review-fox should be embeddable and extensible by other programs: another progra
   - `server/testing/fakeGitHub.ts`: `fakeGitHub`, `fakePr`;
   - `server/sessions/sessionStore.ts`: `getSession`;
   - `server/infra/db.ts`: `openDb`;
-  - `server/infra/exec.ts`: `exec`.
+  - `server/infra/exec.ts`: `exec`;
+  - `POST /api/sessions/:id/close` (used to close the session): changing its path or method means a new contract file.
 
   Changing one of those signatures means adding a new contract file with new helpers, never editing the frozen ones.
 
