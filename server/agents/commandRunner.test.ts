@@ -30,6 +30,7 @@ describe('commandPrompt', () => {
     expect(system).toBeGreaterThanOrEqual(0);
     expect(prompt).toBeGreaterThan(system);
     expect(json).toBeGreaterThan(prompt);
+    expect(text).toContain('Answer with only one JSON object that matches this JSON Schema:');
   });
 
   it('passes the prompt through unchanged', () => {
@@ -48,6 +49,11 @@ describe('readAnswer', () => {
 
   it('reads the JSON block after prose', () => {
     const stdout = `Here is my review.\n${fence}json\n${JSON.stringify(answer)}\n${fence}\nDone.`;
+    expect(readAnswer(stdout)).toEqual(answer);
+  });
+
+  it('reads a fenced block with \\r\\n line ends and a space after the opening fence', () => {
+    const stdout = `Here is my review.\r\n${fence}json \r\n${JSON.stringify(answer)}\r\n${fence}\r\nDone.\r\n`;
     expect(readAnswer(stdout)).toEqual(answer);
   });
 
@@ -205,7 +211,7 @@ describe('toolRunner', () => {
     expect(() => fakeToolRunner({ program: '/opt/x/claude-code' })).toThrow(/claude-code/);
   });
 
-  it('succeeds through a lot of output, keeping its last 64 KiB in the transcript', async () => {
+  it('succeeds through a lot of output, keeping its last 65,536 characters in the transcript', async () => {
     const events = await run('noisy');
     expect(lastStatus(events)?.status).toBe('done');
     expect(texts(events)).toHaveLength(1);

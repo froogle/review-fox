@@ -1,7 +1,7 @@
 import { basename, isAbsolute } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
-import { tryParseJsonObject } from '../infra/json';
+import { type JsonObject, tryParseJsonObject } from '../infra/json';
 import { CLAUDE_CODE, namesClaudeCode } from './claudeCode';
 import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
@@ -104,12 +104,12 @@ export function commandPrompt(spec: AgentSpec, input: AgentInput): string {
   return [
     spec.systemPrompt,
     input.prompt,
-    'Answer with only one JSON value that matches this JSON Schema:',
+    'Answer with only one JSON object that matches this JSON Schema:',
     JSON.stringify(spec.outputSchema),
   ].join('\n\n');
 }
 
-export function readAnswer(stdout: string): unknown {
+export function readAnswer(stdout: string): JsonObject | undefined {
   const whole = tryParseJsonObject(stdout.trim());
   if (whole !== undefined) return whole;
   const block = lastFencedBlock(stdout);
@@ -121,8 +121,8 @@ function lastFencedBlock(text: string): string | undefined {
   let last: string | undefined;
   for (const line of text.split('\n')) {
     if (open === undefined) {
-      if (/^```\w*$/.test(line)) open = [];
-    } else if (line === '```') {
+      if (/^```\w*$/.test(line.trimEnd())) open = [];
+    } else if (line.trimEnd() === '```') {
       last = open.join('\n');
       open = undefined;
     } else {
