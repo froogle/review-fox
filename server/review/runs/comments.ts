@@ -49,7 +49,7 @@ export function runTokens(run: AgentRun): TokenCounts | 'unknown' {
 export function readComments(db: Db, run: AgentRun, draftIds: number[]): ReviewComment[] {
   const source: ResultSource = {
     provider: run.provider ?? 'unknown',
-    model: run.model || null,
+    model: run.model,
     rules: run.rulesUsed,
     runTokens: runTokens(run),
   };
