@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { findRepo, type RepoRow } from '../github/github';
 import { type Db, openDb } from '../infra/db';
@@ -391,5 +391,74 @@ describe('SessionStore.opened', () => {
     release();
     await expect(opening).resolves.toBeUndefined();
     await store.settled().catch(() => undefined);
+  });
+});
+
+describe('SessionStore background work that fails', () => {
+  let errors: MockInstance<typeof console.error>;
+  let unhandled: unknown[];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+
+  beforeEach(() => {
+    errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    unhandled = [];
+    process.on('unhandledRejection', onUnhandled);
+  });
+
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled);
+    errors.mockRestore();
+  });
+
+  const nextTurn = () => new Promise<void>((r) => setImmediate(r));
+
+  it('logs an open that fails once the database has closed, and leaves no unhandled rejection', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+    db.close();
+    release();
+    await store.settled().catch(() => undefined);
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    expect(errors.mock.calls).toEqual([[expect.stringMatching(/^Session work failed: /)]]);
+  });
+
+  it('logs nothing for an open that succeeds', async () => {
+    await createPr();
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('logs a rebase whose work rejects, and leaves no unhandled rejection', async () => {
+    const rejectingStore = new SessionStore({
+      db,
+      exec,
+      github,
+      home,
+      now: () => new Date('2026-11-28T12:00:00.000Z'),
+      agents: {
+        latest: () => [],
+        running: () => false,
+        cancelSession: () => {},
+        reviewOnOpen: () => Promise.reject(new Error('review failed')),
+      },
+      reviewOnOpen: false,
+    });
+    const { id } = await rejectingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    await rejectingStore.settled();
+    await pushToPr();
+
+    await rejectingStore.rebase(await storedSession(id), { review: true });
+    await rejectingStore.settled().catch(() => undefined);
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    expect(errors.mock.calls).toEqual([['Session work failed: review failed']]);
   });
 });
