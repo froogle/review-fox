@@ -90,6 +90,7 @@ export interface SessionStoreDeps {
 }
 
 const gitHubUnreachable = (): null => null;
+const bestEffortCleanup = (): undefined => undefined;
 
 export class HeadGone extends Error {}
 
@@ -195,7 +196,7 @@ export class SessionStore {
     } catch (e) {
       // Clean up before reporting failure, so a retry never trips over a half-made worktree.
       if (!this.worktreeOwnedByAnother(id, worktreePath))
-        await removeWorktree(exec, repo, worktreePath).catch(() => undefined);
+        await removeWorktree(exec, repo, worktreePath).catch(bestEffortCleanup);
       fail();
       db.prepare(
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
@@ -356,7 +357,7 @@ export class SessionStore {
         JSON.stringify(failActive(s.steps)),
         s.id,
       );
-      await removeWorktree(exec, s.repo, s.worktreePath).catch(() => undefined);
+      await removeWorktree(exec, s.repo, s.worktreePath).catch(bestEffortCleanup);
     }
     const rebasing = await where(`json_extract(s.rebase, '$.status') = 'running'`);
     for (const s of rebasing) {
@@ -368,7 +369,7 @@ export class SessionStore {
         steps: failActive(rebase.steps),
         error,
       });
-      await checkout(exec, s.worktreePath, s.headSha).catch(() => undefined);
+      await checkout(exec, s.worktreePath, s.headSha).catch(bestEffortCleanup);
     }
   }
 
