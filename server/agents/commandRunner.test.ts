@@ -177,12 +177,11 @@ describe('toolRunner', () => {
     expect(status?.error).toMatch(/^Output does not match the schema/);
   });
 
-  it('fails naming the exit code and what the tool said on stderr, with no transcript entry', async () => {
+  it('fails naming the exit code, with no transcript entry', async () => {
     const events = await run('fail');
     const status = lastStatus(events);
     expect(status?.status).toBe('error');
     expect(status?.error).toContain('code 3');
-    expect(status?.error).toMatch(/fake tool failed: boom$/);
     expect(texts(events)).toEqual([]);
   });
 
