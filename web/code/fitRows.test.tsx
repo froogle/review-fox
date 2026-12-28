@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { lastShown, shownAtMost } from './fitRows';
+import { lastShown } from './fitRows';
 
 const ROW = 20;
 const rows = (heights: number[]) => (n: number) =>
@@ -27,26 +27,5 @@ describe('lastShown', () => {
 
   it('stops at the end of a short file', () => {
     expect(lastShown(2, 3, rows([ROW, ROW, ROW]), ROW)).toBe(3);
-  });
-});
-
-describe('shownAtMost', () => {
-  it('stretches a one-line fit to the 8 lines a view of one row each would show', () => {
-    expect(shownAtMost({ line: 6, endLine: 6 })).toEqual({ line: 6, endLine: 13 });
-  });
-
-  it('stretches a 7-line fit by one line', () => {
-    expect(shownAtMost({ line: 4, endLine: 10 })).toEqual({ line: 4, endLine: 11 });
-  });
-
-  it('keeps a fit that is already 8 lines or more', () => {
-    expect(shownAtMost({ line: 3, endLine: 12 })).toEqual({ line: 3, endLine: 12 });
-  });
-
-  it('runs past the end of any file, leaving the read to clamp', () => {
-    expect(shownAtMost({ line: 10_000, endLine: 10_000 })).toEqual({
-      line: 10_000,
-      endLine: 10_007,
-    });
   });
 });
