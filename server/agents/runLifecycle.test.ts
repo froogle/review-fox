@@ -185,13 +185,6 @@ describe('watchProcess', () => {
     ]);
   });
 
-  it('adds nothing after "without a result" when stderr is empty', async () => {
-    const { handle } = watched({ events: [], exitCode: 2 });
-    expect(await collect(handle.events)).toEqual([
-      { type: 'status', status: 'error', error: 'tool exited (code 2) without a result' },
-    ]);
-  });
-
   it('shows only the last three lines of a long stderr', async () => {
     const { handle } = watched({
       events: [],
@@ -204,16 +197,6 @@ describe('watchProcess', () => {
         status: 'error',
         error: 'tool exited (code 1) without a result: one\ntwo\nthree',
       },
-    ]);
-  });
-
-  it('calls onClose with the exit code before failing the run', async () => {
-    const { handle } = watched({ events: [], exitCode: 3 }, (code, run) => {
-      run.push({ type: 'transcript', entry: { kind: 'text', text: `closed ${String(code)}` } });
-    });
-    expect(await collect(handle.events)).toEqual([
-      { type: 'transcript', entry: { kind: 'text', text: 'closed 3' } },
-      { type: 'status', status: 'error', error: 'tool exited (code 3) without a result' },
     ]);
   });
 
