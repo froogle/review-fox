@@ -157,10 +157,7 @@ export class SessionStore {
     resolver: HeadResolver,
   ): Promise<void> {
     const opening = this.open(session, steps, resolver);
-    this.building.set(
-      session.id,
-      opening.catch(() => false),
-    );
+    this.building.set(session.id, opening);
     let opened: boolean;
     try {
       opened = await opening;
