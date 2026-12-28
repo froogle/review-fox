@@ -9,7 +9,6 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
 import { readStoredJson } from '../infra/json';
-import type { ReviewApi } from '../review/api';
 import { localResolver } from './localSessions';
 import { prResolver } from './prSessions';
 import { moveDrafts, planReanchor, RebaseConflict, rebaseResult } from './rebase';
@@ -73,13 +72,20 @@ export function listOpenSessions(db: Db): Promise<Session[]> {
 // What a new session reviews: a PR, or the user's working tree against a base ref (#32).
 export type SessionTarget = { kind: 'pr'; prNumber: number } | { kind: 'local'; baseRef: string };
 
+export interface SessionAgents {
+  latest(id: number): { agentKey: string; name: string; status: string }[];
+  running(id: number): boolean;
+  cancelSession(id: number): void;
+  reviewOnOpen(session: Session): Promise<void>;
+}
+
 export interface SessionStoreDeps {
   db: Db;
   exec: Exec;
   github: GitHub;
   home: string;
   now: () => Date;
-  agents: Pick<ReviewApi, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
+  agents: SessionAgents;
   reviewOnOpen: boolean;
 }
 
