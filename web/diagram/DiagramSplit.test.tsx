@@ -225,7 +225,7 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
     const tabs = within(pane)
       .getAllByRole('tab')
       .map((t) => t.textContent);
-    expect(tabs).toEqual(['src/app.ts', 'src/routes.ts']);
+    expect(tabs).toEqual(['app.ts', 'routes.ts']);
     expect((await within(pane).findByTestId('diff-editor')).dataset['path']).toBe('src/app.ts');
     expect(screen.getByRole('region', { name: 'System diagram' })).toBeTruthy();
 
@@ -234,6 +234,46 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
       expect(within(pane).getByTestId('diff-editor').dataset['path']).toBe('src/routes.ts'),
     );
     expect(within(pane).getByTestId('diff-editor').textContent).toBe('head of src/routes.ts\n');
+  });
+
+  it("a tab shows its file's name; its full path stays its name and hover text", async () => {
+    await showDiagram();
+
+    await openNode('App routes');
+    const routes = within(codePane()).getByRole('tab', { name: 'src/routes.ts' });
+    expect(routes.textContent).toBe('routes.ts');
+    expect(routes.getAttribute('title')).toBe('src/routes.ts (changed)');
+
+    await openNode('Util');
+    const util = within(codePane()).getByRole('tab', { name: 'src/util.ts' });
+    expect(util.textContent).toBe('util.ts');
+    expect(util.getAttribute('title')).toBe('src/util.ts (unchanged, read-only)');
+  });
+
+  it('tabs of two files with the same name show the folders that tell them apart', async () => {
+    diagram = {
+      ...graph,
+      nodes: [
+        {
+          id: 'pages',
+          label: 'Pages',
+          kind: 'controller',
+          layer: 'controller',
+          files: ['src/a/index.ts', 'src/b/index.ts'],
+          changed: false,
+        },
+      ],
+      edges: [],
+    };
+    await showDiagram('Pages');
+
+    await openNode('Pages');
+
+    expect(
+      within(codePane())
+        .getAllByRole('tab')
+        .map((t) => t.textContent),
+    ).toEqual(['a/index.ts', 'b/index.ts']);
   });
 
   it('opens an unchanged node read-only, where a comment becomes an off-diff draft', async () => {
@@ -294,7 +334,7 @@ describe('diagram click-to-split (spec §7 Interaction)', () => {
       within(codePane())
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['src/app.ts', 'src/routes.ts']);
+    ).toEqual(['app.ts', 'routes.ts']);
   });
 
   it('the pane can be resized from its left edge with the keyboard too, and remembers the width', async () => {
@@ -507,7 +547,7 @@ describe('chatting about a node (#42)', () => {
     const pane = codePane();
     expect(pane.getAttribute('aria-label')).toBe('Code of App routes');
     const tabs = within(pane).getAllByRole('tab');
-    expect(tabs.map((t) => t.textContent)).toEqual(['src/app.ts', 'src/routes.ts', 'Chat']);
+    expect(tabs.map((t) => t.textContent)).toEqual(['app.ts', 'routes.ts', 'Chat']);
     expect(within(pane).getByRole('tab', { name: 'Chat' }).getAttribute('aria-selected')).toBe(
       'true',
     );
@@ -616,11 +656,11 @@ describe('chatting about a node (#42)', () => {
     };
     await showDiagram('Routes');
     await openNode('Routes');
-    expect(tabNames()).toEqual(['src/routes.ts']);
+    expect(tabNames()).toEqual(['routes.ts']);
 
     await chatAbout('App');
 
-    await expectChatOn('App', ['src/app.ts']);
+    await expectChatOn('App', ['app.ts']);
     await userEvent.click(within(codePane()).getByRole('tab', { name: 'src/app.ts' }));
     const editor = await within(codePane()).findByTestId('diff-editor');
     expect(editor.dataset['path']).toBe('src/app.ts');
@@ -662,11 +702,11 @@ describe('chatting about a node (#42)', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Expand neighbours of Util' }));
     await screen.findByText('Store', {}, { timeout: 5000 });
     await openNode('Cache');
-    expect(tabNames()).toEqual(['src/cache.ts']);
+    expect(tabNames()).toEqual(['cache.ts']);
 
     await chatAbout('Store');
 
-    await expectChatOn('Store', ['src/store.ts', 'src/schema.ts']);
+    await expectChatOn('Store', ['store.ts', 'schema.ts']);
     await userEvent.click(within(codePane()).getByRole('tab', { name: 'src/schema.ts' }));
     const editor = await within(codePane()).findByTestId('code-editor');
     expect(editor.dataset['path']).toBe('src/schema.ts');
@@ -676,13 +716,13 @@ describe('chatting about a node (#42)', () => {
   it("💬 on B while A's chat is open keeps the Chat tab selected and replaces A's tabs with B's (#63)", async () => {
     await showDiagram();
     await chatAbout('App routes');
-    await expectChatOn('App routes', ['src/app.ts', 'src/routes.ts']);
+    await expectChatOn('App routes', ['app.ts', 'routes.ts']);
 
     await chatAbout('Util');
-    await expectChatOn('Util', ['src/util.ts']);
+    await expectChatOn('Util', ['util.ts']);
 
     await chatAbout('App routes');
-    await expectChatOn('App routes', ['src/app.ts', 'src/routes.ts']);
+    await expectChatOn('App routes', ['app.ts', 'routes.ts']);
     await userEvent.click(within(codePane()).getByRole('tab', { name: 'src/routes.ts' }));
     expect((await within(codePane()).findByTestId('diff-editor')).dataset['path']).toBe(
       'src/routes.ts',
@@ -725,7 +765,7 @@ describe('chatting about a node (#42)', () => {
 
     await chatAbout('Util');
 
-    await expectChatOn('Util', ['src/util.ts']);
+    await expectChatOn('Util', ['util.ts']);
     await userEvent.click(within(codePane()).getByRole('tab', { name: 'src/util.ts' }));
     expect((await within(codePane()).findByTestId('code-editor')).dataset['path']).toBe(
       'src/util.ts',

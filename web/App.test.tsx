@@ -3584,7 +3584,7 @@ describe("a draft's diagram (#81)", () => {
       within(pane)
         .getAllByRole('tab')
         .map((t) => t.textContent),
-    ).toEqual(['app/models/carrier_parcel.rb', 'app/models/carrier_parcel_submission.rb']);
+    ).toEqual(['carrier_parcel.rb', 'carrier_parcel_submission.rb']);
     await waitFor(() =>
       expect(fetched(fetchMock, 'file', 'app/models/carrier_parcel.rb')).toHaveLength(1),
     );

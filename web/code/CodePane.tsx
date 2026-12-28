@@ -19,6 +19,7 @@ import { Icon } from '../ui/Icon';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { askViewChange } from '../ui/useBlockUnload';
 import { CodeFileView } from './CodeFileView';
+import { tabLabels } from './tabLabels';
 import {
   THREAD_MODES,
   type ThreadDisplay,
@@ -249,18 +250,20 @@ function CodeTabs({
   onOpen: (path: string) => void;
   onChat: () => void;
 }) {
+  const labels = tabLabels(view.tabs.map((t) => t.path));
   return (
     <div role="tablist" aria-label="Files" className="code-tabs">
       {view.tabs.map((t) => (
         <button
           key={t.path}
           role="tab"
+          aria-label={t.path}
           aria-selected={t.path === selected}
           className={`code-tab mono${t.diff ? '' : ' read-only'}`}
           title={t.diff ? `${t.path} (changed)` : `${t.path} (unchanged, read-only)`}
           onClick={() => onOpen(t.path)}
         >
-          {t.path}
+          {labels.get(t.path)}
         </button>
       ))}
       {view.chat && (
