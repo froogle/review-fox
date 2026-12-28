@@ -1,4 +1,4 @@
-import { CLAUDE_CODE, isBuiltInClaudeCode } from '../agents/claudeCode';
+import { isBuiltInClaudeCode, namesClaudeCode } from '../agents/claudeCode';
 import { claudeCodeRunner } from '../agents/claudeCodeRunner';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
@@ -94,7 +94,7 @@ function defaultRunner({ runner, env }: ReviewApiOptions): AgentRunner {
 }
 
 function refuseImpostor(runner: AgentRunner): void {
-  if (runner.provider === CLAUDE_CODE && !isBuiltInClaudeCode(runner)) {
+  if (namesClaudeCode(runner.provider) && !isBuiltInClaudeCode(runner)) {
     throw new Error(
       'Only the built-in Claude Code runner may be named "claude-code"; give this runner another name',
     );

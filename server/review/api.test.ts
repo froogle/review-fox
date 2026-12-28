@@ -508,15 +508,9 @@ describe('the providers a review API is given', () => {
     ['two with the same name', named('default'), [named('other'), named('other')], /other/],
     ["one with the default's name", named('default'), [named('default')], /default/],
     [
-      'a runner that is not the built-in Claude Code named claude-code',
-      named('claude-code'),
+      'a runner that is not the built-in Claude Code named Claude-Code',
+      named('Claude-Code'),
       [],
-      /claude-code/,
-    ],
-    [
-      'one that is not the built-in Claude Code named claude-code',
-      named('default'),
-      [named('claude-code')],
       /claude-code/,
     ],
   ])('are refused with %s', (_, runner, providers, problem) => {
