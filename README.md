@@ -118,7 +118,7 @@ Sessions are saved, so you can close the tab and come back later. Every screen h
 
 ### Safe by default
 
-With Claude Code, the default, agents only read: each runs in Claude Code's sandbox, with no writes and no network, and without your own Claude settings, hooks or MCP servers. A tool set with `REVIEW_FOX_AGENT_COMMAND` is not isolated; see the security model. PRs are checked out into separate worktrees, so your checkout is never touched. See the [security model](#security-model).
+With Claude Code, the default, agents only read: each runs in Claude Code's sandbox, with no writes and no network, and without your own Claude settings, hooks or MCP servers. A tool set with `REVIEW_FOX_AGENT_COMMAND` is not isolated. PRs are checked out into separate worktrees, so your checkout is never touched. See the [security model](#security-model).
 
 ## Requirements
 
@@ -210,7 +210,7 @@ Keyboard: `[` shows or hides the left rail (agents and changed files); Esc leave
 To run agents through another command-line tool in place of Claude Code:
 
 - `REVIEW_FOX_AGENT_COMMAND` (unset by default): the tool's command, e.g. `/home/me/bin/review-tool.sh`. The command is split on spaces and run without a shell. It gets the prompt and a JSON Schema on stdin and prints its JSON answer on stdout; if it prints anything else, progress lines included, the answer goes in a fenced code block at the end. It runs in the PR's checkout with the server's whole environment, so use the tool's read-only flags and flags that make it ignore project config, or a wrapper script that adds them. Overrides `REVIEW_FOX_RUNNER`. Give an absolute path: a relative one is resolved against the review-fox checkout when started with `review-fox`. See [ADR 0011](docs/adr/0011-ai-providers.md).
-- `REVIEW_FOX_AGENT_NAME` (default: the command's file name): the provider name stored on comments from `REVIEW_FOX_AGENT_COMMAND`, for when the command is a wrapper script. It may not be `claude-code`.
+- `REVIEW_FOX_AGENT_NAME` (default: the command's file name): the provider name stored on comments from `REVIEW_FOX_AGENT_COMMAND`, for when the command is a wrapper script. It is refused if it is `claude-code` in any letter case.
 
 With the hc runner, a running agent's card has **Open in terminal**. The server runs `xdg-terminal-exec hc attach <name>`, which opens your default terminal emulator, and the card also shows the `hc attach <name>` command so you can run it by hand if no window opens. Ctrl+\ detaches. The run ends, and its terminal is killed, as soon as claude finishes its first turn, so steer it before then. Token usage and the transcript come from the session log claude writes under `~/.claude/projects/`, which is deleted when the run ends. The run also says yes to claude's "trust this folder" prompt, which claude records for the repo in `~/.claude.json`; that entry is removed again when the last run in the repo ends, unless you had trusted the repo yourself. Cards show tokens, not cost.
 
