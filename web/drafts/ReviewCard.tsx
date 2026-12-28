@@ -42,24 +42,32 @@ export function ReviewCardHead({
   after?: ReactNode; // e.g. the collapse chevron of a decided draft
   stale?: boolean;
 }): JSX.Element {
-  const words = useSessionWords();
   return (
     <CardHead
       badge={badge}
       title={title}
       Heading={Heading}
       after={after}
-      pill={
-        state && (
-          <span
-            className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
-            title={stateTitle(state, words, stale)}
-          >
-            {state}
-          </span>
-        )
-      }
+      pill={state && <StatePill state={state} stale={stale} />}
     />
+  );
+}
+
+export function StatePill({
+  state,
+  stale,
+}: {
+  state: Draft['state'];
+  stale: boolean;
+}): JSX.Element {
+  const words = useSessionWords();
+  return (
+    <span
+      className={`badge draft-state${state === 'accepted' ? ' status-pass' : ''}`}
+      title={stateTitle(state, words, stale)}
+    >
+      {state}
+    </span>
   );
 }
 
