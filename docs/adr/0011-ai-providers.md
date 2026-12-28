@@ -35,7 +35,7 @@ The absolute-path rule covers only the program review-fox starts. It does not co
 - A `#!/usr/bin/env` shebang, in the wrapper or in the tool it runs, which is still a `PATH` lookup: a version-manager shim on `PATH` reads the PR's version files. Give the wrapper a fixed shebang (`#!/bin/sh`) and call the tool through its interpreter's absolute path.
 - The tool's own project config, which it may read from the checkout unless its flags stop it.
 - The `args` an embedder passes to `toolRunner`, which are passed as given.
-- Any variable but `PATH`. Only `PATH` is cleaned; other path and preload variables in the server's environment (`PYTHONPATH`, `NODE_PATH`, `LD_LIBRARY_PATH`, `LD_PRELOAD`, `PERL5LIB`, `RUBYLIB`, `CLASSPATH`) are passed as they are, so a relative entry in one of them (and, in most, an empty one) resolves in the tool's working folder, the PR's checkout. Set them in the wrapper script.
+- Any variable but `PATH`. Only `PATH` is cleaned; other path and preload variables in the server's environment (`PYTHONPATH`, `NODE_PATH`, `LD_LIBRARY_PATH`, `LD_PRELOAD`, `PERL5LIB`, `RUBYLIB`, `CLASSPATH`) are passed as they are, so a relative entry in one of them (and, in most, an empty one) resolves in the tool's working folder, the PR's checkout. Set `PYTHONPATH`, `NODE_PATH`, `PERL5LIB`, `RUBYLIB` and `CLASSPATH` in the wrapper script. `LD_PRELOAD` and `LD_LIBRARY_PATH` must have no empty or relative entry in the server's own environment: the system loader reads them before the wrapper's first line runs, so the wrapper cannot clean them.
 
 ## Consequences
 
