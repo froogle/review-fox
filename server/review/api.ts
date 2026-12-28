@@ -8,6 +8,8 @@ export type {
 } from '../agents/runner';
 export type { Diagram } from '../diagram/diagram';
 export type { DiagramLayout } from '../diagram/sessionDiagram';
+export { NoGitHubRemote } from '../github/github';
+export { BadPrRef } from '../sessions/prSessions';
 export type { Session } from '../sessions/session';
 export { ConfigError } from './config';
 export type { DiffSize } from './largePr';
@@ -15,6 +17,10 @@ export type { PromptView } from './plan';
 export { OverrideError } from './promptOverrides';
 export {
   createReviewApi,
+  createReviewServer,
+  NotARepo,
+  type OpeningSession,
+  type OpenSessionInput,
   type ReviewApi,
   type ReviewApiOptions,
   type ReviewHandle,

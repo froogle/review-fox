@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 
 import { findRepo, type RepoRow } from '../github/github';
 import { type Db, openDb } from '../infra/db';
@@ -10,6 +10,7 @@ import { type Exec, exec } from '../infra/exec';
 import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
 import { type FixtureRepo, makeFixtureRepo, runGit } from '../testing/fixtures';
 import { RebaseConflict } from './rebase';
+import type { Session } from './session';
 import { getSession, SessionStore } from './sessionStore';
 
 // The Session store directly: creation, rebase, busy, close and startup recovery, against a real
@@ -63,6 +64,8 @@ afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+const failureIsAssertedThroughTheLog = (): undefined => undefined;
+
 const storedSession = async (id: number) => {
   const session = await getSession(db, id);
   if (!session) throw new Error(`no session ${id}`);
@@ -74,6 +77,54 @@ const createPr = async () => {
   await store.settled();
   return storedSession(id);
 };
+
+function holdWorktreeAdd() {
+  let release = () => {};
+  const gate = new Promise<void>((r) => (release = r));
+  let reached = () => {};
+  const atWorktree = new Promise<void>((r) => (reached = r));
+  const worktreeCalls: string[] = [];
+  storeExec = async (cmd, args, opts) => {
+    if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
+    if (cmd === 'git' && args[0] === 'worktree' && args[1] === 'add') {
+      reached();
+      await gate;
+    }
+    return exec(cmd, args, opts);
+  };
+  return { atWorktree, release, worktreeCalls };
+}
+
+function storeWith({
+  reviewOnOpen,
+  review,
+}: {
+  reviewOnOpen: boolean;
+  review: (s: Session) => Promise<void>;
+}) {
+  return new SessionStore({
+    db,
+    exec: (cmd, args, opts) => storeExec(cmd, args, opts),
+    github,
+    home,
+    now: () => new Date('2026-11-28T12:00:00.000Z'),
+    agents: {
+      latest: () => [],
+      running: () => false,
+      cancelSession: () => {},
+      reviewOnOpen: review,
+    },
+    reviewOnOpen,
+  });
+}
+
+async function addSameNamedRepo() {
+  const other = await makeFixtureRepo(join(tmp, 'other'), join(tmp, 'other', 'widgets'));
+  db.prepare('INSERT INTO repos (path, name) VALUES (?, ?)').run(other.path, 'widgets');
+  const found = findRepo(db, other.path);
+  if (!found) throw new Error('second fixture repo not registered');
+  return found;
+}
 
 async function pushToPr() {
   const seed = join(tmp, 'seed');
@@ -133,6 +184,46 @@ describe('SessionStore', () => {
     expect(s).toMatchObject({ status: 'failed', error: 'gh: HTTP 502' });
     expect(s.steps[0]).toMatchObject({ status: 'failed', finishedAt: '2026-11-28T12:00:00.000Z' });
     expect(existsSync(s.worktreePath)).toBe(false);
+  });
+
+  it("a failed open of a same-named repo's PR leaves the other session's worktree alone", async () => {
+    const first = await createPr();
+    const otherRepo = await addSameNamedRepo();
+
+    const { id } = await store.create(otherRepo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+
+    expect(await storedSession(id)).toMatchObject({ status: 'failed' });
+    expect(await storedSession(first.id)).toMatchObject({ status: 'open', worktreeOk: true });
+  });
+
+  it('two same-named repos opening the same PR at once: one opens with its worktree, the other fails', async () => {
+    const otherRepo = await addSameNamedRepo();
+
+    const [a, b] = await Promise.all([
+      store.create(repo, { kind: 'pr', prNumber: 7 }),
+      store.create(otherRepo, { kind: 'pr', prNumber: 7 }),
+    ]);
+    await store.settled();
+
+    const sessions = [await storedSession(a.id), await storedSession(b.id)];
+    expect(sessions.map((s) => s.status).toSorted((x, y) => x.localeCompare(y))).toEqual([
+      'failed',
+      'open',
+    ]);
+    expect(sessions.find((s) => s.status === 'open')).toMatchObject({ worktreeOk: true });
+  });
+
+  it('a failed open removes a checkout at its path that no session owns, so a retry opens', async () => {
+    await runGit(tmp, 'clone', fixture.path, join(home, 'worktrees', 'widgets-7'));
+
+    const { id: failedId } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+    expect(await storedSession(failedId)).toMatchObject({ status: 'failed' });
+
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+    expect(await storedSession(id)).toMatchObject({ status: 'open', worktreeOk: true });
   });
 
   it("rebases to the PR's new head, busy 'rebasing' until it finishes", async () => {
@@ -213,6 +304,42 @@ describe('SessionStore', () => {
     expect(await runGit(pr.worktreePath, 'rev-parse', 'HEAD')).toBe(pr.headSha);
   });
 
+  it('recovers once per store: two calls at once and one after clean up a stale creation once', async () => {
+    const { id } = await store.create(repo, { kind: 'local', baseRef: 'origin/main' });
+    await store.settled();
+    const stale = await storedSession(id);
+    db.prepare(`UPDATE sessions SET status = 'creating' WHERE id = ?`).run(id);
+    const worktreeCalls: string[] = [];
+    storeExec = (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree') worktreeCalls.push(args[1] ?? '');
+      return exec(cmd, args, opts);
+    };
+
+    await Promise.all([store.recover(), store.recover()]);
+    await store.recover();
+
+    expect(await storedSession(id)).toMatchObject({
+      status: 'failed',
+      error: 'Interrupted by a server restart',
+    });
+    expect(existsSync(stale.worktreePath)).toBe(false);
+    expect(worktreeCalls).toEqual(['remove', 'prune']);
+  });
+
+  it('a later recover leaves alone a session this store is opening', async () => {
+    await store.recover();
+    const { atWorktree, release, worktreeCalls } = holdWorktreeAdd();
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+
+    await store.recover();
+    release();
+    await store.settled();
+
+    expect(await storedSession(id)).toMatchObject({ status: 'open' });
+    expect(worktreeCalls).not.toContain('remove');
+  });
+
   it('closes: cancels the agents, removes the worktree, marks it closed; closing again changes nothing', async () => {
     const s = await createPr();
     const closed = await store.close(s.id);
@@ -220,6 +347,18 @@ describe('SessionStore', () => {
     expect(closed).toMatchObject({ status: 'closed', closedAt: '2026-11-28T12:00:00.000Z' });
     expect(existsSync(s.worktreePath)).toBe(false);
     expect(await store.close(s.id)).toMatchObject({ status: 'closed' });
+  });
+
+  it('closes a creating session no store here is opening: removes its worktree, so the PR opens again', async () => {
+    const stale = await createPr();
+    db.prepare(`UPDATE sessions SET status = 'creating' WHERE id = ?`).run(stale.id);
+
+    expect(await store.close(stale.id)).toMatchObject({ status: 'closed' });
+    expect(existsSync(stale.worktreePath)).toBe(false);
+    expect(await runGit(fixture.path, 'worktree', 'list')).not.toContain(stale.worktreePath);
+
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await store.opened(id)).toMatchObject({ status: 'open' });
   });
 
   it('a second close while one is underway waits for it, so it cannot remove the next session of the PR', async () => {
@@ -240,5 +379,167 @@ describe('SessionStore', () => {
     release();
     await Promise.all([first, second]);
     expect(await storedSession(id)).toMatchObject({ status: 'open', worktreeOk: true });
+  });
+});
+
+describe('SessionStore.opened', () => {
+  it('resolves once a new PR session is open at its head', async () => {
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await store.opened(id)).toMatchObject({
+      id,
+      status: 'open',
+      headSha: fixture.headSha,
+    });
+  });
+
+  it('resolves closed for a session closed while its worktree was being made', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+    const opening = store.opened(id);
+    await store.close(id);
+    release();
+    expect(await opening).toMatchObject({ status: 'closed' });
+  });
+
+  it('a close not awaited wins over a worktree that finishes meanwhile: closed, no review, no worktree', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    let id = 0;
+    let releaseCleanup = () => {};
+    const cleanupHeld = new Promise<void>((r) => (releaseCleanup = r));
+    const stillCreating = () =>
+      db.prepare<[number], { status: string }>('SELECT status FROM sessions WHERE id = ?').get(id)
+        ?.status === 'creating';
+    const held = storeExec;
+    storeExec = async (cmd, args, opts) => {
+      if (cmd === 'git' && args[0] === 'worktree' && args[1] !== 'add' && stillCreating()) {
+        await cleanupHeld;
+      }
+      return held(cmd, args, opts);
+    };
+    const reviewed: number[] = [];
+    const reviewingStore = storeWith({
+      reviewOnOpen: true,
+      review: (session) => {
+        reviewed.push(session.id);
+        return Promise.resolve();
+      },
+    });
+    const created = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    id = created.id;
+    await atWorktree;
+
+    const closing = reviewingStore.close(id);
+    release();
+    const opened = await reviewingStore.opened(id);
+    releaseCleanup();
+    await closing;
+    await reviewingStore.settled();
+
+    expect(opened).toMatchObject({ status: 'closed' });
+    expect(opened?.closedAt).toBeTruthy();
+    expect(reviewed).toEqual([]);
+    expect(existsSync(created.worktreePath)).toBe(false);
+  });
+
+  it('returns an open session without waiting for other sessions still opening', async () => {
+    const s = await createPr();
+    const { atWorktree, release } = holdWorktreeAdd();
+    await store.create(repo, { kind: 'local', baseRef: 'origin/main' });
+    await atWorktree;
+    const opened = await store.opened(s.id);
+    release();
+    expect(opened).toMatchObject({ id: s.id, status: 'open' });
+  });
+
+  it('gives undefined for an unknown id', async () => {
+    expect(await store.opened(4242)).toBeUndefined();
+  });
+
+  it('does not wait for the review on open', async () => {
+    let finishReview = () => {};
+    const reviewing = new Promise<void>((r) => (finishReview = r));
+    const reviewed: number[] = [];
+    const reviewingStore = storeWith({
+      reviewOnOpen: true,
+      review: (session) => {
+        reviewed.push(session.id);
+        return reviewing;
+      },
+    });
+    const { id } = await reviewingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await reviewingStore.opened(id)).toMatchObject({ status: 'open' });
+    finishReview();
+    await reviewingStore.settled();
+    expect(reviewed).toEqual([id]);
+  });
+});
+
+describe('SessionStore background work that fails', () => {
+  let errors: MockInstance<typeof console.error>;
+  let unhandled: unknown[];
+  const onUnhandled = (reason: unknown) => {
+    unhandled.push(reason);
+  };
+
+  beforeEach(() => {
+    errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    unhandled = [];
+    process.on('unhandledRejection', onUnhandled);
+  });
+
+  afterEach(() => {
+    process.off('unhandledRejection', onUnhandled);
+    errors.mockRestore();
+  });
+
+  const nextTurn = () => new Promise<void>((r) => setImmediate(r));
+
+  it('an open whose database closes mid-open: opened gives undefined, logs the failed work and the failed read, no unhandled rejection', async () => {
+    const { atWorktree, release } = holdWorktreeAdd();
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atWorktree;
+    const opening = store.opened(id);
+    db.close();
+    release();
+    await expect(opening).resolves.toBeUndefined();
+    await store.settled().catch(failureIsAssertedThroughTheLog);
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    const lines = errors.mock.calls.map(([line]: unknown[]) => line);
+    expect(lines).toHaveLength(2);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^Session work failed: /),
+        expect.stringMatching(/^Session \d+ could not be read: .+/),
+      ]),
+    );
+    expect(lines).toContainEqual(expect.stringContaining(`Session ${id} could not be read: `));
+  });
+
+  it('logs nothing for an open that succeeds', async () => {
+    await createPr();
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('logs a rebase whose work rejects, and leaves no unhandled rejection', async () => {
+    const rejectingStore = storeWith({
+      reviewOnOpen: false,
+      review: () => Promise.reject(new Error('review failed')),
+    });
+    const { id } = await rejectingStore.create(repo, { kind: 'pr', prNumber: 7 });
+    await rejectingStore.settled();
+    await pushToPr();
+
+    await rejectingStore.rebase(await storedSession(id), { review: true });
+    await rejectingStore.settled().catch(failureIsAssertedThroughTheLog);
+    await nextTurn();
+
+    expect(unhandled).toEqual([]);
+    expect(errors.mock.calls).toEqual([['Session work failed: review failed']]);
   });
 });
