@@ -1,6 +1,7 @@
 import { basename, isAbsolute, resolve } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
+import { tryParseJsonObject } from '../infra/json';
 import { createRunner, type Run } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
@@ -132,16 +133,10 @@ export function commandPrompt(spec: AgentSpec, input: AgentInput): string {
 }
 
 export function readAnswer(stdout: string): unknown {
+  const whole = tryParseJsonObject(stdout.trim());
+  if (whole !== undefined) return whole;
   const block = lastFencedBlock(stdout);
-  return parseJson(stdout.trim()) ?? (block === undefined ? undefined : parseJson(block));
-}
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return undefined;
-  }
+  return block === undefined ? undefined : tryParseJsonObject(block);
 }
 
 function lastFencedBlock(text: string): string | undefined {

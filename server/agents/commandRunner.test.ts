@@ -97,6 +97,8 @@ describe('readAnswer', () => {
     ['prose only', 'I found nothing worth saying.'],
     ['a fenced block of invalid JSON', `Answer:\n${fence}json\n{ "findings": [ \n${fence}\n`],
     ['empty text', ''],
+    ['bare JSON that is not an object', '[1]'],
+    ['a fenced block holding JSON that is not an object', `Answer:\n${fence}json\n"x"\n${fence}\n`],
   ])('gives undefined for %s', (_name, stdout) => {
     expect(readAnswer(stdout)).toBeUndefined();
   });
