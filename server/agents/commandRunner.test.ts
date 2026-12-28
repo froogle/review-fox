@@ -296,10 +296,10 @@ describe('commandRunnerFromEnv', () => {
     expect(runner?.provider).toBe(provider);
   });
 
-  it.each(['claude-code', ' claude-code '])('refuses REVIEW_FOX_AGENT_NAME %j', (name) => {
+  it('refuses REVIEW_FOX_AGENT_NAME claude-code in any letter case', () => {
     expect(() =>
       commandRunnerFromEnv(
-        { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: name },
+        { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: ' Claude-Code ' },
         spawnAgent,
         startDir,
       ),
