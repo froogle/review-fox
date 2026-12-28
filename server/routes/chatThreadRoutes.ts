@@ -7,7 +7,7 @@ import type { ChatThreads } from '../ask/chatThread';
 import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import type { AgentRuns } from '../review/runs/agentRuns';
+import type { ReviewApi } from '../review/api';
 import { agentInput } from '../sessions/runNames';
 import type { Session } from '../sessions/session';
 import {
@@ -24,7 +24,7 @@ export interface ChatThreadRoute {
   store: ChatThreads;
   spec: () => AgentSpec<{ answer: string }>;
   buildPrompt: (
-    deps: { db: Db; exec: Exec; github: GitHub; agentRuns: AgentRuns },
+    deps: { db: Db; exec: Exec; github: GitHub; reviews: Pick<ReviewApi, 'latest'> },
     session: Session,
     key: string,
     question: string,
@@ -41,7 +41,7 @@ export function registerChatThread(
   { path, store, spec, buildPrompt, subject }: ChatThreadRoute,
 ): void {
   type ThreadParams = { id: number; key: string };
-  const { db, exec, github, now, runner, agentRuns } = ctx;
+  const { db, exec, github, now, reviews } = ctx;
   const running = new Set<string>();
 
   app.get<{ Params: ThreadParams }>(path, { schema: idParam }, async (req) => {
@@ -72,14 +72,14 @@ export function registerChatThread(
           .send({ error: `A question about this ${subject} is already running` });
       running.add(thread);
       try {
-        const signal = requestSignal(agentRuns, reply.raw, session.id);
-        const prompt = await buildPrompt({ db, exec, github, agentRuns }, session, key, message);
+        const signal = requestSignal(reviews, reply.raw, session.id);
+        const prompt = await buildPrompt({ db, exec, github, reviews }, session, key, message);
         if (prompt === undefined)
           return await reply.code(404).send({ error: `No such ${subject}` });
 
         await streamAgentReply(reply, async (onStatus) => {
           const input = agentInput(session, prompt);
-          const { answer } = await runOnce(runner, spec(), input, { signal, onStatus });
+          const { answer } = await runOnce(reviews.runner, spec(), input, { signal, onStatus });
           try {
             store.save(session, key, { question: message, answer }, now());
           } catch (e) {

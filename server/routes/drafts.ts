@@ -27,13 +27,13 @@ const DISMISSED_BEFORE = 'Dismissed before: this stays held back';
 const KEEP_DISCARDED = 'A discarded suggestion is kept, so it stays dismissed';
 
 export function registerDraftRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, exec, agentRuns } = ctx;
+  const { db, exec, reviews } = ctx;
 
   const named = (d: Draft): DraftView => {
     const duplicateOf = describeDuplicate(db, d);
     return {
       ...d,
-      agentName: d.agentRunId === null ? null : (agentRuns.get(d.agentRunId)?.name ?? null),
+      agentName: d.agentRunId === null ? null : (reviews.get(d.agentRunId)?.name ?? null),
       duplicateOf,
       dismissedBefore: isDismissedBefore(duplicateOf),
       thread: describeThread(db, d),

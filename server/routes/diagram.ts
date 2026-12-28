@@ -13,7 +13,7 @@ import { registerChatThread } from './chatThreadRoutes';
 import { idParam, openSession, requestSignal, requireSession, type RouteContext } from './context';
 
 export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, exec, now, runner, agentRuns } = ctx;
+  const { db, exec, now, reviews } = ctx;
 
   // The Cartographer's latest successful map for this session (spec §7); 404 until there is one.
   app.get<{ Params: { id: number } }>(
@@ -65,10 +65,10 @@ export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): 
         diagram =
           session &&
           (await expandNode(
-            { db, exec, now, runner },
+            { db, exec, now, runner: reviews.runner },
             session,
             req.body,
-            requestSignal(agentRuns, reply.raw, session.id),
+            requestSignal(reviews, reply.raw, session.id),
           ));
       } catch (e) {
         if (e instanceof AgentRunError)

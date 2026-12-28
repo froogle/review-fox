@@ -2,19 +2,15 @@ import { join } from 'node:path';
 
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 
-import { limitConcurrency, MAX_CONCURRENT_AGENTS } from './agents/limit';
 import type { AgentTerminals } from './agents/openTerminal';
-import { retryStartupRefusal, type RetryWait } from './agents/retry';
+import type { RetryWait } from './agents/retry';
 import type { AgentRunner } from './agents/runner';
 import { DraftsChanged } from './drafts/posting';
 import { ghGitHub } from './github/ghGitHub';
 import { type GitHub, NoGitHubRemote, withSlugCache } from './github/github';
 import { openDb } from './infra/db';
 import { type Exec, exec as realExec } from './infra/exec';
-import { ConfigError } from './review/config';
-import { BUILT_IN_AGENTS } from './review/plan';
-import { OverrideError } from './review/promptOverrides';
-import { ActiveRunError, AgentRuns } from './review/runs/agentRuns';
+import { ActiveRunError, ConfigError, createReviewApi, OverrideError } from './review/api';
 import { registerAgentRoutes } from './routes/agents';
 import { registerCodeRoutes } from './routes/code';
 import { NotFound, type RouteContext } from './routes/context';
@@ -50,8 +46,6 @@ export interface AppOptions {
   refusalRetryWait?: RetryWait;
 }
 
-const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
-
 function answerError(error: unknown, _req: FastifyRequest, reply: FastifyReply): FastifyReply {
   if (error instanceof BadPrRef || error instanceof BadBase || error instanceof OverrideError)
     return reply.code(400).send({ error: error.message });
@@ -76,19 +70,14 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.setErrorHandler(answerError);
   const db = openDb(opts.home);
   const github = withSlugCache(db, opts.github ?? ghGitHub(exec, join(opts.home, 'tmp')));
-  // Every agent (reviewers, Cartographer, consolidation) must start through this one runner: it holds the shared cap.
-  const runner = retryStartupRefusal(
-    limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
-    opts.refusalRetryWait,
-  );
-  const agentRuns = new AgentRuns({
+  const reviews = createReviewApi({
     db,
     exec,
     github,
     home: opts.home,
-    runner,
+    runner: opts.runner,
     now,
-    names: agentName,
+    retryWait: opts.refusalRetryWait,
   });
   const openStreams = new Set<() => void>();
   const sessions = new SessionStore({
@@ -97,7 +86,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     github,
     home: opts.home,
     now,
-    agents: agentRuns,
+    agents: reviews,
     reviewOnOpen: opts.reviewOnOpen === true,
   });
   app.addHook('onReady', () => sessions.recover());
@@ -109,7 +98,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     db,
     exec,
     launcher: opts.launcher,
-    agentsRunning: () => agentRuns.anyRunning(),
+    agentsRunning: () => reviews.anyRunning(),
   });
   app.addHook('onReady', () => update.loadResult());
   if (opts.checkUpdatesOnStart === true)
@@ -120,7 +109,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   // Before the HTTP server closes: it waits for open streams and requests waiting on agents.
   app.addHook('preClose', (done) => {
     for (const close of openStreams) close();
-    agentRuns.stopAll();
+    reviews.stopAll();
     done();
   });
   app.addHook('onClose', async () => {
@@ -133,8 +122,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     exec,
     github,
     now,
-    runner,
-    agentRuns,
+    reviews,
     sessions,
     roots: opts.roots,
     appDir: opts.appDir,

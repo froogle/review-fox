@@ -2,9 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 
 import { errorMessage } from '../../shared/errors';
 import { terminalName } from '../agents/hcTerminal';
-import { type PromptView, type ReviewPlan, reviewPlan } from '../review/plan';
-import { overriddenAgents } from '../review/promptOverrides';
-import type { SessionEvent } from '../review/runs/storedRuns';
+import type { PromptView, ReviewSetup, SessionEvent } from '../review/api';
 import { runName } from '../sessions/runNames';
 import { getSession, sessionStatus } from '../sessions/sessionStore';
 import {
@@ -31,14 +29,14 @@ export interface RunnerInfo {
 }
 
 export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, agentRuns, sessions, terminals, runnerFallback, openStreams } = ctx;
+  const { db, reviews, sessions, terminals, runnerFallback, openStreams } = ctx;
 
   app.post<{ Params: { id: number } }>(
     '/api/sessions/:id/review',
     { schema: idParam },
     async (req) => {
       const session = await requireOpenSession(db, req.params.id);
-      return agentRuns.startReview(await reviewPlan(ctx, session));
+      return reviews.startReview(session);
     },
   );
 
@@ -67,11 +65,10 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
         return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
-      const p = await reviewPlan(ctx, session, { wholePr: req.body?.wholePr === true });
-      const regenerateBaseMap = req.body?.regenerateBaseMap === true;
-      const started = p.agents.map((r) => agentRuns.start(p, r, { regenerateBaseMap }));
-      void agentRuns.startFollowUp(p); // on pushback (#23)
-      return started;
+      return reviews.rerunAll(session, {
+        wholePr: req.body?.wholePr === true,
+        regenerateBaseMap: req.body?.regenerateBaseMap === true,
+      });
     },
   );
 
@@ -83,10 +80,10 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     Body: { extraInstructions?: string; regenerateBaseMap?: boolean } | undefined;
   }>('/api/sessions/:id/agents/:key/run', { schema: agentParams }, async (req, reply) => {
     const session = await openSession(db, req.params.id);
-    const p = session && (await reviewPlan(ctx, session));
-    const reviewer = p?.agent(req.params.key);
-    if (!p || !reviewer) return reply.code(404).send({ error: 'No such open session or agent' });
-    return agentRuns.start(p, reviewer, runOptions(req.body));
+    const run =
+      session && (await reviews.startAgent(session, req.params.key, runOptions(req.body)));
+    if (!run) return reply.code(404).send({ error: 'No such open session or agent' });
+    return run;
   });
 
   app.get('/api/runner', (): RunnerInfo => ({
@@ -100,10 +97,10 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { schema: agentParams },
     async (req, reply) => {
       const session = await openSession(db, req.params.id);
-      const known = session && (await reviewPlan(ctx, session)).agent(req.params.key);
+      const known = session && (await reviews.setup(session)).agent(req.params.key);
       if (!terminals || !session || !known)
         return reply.code(404).send({ error: 'No such open session or agent, or no hc terminals' });
-      const run = agentRuns.latest(session.id).find((r) => r.agentKey === req.params.key);
+      const run = reviews.latest(session.id).find((r) => r.agentKey === req.params.key);
       if (run?.status !== 'working')
         return reply.code(409).send({ error: 'The agent is not running' });
       const name = terminalName(
@@ -126,7 +123,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { schema: idParam },
     async (req) => {
       await requireSession(db, req.params.id);
-      return agentRuns.latest(req.params.id);
+      return reviews.latest(req.params.id);
     },
   );
 
@@ -142,7 +139,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       },
     },
     async (req, reply) =>
-      agentRuns.transcript(req.params.id, req.params.runId) ??
+      reviews.transcript(req.params.id, req.params.runId) ??
       reply.code(404).send({ error: 'No such run' }),
   );
 
@@ -161,9 +158,9 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       });
       const send = (e: { event: string; data: unknown }) =>
         res.write(`event: ${e.event}\ndata: ${JSON.stringify(e.data)}\n\n`);
-      send({ event: 'runs', data: agentRuns.latest(req.params.id) });
+      send({ event: 'runs', data: reviews.latest(req.params.id) });
       if (status === 'closed') send({ event: 'closed', data: null });
-      const unsubscribe = agentRuns.subscribe(req.params.id, (e: SessionEvent) => send(e));
+      const unsubscribe = reviews.subscribe(req.params.id, (e: SessionEvent) => send(e));
       const done = () => {
         openStreams.delete(done);
         unsubscribe();
@@ -180,10 +177,10 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
   // agent whose prompt can't be edited, or invalid text. 409: the repo config is invalid.
   async function promptResponse(
     req: FastifyRequest<{ Params: { id: number; key: string } }>,
-    view: (p: ReviewPlan, key: string) => PromptView | undefined,
+    view: (p: ReviewSetup, key: string) => PromptView | undefined,
   ): Promise<PromptView> {
     const session = await getSession(db, req.params.id);
-    const p = session && (await reviewPlan(ctx, session));
+    const p = session && (await reviews.setup(session));
     const shown = p && view(p, req.params.key);
     if (!shown) throw new NotFound('No such session or agent');
     return shown;
@@ -219,11 +216,11 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     { schema: idParam },
     async (req): Promise<SessionConfig> => {
       const session = await requireSession(db, req.params.id);
-      const { config, reviewerErrors } = await reviewPlan(ctx, session);
+      const { config, reviewerErrors } = await reviews.setup(session);
       return {
         error: config.ok ? null : config.error,
         reviewerErrors,
-        customised: overriddenAgents(db, session.repo),
+        customised: reviews.overriddenAgents(session.repo),
       };
     },
   );

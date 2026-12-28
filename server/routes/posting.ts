@@ -31,7 +31,7 @@ import {
 } from './context';
 
 export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, exec, github, now, runner, agentRuns } = ctx;
+  const { db, exec, github, now, reviews } = ctx;
   const pr = prOnly(db);
 
   const postingDeps = { db, exec, github, now };
@@ -47,7 +47,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         '',
         await previewContext(postingDeps, session, sessionDrafts),
       );
-      return { ...preview, agentsRunning: agentRuns.running(session.id) };
+      return { ...preview, agentsRunning: reviews.running(session.id) };
     },
   );
 
@@ -62,22 +62,22 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
-      if (agentRuns.running(session.id))
+      if (reviews.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
-      const signal = requestSignal(agentRuns, reply.raw, session.id);
+      const signal = requestSignal(reviews, reply.raw, session.id);
       const sessionDrafts = listDrafts(db, session.id);
       const postable = sessionDrafts.filter(isPostable);
       const previewCtx = await previewContext(postingDeps, session, sessionDrafts);
       if (postable.length === 0) return renderPreview([], '', previewCtx);
 
       const author = (d: Draft) =>
-        d.agentRunId === null ? 'user' : `${agentRuns.get(d.agentRunId)?.name ?? 'an'} agent`;
+        d.agentRunId === null ? 'user' : `${reviews.get(d.agentRunId)?.name ?? 'an'} agent`;
       const polishMine = req.body?.polishMine ?? false;
       const prompt = buildConsolidationPrompt(postable, polishMine, author);
       const input = agentInput(session, prompt);
       let result;
       try {
-        result = await runOnce(runner, consolidationSpec(), input, {
+        result = await runOnce(reviews.runner, consolidationSpec(), input, {
           signal,
         });
       } catch (e) {
@@ -149,7 +149,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req, reply) => {
       const session = await requireSession(db, req.params.id);
-      if (agentRuns.running(session.id))
+      if (reviews.running(session.id))
         return reply.code(409).send({ error: 'Reviewers are still running' });
       const { another, ...review } = req.body;
       if (!another && listPostedReviews(db, session.id).length > 0) {
