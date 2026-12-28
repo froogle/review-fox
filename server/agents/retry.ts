@@ -50,6 +50,7 @@ export function retryStartupRefusal(
 
   return {
     provider: inner.provider,
+    modelFor: inner.modelFor,
     start<T>(spec: AgentSpec<T>, input: AgentInput) {
       const queue = new EventQueue<AgentEvent<T>>();
       const handle: AgentHandle<T> = { events: queue };

@@ -252,4 +252,13 @@ describe('retryStartupRefusal', () => {
     expect(retryStartupRefusal(named).provider).toBe('some-provider');
     expect(retryStartupRefusal(fakeInner().runner).provider).toBeUndefined();
   });
+
+  it('says the model the inner runner says it runs, and has no modelFor when the inner runner has none', () => {
+    const unnamed = fakeInner().runner;
+    expect(retryStartupRefusal({ ...unnamed, modelFor: () => 'gpt-x' }).modelFor?.(spec)).toBe(
+      'gpt-x',
+    );
+    expect(retryStartupRefusal({ ...unnamed, modelFor: () => null }).modelFor?.(spec)).toBeNull();
+    expect(retryStartupRefusal(unnamed).modelFor).toBeUndefined();
+  });
 });
