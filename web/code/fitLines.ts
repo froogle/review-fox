@@ -6,8 +6,9 @@ import { lastShown } from './fitRows';
 
 export const fittedOptions = (
   fit: LineRange | null,
+  wrap: 'on' | 'off',
 ): Pick<monaco.editor.IEditorOptions, 'wordWrap' | 'scrollbar'> => ({
-  wordWrap: 'on',
+  wordWrap: wrap,
   scrollbar: { alwaysConsumeMouseWheel: !fit },
 });
 

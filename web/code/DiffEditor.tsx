@@ -9,7 +9,7 @@ import CssWorker from 'monaco-editor/language/css/css.worker.js?worker';
 import HtmlWorker from 'monaco-editor/language/html/html.worker.js?worker';
 import JsonWorker from 'monaco-editor/language/json/json.worker.js?worker';
 import TsWorker from 'monaco-editor/language/typescript/ts.worker.js?worker';
-import { type JSX, type ReactNode, useEffect, useLayoutEffect, useState } from 'react';
+import { type JSX, type ReactNode, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
 import type { Draft, LineRange, ReviewThread } from '../api';
 import { useExplainWidget } from '../ask/explainWidget';
@@ -23,6 +23,7 @@ import { useReveal } from './reveal';
 import { useSelectionInView } from './selectionInView';
 import type { ThreadDisplay } from './threadDisplay';
 import { useThreadZones } from './threadZones';
+import { wrapFor } from './wrapFor';
 
 // Bundle Monaco locally instead of @monaco-editor/react's default CDN load. Workers come from
 // Vite `?worker` imports: Monaco's own editor worker URL (`new URL(...)` outside `new Worker`)
@@ -73,6 +74,12 @@ export function DiffEditor({
   const [editor, setEditor] = useState<monaco.editor.IStandaloneDiffEditor | null>(null);
   const language = languageFor(path);
   useDiffModels(editor);
+  const changes = useLineChanges(editor);
+  const { fit } = props;
+  const wrap = useMemo(
+    () => wrapFor({ head: modified, base: original, fit, changes }),
+    [original, modified, fit, changes],
+  );
   const threadZones = useThreadZones(editor, threads, threadDisplay);
   const explain = useHeadEditor(editor?.getModifiedEditor() ?? null, props, editor);
   return (
@@ -99,7 +106,7 @@ export function DiffEditor({
           renderOverviewRuler: true,
           automaticLayout: true,
           stickyScroll: { enabled: false },
-          ...fittedOptions(props.fit),
+          ...fittedOptions(props.fit, wrap),
         }}
         onMount={(ed) => {
           // Inline mode still shows the base editor as a lane of base line numbers; hide it so
@@ -123,6 +130,11 @@ export function CodeEditor({ content, ...props }: EditorProps & { content: strin
   const [editor, setEditor] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   const language = languageFor(path);
   const explain = useHeadEditor(editor, props);
+  const { fit } = props;
+  const wrap = useMemo(
+    () => wrapFor({ head: content, base: null, fit, changes: null }),
+    [content, fit],
+  );
   return (
     <>
       <MonacoEditor
@@ -138,7 +150,7 @@ export function CodeEditor({ content, ...props }: EditorProps & { content: strin
           automaticLayout: true,
           minimap: { enabled: false },
           stickyScroll: { enabled: false },
-          ...fittedOptions(props.fit),
+          ...fittedOptions(props.fit, wrap),
         }}
         onMount={setEditor}
       />
@@ -181,6 +193,16 @@ function useDiffModels(editor: monaco.editor.IStandaloneDiffEditor | null) {
       models?.modified.dispose();
     };
   }, [editor]);
+}
+
+function useLineChanges(editor: monaco.editor.IStandaloneDiffEditor | null) {
+  const [changes, setChanges] = useState<monaco.editor.ILineChange[] | null>(null);
+  useEffect(() => {
+    if (!editor) return;
+    const sub = editor.onDidUpdateDiff(() => setChanges(editor.getLineChanges()));
+    return () => sub.dispose();
+  }, [editor]);
+  return changes;
 }
 
 // Handed up in a layout effect, so the margin has it in the commit that shows the editor.
