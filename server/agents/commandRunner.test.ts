@@ -1,4 +1,13 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,9 +16,15 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { loadFixtureSchema } from '../testing/fakeClaude';
 import { collect } from '../testing/fixtures';
-import { commandPrompt, commandProvider, createCommandRunner, readAnswer } from './commandRunner';
-import type { AgentEvent, AgentSpec } from './runner';
-import { spawnAgent } from './spawn';
+import {
+  commandPrompt,
+  commandProvider,
+  commandRunnerFromEnv,
+  createCommandRunner,
+  readAnswer,
+} from './commandRunner';
+import type { AgentEvent, AgentRunner, AgentSpec } from './runner';
+import { type SpawnAgent, spawnAgent } from './spawn';
 
 const schema = { type: 'object', properties: { findings: { type: 'array' } } };
 
@@ -254,6 +269,104 @@ describe('createCommandRunner', () => {
     });
     await expect.poll(() => isAlive(pid)).toBe(false);
   });
+});
+
+describe('commandRunnerFromEnv', () => {
+  const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
+  const reviewSpec: AgentSpec = {
+    key: 'security',
+    model: 'opus',
+    systemPrompt: 'You are the Security reviewer.',
+    outputSchema: loadFixtureSchema(),
+    readOutput: (output) => ({ output }),
+  };
+  const toolEnv = { PATH: dirname(process.execPath), FAKE_TOOL_MODE: 'json' };
+
+  let startDir: string;
+  let cwd: string;
+  beforeEach(() => {
+    startDir = mkdtempSync(join(tmpdir(), 'review-fox-start-'));
+    cwd = mkdtempSync(join(tmpdir(), 'review-fox-worktree-'));
+  });
+  afterEach(() => {
+    rmSync(startDir, { recursive: true, force: true });
+    rmSync(cwd, { recursive: true, force: true });
+  });
+
+  const lastStatus = (events: AgentEvent[]) =>
+    events.findLast((e): e is Extract<AgentEvent, { type: 'status' }> => e.type === 'status');
+  const runReview = (runner: AgentRunner | null) => {
+    if (!runner) throw new Error('No runner');
+    return collect(runner.start(reviewSpec, { cwd, prompt: 'p' }).events);
+  };
+
+  it.each([
+    ['unset', {}],
+    ['empty', { REVIEW_FOX_AGENT_COMMAND: '' }],
+    ['blank', { REVIEW_FOX_AGENT_COMMAND: '  ' }],
+  ])('gives no runner when the command is %s', (_name, env) => {
+    expect(commandRunnerFromEnv(env, spawnAgent, startDir)).toBeNull();
+  });
+
+  it('runs the named tool, named after its file', async () => {
+    const runner = commandRunnerFromEnv(
+      { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool },
+      spawnAgent,
+      startDir,
+    );
+    expect(runner?.provider).toBe('fakeTool.mjs');
+    const events = await runReview(runner);
+    expect(events.some((e) => e.type === 'result')).toBe(true);
+  });
+
+  it.each([
+    [' my-tool ', 'my-tool'],
+    ['  ', 'fakeTool.mjs'],
+  ])('takes the provider name from REVIEW_FOX_AGENT_NAME %j as %j', (name, provider) => {
+    const runner = commandRunnerFromEnv(
+      { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: name },
+      spawnAgent,
+      startDir,
+    );
+    expect(runner?.provider).toBe(provider);
+  });
+
+  it('starts a bare program name as given, not as a path', async () => {
+    const spawned: { cmd: string; args: string[] }[] = [];
+    const spawn: SpawnAgent = (cmd, args) => {
+      spawned.push({ cmd, args });
+      throw new Error('not started in this test');
+    };
+    const runner = commandRunnerFromEnv(
+      { REVIEW_FOX_AGENT_COMMAND: 'codex exec' },
+      spawn,
+      startDir,
+    );
+    await runReview(runner);
+    expect(spawned).toEqual([{ cmd: 'codex', args: ['exec'] }]);
+  });
+
+  it.each([
+    ['a plain name', 'plain'],
+    ['a space in its name', 'My Projects'],
+  ])(
+    "runs a relative path from the start folder (%s), not from the review's folder",
+    async (_name, folder) => {
+      const start = join(startDir, folder);
+      mkdirSync(join(start, 'tools'), { recursive: true });
+      copyFileSync(tool, join(start, 'tools', 'fakeTool.mjs'));
+      chmodSync(join(start, 'tools', 'fakeTool.mjs'), 0o755);
+      mkdirSync(join(cwd, 'tools'));
+      writeFileSync(join(cwd, 'tools', 'fakeTool.mjs'), '#!/bin/sh\nexit 9\n', { mode: 0o755 });
+      const runner = commandRunnerFromEnv(
+        { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: 'tools/fakeTool.mjs' },
+        spawnAgent,
+        start,
+      );
+      const events = await runReview(runner);
+      expect(lastStatus(events)?.status).toBe('done');
+    },
+  );
 });
 
 function isAlive(pid: number): boolean {

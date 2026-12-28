@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 
 import { errorMessage } from '../shared/errors';
 import { chooseRunner } from './agents/chooseRunner';
-import { createCliRunner } from './agents/cliRunner';
+import { claudeCodeRunner } from './agents/claudeCodeRunner';
+import { commandRunnerFromEnv } from './agents/commandRunner';
 import { createHcRunner, recoverHcRuns } from './agents/hcRunner';
 import { xdgTerminals } from './agents/openTerminal';
 import { spawnAgent } from './agents/spawn';
@@ -39,12 +40,12 @@ const webDir = fileURLToPath(new URL('../web/dist', import.meta.url));
 
 // Agents run in herdr-core terminals when hc is available (spec §6.8, ADR 0002), else `claude -p`.
 // REVIEW_FOX_RUNNER=cli|hc overrides.
-const choice = await chooseRunner(env, exec);
-if (choice.fallback !== null)
-  console.log(
-    `Running agents with claude -p: ${choice.fallback} (set REVIEW_FOX_RUNNER to choose).`,
-  );
-const useHc = choice.kind === 'hc';
+const commandRunner = commandRunnerFromEnv(env, spawnAgent, process.cwd());
+const choice = commandRunner ? null : await chooseRunner(env, exec);
+const fallback = choice?.fallback ?? null;
+if (fallback !== null)
+  console.log(`Running agents with claude -p: ${fallback} (set REVIEW_FOX_RUNNER to choose).`);
+const useHc = choice?.kind === 'hc';
 const hcOptions = {
   exec,
   spawn: spawnAgent,
@@ -56,7 +57,7 @@ const hcOptions = {
 // Always, not only with hc as the backend now: the last server may have used it (a no-op without run dirs).
 await recoverHcRuns(hcOptions);
 const hcRunner = useHc ? createHcRunner(hcOptions) : null;
-const runner = hcRunner ?? createCliRunner({ spawn: spawnAgent, userHome: homedir(), env });
+const runner = commandRunner ?? hcRunner ?? claudeCodeRunner(env);
 
 // Started by bin/review-fox: Update & restart writes the release tag for the launcher, stops as
 // on SIGTERM and exits 75, and the launcher applies the update and starts the server again.
@@ -85,7 +86,7 @@ const { app, port } = await startServer({
   appDir,
   runner,
   ...(useHc && { terminals: xdgTerminals(spawnDetached) }),
-  runnerFallback: choice.fallback,
+  runnerFallback: fallback,
   checkUpdatesOnStart: true,
   reviewOnOpen: true,
   ...(launcher && { launcher }),
@@ -94,7 +95,9 @@ const urls = reachableUrls(host, port, networkInterfaces());
 const [url] = urls;
 const urlList = urls.map((u) => `  ${u}`).join('\n');
 if (process.stdout.isTTY) console.log(foxBanner().join('\n'));
-console.log(`review-fox running${useHc ? ' (agents in hc terminals)' : ''} at:\n${urlList}`);
+const hcNote = useHc ? ' (agents in hc terminals)' : '';
+const agentsIn = commandRunner ? ` (agents through ${commandRunner.provider})` : hcNote;
+console.log(`review-fox running${agentsIn} at:\n${urlList}`);
 if (!['127.0.0.1', 'localhost', '::1'].includes(host)) {
   console.log(
     `Reachable from the network on ${host} WITHOUT authentication. Use --host 127.0.0.1 to keep it local.`,

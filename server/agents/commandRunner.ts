@@ -1,4 +1,4 @@
-import { basename, isAbsolute } from 'node:path';
+import { basename, isAbsolute, resolve } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { createRunner, type Run } from './runLifecycle';
@@ -25,11 +25,20 @@ const STDOUT_KEPT = 1024 * 1024;
 const TRANSCRIPT_KEPT = 64 * 1024;
 const CUT_MARKER = '…(cut)';
 
+type ToolOptions = Omit<CommandRunnerOptions, 'command'>;
+
 export function createCommandRunner(opts: CommandRunnerOptions): AgentRunner {
   const [program = '', ...args] = opts.command.trim().split(/\s+/);
   if (program.includes('/') && !isAbsolute(program))
     throw new Error(`The command's path must be absolute: ${program}`);
-  const provider = opts.provider ?? commandProvider(opts.command);
+  return toolRunner(program, args, {
+    ...opts,
+    provider: opts.provider ?? commandProvider(opts.command),
+  });
+}
+
+function toolRunner(program: string, args: string[], opts: ToolOptions): AgentRunner {
+  const provider = opts.provider ?? basename(program);
   const launch = (spec: AgentSpec, input: AgentInput, run: Run) => {
     let child: AgentProcess;
     try {
@@ -135,4 +144,18 @@ function lastFencedBlock(text: string): string | undefined {
     }
   }
   return last;
+}
+
+export function commandRunnerFromEnv(
+  env: Record<string, string | undefined>,
+  spawn: SpawnAgent,
+  startDir: string,
+): AgentRunner | null {
+  const command = env['REVIEW_FOX_AGENT_COMMAND']?.trim() ?? '';
+  if (command === '') return null;
+  const [program = '', ...args] = command.split(/\s+/);
+  const absolute =
+    program.includes('/') && !isAbsolute(program) ? resolve(startDir, program) : program;
+  const provider = env['REVIEW_FOX_AGENT_NAME']?.trim() ?? '';
+  return toolRunner(absolute, args, { spawn, env, ...(provider !== '' && { provider }) });
 }
