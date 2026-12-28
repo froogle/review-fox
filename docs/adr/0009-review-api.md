@@ -1,0 +1,45 @@
+# ADR 0009: Reviews are reached through one API
+
+- Status: accepted
+- Date: 2026-12-28
+
+## Context
+
+review-fox should be embeddable and extensible by other programs: another program should be able to bring it in as a dependency, start reviews, show the comments in its own way, and pick up later review-fox versions with no rework. Before this, the review layer had no front door. `server/app.ts` wrapped the runner and built `AgentRuns` by hand, routes and sessions reached into `server/review/` wherever they needed to, and a review's results came back only as whole runs over the session's SSE stream. Nothing said which model, rules or tokens produced a comment, and nothing stopped a change from breaking a caller.
+
+## Decision
+
+- **One door.** `server/review/api.ts` is the only way into `server/review/` from outside it. `createReviewApi({db, exec, github, home, runner, now})` wraps the runner (concurrency cap, start-up retry), builds `AgentRuns` and returns a `ReviewApi` whose methods take a stored `Session`; the review plan is built inside. review-fox's own server, routes and session store use it like any other program would. The dependency rule `review-reached-through-its-api` (`.dependency-cruiser.cjs`) fails any other import into `server/review/`, test code aside.
+- **A comment stream.** `startReview`, `rerunAll` and `startAgent` return a `ReviewHandle`: the runs started, and `events`, which yields one `comment` event per finding and one `agent-ended` per run, then ends when every run has ended (or the API is stopped). Comments are sent once their reviewer's rows are saved, so a comment always matches what is stored. The same `comment` event goes out on the session stream (`subscribe`, and SSE), which the web app ignores. Follow-up runs started by `startReview` and `rerunAll` are not in the handle.
+- **What produced each comment.** Every `ReviewComment` carries `source`: the `provider` (the runner's name, stored on `agent_runs.provider`), the `model`, the `rules` the run was given, and the run's tokens, or `'unknown'` when the backend never reported any. Tokens are the whole run's, matching phase included: there is no per-comment count.
+- **A frozen contract.** `server/review/api.contract.test.ts` pins the exports, the comment events and their `source`, `'unknown'` tokens, the refusal of a second `rerunAll` while runs are open, and `startAgent` with an unknown key. Types are pinned as a caller sees them (`toExtend`), so new optional fields don't break it. The `Contract guard` workflow (`.github/workflows/contract-guard.yml`, on `pull_request_target`, so the base branch's copy runs and a pull request can't soften it) asks GitHub which files a pull request touches and fails when one whose name contains `.contract.` is changed, renamed or removed. New contract files can always be added.
+- **What the frozen test leans on.** Its own helper, `server/testing/reviewApi.contract.fixtures.ts`, is frozen by the same guard. Through it, and directly, it uses these shared helpers, which stay editable:
+  - `server/testing/fixtures.ts`: `collect` (imported by the test itself), `makeTempHome`, `makeFixtureRepo`;
+  - `server/testing/testApp.ts`: `openTestSession`;
+  - `server/testing/fakeGitHub.ts`: `fakeGitHub`, `fakePr`;
+  - `server/sessions/sessionStore.ts`: `getSession`;
+  - `server/infra/db.ts`: `openDb`;
+  - `server/infra/exec.ts`: `exec`.
+
+  Changing one of those signatures means adding a new contract file with new helpers, never editing the frozen ones.
+
+## Consequences
+
+- A program can start reviews and read comments one by one without touching review-fox's UI or routes, and review-fox's own server proves the door is enough.
+- Within one reviewer, comments still arrive together: the agent returns one JSON answer. The contract promises one event per comment, not timing.
+- The API takes a stored `Session`, so a caller still opens sessions through review-fox's session store.
+- A change that would break a caller fails the frozen test. Making one on purpose needs an admin to override the guard, so it is a deliberate decision, not an accident.
+- The guard runs only once it is on `main`, and only on pull requests: it does not cover direct pushes until `main` requires it.
+- A comment reports its run's rules, not the one rule it came from: the reviewer output has no rule field.
+
+## Where later work plugs in
+
+Each of these is added beside the frozen contract, never by editing it.
+
+1. **Opening sessions.** An `openSession` on the API, or a sessions API, so a caller no longer needs `SessionStore` directly.
+2. **Provider per review, and a default.** Today the runner is passed to `createReviewApi` and the Claude Code choice lives in `server/main.ts` (`chooseRunner`). Later `ReviewApiOptions.runner` becomes optional, defaulting to that choice, and start options gain an optional `provider`.
+3. **Rule sets passed in.** Rules come from `discoverRules` at the base commit and reviewers from the built-in list plus `.pr-review/reviewers`. The seam is `reviewPlan`: an optional `rules` / `reviewers` option on `createReviewApi` or per start replaces those sources.
+4. **Per-comment rule.** Adding `rule?` to each finding changes the reviewer's output schema, prompt and fixtures; worth it when rules become swappable.
+5. **The matching phase's model** (Haiku) is not recorded; its tokens are folded into the run's.
+6. **A package surface** (`exports` in `package.json`, built JS). Today a caller imports a `.ts` path.
+7. **Views.** Comments carry no UI state. Shared views should read from `ReviewHandle` or `subscribe`, not from `server/routes/`.
