@@ -11,7 +11,7 @@ interface CanvasShared {
   chatNodeIds: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
   findingsOpen: FindingsOpen | null;
   onOpen: (node: DiagramNode) => void;
-  onExpand: (node: DiagramNode) => void;
+  onExpand: ((node: DiagramNode) => void) | undefined;
   onChat: ((node: DiagramNode) => void) | undefined;
   onToggleFindings: (id: string, above: boolean) => void;
   onCloseFindings: () => void;

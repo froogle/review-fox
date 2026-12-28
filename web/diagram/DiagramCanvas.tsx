@@ -73,7 +73,7 @@ export function DiagramCanvas({
   findings: Map<string, NodeFindings<Finding>>;
   openNodeId: string | null;
   onOpen: ((node: DiagramNode) => void) | undefined;
-  onExpand: (node: DiagramNode) => void;
+  onExpand: ((node: DiagramNode) => void) | undefined;
   onChat: ((node: DiagramNode) => void) | undefined;
   chatNodeIds: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
   expandingId: string | null;

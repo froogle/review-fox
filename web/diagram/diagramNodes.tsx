@@ -214,15 +214,17 @@ function ComponentNode({ id, data }: NodeProps<ComponentNodeType>): JSX.Element 
       </button>
       {/* A sibling of the card button (no nested buttons); its clicks don't open the node. */}
       {findings && <FindingBadges id={id} label={node.label} findings={findings} />}
-      <button
-        className="diagram-expand nopan nodrag"
-        aria-label={`Expand neighbours of ${node.label}`}
-        title="Pull in this component's callers and callees"
-        disabled={expandingId !== null}
-        onClick={() => onExpand(node)}
-      >
-        {id === expandingId ? <Spinner /> : '+'}
-      </button>
+      {onExpand && (
+        <button
+          className="diagram-expand nopan nodrag"
+          aria-label={`Expand neighbours of ${node.label}`}
+          title="Pull in this component's callers and callees"
+          disabled={expandingId !== null}
+          onClick={() => onExpand(node)}
+        >
+          {id === expandingId ? <Spinner /> : '+'}
+        </button>
+      )}
       {onChat && (
         <button
           className={`diagram-chat nopan nodrag${hasChat ? ' has-chat' : ''}`}

@@ -30,7 +30,7 @@ export function FileMap({
   onOpenSite: (site: CallSite) => void;
   onOpenFinding: (finding: Finding) => void;
   canOpen: (file: string) => boolean;
-  onExpand: (node: DiagramNode) => void;
+  onExpand?: ((node: DiagramNode) => void) | undefined;
   expandingId?: string | null;
   note?: ReactNode;
   children?: ReactNode;
