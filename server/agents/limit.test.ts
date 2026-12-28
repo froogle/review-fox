@@ -4,7 +4,7 @@ import { fakeClaude, loadFixtureSchema, loadTranscript } from '../testing/fakeCl
 import { collect } from '../testing/fixtures';
 import { createCliRunner } from './cliRunner';
 import { limitConcurrency } from './limit';
-import type { AgentRunner, AgentSpec } from './runner';
+import { type AgentRunner, type AgentSpec, EventQueue } from './runner';
 
 const sample = loadTranscript('security-sample');
 const spec: AgentSpec = {
@@ -85,5 +85,15 @@ describe('limitConcurrency', () => {
       { type: 'status', status: 'error', error: 'no terminal' },
     ]);
     expect((await collect(next.events)).at(-1)).toEqual({ type: 'status', status: 'done' });
+  });
+
+  it("names the inner runner's provider, and none when the inner runner names none", () => {
+    const unnamed: AgentRunner = {
+      start: () => ({ events: new EventQueue() }),
+      cancel: () => {},
+    };
+    const named: AgentRunner = { ...unnamed, provider: 'some-provider' };
+    expect(limitConcurrency(named, 1).provider).toBe('some-provider');
+    expect(limitConcurrency(unnamed, 1).provider).toBeUndefined();
   });
 });

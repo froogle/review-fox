@@ -4,11 +4,10 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 
 import { errorMessage } from '../../shared/errors';
 import type { AgentTerminals } from '../agents/openTerminal';
-import type { AgentRunner } from '../agents/runner';
 import { findRepo, type GitHub, type RepoRow } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import type { AgentRuns } from '../review/runs/agentRuns';
+import type { ReviewApi } from '../review/api';
 import type { Session } from '../sessions/session';
 import { getSession, type SessionStore } from '../sessions/sessionStore';
 
@@ -18,10 +17,7 @@ export interface RouteContext {
   exec: Exec;
   github: GitHub;
   now: () => Date;
-  // Every agent (reviewers, Cartographer, consolidation, explain, expand) starts through this
-  // runner: it holds the shared concurrency cap.
-  runner: AgentRunner;
-  agentRuns: AgentRuns;
+  reviews: ReviewApi;
   sessions: SessionStore;
   roots: string[]; // default scan roots (REVIEW_FOX_ROOTS); roots saved in settings win
   appDir: string; // the review-fox checkout this server runs from
@@ -96,13 +92,13 @@ export async function requireSessionRepo(
 // The agent a long request waits on (consolidation, explain, expand) is cancelled when the
 // client goes away, the session is closed or the app closes.
 export function requestSignal(
-  agentRuns: AgentRuns,
+  reviews: Pick<ReviewApi, 'sessionSignal'>,
   res: ServerResponse,
   sessionId: number,
 ): AbortSignal {
   const gone = new AbortController();
   res.once('close', () => !res.writableFinished && gone.abort());
-  return AbortSignal.any([gone.signal, agentRuns.sessionSignal(sessionId)]);
+  return AbortSignal.any([gone.signal, reviews.sessionSignal(sessionId)]);
 }
 
 // Answers a long agent request (explain, node chat) as an NDJSON stream: `{step: 'waiting'}`,

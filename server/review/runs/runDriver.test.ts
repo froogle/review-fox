@@ -1,0 +1,105 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { type Db, openDb } from '../../infra/db';
+import type { Exec } from '../../infra/exec';
+import type { Session } from '../../sessions/session';
+import { fakeGitHub } from '../../testing/fakeGitHub';
+import { makeTempHome, type TempHome } from '../../testing/fixtures';
+import { noRunner } from '../../testing/testApp';
+import { NO_USAGE, type RunControl, RunDriver } from './runDriver';
+import { readRun } from './storedRuns';
+
+const session: Session = {
+  id: 1,
+  kind: 'pr',
+  repo: '',
+  prNumber: 1,
+  title: '',
+  baseSha: 'b',
+  headSha: 'h',
+  worktreePath: '',
+  status: 'open',
+  createdAt: '',
+  closedAt: null,
+  steps: [],
+  error: null,
+  worktreeOk: true,
+  rebase: null,
+  baseRef: null,
+  prUrl: null,
+};
+
+const exec: Exec = () => Promise.reject(new Error('no commands in this test'));
+
+let tmp: TempHome;
+let db: Db;
+let runId: number;
+
+beforeEach(() => {
+  tmp = makeTempHome();
+  db = openDb(tmp.home);
+  db.exec(`
+    INSERT INTO repos (id, path) VALUES (1, '/dev/widgets');
+    INSERT INTO sessions (id, repo_id, pr_number, title, base_sha, head_sha, worktree_path, status, created_at)
+      VALUES (1, 1, 1, '', 'b', 'h', '', 'open', '2026-12-01');`);
+  const { lastInsertRowid } = db
+    .prepare(
+      `INSERT INTO agent_runs (session_id, agent_key, model, status, started_at) VALUES (1, 'security', 'claude-haiku-5-5', 'working', '2026-12-01')`,
+    )
+    .run();
+  runId = Number(lastInsertRowid);
+});
+
+afterEach(() => {
+  db.close();
+  tmp.remove();
+});
+
+function driver(): RunDriver {
+  const control: RunControl = {
+    deps: {
+      db,
+      exec,
+      github: fakeGitHub(),
+      home: tmp.home,
+      runner: noRunner,
+      now: () => new Date('2026-12-01T12:00:00.000Z'),
+      names: (key) => key,
+    },
+    update: (id, sql, ...params) => {
+      db.prepare(`UPDATE agent_runs SET ${sql} WHERE id = ?`).run(...params, id);
+    },
+    emit: () => undefined,
+  };
+  return new RunDriver(control, runId, session, new AbortController().signal);
+}
+
+const result = { output: {}, model: null, usage: NO_USAGE };
+const stored = () => readRun(db, runId, (k) => k);
+const boom = () => {
+  throw new Error('boom');
+};
+
+describe('RunDriver.finishWith', () => {
+  it.each([
+    [null, 'Could not report the saved results: boom'],
+    ['Duplicate check failed', 'Duplicate check failed Could not report the saved results: boom'],
+  ])(
+    'still finishes a saved run with note %s when the step after the save throws',
+    (note, error) => {
+      driver().finishWith(result, () => null, note, boom);
+
+      expect(stored()).toMatchObject({ status: 'done', error });
+    },
+  );
+
+  it('fails the run and skips the step after the save when the save throws', () => {
+    let called = false;
+    driver().finishWith(result, boom, null, () => {
+      called = true;
+    });
+
+    expect(called).toBe(false);
+    expect(stored()?.status).toBe('error');
+  });
+});

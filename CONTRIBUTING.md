@@ -8,7 +8,9 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 - **Security problems**: please don't open a public issue; see [SECURITY.md](SECURITY.md).
 - **Pull requests**: for anything beyond a small fix, open an issue first so we can agree the
   approach. Keep a PR to one change, and make sure `npm run quality` passes (CI runs it on
-  every PR). `main` is protected, so all changes go through a pull request.
+  every PR). A PR may add a `*.contract.test.ts` file but never change, rename or remove one;
+  CI's `Contract guard` check refuses it. `main` is protected, so all changes go through a pull
+  request.
 
 ## Development
 

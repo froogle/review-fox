@@ -18,9 +18,6 @@ import {
 } from '../git/diff';
 import { GhPostError, ReplyUnconfirmed } from '../github/github';
 import { getReviewThreads, reviewThreadList } from '../github/reviewThreads';
-import { EMPTY_CONFIG, largePrOptions } from '../review/config';
-import { getDiffSize } from '../review/largePr';
-import { reviewPlan } from '../review/plan';
 import { agentInput } from '../sessions/runNames';
 import { sessionRange } from '../sessions/session';
 import {
@@ -41,7 +38,7 @@ const PENDING_REPLY =
 // The code under review (spec §8): changed files, diffs, files at the head, existing GitHub review
 // threads and Explain this code.
 export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, exec, github, now, runner, agentRuns } = ctx;
+  const { db, exec, github, now, reviews } = ctx;
   const pr = prOnly(db);
 
   app.get<{ Params: { id: number } }>(
@@ -57,12 +54,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
     '/api/sessions/:id/size',
     { schema: idParam },
     async (req) => {
-      const session = await requireSession(db, req.params.id);
-      const { config } = await reviewPlan(ctx, session);
-      return getDiffSize(
-        sessionRange(exec, session),
-        largePrOptions(config.ok ? config.config : EMPTY_CONFIG),
-      );
+      return reviews.diffSize(await requireSession(db, req.params.id));
     },
   );
 
@@ -205,7 +197,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
         return reply.code(404).send({ error: 'No such text file at the PR head' });
       if (sel.endLine < sel.line || sel.endLine > lineCount(content))
         return reply.code(400).send({ error: 'Lines are outside the file' });
-      const signal = requestSignal(agentRuns, reply.raw, session.id);
+      const signal = requestSignal(reviews, reply.raw, session.id);
 
       const cached = cachedExplanation(db, session, sel);
       if (cached !== undefined)
@@ -216,7 +208,7 @@ export function registerCodeRoutes(app: FastifyInstance, ctx: RouteContext): voi
       const prompt = await buildExplainPrompt({ db, exec, github }, session, sel, content);
       await streamAgentReply(reply, async (onStatus) => {
         const input = agentInput(session, prompt);
-        const out = await runOnce(runner, explainSpec(), input, { signal, onStatus });
+        const out = await runOnce(reviews.runner, explainSpec(), input, { signal, onStatus });
         const answer = {
           ...out,
           symbols: await checkSymbols(sessionRange(exec, session), out.symbols),

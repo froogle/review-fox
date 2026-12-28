@@ -6,6 +6,7 @@ import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
 import { type AgentRunsDeps, type RunControl, RunDriver } from './runDriver';
+import type { SessionEvent } from './sessionEvent';
 import {
   type AgentRun,
   anyRunActive,
@@ -13,7 +14,6 @@ import {
   latestRunIds,
   readRun,
   readTranscript,
-  type SessionEvent,
   type StoredEntry,
 } from './storedRuns';
 
@@ -95,17 +95,13 @@ export class AgentRuns {
 
   private emit(sessionId: number, e: SessionEvent) {
     const listeners = this.listeners.get(sessionId) ?? [];
-    for (const fn of listeners) fn(e);
-  }
-
-  private isOpen(sessionId: number): boolean {
-    return (
-      this.deps.db
-        .prepare<[number], { id: number }>(
-          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
-        )
-        .get(sessionId) !== undefined
-    );
+    for (const fn of listeners) {
+      try {
+        fn(e);
+      } catch (error) {
+        console.error(`A session listener failed: ${errorMessage(error)}`);
+      }
+    }
   }
 
   private failStart(session: Session, error: string) {
@@ -121,7 +117,7 @@ export class AgentRuns {
     const at = this.deps.now().toISOString();
     const { lastInsertRowid } = this.deps.db
       .prepare(
-        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO agent_runs (session_id, agent_key, agent_name, model, status, started_at, finished_at, error, extra_instructions, head_sha, provider) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         session.id,
@@ -134,10 +130,21 @@ export class AgentRuns {
         error ?? null,
         extraInstructions,
         session.headSha,
+        this.deps.runner.provider ?? null,
       );
     const id = Number(lastInsertRowid);
     this.emitRun(id);
     return id;
+  }
+
+  isOpen(sessionId: number): boolean {
+    return (
+      this.deps.db
+        .prepare<[number], { id: number }>(
+          `SELECT id FROM sessions WHERE id = ? AND status = 'open'`,
+        )
+        .get(sessionId) !== undefined
+    );
   }
 
   subscribe(sessionId: number, fn: (e: SessionEvent) => void): () => void {

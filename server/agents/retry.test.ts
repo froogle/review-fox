@@ -246,4 +246,10 @@ describe('retryStartupRefusal', () => {
 
     expect((await events).at(-1)).toEqual(error('Cancelled'));
   });
+
+  it("names the inner runner's provider, and none when the inner runner names none", () => {
+    const named: AgentRunner = { ...fakeInner().runner, provider: 'some-provider' };
+    expect(retryStartupRefusal(named).provider).toBe('some-provider');
+    expect(retryStartupRefusal(fakeInner().runner).provider).toBeUndefined();
+  });
 });

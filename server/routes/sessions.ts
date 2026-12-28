@@ -26,7 +26,7 @@ export interface RemoteHead {
 }
 
 export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): void {
-  const { db, github, agentRuns, sessions } = ctx;
+  const { db, github, reviews, sessions } = ctx;
   const pr = prOnly(db);
 
   app.post<{ Body: { repo: string; pr: string | number } }>(
@@ -64,7 +64,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     async (req): Promise<CloseCheck> => {
       const session = await requireSession(db, req.params.id);
       const accepted = listDrafts(db, session.id).filter((d) => d.state === 'accepted').length;
-      const running = agentRuns
+      const running = reviews
         .latest(session.id)
         .filter((r) => r.status === 'queued' || r.status === 'working');
       return { unsentDrafts: accepted, runningAgents: running.map((r) => r.name) };
@@ -77,7 +77,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     async (req, reply) => {
       const closed = await sessions.close(req.params.id);
       if (!closed) return reply.code(404).send({ error: 'No such session' });
-      agentRuns.closed(closed.id);
+      reviews.closed(closed.id);
       return closed;
     },
   );

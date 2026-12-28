@@ -177,6 +177,10 @@ const DIFF_NAME = /^\d{3,}-[A-Za-z0-9._-]+\.diff$/;
 const sorted = (names: string[]) => names.toSorted((x, y) => x.localeCompare(y));
 
 describe('hc AgentRunner', () => {
+  it('names its provider claude-code', () => {
+    expect(setup(ok).runner.provider).toBe('claude-code');
+  });
+
   it('runs claude in a named terminal: working from hc events, then the validated findings.json, then done', async () => {
     const { hc, runner, spec } = setup(ok);
     const events = await collect(runner.start(spec, input).events);

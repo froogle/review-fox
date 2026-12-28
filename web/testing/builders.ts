@@ -105,6 +105,7 @@ export const aRun = (over: Partial<AgentRun> = {}): AgentRun => ({
   error: null,
   extraInstructions: null,
   headSha: null,
+  provider: null,
   findings: [],
   rulesUsed: [],
   rulesSent: [],

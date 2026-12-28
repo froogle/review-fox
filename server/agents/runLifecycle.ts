@@ -27,9 +27,13 @@ const DEFAULT_TIMEOUT_MS = 15 * 60 * 1000;
 
 type Launch = (spec: AgentSpec, input: AgentInput, run: Run) => void;
 
-export function createRunner(launch: Launch): AgentRunner & { cancelAll(): void } {
+export function createRunner(
+  launch: Launch,
+  provider?: string,
+): AgentRunner & { cancelAll(): void } {
   const running = new Map<AgentHandle, Run>();
   return {
+    provider,
     start<T>(spec: AgentSpec<T>, input: AgentInput) {
       const queue = new EventQueue<AgentEvent<T>>();
       const handle: AgentHandle<T> = { events: queue };

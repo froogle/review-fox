@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { SessionNotOpen } from './review/api';
 import type { Repo } from './settings/repos';
 import { makeTempHome } from './testing/fixtures';
 import { testApp } from './testing/testApp';
@@ -110,6 +111,21 @@ describe('first run', () => {
     const app = testApp({ home, roots: [root] });
     await app.ready();
     expect(existsSync(join(home, 'review-fox.db'))).toBe(true);
+    await app.close();
+  });
+});
+
+describe('error answers', () => {
+  it('answers a session closed mid-request with 404 and the error message', async () => {
+    const app = testApp({ home, roots: [root] });
+    app.post('/api/test-closed', () => {
+      throw new SessionNotOpen(7);
+    });
+
+    const res = await app.inject({ method: 'POST', url: '/api/test-closed' });
+
+    expect(res.statusCode).toBe(404);
+    expect(res.json<{ error: string }>()).toEqual({ error: 'Session 7 is not open' });
     await app.close();
   });
 });

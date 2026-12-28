@@ -170,6 +170,14 @@ module.exports = {
       to: { path: '^server/review/' },
     },
     {
+      name: 'review-reached-through-its-api',
+      severity: 'error',
+      comment:
+        'Everything outside server/review/ starts and reads reviews through server/review/api.ts, as any other program would.',
+      from: { path: '^(server|web)/', pathNot: `^server/review/|${TEST_CODE}` },
+      to: { path: '^server/review/', pathNot: String.raw`^server/review/api\.ts$` },
+    },
+    {
       name: 'routes-are-the-top',
       severity: 'error',
       comment: 'Only the composition root (app.ts) and other routes may import route modules.',

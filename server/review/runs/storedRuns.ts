@@ -33,6 +33,7 @@ export interface AgentRun {
   error: string | null;
   extraInstructions: string | null;
   headSha: string | null;
+  provider: string | null;
   findings: StoredFinding[];
   rulesUsed: ReviewResult['rulesUsed']; // as reported by the reviewer; [] until done
   rulesSent: SentRule[]; // what the server put in the prompt; [] until the context is gathered
@@ -71,11 +72,6 @@ export function sentRules({ rules, skipped }: ReviewerRules): SentRule[] {
   ];
 }
 
-export type SessionEvent =
-  | { event: 'run'; data: AgentRun }
-  | { event: 'transcript'; data: { runId: number; agentKey: string } & StoredEntry }
-  | { event: 'closed'; data: null };
-
 // A transcript entry as stored: `seq` counts from 1 per run, so live SSE entries and the
 // stored copy can be merged without duplicates.
 export interface StoredEntry {
@@ -101,7 +97,7 @@ export function readRun(
          step, finished_at AS finishedAt, input_tokens AS inputTokens,
          fresh_input_tokens AS freshInputTokens, cache_read_tokens AS cacheReadTokens,
          cache_creation_tokens AS cacheCreationTokens, num_turns AS numTurns, output_tokens AS outputTokens, cost_usd AS costUsd,
-         summary, error, extra_instructions AS extraInstructions, head_sha AS headSha, raw_result AS rawResult, agent_name AS agentName,
+         summary, error, extra_instructions AS extraInstructions, head_sha AS headSha, provider, raw_result AS rawResult, agent_name AS agentName,
          rules_sent AS rulesSent FROM agent_runs WHERE id = ?`,
     )
     .get(id);

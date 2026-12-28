@@ -45,8 +45,9 @@ export function createHcRunner(
         .start()
         .catch((e: unknown) => run.fail(errorMessage(e))),
     );
-  });
+  }, 'claude-code');
   return {
+    provider: runner.provider,
     start: (spec, input) => runner.start(spec, input),
     cancel: (handle) => {
       runner.cancel(handle);

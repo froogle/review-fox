@@ -8,7 +8,7 @@ import { listDrafts } from '../drafts/drafts';
 import type { GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import type { AgentRuns } from '../review/runs/agentRuns';
+import type { ReviewApi } from '../review/api';
 import { reviewSubject, type Session } from '../sessions/session';
 import { chatAnswerSpec, type ChatThreads, chatThreads, conversation } from './chatThread';
 import { prContext } from './prContext';
@@ -46,12 +46,12 @@ const named = (found: { id: string; label: string } | undefined, id = '(none)') 
 // has no map or the map no such node. Everything but the question is fenced: the map is an
 // agent's reading of PR content.
 export async function buildNodeChatPrompt(
-  deps: { db: Db; exec: Exec; github: GitHub; agentRuns: AgentRuns },
+  deps: { db: Db; exec: Exec; github: GitHub; reviews: Pick<ReviewApi, 'latest'> },
   session: Session,
   nodeId: string,
   question: string,
 ): Promise<string | undefined> {
-  const { db, agentRuns } = deps;
+  const { db, reviews } = deps;
   const graph = getSessionDiagram(db, session.id)?.graph;
   const node = graph?.nodes.find((n) => n.id === nodeId);
   if (!graph || !node) return undefined;
@@ -59,7 +59,7 @@ export async function buildNodeChatPrompt(
   const near = neighbourhood(graph, node.id);
   const labelOf = new Map(graph.nodes.map((n) => [n.id, n.label]));
   const findings =
-    nodeFindings([node], agentRuns.latest(session.id), listDrafts(db, session.id)).get(node.id)
+    nodeFindings([node], reviews.latest(session.id), listDrafts(db, session.id)).get(node.id)
       ?.findings ?? [];
   const { description, diff } = await prContext(deps, session, node.files);
 

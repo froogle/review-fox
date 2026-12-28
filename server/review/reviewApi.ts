@@ -1,0 +1,141 @@
+import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
+import { retryStartupRefusal, type RetryWait } from '../agents/retry';
+import type { AgentRunner } from '../agents/runner';
+import type { GitHub } from '../github/github';
+import type { Db } from '../infra/db';
+import type { Exec } from '../infra/exec';
+import { type Session, sessionRange } from '../sessions/session';
+import { EMPTY_CONFIG, largePrOptions } from './config';
+import { type DiffSize, getDiffSize } from './largePr';
+import { BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from './plan';
+import { overriddenAgents } from './promptOverrides';
+import { ActiveRunError, AgentRuns } from './runs/agentRuns';
+import type { AgentRun } from './runs/storedRuns';
+import { type ReviewEvent, watchRuns } from './runs/watchRuns';
+
+export class SessionNotOpen extends Error {
+  constructor(id: number) {
+    super(`Session ${id} is not open`);
+  }
+}
+
+export interface ReviewApiOptions {
+  db: Db;
+  exec: Exec;
+  github: GitHub;
+  home: string;
+  runner: AgentRunner;
+  now: () => Date;
+  retryWait?: RetryWait | undefined;
+}
+
+export type ReviewSetup = Pick<
+  ReviewPlan,
+  'agents' | 'agent' | 'config' | 'reviewerErrors' | 'promptView' | 'savePrompt' | 'resetPrompt'
+>;
+
+export interface ReviewHandle {
+  runs: AgentRun[];
+  events: AsyncIterable<ReviewEvent>;
+}
+
+type PassThrough =
+  | 'latest'
+  | 'running'
+  | 'anyRunning'
+  | 'get'
+  | 'transcript'
+  | 'subscribe'
+  | 'closed'
+  | 'sessionSignal'
+  | 'cancelSession'
+  | 'stopAll'
+  | 'reviewOnOpen';
+
+export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
+  readonly runner: AgentRunner;
+  startReview(session: Session): Promise<ReviewHandle>;
+  rerunAll(
+    session: Session,
+    opts: { wholePr: boolean; regenerateBaseMap: boolean },
+  ): Promise<ReviewHandle>;
+  startAgent(
+    session: Session,
+    key: string,
+    opts: { extraInstructions: string | null; regenerateBaseMap: boolean },
+  ): Promise<ReviewHandle | undefined>;
+  setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
+  diffSize(session: Session): Promise<DiffSize>;
+  overriddenAgents(repo: string): string[];
+}
+
+const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
+
+export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
+  const { db, exec, github, home, now } = opts;
+  const runner = retryStartupRefusal(
+    limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
+    opts.retryWait,
+  );
+  const runs = new AgentRuns({ db, exec, github, home, runner, now, names: agentName });
+  const plan = (session: Session, wholePr = false) =>
+    reviewPlan({ db, exec, github }, session, { wholePr });
+  const openPlan = (session: Session, wholePr = false) => {
+    if (!runs.isOpen(session.id)) throw new SessionNotOpen(session.id);
+    return plan(session, wholePr);
+  };
+
+  function watched(session: Session, start: () => AgentRun[]): ReviewHandle {
+    const watch = watchRuns((fn) => runs.subscribe(session.id, fn), runs.sessionSignal(session.id));
+    try {
+      const started = start();
+      watch.track(started);
+      return { runs: started, events: watch.events };
+    } catch (e) {
+      watch.close();
+      throw e;
+    }
+  }
+
+  return {
+    runner,
+    latest: (sessionId) => runs.latest(sessionId),
+    running: (sessionId) => runs.running(sessionId),
+    anyRunning: () => runs.anyRunning(),
+    get: (id) => runs.get(id),
+    transcript: (sessionId, runId) => runs.transcript(sessionId, runId),
+    subscribe: (sessionId, fn) => runs.subscribe(sessionId, fn),
+    closed: (sessionId) => runs.closed(sessionId),
+    sessionSignal: (sessionId) => runs.sessionSignal(sessionId),
+    cancelSession: (sessionId) => runs.cancelSession(sessionId),
+    stopAll: () => runs.stopAll(),
+    reviewOnOpen: (session) => runs.reviewOnOpen(session),
+    async startReview(session) {
+      const p = await openPlan(session);
+      return watched(session, () => runs.startReview(p));
+    },
+    async rerunAll(session, { wholePr, regenerateBaseMap }) {
+      const p = await openPlan(session, wholePr);
+      if (runs.running(session.id)) throw new ActiveRunError('Agents are still running');
+      const handle = watched(session, () =>
+        p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap })),
+      );
+      void runs.startFollowUp(p);
+      return handle;
+    },
+    async startAgent(session, key, runOpts) {
+      const p = await openPlan(session);
+      const agent = p.agent(key);
+      return agent && watched(session, () => [runs.start(p, agent, runOpts)]);
+    },
+    setup: (session, { wholePr } = {}) => plan(session, wholePr),
+    async diffSize(session) {
+      const { config } = await plan(session);
+      return getDiffSize(
+        sessionRange(exec, session),
+        largePrOptions(config.ok ? config.config : EMPTY_CONFIG),
+      );
+    },
+    overriddenAgents: (repo) => overriddenAgents(db, repo),
+  };
+}
