@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync } from 'node:fs';
+import { mkdirSync, realpathSync, symlinkSync } from 'node:fs';
 import { join, relative } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
@@ -19,6 +19,7 @@ import { getSession, SessionStore } from '../sessions/sessionStore';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   collect,
+  createSessionAndWait,
   listAgents,
   makeFixtureRepo,
   makeTempHome,
@@ -30,6 +31,7 @@ import {
   ActiveRunError,
   type AgentRun,
   createReviewApi,
+  createReviewServer,
   NotARepo,
   type ReviewEvent,
   SessionNotOpen,
@@ -407,6 +409,49 @@ describe('opening a session through the API', () => {
     }
 
     expect(new Set(ids).size).toBe(1);
+    expect(repoCount(db)).toBe(1);
+  });
+
+  it('finds the open session of a repo known by a symlinked path, adding no repo row', async () => {
+    const { github } = await sessionsSetup();
+    const linked = join(tmp, 'linked');
+    symlinkSync(root, linked);
+    const linkedRepo = join(linked, 'widgets');
+    const db = openDb(home);
+    dbs.push(db);
+    const { reviews, sessions } = createReviewServer({
+      db,
+      exec,
+      github,
+      home,
+      runner: holdingRunner(ANSWERS).runner,
+      now: () => new Date(),
+      reviewOnOpen: false,
+    });
+    const existing = await sessions.create(ensureRepo(db, linkedRepo), { kind: 'pr', prNumber: 7 });
+    expect(await sessions.opened(existing.id)).toMatchObject({ status: 'open' });
+
+    const { done } = await reviews.openSession({ repo: linkedRepo, pr: 7 });
+
+    expect(await done).toMatchObject({ id: existing.id, repo: linkedRepo });
+    expect(repoCount(db)).toBe(1);
+  });
+
+  it('opens a PR through the app on the repo row opened by a symlinked path', async () => {
+    const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
+    await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
+    const linked = join(tmp, 'linked');
+    symlinkSync(root, linked);
+    const linkedRepo = join(linked, 'widgets');
+    const { app, session } = await openTestSession({ home, roots: [linked], github }, linkedRepo);
+    openedApp = app;
+    const db = openDb(home);
+    dbs.push(db);
+
+    const again = await createSessionAndWait(app, linkedRepo, 7);
+
+    expect(session).toMatchObject({ status: 'open', repo: linkedRepo });
+    expect(again.id).toBe(session.id);
     expect(repoCount(db)).toBe(1);
   });
 

@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
 import type { AgentRunner } from '../agents/runner';
-import { ensureRepo, type GitHub } from '../github/github';
+import { ensureRepo, findRepo, type GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { parsePrRef } from '../sessions/prSessions';
@@ -186,7 +186,8 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
     overriddenAgents: (repo) => overriddenAgents(db, repo),
     async openSession({ repo, pr }) {
       await sessions.recover();
-      const row = ensureRepo(db, await topLevel(exec, resolve(repo)));
+      const row =
+        findRepo(db, resolve(repo)) ?? ensureRepo(db, await topLevel(exec, resolve(repo)));
       const session = await sessions.create(row, {
         kind: 'pr',
         prNumber: parsePrRef(pr, await github.slug(row)),
