@@ -34,13 +34,13 @@ Status: the original design (2026-11-28), since built. For how the code works no
 | Diagram      | React Flow + ELK auto-layout                                                                                                                                                    |
 | Code view    | Monaco diff editor                                                                                                                                                              |
 | GitHub       | `gh` CLI (user already authenticated over HTTPS) — no separate token                                                                                                            |
-| Agents       | `claude -p --output-format stream-json` child processes (v1); optional `hc` (herdr-core) backend later                                                                          |
+| Agents       | `claude` in an `hc` (herdr-core) terminal when `hc` is available, else `claude -p --output-format stream-json` child processes; `REVIEW_FOX_RUNNER=cli\|hc` chooses             |
 | Launch       | `scripts/install.sh` links a `review-fox` launcher into `~/.local/bin`; it starts the server (production build) and opens the browser. `npm start` also works from the checkout |
 
 **Locations**
 
 - Source: `~/develops/review-fox/`
-- App data: `~/.review-fox/` (DB, cached rule packs, logs)
+- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders and the update log
 - Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/`
 
 ---
@@ -76,7 +76,7 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
   - **Green** — finished, no blocker findings
   - **Red** — finished, ≥1 blocker finding
   - **Grey / error** — crashed or timed out (distinct from red), with Retry
-  - Each card shows tokens used and cost.
+  - Each card shows the tokens used (a tooltip splits them into fresh input, cache read, cache write, output and turns).
   - **Re-run everything** in the header: after a confirm listing what will run, rebases onto the PR's new commits first (offered, ticked, when the head moved) or refreshes a local session's snapshot, then re-runs every reviewer (built-in + extra) and the Cartographer (optionally rebuilding the base map) under the usual concurrency cap, with overall progress. Suggested drafts are replaced as in §6.9; the diagram layout is kept.
 - **Main area — system diagram** (§7). Loading state until the Cartographer finishes.
 - **Split view** — clicking a diagram box splits the main area: diagram on one side, Monaco code view on the other.
@@ -95,7 +95,7 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
 
 ## 5. Rules discovery
 
-When a repo is opened, review-fox looks in the project for rules and falls back to bundled defaults for anything the project doesn't specify. **Project conventions always win over defaults.**
+When a review runs, review-fox reads the project's rules at the base commit and falls back to bundled defaults for anything the project doesn't specify. **Project conventions always win over defaults.**
 
 **Sources, highest precedence first**
 
@@ -189,14 +189,14 @@ Strict JSON, which is the contract between server and agents:
 - Concurrency cap: 5 (all 4 reviewers + Cartographer start at once).
 - Per-agent timeout: 15 min → error state with Retry.
 - A start-up refusal is retried once by itself after 5 s (see Agent run in `GLOSSARY.md`).
-- No cost cap; tokens and cost are shown per agent card.
+- No cost cap; tokens are shown per agent card.
 
 ### 6.7 Permissions and isolation
 
 - **Read-only by default**: an explicit tool allowlist (read, search, read-only git: `git log`, `git blame`, `git show`, `git diff`). No edits, no test/build execution, no network.
 - **Never** use a bypass-permissions mode.
 - Per-repo opt-in in `.pr-review/config.json` can allow specific commands (e.g. `npm run lint`, `semgrep`) for specific reviewers.
-- Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). Only project settings plus the reviewer prompt apply. Verify the exact CLI flags (`--allowedTools`/`--disallowedTools`, setting-source selection) during slice 1 rather than assuming them.
+- Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). No settings files load, not even the project's (`--setting-sources ""`, hooks off): a PR's own `.claude/settings.json` could otherwise run code. The server puts the project's rules, read from the base commit, in the prompt (§5). The exact flags are in [ADR 0001](adr/0001-claude-cli-reviewer-flags.md).
 
 ### 6.8 Runner
 
@@ -209,7 +209,7 @@ Strict JSON, which is the contract between server and agents:
 Backends:
 
 - **v1 — CLI:** spawns `claude -p --output-format stream-json` per agent in the worktree, and parses the stream for status, transcript, usage, and the final JSON result.
-- **Slice 5 — `hc` (herdr-core):** runs each reviewer as an interactive `claude` in an `hc` terminal named `review-<pr>-<reviewer>-<repo hash>` (6 hex chars of the repo path, so the same PR number in two repos doesn't collide), labelled by PR. Status comes from `hc events` (JSON-RPC socket `/run/user/1000/herdr-core/default.sock`, or `hc events` as JSON lines). The result is written by the agent to a `findings.json` file. Adds an **"Open in terminal"** button (`hc attach`) to watch or steer a reviewer live.
+- **Slice 5 — `hc` (herdr-core):** runs each reviewer as an interactive `claude` in an `hc` terminal named `review-<pr>-<reviewer>-<repo hash>` (6 hex chars of the repo path, so the same PR number in two repos doesn't collide), labelled by PR. Status comes from `hc events --json`, filtered to the run's label. The result is written by the agent to a `findings.json` file. Adds an **"Open in terminal"** button (`hc attach`) to watch or steer a reviewer live.
 - Herdr panes are deliberately not used (layout coupling; `hc` gives the same status without it).
 
 ### 6.9 Re-run with extra instructions
@@ -247,7 +247,7 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
     {
       "from": "id",
       "to": "id",
-      "label": "string",
+      "label": "string (optional)",
       "why": "one short sentence (optional)",
       "sites": [{ "file": "path from the repo root", "line": 1 }]
     }
@@ -259,9 +259,9 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
 
 Rendered with React Flow + ELK layout, left to right.
 
-**Layers and groups.** `layers` are the project's own architectural layers, discovered from its code (e.g. a Rails app: Views/Components → Controllers → Services → Models → Database/External), ordered from the user-facing side to persistence/external. Each is drawn as a lane, separated by dashed vertical lines and labelled at the top. `groups` are feature groups inside one layer (e.g. "Orders page", "Order service"), drawn as labelled boxes in their lane; a node's `group` must be in its own layer. Inside a group the cards are laid out as a small graph along the group's own links: callers in a row above what they use, siblings side by side (at most three per row), links running straight down; a group without internal links is a compact grid of 2–3 columns. `kind` only picks the node's icon. Config, locales/i18n, assets and generated files go in their own layer ("Config & i18n"), not UI; UI nodes are grouped by the page/screen/route they belong to, other nodes by feature or bounded context. Maps stored before layers existed are laid out in lanes by `kind` (config/locales files in a Config & i18n lane), and a map without groups gets groups derived from shared folders, file names and page naming (show_view.rb, index_view.rb).
+**Layers and groups.** `layers` are the project's own architectural layers, discovered from its code (e.g. a Rails app: Views/Components → Controllers → Services → Models → Database/External), ordered from the user-facing side to persistence/external. Each is drawn as a lane, separated by dashed vertical lines and labelled at the top. `groups` are feature groups inside one layer (e.g. "Orders page", "Order service"), drawn as labelled boxes in their lane; a node's `group` must be in its own layer. Inside a group the cards are laid out as a small graph along the group's own links: callers in a row above what they use, siblings side by side (at most three per row), links running straight down; a group without internal links is a compact grid of up to 3 columns (two cards stack one above the other). `kind` only picks the node's icon. Config, locales/i18n, assets and generated files go in their own layer ("Config & i18n"), not UI; UI nodes are grouped by the page/screen/route they belong to, other nodes by feature or bounded context. A map stored before layers existed reads as no map yet, with a Regenerate map button. A map without groups gets groups derived from shared folders, file names and page naming (show_view.rb, index_view.rb).
 
-**Nested groups and level of detail.** A group may name a broader group of the same layer as its `parent` (no cycles), so the map reads from far away: high-level groups for the app's screens or areas and its services or bounded contexts ("Storefront", "Payment services"), sub-groups inside them ("Order show page" > "Line items table"; "Order service"), then the components. Sub-groups are drawn as boxes inside their group. The map shows detail by zoom: zoomed far out (below 0.55) each top-level group is one box with its label, member count, how many members changed and their findings badges; from 0.55 the top level opens and its sub-groups are boxes; each further level opens at 0.7 and 0.85. A collapsed group keeps its place and size, so nothing moves while zooming. Links between collapsed groups (or a group and a component) are joined into one link with a count; its tooltip lists every link with its why. The initial view fits the whole map (down to 0.45 for a map with groups), so a large map starts at its high-level groups. Click a collapsed group to open it (and frame it), the − beside an open group's label collapses it, and the canvas controls have Expand all / Collapse all; these hold until the zoom crosses a level. The groups around the node open in the code pane never collapse. Maps without nesting work as one level.
+**Nested groups and level of detail.** A group may name a broader group of the same layer as its `parent` (no cycles), so the map reads from far away: high-level groups for the app's screens or areas and its services or bounded contexts ("Storefront", "Payment services"), sub-groups inside them ("Order show page" > "Line items table"; "Order service"), then the components. Sub-groups are drawn as boxes inside their group. The map shows detail by zoom: zoomed far out (below 0.55) each top-level group is one box with its label, member count, how many members changed and their findings badges; from 0.55 the top level opens and its sub-groups are boxes; each further level opens at 0.7 and 0.85. A collapsed group shrinks to a small box and the map closes up around it; what is under the pointer stays in place while zooming. Links between collapsed groups (or a group and a component) are joined into one link with a count; its tooltip lists every link with its why. The initial view fits the whole map (down to 0.45 for a map with groups), so a large map starts at its high-level groups. Click a collapsed group to open it (and frame it), the − beside an open group's label collapses it, and the canvas controls have Expand all / Collapse all; these hold until the zoom crosses a level. The groups around the node open in the code pane never collapse. Maps without nesting work as one level.
 
 **Reading the links.** Edges have arrowheads. Edges between nodes in the same lane run as short orthogonal connectors down the lane's left side (one trunk per caller), unlabelled. Hovering a node, or the open node, focuses it: its outgoing and incoming links are highlighted in two colours with their labels, its neighbours stay bright and everything else is dimmed. Hovering or clicking a link shows its label, `why` and the files at both ends. It also lists the link's call sites (`file:line`, up to 3), or "No call site recorded"; a joined link between collapsed groups lists each underlying link with its own. In a pinned tooltip (a clicked link) each call site is a button that opens that file at that line: as a diff if the PR changes the file, read-only otherwise. This works on the full map and on a draft's diagram.
 
@@ -338,7 +338,7 @@ Nothing is posted without the preview confirmation.
 - `sessions` — repo_id, kind (pr/local), pr_number (0 for local), base_ref (local), base_sha, head_sha, worktree_path, status, created/closed
 - `agent_runs` — session_id, agent_key, model, status, started/finished, tokens, cost, summary, raw_result, extra_instructions, error
 - `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix
-- `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
+- `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded/posted/suppressed), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
 - `architecture_maps` — repo_id, base_sha, graph_json, created_at
 - `session_diagrams` — session_id, graph_json
 - `posted_reviews` — session_id, github_review_id, event, posted_at
