@@ -40,7 +40,13 @@ const webDir = fileURLToPath(new URL('../web/dist', import.meta.url));
 
 // Agents run in herdr-core terminals when hc is available (spec §6.8, ADR 0002), else `claude -p`.
 // REVIEW_FOX_RUNNER=cli|hc overrides.
-const commandRunner = commandRunnerFromEnv(env, spawnAgent, process.cwd());
+let commandRunner: ReturnType<typeof commandRunnerFromEnv>;
+try {
+  commandRunner = commandRunnerFromEnv(env, spawnAgent, process.cwd());
+} catch (err) {
+  console.error(errorMessage(err));
+  process.exit(2);
+}
 const choice = commandRunner ? null : await chooseRunner(env, exec);
 const fallback = choice?.fallback ?? null;
 if (fallback !== null)

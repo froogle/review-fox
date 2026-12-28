@@ -2,6 +2,7 @@ import { basename, isAbsolute, resolve } from 'node:path';
 
 import { errorMessage } from '../../shared/errors';
 import { tryParseJsonObject } from '../infra/json';
+import { CLAUDE_CODE } from './claudeCode';
 import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
@@ -29,6 +30,10 @@ export function toolRunner(program: string, args: string[], opts: ToolRunnerOpti
   if (program.includes('/') && !isAbsolute(program))
     throw new Error(`The command's path must be absolute: ${program}`);
   const provider = opts.provider ?? basename(program);
+  if (provider === CLAUDE_CODE)
+    throw new Error(
+      `"${CLAUDE_CODE}" is the name of the built-in Claude Code; give the tool another name with REVIEW_FOX_AGENT_NAME`,
+    );
   const launch = (spec: AgentSpec, input: AgentInput, run: Run) => {
     let child: AgentProcess;
     try {

@@ -208,6 +208,10 @@ describe('toolRunner', () => {
     expect(() => fakeToolRunner({ program: 'tools/fakeTool.mjs' })).toThrow(/absolute/);
   });
 
+  it('refuses a program whose file is named claude-code', () => {
+    expect(() => fakeToolRunner({ program: '/opt/x/claude-code' })).toThrow(/claude-code/);
+  });
+
   it('succeeds through a lot of output, keeping its last 64 KiB in the transcript', async () => {
     const events = await run('noisy');
     expect(lastStatus(events)?.status).toBe('done');
@@ -282,6 +286,7 @@ describe('commandRunnerFromEnv', () => {
 
   it.each([
     [' my-tool ', 'my-tool'],
+    ['claude-code-wrapper', 'claude-code-wrapper'],
     ['  ', 'fakeTool.mjs'],
   ])('takes the provider name from REVIEW_FOX_AGENT_NAME %j as %j', (name, provider) => {
     const runner = commandRunnerFromEnv(
@@ -290,6 +295,16 @@ describe('commandRunnerFromEnv', () => {
       startDir,
     );
     expect(runner?.provider).toBe(provider);
+  });
+
+  it.each(['claude-code', ' claude-code '])('refuses REVIEW_FOX_AGENT_NAME %j', (name) => {
+    expect(() =>
+      commandRunnerFromEnv(
+        { ...toolEnv, REVIEW_FOX_AGENT_COMMAND: tool, REVIEW_FOX_AGENT_NAME: name },
+        spawnAgent,
+        startDir,
+      ),
+    ).toThrow(/claude-code/);
   });
 
   it('starts a bare program name as given, not as a path', async () => {
