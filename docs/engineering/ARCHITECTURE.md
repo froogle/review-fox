@@ -214,8 +214,10 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 
 ## Runtime flows
 
-**Starting.** `main.ts` parses flags and env, chooses the agent runner (`hc` when its server
-answers, else `claude -p`), recovers hc runs a previous process left, and starts Fastify.
+**Starting.** `main.ts` parses flags and env, chooses the agent runner (the command in
+`REVIEW_FOX_AGENT_COMMAND` when set, ADR 0011; else `hc` when its server answers and
+its terminals can start `claude`, else `claude -p`; `REVIEW_FOX_RUNNER` picks between those two),
+recovers hc runs a previous process left, and starts Fastify.
 On `onReady` the session store marks creations and rebases a restart interrupted as
 failed, removing a half-made worktree and putting a half-rebased one back at its head.
 
@@ -230,8 +232,9 @@ session again rebases it first when GitHub reports a new head, then reviews that
 
 **Review API.** Everything outside `server/review/` reaches reviews through `server/review/api.ts`
 (ADR 0009), review-fox's own server included. `createReviewApi` wraps the default runner and each
-provider separately (a cap of 5 and a start-up retry each) and returns a `ReviewApi` whose methods
-take a stored session. Starting a review returns a `ReviewHandle`: its
+provider separately (a cap of 5 and a start-up retry each). The default runner is optional: without
+one it runs Claude Code, given `env`. Named `providers` are picked per start with `{ provider }`.
+It returns a `ReviewApi` whose methods take a stored session. Starting a review returns a `ReviewHandle`: its
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
 Every comment says what produced it: provider, model, the rules the reviewer cited
 (_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
