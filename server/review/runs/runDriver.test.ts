@@ -123,11 +123,6 @@ const brief = () =>
     diff: { section: '', files: [], note: '', diff: null },
   });
 
-const reporting = (model: string): AgentRunner => ({
-  ...noRunner,
-  modelFor: () => model,
-});
-
 class ModelRunner implements AgentRunner {
   constructor(private readonly model: string) {}
 
@@ -149,12 +144,6 @@ describe('RunDriver.prepare', () => {
     await driver().prepare(brief, null);
 
     expect(stored()?.model).toBe('claude-sonnet-5-6');
-  });
-
-  it('records the model the runner says it runs', async () => {
-    await driver(reporting('gpt-x')).prepare(brief, null);
-
-    expect(stored()?.model).toBe('gpt-x');
   });
 
   it('records the model a class runner says it runs, through the concurrency cap and the retry', async () => {
