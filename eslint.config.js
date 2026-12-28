@@ -46,6 +46,11 @@ const BARE_GET_BY = {
   message:
     'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
 };
+const DEFAULT_TEST_TIMEOUT = {
+  selector:
+    ':matches(CallExpression[callee.name=/^(it|test)$/], CallExpression[callee.object.name=/^(it|test)$/], CallExpression[callee.callee.object.name=/^(it|test)$/])[arguments.2.value=15000]',
+  message: '15s is the default (vitest.config.ts); drop the timeout',
+};
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
   rules: {
@@ -356,7 +361,7 @@ export default defineConfig(
       '@typescript-eslint/no-empty-function': 'off',
       // Test files export nothing; test helpers are typed by their callers.
       '@typescript-eslint/explicit-module-boundary-types': 'off',
-      'no-restricted-syntax': ['error', BARE_GET_BY],
+      'no-restricted-syntax': ['error', BARE_GET_BY, DEFAULT_TEST_TIMEOUT],
     },
   },
 
