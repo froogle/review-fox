@@ -90,6 +90,14 @@ function holdWorktreeAdd() {
   return { atWorktree, release };
 }
 
+async function addSameNamedRepo() {
+  const other = await makeFixtureRepo(join(tmp, 'other'), join(tmp, 'other', 'widgets'));
+  db.prepare('INSERT INTO repos (path, name) VALUES (?, ?)').run(other.path, 'widgets');
+  const found = findRepo(db, other.path);
+  if (!found) throw new Error('second fixture repo not registered');
+  return found;
+}
+
 async function pushToPr() {
   const seed = join(tmp, 'seed');
   await runGit(seed, 'checkout', 'feature');
@@ -148,6 +156,46 @@ describe('SessionStore', () => {
     expect(s).toMatchObject({ status: 'failed', error: 'gh: HTTP 502' });
     expect(s.steps[0]).toMatchObject({ status: 'failed', finishedAt: '2026-11-28T12:00:00.000Z' });
     expect(existsSync(s.worktreePath)).toBe(false);
+  });
+
+  it("a failed open of a same-named repo's PR leaves the other session's worktree alone", async () => {
+    const first = await createPr();
+    const otherRepo = await addSameNamedRepo();
+
+    const { id } = await store.create(otherRepo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+
+    expect(await storedSession(id)).toMatchObject({ status: 'failed' });
+    expect(await storedSession(first.id)).toMatchObject({ status: 'open', worktreeOk: true });
+  });
+
+  it('two same-named repos opening the same PR at once: one opens with its worktree, the other fails', async () => {
+    const otherRepo = await addSameNamedRepo();
+
+    const [a, b] = await Promise.all([
+      store.create(repo, { kind: 'pr', prNumber: 7 }),
+      store.create(otherRepo, { kind: 'pr', prNumber: 7 }),
+    ]);
+    await store.settled();
+
+    const sessions = [await storedSession(a.id), await storedSession(b.id)];
+    expect(sessions.map((s) => s.status).toSorted((x, y) => x.localeCompare(y))).toEqual([
+      'failed',
+      'open',
+    ]);
+    expect(sessions.find((s) => s.status === 'open')).toMatchObject({ worktreeOk: true });
+  });
+
+  it('a failed open removes a checkout at its path that no session owns, so a retry opens', async () => {
+    await runGit(tmp, 'clone', fixture.path, join(home, 'worktrees', 'widgets-7'));
+
+    const { id: failedId } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+    expect(await storedSession(failedId)).toMatchObject({ status: 'failed' });
+
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.settled();
+    expect(await storedSession(id)).toMatchObject({ status: 'open', worktreeOk: true });
   });
 
   it("rebases to the PR's new head, busy 'rebasing' until it finishes", async () => {

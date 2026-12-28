@@ -197,15 +197,24 @@ export class SessionStore {
       else opened = true;
     } catch (e) {
       // Clean up before reporting failure, so a retry never trips over a half-made worktree.
-      await removeWorktree(exec, repo, worktreePath).catch(() => {
-        // Best effort: the failure below is what the user needs to see.
-      });
+      if (!this.worktreeOwnedByAnother(id, worktreePath))
+        await removeWorktree(exec, repo, worktreePath).catch(() => undefined);
       fail();
       db.prepare(
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
       ).run(errorMessage(e), id);
     }
     return opened;
+  }
+
+  private worktreeOwnedByAnother(id: number, worktreePath: string): boolean {
+    return (
+      this.deps.db
+        .prepare(
+          `SELECT 1 FROM sessions WHERE worktree_path = ? AND id != ? AND status IN ('creating', 'open')`,
+        )
+        .get(worktreePath, id) !== undefined
+    );
   }
 
   private async runRebase(
