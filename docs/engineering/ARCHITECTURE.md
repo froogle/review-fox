@@ -36,10 +36,11 @@ flowchart LR
 
 **Style.** A modular monolith organised by feature, with the two runtimes as the top-level split.
 Inside the server, dependencies point one way: routes → features → review → diagram → agents →
-infrastructure. The exceptions are `sessions/` and `drafts/`, which `review/`
-and `diagram/` import too (`review/` builds the session store, ADR 0012). There is no separate domain layer: the domain logic (re-anchoring drafts,
-reviewer policy, plan resolution, the posting preview) is plain functions next to the feature
-that owns it, which keeps an app of this size navigable without indirection.
+infrastructure. The exceptions are `sessions/` and `drafts/`, which `review/` and `diagram/` import
+too (`review/` builds the session store, ADR 0012). There is no separate domain layer: the domain
+logic (re-anchoring drafts, reviewer policy, plan resolution, the posting preview) is plain
+functions next to the feature that owns it, which keeps an app of this size navigable without
+indirection.
 
 **Why not `src/modules/<feature>/{domain,application,infrastructure}`.** The application is
 about 30k lines of source with a single deployment and a single user. The feature boundaries that
@@ -133,9 +134,10 @@ doesn't import another, except `drafts/` (its cards and threads) and `ask/`.
 [MODULES.md](MODULES.md) describes behaviour that spans several modules, and
 [STYLING.md](STYLING.md) the styling.
 
-`web/api.ts` is the only module that sends requests to the server (the session's SSE stream is opened in `sessionState/sessionEvents.tsx`) and the only one that imports from
-`server/`, type-only, so the browser and server share one definition of every API shape and no
-server code reaches the bundle.
+`web/api.ts` is the only module that sends requests to the server (the session's SSE stream is
+opened in `sessionState/sessionEvents.tsx`) and the only one that imports from `server/`, type-only,
+so the browser and server share one definition of every API shape and no server code reaches the
+bundle.
 
 ### Shared pieces to reuse
 
@@ -189,9 +191,10 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
    each other and `infra/`; `agents/` imports only `infra/`; `diagram/` never imports `review/`.
 9. Only `server/app.ts`, other route modules and tests import `server/routes/`.
 10. Only process startup (`main.ts`, `start.ts`) and tests import the composition root.
-11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/` and `api.ts`, and the session's
-    features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` (and the smoke pages) import the
-    `home/` and `session/` screens, and only `main.tsx` imports `App.tsx`.
+11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/` and `api.ts`, and
+    the session's features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` (and
+    the smoke pages) import the `home/` and `session/` screens, and only `main.tsx` imports
+    `App.tsx`.
 12. Outside `server/review/`, code (tests aside) imports the review layer only through
     `server/review/api.ts`.
 
@@ -214,10 +217,11 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 
 ## Runtime flows
 
-**Starting.** `main.ts` parses flags and env, chooses the agent runner (`REVIEW_FOX_RUNNER`, else `hc` when its server
-answers and its terminals can start claude, else `claude -p`), recovers hc runs a previous process left, and starts Fastify.
-On `onReady` the session store marks creations and rebases a restart interrupted as
-failed, removing a half-made worktree and putting a half-rebased one back at its head.
+**Starting.** `main.ts` parses flags and env, chooses the agent runner (`REVIEW_FOX_RUNNER`, else
+`hc` when its server answers and its terminals can start claude, else `claude -p`), recovers hc runs
+a previous process left, and starts Fastify. On `onReady` the session store marks creations and
+rebases a restart interrupted as failed, removing a half-made worktree and putting a half-rebased
+one back at its head.
 
 **Reviewing a PR.** `POST /api/sessions` → `ReviewApi.openSession` (ADR 0012) → `SessionStore.create` runs the head resolver
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
@@ -243,9 +247,10 @@ accepted follow-ups;
 `POST consolidated-preview` asks a one-shot agent to merge them; `POST posted-reviews` posts one
 review through `gh api` after the user confirms.
 
-**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, SQLite is closed once session work settles; then the hc
-runner waits for its terminals, folder trust and session logs to be cleaned up. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the launcher is
-forwarded to it.
+**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, SQLite is closed
+once session work settles; then the hc runner waits for its terminals, folder trust and session logs
+to be cleaned up. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the
+launcher is forwarded to it.
 
 **Updating.** The launcher (`bin/review-fox`) runs the server in a loop, with
 `REVIEW_FOX_LAUNCHER=1`. When the server exits 75, the launcher reads the release tag from
@@ -272,8 +277,8 @@ handler in `app.ts` answers `{ error: message }`: 400 for `BadPrRef`, `BadBase` 
 `OverrideError`; 404 for `NotFound`, which the loaders in `routes/context.ts` throw
 (`requireSession`, `requireOpenSession`, `requireRepo`, `requireSessionRepo`), and for
 `SessionNotOpen`, which the review API throws when a session closes mid-request; 409 for
-`RebaseConflict`, `ActiveRunError`, `ConfigError`, `DraftsChanged` and `NoGitHubRemote`. Anything else gets Fastify's
-own answer (400 for a request its schema refuses, 500 for the rest).
+`RebaseConflict`, `ActiveRunError`, `ConfigError`, `DraftsChanged` and `NoGitHubRemote`. Anything
+else gets Fastify's own answer (400 for a request its schema refuses, 500 for the rest).
 
 A route catches an error itself only when its answer needs more than the message: a prefix (502 for
 `GhPostError` and `AgentRunError`) or another body (`SettingsError`'s `field`, `ApplyRefused`'s

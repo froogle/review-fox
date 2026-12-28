@@ -40,7 +40,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 **Locations**
 
 - Source: `~/develops/review-fox/`
-- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders and the update log
+- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log and target
 - Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/`
 
 ---

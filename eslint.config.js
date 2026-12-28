@@ -87,7 +87,6 @@ export default defineConfig(
       // short, conventional names (e, i, db, ref, props) read fine.
       'unicorn/no-null': 'off',
       'unicorn/prevent-abbreviations': 'off',
-      // React components are PascalCase files, everything else camelCase.
       // Tool-mandated names (vite-env.d.ts) are declaration files, exempt below.
       'unicorn/filename-case': ['error', { cases: { camelCase: true, pascalCase: true } }],
       // Array callbacks taking a named function are fine when the function takes one argument;
