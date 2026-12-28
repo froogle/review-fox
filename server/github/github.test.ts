@@ -9,6 +9,7 @@ import type { Exec } from '../infra/exec';
 import { isJsonObject, parseJson } from '../infra/json';
 import { ghGitHub } from './ghGitHub';
 import {
+  ensureRepo,
   GhPostError,
   PrNotFound,
   ReplyUnconfirmed,
@@ -1052,6 +1053,56 @@ describe('withSlugCache', () => {
     expect(calls.map((c) => c.args.slice(0, 2))).toEqual([
       ['api', 'graphql'],
       ['api', 'graphql'],
+    ]);
+    db.close();
+  });
+});
+
+describe('ensureRepo', () => {
+  const freshDb = () => openDb(mkdtempSync(join(tmpdir(), 'review-fox-ensure-')));
+  const rows = (db: ReturnType<typeof openDb>) =>
+    db.prepare('SELECT id, path, owner, name, last_opened FROM repos').all();
+
+  it('adds a row for a new path, named after its last folder and never opened', () => {
+    const db = freshDb();
+
+    const row = ensureRepo(db, '/dev/widgets');
+
+    expect(row).toEqual({ id: row.id, path: '/dev/widgets', owner: null, name: 'widgets' });
+    expect(rows(db)).toEqual([
+      { id: row.id, path: '/dev/widgets', owner: null, name: 'widgets', last_opened: null },
+    ]);
+    db.close();
+  });
+
+  it('returns the same row when called twice for one path', () => {
+    const db = freshDb();
+
+    const first = ensureRepo(db, '/dev/widgets');
+    const second = ensureRepo(db, '/dev/widgets');
+
+    expect(second.id).toBe(first.id);
+    expect(rows(db)).toHaveLength(1);
+    db.close();
+  });
+
+  it('leaves an existing row as it was', () => {
+    const db = freshDb();
+    db.prepare(
+      `INSERT INTO repos (path, owner, name, last_opened) VALUES ('/dev/widgets', 'acme', 'gadgets', '2026-01-02')`,
+    ).run();
+
+    const row = ensureRepo(db, '/dev/widgets');
+
+    expect(row).toEqual({ id: row.id, path: '/dev/widgets', owner: 'acme', name: 'gadgets' });
+    expect(rows(db)).toEqual([
+      {
+        id: row.id,
+        path: '/dev/widgets',
+        owner: 'acme',
+        name: 'gadgets',
+        last_opened: '2026-01-02',
+      },
     ]);
     db.close();
   });

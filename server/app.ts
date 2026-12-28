@@ -13,7 +13,7 @@ import { type Exec, exec as realExec } from './infra/exec';
 import {
   ActiveRunError,
   ConfigError,
-  createReviewApi,
+  createReviewServer,
   OverrideError,
   SessionNotOpen,
 } from './review/api';
@@ -30,7 +30,6 @@ import { registerUpdateRoutes } from './routes/update';
 import { BadBase } from './sessions/localSessions';
 import { BadPrRef } from './sessions/prSessions';
 import { RebaseConflict } from './sessions/rebase';
-import { SessionStore } from './sessions/sessionStore';
 import { type Launcher, UpdateCheck } from './update/update';
 
 export interface AppOptions {
@@ -77,7 +76,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.setErrorHandler(answerError);
   const db = openDb(opts.home);
   const github = withSlugCache(db, opts.github ?? ghGitHub(exec, join(opts.home, 'tmp')));
-  const reviews = createReviewApi({
+  const { reviews, sessions } = createReviewServer({
     db,
     exec,
     github,
@@ -85,17 +84,9 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     runner: opts.runner,
     now,
     retryWait: opts.refusalRetryWait,
-  });
-  const openStreams = new Set<() => void>();
-  const sessions = new SessionStore({
-    db,
-    exec,
-    github,
-    home: opts.home,
-    now,
-    agents: reviews,
     reviewOnOpen: opts.reviewOnOpen === true,
   });
+  const openStreams = new Set<() => void>();
   app.addHook('onReady', () => sessions.recover());
   const update = new UpdateCheck({
     github,

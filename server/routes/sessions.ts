@@ -1,7 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 
 import { listDrafts } from '../drafts/drafts';
-import { parsePrRef } from '../sessions/prSessions';
 import { HeadGone, listOpenSessions } from '../sessions/sessionStore';
 import {
   idParam,
@@ -42,10 +41,7 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req) => {
       const repo = requireRepo(db, req.body.repo);
-      return sessions.create(repo, {
-        kind: 'pr',
-        prNumber: parsePrRef(req.body.pr, await github.slug(repo)),
-      });
+      return (await reviews.openSession({ repo: repo.path, pr: req.body.pr })).session;
     },
   );
 
@@ -75,9 +71,8 @@ export function registerSessionRoutes(app: FastifyInstance, ctx: RouteContext): 
     '/api/sessions/:id/close',
     { schema: idParam },
     async (req, reply) => {
-      const closed = await sessions.close(req.params.id);
+      const closed = await reviews.closeSession(req.params.id);
       if (!closed) return reply.code(404).send({ error: 'No such session' });
-      reviews.closed(closed.id);
       return closed;
     },
   );
