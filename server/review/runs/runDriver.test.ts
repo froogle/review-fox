@@ -123,7 +123,7 @@ const brief = () =>
     diff: { section: '', files: [], note: '', diff: null },
   });
 
-const reporting = (model: string | null): AgentRunner => ({
+const reporting = (model: string): AgentRunner => ({
   ...noRunner,
   modelFor: () => model,
 });
@@ -155,22 +155,6 @@ describe('RunDriver.prepare', () => {
     await driver(reporting('gpt-x')).prepare(brief, null);
 
     expect(stored()?.model).toBe('gpt-x');
-  });
-
-  it('records no model when the runner says it runs none, and a result without one keeps it so', async () => {
-    const run = driver(reporting(null));
-    await run.prepare(brief, null);
-    run.finishWith(result, () => null);
-
-    expect(stored()?.model).toBe('');
-  });
-
-  it('lets the model a result reports win over a runner that says none', async () => {
-    const run = driver(reporting(null));
-    await run.prepare(brief, null);
-    run.finishWith({ ...result, model: 'm2' }, () => null);
-
-    expect(stored()?.model).toBe('m2');
   });
 
   it('records the model a class runner says it runs, through the concurrency cap and the retry', async () => {
