@@ -2,6 +2,7 @@ import { createInterface } from 'node:readline';
 
 import { errorMessage } from '../../shared/errors';
 import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
+import { builtInClaudeCode, CLAUDE_CODE } from './claudeCode';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
 import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy';
 import { createRunner, type Run, watchProcess } from './runLifecycle';
@@ -19,7 +20,9 @@ export interface CliRunnerOptions {
 }
 
 export function createCliRunner(opts: CliRunnerOptions): AgentRunner {
-  return createRunner((spec, input, run) => launch(opts, spec, input, run), 'claude-code');
+  return builtInClaudeCode(
+    createRunner((spec, input, run) => launch(opts, spec, input, run), CLAUDE_CODE),
+  );
 }
 
 function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run: Run) {
