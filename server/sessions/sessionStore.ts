@@ -478,7 +478,8 @@ export class SessionStore {
     await Promise.allSettled([this.building.get(id)]);
     try {
       return await getSession(this.deps.db, id);
-    } catch {
+    } catch (e) {
+      console.error(`Session ${id} could not be read: ${errorMessage(e)}`);
       return undefined;
     }
   }

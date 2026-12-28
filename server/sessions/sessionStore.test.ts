@@ -497,7 +497,7 @@ describe('SessionStore background work that fails', () => {
 
   const nextTurn = () => new Promise<void>((r) => setImmediate(r));
 
-  it('an open whose database closes mid-open: opened gives undefined, one log, no unhandled rejection', async () => {
+  it('an open whose database closes mid-open: opened gives undefined, logs the failed work and the failed read, no unhandled rejection', async () => {
     const { atWorktree, release } = holdWorktreeAdd();
     const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
     await atWorktree;
@@ -509,7 +509,15 @@ describe('SessionStore background work that fails', () => {
     await nextTurn();
 
     expect(unhandled).toEqual([]);
-    expect(errors.mock.calls).toEqual([[expect.stringMatching(/^Session work failed: /)]]);
+    const lines = errors.mock.calls.map(([line]: unknown[]) => line);
+    expect(lines).toHaveLength(2);
+    expect(lines).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^Session work failed: /),
+        expect.stringMatching(/^Session \d+ could not be read: .+/),
+      ]),
+    );
+    expect(lines).toContainEqual(expect.stringContaining(`Session ${id} could not be read: `));
   });
 
   it('logs nothing for an open that succeeds', async () => {
