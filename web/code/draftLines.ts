@@ -6,6 +6,7 @@ import { useEffect, useEffectEvent } from 'react';
 import type { Draft, LineRange } from '../api';
 import { linesOf } from '../ask/explainWidget';
 import { draftEdges } from './draftEdges';
+import { edgeMark } from './edgeMark';
 
 export function useDraftLines(
   editor: monaco.editor.ICodeEditor | null,
@@ -84,10 +85,7 @@ export function useDraftLines(
           hoverMessage: { value: d.body },
         },
       })),
-      ...draftEdges(drafts, currentDraftId).map((e) => ({
-        range: new monaco.Range(e.line, 1, e.endLine, 1),
-        options: { isWholeLine: true, className: e.className },
-      })),
+      ...draftEdges(drafts, currentDraftId).map(edgeMark),
     ]);
     return () => decorations.clear();
   }, [editor, drafts, currentDraftId]);
