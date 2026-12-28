@@ -12,6 +12,9 @@ import { openTestSession } from '../testing/testApp';
 import { ConfigError } from './config';
 import { FOLLOW_UP } from './followUp';
 import { reviewPlan } from './plan';
+import { saveOverride } from './promptOverrides';
+import type { Reviewer } from './reviewers';
+import { type ChooseReviewers, ReviewersError } from './sources';
 
 // The Review plan: a session's agents, repo config and review context, resolved once.
 
@@ -172,6 +175,156 @@ describe('reviewPlan', () => {
     if (!first) throw new Error('no agents');
     await expect(plan.brief(first)).rejects.toBeInstanceOf(ConfigError);
     expect(github.calls).toHaveLength(before);
+  });
+});
+
+const PRIVACY: Reviewer = {
+  kind: 'reviewer',
+  key: 'privacy',
+  name: 'Privacy',
+  model: 'sonnet',
+  guidance: 'You are the Privacy reviewer. Look for personal data that leaks.',
+};
+
+const EXTRA_PRIVACY = { '.pr-review/reviewers/privacy.md': '# Repo privacy\n\nCheck logs.\n' };
+
+const keysOf = (agents: { key: string }[]) => agents.map((a) => a.key);
+
+const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
+  ...shipped.filter((r) => r.key !== 'security'),
+  PRIVACY,
+];
+
+describe('chosen reviewers', () => {
+  it('leaves out a dropped built-in reviewer', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    expect(keysOf(plan.agents)).not.toContain('security');
+    expect(plan.agent('security')).toBeUndefined();
+  });
+
+  it('runs an added reviewer before the Cartographer, with its guidance leading its system prompt', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    expect(keysOf(plan.agents)).toEqual([
+      'performance',
+      'standards',
+      'domain',
+      'a11y',
+      'privacy',
+      'cartographer',
+    ]);
+    const privacy = plan.agent('privacy');
+    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
+    const { spec } = await plan.brief(privacy);
+    expect(spec.systemPrompt.startsWith(PRIVACY.guidance)).toBe(true);
+  });
+
+  it('hands the function the built-in reviewers and the repo extras, without the Cartographer or follow-up', async () => {
+    const { db, github, exec, session } = await openSession();
+    const seen: string[][] = [];
+    await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        seen.push(keysOf(shipped));
+        return shipped;
+      },
+    });
+    expect(seen).toEqual([['security', 'performance', 'standards', 'domain', 'a11y']]);
+  });
+
+  it('keeps the same agents in the same order when the function returns what it was given', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plain = await reviewPlan({ db, exec, github }, session);
+    const same = await reviewPlan({ db, exec, github }, session, { reviewers: (s) => s });
+    expect(keysOf(same.agents)).toEqual(keysOf(plain.agents));
+  });
+
+  it('accepts a repo config entry for a dropped built-in reviewer', async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { security: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    expect(keysOf(plan.agents)).not.toContain('security');
+    expect(plan.config.ok).toBe(true);
+  });
+
+  it("applies the repo config entry for an added reviewer's key", async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { privacy: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    const privacy = plan.agent('privacy');
+    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
+    expect((await plan.brief(privacy)).spec.model).toBe('haiku');
+  });
+
+  it('rejects with ReviewersError when the function returns an invalid key', async () => {
+    const { db, github, exec, session } = await openSession();
+    await expect(
+      reviewPlan({ db, exec, github }, session, {
+        reviewers: (shipped) => [...shipped, { ...PRIVACY, key: 'Not A Key' }],
+      }),
+    ).rejects.toBeInstanceOf(ReviewersError);
+  });
+
+  it("makes an added reviewer's prompt editable, and its next brief uses a saved override", async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    const view = plan.promptView('privacy');
+    expect(view).toMatchObject({ editable: true, overridden: false, text: PRIVACY.guidance });
+    expect(view).not.toHaveProperty('file');
+    plan.savePrompt('privacy', 'You are the edited Privacy reviewer.', new Date());
+    const privacy = plan.agent('privacy');
+    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
+    expect((await plan.brief(privacy)).spec.systemPrompt).toMatch(
+      /^You are the edited Privacy reviewer\./,
+    );
+  });
+
+  it('rejects with ReviewersError when the caller appends a key a repo extra already has', async () => {
+    const { db, github, exec, session } = await openSession(EXTRA_PRIVACY);
+    await expect(
+      reviewPlan({ db, exec, github }, session, {
+        reviewers: (shipped) => [...shipped, PRIVACY],
+      }),
+    ).rejects.toBeInstanceOf(ReviewersError);
+  });
+
+  it("runs the caller's reviewer in place of a repo extra it filtered out by key, with an editable prompt", async () => {
+    const { db, github, exec, session } = await openSession(EXTRA_PRIVACY);
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => [...shipped.filter((r) => r.key !== PRIVACY.key), PRIVACY],
+    });
+    expect(keysOf(plan.agents).filter((k) => k === 'privacy')).toHaveLength(1);
+    expect(plan.agent('privacy')).toBe(PRIVACY);
+    const view = plan.promptView('privacy');
+    expect(view).toMatchObject({ editable: true, text: PRIVACY.guidance });
+    expect(view).not.toHaveProperty('file');
+  });
+
+  it("briefs a caller's reviewer that replaces a built-in with the repo's stored override for that key", async () => {
+    const { db, github, exec, session } = await openSession();
+    saveOverride(db, session.repo, 'security', 'You are the stored Security override.', new Date());
+    const own: Reviewer = { ...PRIVACY, key: 'security', name: 'Own security' };
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => [...shipped.filter((r) => r.key !== 'security'), own],
+    });
+    const security = plan.agent('security');
+    if (security?.kind !== 'reviewer') throw new Error('no security reviewer');
+    expect(security.name).toBe('Own security');
+    expect((await plan.brief(security)).spec.systemPrompt).toMatch(
+      /^You are the stored Security override\./,
+    );
   });
 });
 

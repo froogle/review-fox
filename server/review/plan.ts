@@ -35,6 +35,7 @@ import { deleteOverride, OverrideError, readOverride, saveOverride } from './pro
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';
 import type { ReviewerRules } from './rules';
+import { chosenReviewers, type ReviewSources } from './sources';
 
 export type Agent = Reviewer | Cartographer | FollowUpAgent;
 
@@ -111,7 +112,7 @@ const EDITABLE = '\0editable\0';
 export async function reviewPlan(
   deps: { db: Db; exec: Exec; github: GitHub },
   session: Session,
-  { wholePr = false }: { wholePr?: boolean } = {},
+  { wholePr = false, reviewers }: { wholePr?: boolean } & ReviewSources = {},
 ): Promise<ReviewPlan> {
   // Read from the main repo, which holds the fetched commits and outlives the worktree.
   const extras = await discoverExtraReviewers(
@@ -120,11 +121,11 @@ export async function reviewPlan(
     session.baseSha,
     BUILT_IN_AGENTS.map((a) => a.key),
   );
-  const agents: Agent[] = [...REVIEWERS, ...extras.reviewers, CARTOGRAPHER];
-  const config = parseRepoConfig(
-    await readRepoConfig(deps.exec, session.repo, session.baseSha),
-    agents.map((a) => a.key),
-  );
+  const shipped = [...REVIEWERS, ...extras.reviewers];
+  const agents: Agent[] = [...(await chosenReviewers(shipped, session, reviewers)), CARTOGRAPHER];
+  const config = parseRepoConfig(await readRepoConfig(deps.exec, session.repo, session.baseSha), [
+    ...new Set([...shipped, ...agents].map((a) => a.key)),
+  ]);
   const definedInRepo = (agent: Agent): boolean => extras.reviewers.some((r) => r === agent);
   const agentOf = (key: string) => [...agents, FOLLOW_UP].find((a) => a.key === key);
   // An agent's spec with its repo config entry applied: what its runs are started with.
