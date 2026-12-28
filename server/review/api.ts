@@ -10,4 +10,4 @@ export {
   type ReviewSetup,
 } from './reviewApi';
 export { ActiveRunError } from './runs/agentRuns';
-export type { AgentRun, SessionEvent, StoredEntry } from './runs/storedRuns';
+export type { AgentRun, SessionEvent, StoredEntry, StoredFinding } from './runs/storedRuns';

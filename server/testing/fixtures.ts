@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 
 import { exec } from '../infra/exec';
-import type { AgentRun } from '../review/runs/storedRuns';
+import type { AgentRun } from '../review/api';
 import type { Session } from '../sessions/session';
 
 const git = (cwd: string, ...args: string[]) =>

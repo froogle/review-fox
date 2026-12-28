@@ -9,7 +9,7 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
 import { readStoredJson } from '../infra/json';
-import type { AgentRuns } from '../review/runs/agentRuns';
+import type { ReviewApi } from '../review/api';
 import { localResolver } from './localSessions';
 import { prResolver } from './prSessions';
 import { moveDrafts, planReanchor, RebaseConflict, rebaseResult } from './rebase';
@@ -79,7 +79,7 @@ export interface SessionStoreDeps {
   github: GitHub;
   home: string;
   now: () => Date;
-  agents: Pick<AgentRuns, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
+  agents: Pick<ReviewApi, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
   reviewOnOpen: boolean;
 }
 

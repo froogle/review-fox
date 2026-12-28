@@ -28,14 +28,14 @@ export type {
   ReviewThreadList,
   ThreadReplyResult,
 } from '../server/github/reviewThreads';
-export type { DiffSize } from '../server/review/largePr';
-export type { PromptView } from '../server/review/plan';
 export type {
   AgentRun,
+  DiffSize,
   StoredFinding as Finding,
+  PromptView,
   SessionEvent,
   StoredEntry,
-} from '../server/review/runs/storedRuns';
+} from '../server/review/api';
 export type { RunnerInfo, SessionConfig } from '../server/routes/agents';
 export type { ReviewExport } from '../server/routes/local';
 export type { CloseCheck, RemoteHead } from '../server/routes/sessions';
