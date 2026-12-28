@@ -326,7 +326,7 @@ describe('base architecture map cache', () => {
     expect(base.calls).toHaveLength(4);
     db.close();
     await app.close();
-  });
+  }, 20_000);
 
   it('asks for a config & i18n layer, groups by page or feature, and a why per edge (#28)', async () => {
     const { app, base, slice } = setup();

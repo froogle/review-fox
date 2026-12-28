@@ -9,7 +9,6 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { pathExists } from '../infra/files';
 import { readStoredJson } from '../infra/json';
-import type { ReviewApi } from '../review/api';
 import { localResolver } from './localSessions';
 import { prResolver } from './prSessions';
 import { moveDrafts, planReanchor, RebaseConflict, rebaseResult } from './rebase';
@@ -73,17 +72,25 @@ export function listOpenSessions(db: Db): Promise<Session[]> {
 // What a new session reviews: a PR, or the user's working tree against a base ref (#32).
 export type SessionTarget = { kind: 'pr'; prNumber: number } | { kind: 'local'; baseRef: string };
 
+export interface SessionAgents {
+  latest(id: number): { agentKey: string; name: string; status: string }[];
+  running(id: number): boolean;
+  cancelSession(id: number): void;
+  reviewOnOpen(session: Session): Promise<void>;
+}
+
 export interface SessionStoreDeps {
   db: Db;
   exec: Exec;
   github: GitHub;
   home: string;
   now: () => Date;
-  agents: Pick<ReviewApi, 'latest' | 'running' | 'cancelSession' | 'reviewOnOpen'>;
+  agents: SessionAgents;
   reviewOnOpen: boolean;
 }
 
 const gitHubUnreachable = (): null => null;
+const bestEffortCleanup = (): undefined => undefined;
 
 export class HeadGone extends Error {}
 
@@ -91,14 +98,17 @@ export class SessionStore {
   private readonly pending = new Set<Promise<void>>();
   private readonly closing = new Map<number, Promise<void>>();
   private readonly rebuilding = new Map<number, Promise<Session | undefined>>();
+  private readonly building = new Map<number, Promise<boolean>>();
+  private recovering?: Promise<void>;
   private readonly at = () => this.deps.now().toISOString();
 
   constructor(private readonly deps: SessionStoreDeps) {}
 
   private track(work: Promise<void>) {
     this.pending.add(work);
-    // build() and runRebase() handle their own failures; settled() awaits `work` itself.
-    void work.finally(() => this.pending.delete(work));
+    void work
+      .catch((e: unknown) => console.error(`Session work failed: ${errorMessage(e)}`))
+      .finally(() => this.pending.delete(work));
   }
 
   // The head resolver for the session's kind. `previous` (a rebase) lets a local snapshot of an
@@ -147,6 +157,23 @@ export class SessionStore {
     steps: SessionStep[],
     resolver: HeadResolver,
   ): Promise<void> {
+    const opening = this.open(session, steps, resolver);
+    this.building.set(session.id, opening);
+    let opened: boolean;
+    try {
+      opened = await opening;
+    } finally {
+      this.building.delete(session.id);
+    }
+    if (opened && this.deps.reviewOnOpen)
+      await this.deps.agents.reviewOnOpen(await savedSession(this.deps.db, session.id));
+  }
+
+  private async open(
+    session: Session,
+    steps: SessionStep[],
+    resolver: HeadResolver,
+  ): Promise<boolean> {
     const { db, exec } = this.deps;
     const { id, repo, worktreePath } = session;
     const { step, fail } = this.stepper(steps, () =>
@@ -168,16 +195,24 @@ export class SessionStore {
       else opened = true;
     } catch (e) {
       // Clean up before reporting failure, so a retry never trips over a half-made worktree.
-      await removeWorktree(exec, repo, worktreePath).catch(() => {
-        // Best effort: the failure below is what the user needs to see.
-      });
+      if (!this.worktreeOwnedByAnother(id, worktreePath))
+        await removeWorktree(exec, repo, worktreePath).catch(bestEffortCleanup);
       fail();
       db.prepare(
         `UPDATE sessions SET status = 'failed', error = ? WHERE id = ? AND status = 'creating'`,
       ).run(errorMessage(e), id);
     }
-    if (opened && this.deps.reviewOnOpen)
-      await this.deps.agents.reviewOnOpen(await savedSession(db, id));
+    return opened;
+  }
+
+  private worktreeOwnedByAnother(id: number, worktreePath: string): boolean {
+    return (
+      this.deps.db
+        .prepare(
+          `SELECT 1 FROM sessions WHERE worktree_path = ? AND id != ? AND status IN ('creating', 'open')`,
+        )
+        .get(worktreePath, id) !== undefined
+    );
   }
 
   private async runRebase(
@@ -261,6 +296,10 @@ export class SessionStore {
   private async closeNow(id: number): Promise<void> {
     const { db, exec } = this.deps;
     this.deps.agents.cancelSession(id);
+    if (this.building.has(id))
+      db.prepare(
+        `UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'creating'`,
+      ).run(this.at(), id);
     await Promise.allSettled([this.rebuilding.get(id)]);
     const session = await getSession(db, id);
     if (!session || session.status === 'closed') return;
@@ -300,6 +339,38 @@ export class SessionStore {
     await removeWorktree(exec, repo, worktreePath);
     await exec('git', ['worktree', 'add', '--detach', worktreePath, headSha], { cwd: repo });
     return savedSession(db, session.id);
+  }
+
+  private async recoverNow(): Promise<void> {
+    const { db, exec } = this.deps;
+    const error = 'Interrupted by a server restart';
+    const where = (sql: string) =>
+      Promise.all(db.prepare<[], Row>(`${SELECT} WHERE ${sql}`).all().map(toSession));
+    const failActive = (steps: SessionStep[]) =>
+      steps.map((st) =>
+        st.status === 'active' ? { ...st, status: 'failed' as const, finishedAt: this.at() } : st,
+      );
+    const creating = await where(`s.status = 'creating'`);
+    for (const s of creating) {
+      db.prepare(`UPDATE sessions SET status = 'failed', error = ?, steps = ? WHERE id = ?`).run(
+        error,
+        JSON.stringify(failActive(s.steps)),
+        s.id,
+      );
+      await removeWorktree(exec, s.repo, s.worktreePath).catch(bestEffortCleanup);
+    }
+    const rebasing = await where(`json_extract(s.rebase, '$.status') = 'running'`);
+    for (const s of rebasing) {
+      const { rebase } = s;
+      if (!rebase) continue;
+      this.saveRebase(s.id, {
+        ...rebase,
+        status: 'failed',
+        steps: failActive(rebase.steps),
+        error,
+      });
+      await checkout(exec, s.worktreePath, s.headSha).catch(bestEffortCleanup);
+    }
   }
 
   async rebuildWorktree(id: number): Promise<Session | undefined> {
@@ -396,39 +467,18 @@ export class SessionStore {
   // At startup. A session still 'creating' fails (at the step that was running) and its half-made
   // worktree goes. A rebase still 'running' fails; the DB still has the old head, so the worktree
   // is put back there too.
-  async recover(): Promise<void> {
-    const { db, exec } = this.deps;
-    const error = 'Interrupted by a server restart';
-    const where = (sql: string) =>
-      Promise.all(db.prepare<[], Row>(`${SELECT} WHERE ${sql}`).all().map(toSession));
-    const failActive = (steps: SessionStep[]) =>
-      steps.map((st) =>
-        st.status === 'active' ? { ...st, status: 'failed' as const, finishedAt: this.at() } : st,
-      );
-    const creating = await where(`s.status = 'creating'`);
-    for (const s of creating) {
-      db.prepare(`UPDATE sessions SET status = 'failed', error = ?, steps = ? WHERE id = ?`).run(
-        error,
-        JSON.stringify(failActive(s.steps)),
-        s.id,
-      );
-      await removeWorktree(exec, s.repo, s.worktreePath).catch(() => {
-        // Best effort: the session is already marked failed, and a retry makes its own worktree.
-      });
-    }
-    const rebasing = await where(`json_extract(s.rebase, '$.status') = 'running'`);
-    for (const s of rebasing) {
-      const { rebase } = s;
-      if (!rebase) continue; // the query only matches sessions with a rebase
-      this.saveRebase(s.id, {
-        ...rebase,
-        status: 'failed',
-        steps: failActive(rebase.steps),
-        error,
-      });
-      await checkout(exec, s.worktreePath, s.headSha).catch(() => {
-        // Best effort: the worktree stays where the interrupted rebase left it.
-      });
+  recover(): Promise<void> {
+    this.recovering ??= this.recoverNow();
+    return this.recovering;
+  }
+
+  async opened(id: number): Promise<Session | undefined> {
+    await Promise.allSettled([this.building.get(id)]);
+    try {
+      return await getSession(this.deps.db, id);
+    } catch (e) {
+      console.error(`Session ${id} could not be read: ${errorMessage(e)}`);
+      return undefined;
     }
   }
 
