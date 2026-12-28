@@ -4,8 +4,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseApiJson, type UpdateStatus } from '../api';
 import { App } from '../App';
-import { modalIsOpen } from '../sessionState/shortcuts';
 import { aRepoPrs } from '../testing/builders';
+import { modalIsOpen } from '../ui/modalIsOpen';
 import {
   UPDATE_POLL_MS,
   UPDATE_RESTART_POLL_MS,

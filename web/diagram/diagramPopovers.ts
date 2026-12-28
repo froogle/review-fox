@@ -1,7 +1,7 @@
 import type { Edge } from '@xyflow/react';
 import { type RefObject, useCallback, useEffect, useEffectEvent, useState } from 'react';
 
-import { modalIsOpen } from '../sessionState/shortcuts';
+import { modalIsOpen } from '../ui/modalIsOpen';
 
 export interface FindingsOpen {
   id: string; // of the box: a card, or a collapsed group

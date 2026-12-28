@@ -12,10 +12,10 @@ import {
   fileTarget,
   useReviewFocus,
 } from '../sessionState/reviewFocus';
-import { modalIsOpen } from '../sessionState/shortcuts';
 import { baseName } from '../ui/baseName';
 import { Fox } from '../ui/Fox';
 import { Icon } from '../ui/Icon';
+import { modalIsOpen } from '../ui/modalIsOpen';
 import { ResizeHandle, useResizableWidth } from '../ui/resizable';
 import { askViewChange } from '../ui/useBlockUnload';
 import { CodeFileView } from './CodeFileView';
