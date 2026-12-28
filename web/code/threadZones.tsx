@@ -31,6 +31,20 @@ export function anchorBaseLine(
   return { afterLineNumber: line + delta, removed: false };
 }
 
+const CARD_VERTICAL_MARGIN = 8;
+const CARD_SIDE_MARGINS = 16;
+const UNMEASURED_ZONE_HEIGHT = 60;
+
+function zoneHeightMeasuredHidden(head: monaco.editor.ICodeEditor, node: HTMLElement): number {
+  const host = document.createElement('div');
+  host.style.cssText = 'visibility:hidden;position:absolute';
+  host.append(node);
+  head.getDomNode()?.append(host);
+  const h = node.offsetHeight;
+  host.remove();
+  return h === 0 ? UNMEASURED_ZONE_HEIGHT : h + CARD_VERTICAL_MARGIN;
+}
+
 // Shows each thread as a Monaco view zone in the head editor (the inline diff's only visible
 // editor): RIGHT threads under their head line, LEFT threads placed via anchorBaseLine.
 // Returns the portals that render the threads into the zones.
@@ -72,6 +86,12 @@ export function useThreadZones(
     const head = editor.getModifiedEditor();
     const added: string[] = [];
     const observers: ResizeObserver[] = [];
+    const keepThreadsWithinVisibleCode = () => {
+      const { contentWidth, verticalScrollbarWidth } = head.getLayoutInfo();
+      const w = contentWidth - verticalScrollbarWidth - CARD_SIDE_MARGINS;
+      for (const { node } of zones) node.style.maxWidth = `${w}px`;
+    };
+    keepThreadsWithinVisibleCode();
     for (const { thread: t, node } of zones) {
       let afterLineNumber = t.line;
       if (t.side === 'LEFT') {
@@ -83,7 +103,7 @@ export function useThreadZones(
       const zone: monaco.editor.IViewZone = {
         afterLineNumber,
         ordinal: t.side === 'LEFT' ? 20_000 : 0,
-        heightInPx: 60,
+        heightInPx: zoneHeightMeasuredHidden(head, node),
         domNode: document.createElement('div'),
       };
       // Above Monaco's text layer, so the thread's buttons and links take clicks (#40).
@@ -118,14 +138,7 @@ export function useThreadZones(
       if (canScroll) e.stopPropagation();
     };
     for (const { node } of zones) node.addEventListener('wheel', onWheel);
-    // A zone is as wide as the longest line; keep the thread within the visible code.
-    const fit = () => {
-      const { contentWidth, verticalScrollbarWidth } = head.getLayoutInfo();
-      const w = contentWidth - verticalScrollbarWidth - 16; // - the card's side margins
-      for (const { node } of zones) node.style.maxWidth = `${w}px`;
-    };
-    fit();
-    const layoutSub = head.onDidLayoutChange(fit);
+    const layoutSub = head.onDidLayoutChange(keepThreadsWithinVisibleCode);
     return () => {
       layoutSub.dispose();
       for (const { node } of zones) node.removeEventListener('wheel', onWheel);
