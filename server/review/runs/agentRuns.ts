@@ -95,7 +95,13 @@ export class AgentRuns {
 
   private emit(sessionId: number, e: SessionEvent) {
     const listeners = this.listeners.get(sessionId) ?? [];
-    for (const fn of listeners) fn(e);
+    for (const fn of listeners) {
+      try {
+        fn(e);
+      } catch (error) {
+        console.error(`A session listener failed: ${errorMessage(error)}`);
+      }
+    }
   }
 
   private failStart(session: Session, error: string) {

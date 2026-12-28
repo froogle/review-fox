@@ -24,6 +24,7 @@ import {
   type ReviewApi,
   type ReviewEvent,
   type Session,
+  type SessionEvent,
   SessionNotOpen,
 } from './api';
 import { AgentRuns } from './runs/agentRuns';
@@ -331,5 +332,29 @@ describe('POST /review through the app', () => {
     await waitUntil(async () => (await listAgents(app, session.id)).every(isEnded));
 
     expect(live).toBe(0);
+  });
+});
+
+describe('a listener that throws', () => {
+  it.each([
+    ['on comment events', (e: SessionEvent) => e.event === 'comment'],
+    ['on every event', () => true],
+  ])('%s does not cut the stream short', async (_, throwsOn) => {
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { api, session, release } = await openApi();
+    api.subscribe(session.id, (e) => {
+      if (throwsOn(e)) throw new Error('Listener broke');
+    });
+
+    const handle = await api.startAgent(session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    release();
+    const events = await collect(handle.events);
+
+    expect(events).toMatchObject([
+      { type: 'comment' },
+      { type: 'comment' },
+      { type: 'agent-ended', run: { status: 'done', error: null } },
+    ]);
   });
 });
