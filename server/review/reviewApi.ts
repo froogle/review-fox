@@ -192,7 +192,17 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
         kind: 'pr',
         prNumber: parsePrRef(pr, await github.slug(row)),
       });
-      return { session, done: sessions.opened(session.id).then((s) => s ?? session) };
+      return {
+        session,
+        done: sessions.opened(session.id).then(
+          (s) =>
+            s ?? {
+              ...session,
+              status: 'failed',
+              error: 'The session could not be read once opening ended',
+            },
+        ),
+      };
     },
     async closeSession(id) {
       const closed = await sessions.close(id);

@@ -495,6 +495,26 @@ describe('opening a session through the API', () => {
 
     expect(again).toMatchObject({ id: first.id, headSha: first.headSha });
   });
+
+  it('gives the session failed with an error, and logs it, when it cannot be read once opening ends', async () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { repoPath, api: make } = await sessionsSetup();
+    const gate = gatedExec(addingWorktree(7));
+    const { api, db } = make(gate.exec);
+    const opening = await api.openSession({ repo: repoPath, pr: 7 });
+    const { id } = opening.session;
+    await waitUntil(() => makingWorktree(db, id));
+
+    db.close();
+    gate.release();
+    const done = await opening.done;
+
+    expect(done).toMatchObject({ id, status: 'failed' });
+    expect(done.error).toMatch(/.+/);
+    expect(logged.mock.calls.map((args) => String(args[0]))).toContainEqual(
+      expect.stringContaining(`Session ${id} could not be read:`),
+    );
+  });
 });
 
 describe('closing a session through the API', () => {
