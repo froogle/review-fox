@@ -231,8 +231,8 @@ session again rebases it first when GitHub reports a new head, then reviews that
 (ADR 0009), review-fox's own server included. `createReviewApi` wraps the runner once and returns
 a `ReviewApi` whose methods take a stored session. Starting a review returns a `ReviewHandle`: its
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
-Every comment says what produced it: provider, model, the run's rules and the run's tokens (or
-`'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
+Every comment says what produced it: provider, model, the rules the reviewer cited
+(_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
 refuses any pull request that changes, renames or removes a `*.contract.*` file; new contract files
 are added beside it.
 
