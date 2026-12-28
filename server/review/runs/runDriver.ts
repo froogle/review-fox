@@ -204,7 +204,13 @@ export class RunDriver {
       this.failSave(e);
       return;
     }
-    afterSave?.();
+    try {
+      afterSave?.();
+    } catch (e) {
+      const failed = `Could not report the saved results: ${errorMessage(e)}`;
+      this.finish(note === null ? failed : `${note} ${failed}`);
+      return;
+    }
     this.finish(note);
   }
 

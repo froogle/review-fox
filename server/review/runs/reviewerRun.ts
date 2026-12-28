@@ -54,7 +54,7 @@ export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise
 function emitComments(run: RunDriver, draftIds: number[]) {
   const { db, names } = run.deps;
   const saved = readRun(db, run.id, names);
-  if (!saved) return;
+  if (!saved) throw new Error(`Run ${run.id} was not found after its save`);
   for (const c of readComments(db, saved, draftIds)) run.emit({ event: 'comment', data: c });
 }
 
