@@ -25,6 +25,10 @@ const outputs = {
     process.stderr.write('fake tool failed: boom\n');
     process.exit(3);
   },
+  'fail-stdout': () => {
+    process.stdout.write('fake tool: not logged in\n');
+    process.exitCode = 3;
+  },
   slow: () => setTimeout(() => process.stdout.write(`${plain}\n`), 60_000),
   noisy: () => {
     for (let i = 0; i < 100_000; i++) process.stdout.write('progress: still working on the review, please wait\n');

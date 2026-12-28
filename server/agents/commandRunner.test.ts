@@ -194,11 +194,24 @@ describe('createCommandRunner', () => {
     expect(status?.error).toMatch(/^Output does not match the schema/);
   });
 
-  it('fails naming the exit code and what the tool said on stderr', async () => {
-    const status = lastStatus(await run('fail'));
+  it('fails naming the exit code and what the tool said on stderr, with no transcript entry', async () => {
+    const events = await run('fail');
+    const status = lastStatus(events);
     expect(status?.status).toBe('error');
     expect(status?.error).toContain('code 3');
-    expect(status?.error).toContain('fake tool failed: boom');
+    expect(status?.error).toMatch(/fake tool failed: boom$/);
+    expect(texts(events)).toEqual([]);
+  });
+
+  it("keeps a failing tool's stdout as one text entry before failing on the exit code", async () => {
+    const events = await run('fail-stdout');
+    expect(texts(events)).toHaveLength(1);
+    expect(texts(events)[0]).toContain('fake tool: not logged in');
+    expect(lastStatus(events)).toEqual({
+      type: 'status',
+      status: 'error',
+      error: 'fakeTool.mjs exited (code 3) without a result',
+    });
   });
 
   it('fails to start a command that does not exist', async () => {

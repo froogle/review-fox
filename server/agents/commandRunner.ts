@@ -63,7 +63,9 @@ function watch(child: AgentProcess, provider: string, run: Run) {
   child.stdout.setEncoding('utf8');
   child.stdout.on('data', stdout.add);
   watchProcess(child, run, provider, (code) => {
-    if (code === 0 && !run.finished) finishWithAnswer(stdout.text(), run);
+    if (run.finished) return;
+    if (code === 0) finishWithAnswer(stdout.text(), run);
+    else keepStdout(stdout.text(), run);
   });
 }
 
@@ -94,6 +96,11 @@ function finishWithAnswer(stdout: string, run: Run) {
     return;
   }
   run.succeed(output, ZERO_USAGE, null);
+}
+
+function keepStdout(stdout: string, run: Run) {
+  if (stdout !== '')
+    run.push({ type: 'transcript', entry: { kind: 'text', text: transcriptText(stdout) } });
 }
 
 function transcriptText(stdout: string): string {
