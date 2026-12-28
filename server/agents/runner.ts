@@ -73,7 +73,7 @@ export interface AgentHandle<T = unknown> {
 
 export interface AgentRunner {
   readonly provider?: string | undefined;
-  modelFor?: ((spec: AgentSpec) => string | null) | undefined;
+  modelFor?(spec: AgentSpec): string | null;
   start<T>(spec: AgentSpec<T>, input: AgentInput): AgentHandle<T>;
   cancel(handle: AgentHandle): void; // ends the run with status error 'Cancelled'
 }

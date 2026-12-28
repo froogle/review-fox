@@ -259,6 +259,6 @@ describe('retryStartupRefusal', () => {
       'gpt-x',
     );
     expect(retryStartupRefusal({ ...unnamed, modelFor: () => null }).modelFor?.(spec)).toBeNull();
-    expect(retryStartupRefusal(unnamed).modelFor).toBeUndefined();
+    expect('modelFor' in retryStartupRefusal(unnamed)).toBe(false);
   });
 });

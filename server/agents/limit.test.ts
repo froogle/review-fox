@@ -106,6 +106,6 @@ describe('limitConcurrency', () => {
       'gpt-x',
     );
     expect(limitConcurrency({ ...unnamed, modelFor: () => null }, 1).modelFor?.(spec)).toBeNull();
-    expect(limitConcurrency(unnamed, 1).modelFor).toBeUndefined();
+    expect('modelFor' in limitConcurrency(unnamed, 1)).toBe(false);
   });
 });

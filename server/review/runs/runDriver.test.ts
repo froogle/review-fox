@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import type { AgentRunner, AgentSpec } from '../../agents/runner';
+import { limitConcurrency } from '../../agents/limit';
+import { retryStartupRefusal } from '../../agents/retry';
+import type { AgentHandle, AgentInput, AgentRunner, AgentSpec } from '../../agents/runner';
 import { type Db, openDb } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
 import type { Session } from '../../sessions/session';
@@ -126,6 +128,22 @@ const reporting = (model: string | null): AgentRunner => ({
   modelFor: () => model,
 });
 
+class ModelRunner implements AgentRunner {
+  constructor(private readonly model: string) {}
+
+  modelFor(): string {
+    return this.model;
+  }
+
+  start<T>(agent: AgentSpec<T>, input: AgentInput): AgentHandle<T> {
+    return noRunner.start(agent, input);
+  }
+
+  cancel(handle: AgentHandle): void {
+    noRunner.cancel(handle);
+  }
+}
+
 describe('RunDriver.prepare', () => {
   it("records the spec's model when the runner does not say which model it runs", async () => {
     await driver().prepare(brief, null);
@@ -153,5 +171,14 @@ describe('RunDriver.prepare', () => {
     run.finishWith({ ...result, model: 'm2' }, () => null);
 
     expect(stored()?.model).toBe('m2');
+  });
+
+  it('records the model a class runner says it runs, through the concurrency cap and the retry', async () => {
+    await driver(retryStartupRefusal(limitConcurrency(new ModelRunner('class-model'), 5))).prepare(
+      brief,
+      null,
+    );
+
+    expect(stored()?.model).toBe('class-model');
   });
 });

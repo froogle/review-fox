@@ -50,7 +50,7 @@ function contractRunner(
 ): AgentRunner {
   return {
     provider,
-    modelFor,
+    ...(modelFor && { modelFor }),
     start<T>(spec: AgentSpec<T>, _input: AgentInput): AgentHandle<T> {
       async function* events(): AsyncGenerator<AgentEvent<T>> {
         yield { type: 'status', status: 'working' };
