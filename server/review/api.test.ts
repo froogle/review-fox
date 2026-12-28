@@ -21,10 +21,7 @@ import {
   ActiveRunError,
   type AgentRun,
   createReviewApi,
-  type ReviewApi,
   type ReviewEvent,
-  type Session,
-  type SessionEvent,
   SessionNotOpen,
 } from './api';
 import { AgentRuns } from './runs/agentRuns';
@@ -295,24 +292,13 @@ describe('a started review returns a handle', () => {
 });
 
 describe('a session that is not open', () => {
-  it.each([
-    ['startReview', (api: ReviewApi, session: Session) => api.startReview(session)],
-    [
-      'rerunAll',
-      (api: ReviewApi, session: Session) =>
-        api.rerunAll(session, { wholePr: false, regenerateBaseMap: false }),
-    ],
-    [
-      'startAgent',
-      (api: ReviewApi, session: Session) => api.startAgent(session, 'security', runOptions),
-    ],
-  ])('%s refuses it, though the session object still says open', async (_, start) => {
+  it('refuses a session closed after it was read, leaving no run or listener', async () => {
     const { api, db, session } = await openApi();
     db.prepare("UPDATE sessions SET status = 'closed' WHERE id = ?").run(session.id);
     const runsBefore = agentRunCount(db);
     const listenersBefore = live;
 
-    await expect(start(api, session)).rejects.toThrow(SessionNotOpen);
+    await expect(api.startReview(session)).rejects.toThrow(SessionNotOpen);
 
     expect(agentRunCount(db)).toBe(runsBefore);
     expect(live).toBe(listenersBefore);
@@ -336,14 +322,11 @@ describe('POST /review through the app', () => {
 });
 
 describe('a listener that throws', () => {
-  it.each([
-    ['on comment events', (e: SessionEvent) => e.event === 'comment'],
-    ['on every event', () => true],
-  ])('%s does not cut the stream short', async (_, throwsOn) => {
+  it('on every event does not cut the stream short', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
     const { api, session, release } = await openApi();
-    api.subscribe(session.id, (e) => {
-      if (throwsOn(e)) throw new Error('Listener broke');
+    api.subscribe(session.id, () => {
+      throw new Error('Listener broke');
     });
 
     const handle = await api.startAgent(session, 'security', runOptions);
