@@ -113,15 +113,12 @@ cases apart; never `(e as Error)`.
 
 ## Tests
 
-- Vitest. Server tests (`server/**/*.test.ts`, node) of a route go through HTTP with
-  `testApp(...).inject` (`server/testing/testApp.ts`) against a temp `home` and real git fixtures
-  (`server/testing/fixtures.ts`), with fakes for `claude`, `gh` and `hc`; a module's own tests
-  call it directly with the same fakes. UI tests (`web/**/*.test.tsx`, jsdom) stub `fetch`. Tests
-  of the shell scripts (`scripts/*.test.ts`, node) run the script as a subprocess in a temp clone,
-  with stub commands on `PATH` and their own `HOME`, so they never act on the real checkout. The
-  Vite config tests (`scripts/vite*.test.ts`) instead run Vite in-process with the app's own
-  config; the other script tests (the lint rule, browser fonts, demo data) call their module
-  directly.
+- Vitest. Server tests (`server/**/*.test.ts`, node) go through HTTP with `testApp(...).inject`
+  (`server/testing/testApp.ts`) against a temp `home` and real git fixtures
+  (`server/testing/fixtures.ts`), with fakes for `claude`, `gh` and `hc`. UI tests (`web/**/*.test.tsx`, jsdom) stub `fetch`. Script tests
+  (`scripts/**/*.test.ts`, node) run a shell script as a subprocess in a temp clone, with stub
+  commands on `PATH` and their own `HOME`, so they never act on the real checkout. The Vite
+  config tests (`scripts/vite*.test.ts`) instead run Vite in-process with the app's own config.
 - A test that only needs a session open starts from `openTestSession`; wait with `waitUntil`, not a
   fixed sleep.
 - Web tests build API objects with `web/testing/builders.ts` (`aSession`, `aDraft`, `aRun`, `aThread`,

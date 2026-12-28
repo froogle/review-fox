@@ -28,7 +28,7 @@ review-fox should be embeddable and extensible by other programs: another progra
 
 - A program can start reviews and read comments one by one without touching review-fox's UI or routes, and review-fox's own server proves the door is enough.
 - Within one reviewer, comments still arrive together: the agent returns one JSON answer. The contract promises one event per comment, not timing.
-- The API takes a stored `Session`, so a caller still opened sessions through review-fox's session store, until ADR 0012 added `openSession` and `closeSession`.
+- The API takes a stored `Session`, so a caller still opens sessions through review-fox's session store.
 - A change that would break a caller fails the frozen test. Making one on purpose needs an admin to override the guard, so it is a deliberate decision, not an accident.
 - The guard runs only once it is on `main`, and only on pull requests: it does not cover direct pushes until `main` requires it.
 - A comment reports the rules its run cited, not the one rule it came from: the reviewer output has no rule field.
