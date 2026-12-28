@@ -5,8 +5,6 @@ import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from 
 
 const RULE_SOURCES = ['project', 'default'] as const;
 
-// The §6.4 output contract every reviewer returns (enforced by --json-schema and
-// re-validated by the runner).
 const reviewResultSchema = {
   type: 'object',
   additionalProperties: false,

@@ -203,7 +203,6 @@ module.exports = {
       mainFields: ['module', 'main', 'types', 'typings'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.d.ts'],
     },
-    // Vite's import suffixes (?worker, ?raw, ?url) resolve to the file before the query.
     reporterOptions: {
       dot: { collapsePattern: 'node_modules/(@[^/]+/[^/]+|[^/]+)' },
       archi: { collapsePattern: '^(server|web|shared)/[^/]+' },
