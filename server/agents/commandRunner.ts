@@ -6,8 +6,7 @@ import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
 
-export interface CommandRunnerOptions {
-  command: string;
+export interface ToolRunnerOptions {
   spawn: SpawnAgent;
   env: Record<string, string | undefined>;
   provider?: string;
@@ -26,19 +25,9 @@ const STDOUT_KEPT = 1024 * 1024;
 const TRANSCRIPT_KEPT = 64 * 1024;
 const CUT_MARKER = '[truncated]\n';
 
-type ToolOptions = Omit<CommandRunnerOptions, 'command'>;
-
-export function createCommandRunner(opts: CommandRunnerOptions): AgentRunner {
-  const [program = '', ...args] = opts.command.trim().split(/\s+/);
+export function toolRunner(program: string, args: string[], opts: ToolRunnerOptions): AgentRunner {
   if (program.includes('/') && !isAbsolute(program))
     throw new Error(`The command's path must be absolute: ${program}`);
-  return toolRunner(program, args, {
-    ...opts,
-    provider: opts.provider ?? commandProvider(opts.command),
-  });
-}
-
-function toolRunner(program: string, args: string[], opts: ToolOptions): AgentRunner {
   const provider = opts.provider ?? basename(program);
   const launch = (spec: AgentSpec, input: AgentInput, run: Run) => {
     let child: AgentProcess;
@@ -105,11 +94,6 @@ function keepStdout(stdout: string, run: Run) {
 
 function transcriptText(stdout: string): string {
   return stdout.length > TRANSCRIPT_KEPT ? CUT_MARKER + stdout.slice(-TRANSCRIPT_KEPT) : stdout;
-}
-
-export function commandProvider(command: string): string {
-  const [program = ''] = command.trim().split(/\s+/, 1);
-  return basename(program);
 }
 
 export function commandPrompt(spec: AgentSpec, input: AgentInput): string {

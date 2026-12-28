@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { createCommandRunner } from '../agents/commandRunner';
+import { toolRunner } from '../agents/commandRunner';
 import {
   type AgentEvent,
   type AgentHandle,
@@ -476,8 +476,7 @@ describe('a review through a command-line tool', () => {
   const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
 
   it("gives the tool's finding as a comment that names the tool, with no model or token count", async () => {
-    const commandRunner = createCommandRunner({
-      command: tool,
+    const commandRunner = toolRunner(tool, [], {
       spawn: spawnAgent,
       env: { PATH: dirname(process.execPath), FAKE_TOOL_MODE: 'json' },
     });

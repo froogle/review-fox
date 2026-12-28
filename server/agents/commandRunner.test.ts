@@ -16,13 +16,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { loadFixtureSchema } from '../testing/fakeClaude';
 import { collect } from '../testing/fixtures';
-import {
-  commandPrompt,
-  commandProvider,
-  commandRunnerFromEnv,
-  createCommandRunner,
-  readAnswer,
-} from './commandRunner';
+import { commandPrompt, commandRunnerFromEnv, readAnswer, toolRunner } from './commandRunner';
 import type { AgentEvent, AgentRunner, AgentSpec } from './runner';
 import { type SpawnAgent, spawnAgent } from './spawn';
 
@@ -35,16 +29,6 @@ const spec: AgentSpec = {
   outputSchema: schema,
   readOutput: (output) => ({ output }),
 };
-
-describe('commandProvider', () => {
-  it.each([
-    ['codex exec', 'codex'],
-    ['/usr/local/bin/aider --yes', 'aider'],
-    ['   codex    exec   --json ', 'codex'],
-  ])('names %j as %j', (command, name) => {
-    expect(commandProvider(command)).toBe(name);
-  });
-});
 
 describe('commandPrompt', () => {
   it('gives the system prompt, then the prompt, then the schema as JSON', () => {
@@ -104,7 +88,7 @@ describe('readAnswer', () => {
   });
 });
 
-describe('createCommandRunner', () => {
+describe('toolRunner', () => {
   const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
   const reviewSpec: AgentSpec = {
     key: 'security',
@@ -134,11 +118,10 @@ describe('createCommandRunner', () => {
     rmSync(cwd, { recursive: true, force: true });
   });
 
-  const toolRunner = (
-    opts: { env?: Record<string, string>; command?: string; provider?: string } = {},
+  const fakeToolRunner = (
+    opts: { env?: Record<string, string>; program?: string; provider?: string } = {},
   ) =>
-    createCommandRunner({
-      command: opts.command ?? tool,
+    toolRunner(opts.program ?? tool, [], {
       spawn: spawnAgent,
       env: { PATH: dirname(process.execPath), ...opts.env },
       ...(opts.provider !== undefined && { provider: opts.provider }),
@@ -146,7 +129,7 @@ describe('createCommandRunner', () => {
 
   const run = (mode: string, env: Record<string, string> = {}) =>
     collect(
-      toolRunner({ env: { FAKE_TOOL_MODE: mode, ...env } }).start(reviewSpec, {
+      fakeToolRunner({ env: { FAKE_TOOL_MODE: mode, ...env } }).start(reviewSpec, {
         cwd,
         prompt: 'Review this PR.',
       }).events,
@@ -171,10 +154,10 @@ describe('createCommandRunner', () => {
     expect(statuses(events).map((e) => e.status)).toEqual(['working', 'done']);
   });
 
-  it('names its provider after the command, or as given, and runs no known model', () => {
-    expect(toolRunner().provider).toBe('fakeTool.mjs');
-    expect(toolRunner({ provider: 'my-tool' }).provider).toBe('my-tool');
-    expect(toolRunner().modelFor?.(reviewSpec)).toBeNull();
+  it('names its provider after the program, or as given, and runs no known model', () => {
+    expect(fakeToolRunner().provider).toBe('fakeTool.mjs');
+    expect(fakeToolRunner({ provider: 'my-tool' }).provider).toBe('my-tool');
+    expect(fakeToolRunner().modelFor?.(reviewSpec)).toBeNull();
   });
 
   it("fails when the answer is not JSON, still keeping the tool's output as one text entry", async () => {
@@ -215,14 +198,14 @@ describe('createCommandRunner', () => {
   });
 
   it('fails to start a command that does not exist', async () => {
-    const runner = toolRunner({ command: join(cwd, 'no-such-tool') });
+    const runner = fakeToolRunner({ program: join(cwd, 'no-such-tool') });
     const status = lastStatus(await collect(runner.start(reviewSpec, { cwd, prompt: 'p' }).events));
     expect(status?.status).toBe('error');
     expect(status?.error).toMatch(/^Could not start/);
   });
 
-  it('refuses a relative path to the command', () => {
-    expect(() => toolRunner({ command: 'tools/fakeTool.mjs --yes' })).toThrow(/absolute/);
+  it('refuses a relative path to the program', () => {
+    expect(() => fakeToolRunner({ program: 'tools/fakeTool.mjs' })).toThrow(/absolute/);
   });
 
   it('succeeds through a lot of output, keeping its last 64 KiB in the transcript', async () => {
@@ -237,7 +220,7 @@ describe('createCommandRunner', () => {
 
   it("runs the tool in the input's folder with the given env and the prompt on stdin", async () => {
     const input = { cwd, prompt: 'Review this PR.' };
-    const runner = toolRunner({
+    const runner = fakeToolRunner({
       env: { FAKE_TOOL_MODE: 'json', FAKE_TOOL_STDIN_FILE: 'stdin.txt' },
     });
     await collect(runner.start(reviewSpec, input).events);
@@ -246,7 +229,7 @@ describe('createCommandRunner', () => {
 
   it('ends a cancelled run and kills the tool', async () => {
     const pidFile = join(cwd, 'pid');
-    const runner = toolRunner({ env: { FAKE_TOOL_MODE: 'slow', FAKE_TOOL_PID_FILE: pidFile } });
+    const runner = fakeToolRunner({ env: { FAKE_TOOL_MODE: 'slow', FAKE_TOOL_PID_FILE: pidFile } });
     const handle = runner.start(reviewSpec, { cwd, prompt: 'p' });
     await expect.poll(() => existsSync(pidFile)).toBe(true);
     const pid = Number(readFileSync(pidFile, 'utf8'));
