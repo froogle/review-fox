@@ -36,6 +36,15 @@ const outputs = {
   },
 };
 
+if (process.env.FAKE_TOOL_ENV_FILE) {
+  writeFileSync(
+    process.env.FAKE_TOOL_ENV_FILE,
+    JSON.stringify({
+      mark: process.env.REVIEW_FOX_TEST_MARK ?? null,
+      onlyInProcess: process.env.REVIEW_FOX_ONLY_IN_PROCESS !== undefined,
+    }),
+  );
+}
 if (process.env.FAKE_TOOL_PID_FILE) writeFileSync(process.env.FAKE_TOOL_PID_FILE, String(process.pid));
 
 let stdin = '';

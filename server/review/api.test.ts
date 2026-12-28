@@ -1,3 +1,4 @@
+import { mkdirSync, readFileSync, symlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -22,6 +23,7 @@ import { getSession } from '../sessions/sessionStore';
 import { fakeClaude } from '../testing/fakeClaude';
 import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
 import { collect, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { openReviewSession, type ReviewSession } from '../testing/reviewApi.contract.fixtures';
 import { openTestSession } from '../testing/testApp';
 import {
   ActiveRunError,
@@ -549,5 +551,47 @@ describe('a review through a command-line tool', () => {
     });
     expect(endings(events).map((r) => r.status)).toEqual(['done']);
     expect(events.at(-1)?.type).toBe('agent-ended');
+  });
+});
+
+describe('the env given to a review API', () => {
+  const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
+  let bin: string;
+  let opened: ReviewSession | undefined;
+
+  beforeEach(() => {
+    bin = join(tmp, 'bin');
+    mkdirSync(bin);
+    symlinkSync(tool, join(bin, 'claude'));
+    // eslint-disable-next-line n/no-process-env -- keeps git on PATH while a stale claude lookup finds the fake
+    vi.stubEnv('PATH', `${bin}:${process.env['PATH'] ?? ''}`);
+    vi.stubEnv('REVIEW_FOX_ONLY_IN_PROCESS', '1');
+  });
+
+  afterEach(async () => {
+    vi.unstubAllEnvs();
+    await opened?.close();
+    opened = undefined;
+  });
+
+  it('reaches Claude Code, and the test process env does not', async () => {
+    opened = await openReviewSession();
+    const file = join(tmp, 'env.json');
+    const api = createReviewApi({
+      ...opened.options,
+      env: {
+        PATH: `${bin}:${dirname(process.execPath)}`,
+        FAKE_TOOL_ENV_FILE: file,
+        FAKE_TOOL_MODE: 'fail',
+        REVIEW_FOX_TEST_MARK: 'given',
+      },
+    });
+
+    const handle = await api.startAgent(opened.session, 'security', runOptions);
+    if (!handle) throw new Error('security not started');
+    await collect(handle.events);
+
+    const seen: unknown = JSON.parse(readFileSync(file, 'utf8'));
+    expect(seen).toEqual({ mark: 'given', onlyInProcess: false });
   });
 });
