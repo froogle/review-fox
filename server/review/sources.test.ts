@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 
 import { exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
-import { runGit } from '../testing/fixtures';
+import { makeFixtureRepo } from '../testing/fixtures';
 import type { Reviewer } from './reviewers';
 import { type DiscoveredRules, discoverRules, type ReviewerRules, type Rule } from './rules';
 import { type ChooseRules, chosenReviewers, chosenRules, ReviewersError } from './sources';
@@ -174,24 +174,12 @@ describe('chosenRules', () => {
   });
 
   it('keeps the discovered rules unchanged when the function edits what it is given', async () => {
-    const repo = mkdtempSync(join(tmpdir(), 'review-fox-sources-'));
+    const dir = mkdtempSync(join(tmpdir(), 'review-fox-sources-'));
     try {
-      await runGit(repo, 'init', '-q', '-b', 'main');
-      writeFileSync(join(repo, 'AGENTS.md'), 'Project rules.\n');
-      await runGit(repo, 'add', '-A');
-      await runGit(
-        repo,
-        '-c',
-        'user.email=t@example.com',
-        '-c',
-        'user.name=T',
-        'commit',
-        '-q',
-        '-m',
-        'c',
-      );
-      const base = (await exec('git', ['rev-parse', 'HEAD'], { cwd: repo })).stdout.trim();
-      const fresh = () => discoverRules(exec, repo, base);
+      const fixture = await makeFixtureRepo(dir, join(dir, 'repo'), 7, {
+        baseFiles: { 'AGENTS.md': 'Project rules.\n' },
+      });
+      const fresh = () => discoverRules(exec, fixture.path, fixture.baseSha);
       const before = (await fresh()).forReviewer('performance');
 
       const chosen = await chosenRules(await fresh(), ['security'], session, (given) => {
@@ -206,7 +194,7 @@ describe('chosenRules', () => {
       );
       expect((await fresh()).forReviewer('performance')).toEqual(before);
     } finally {
-      rmSync(repo, { recursive: true, force: true });
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });
