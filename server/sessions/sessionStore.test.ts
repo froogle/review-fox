@@ -333,6 +333,18 @@ describe('SessionStore', () => {
     expect(await store.close(s.id)).toMatchObject({ status: 'closed' });
   });
 
+  it('closes a creating session no store here is opening: removes its worktree, so the PR opens again', async () => {
+    const stale = await createPr();
+    db.prepare(`UPDATE sessions SET status = 'creating' WHERE id = ?`).run(stale.id);
+
+    expect(await store.close(stale.id)).toMatchObject({ status: 'closed' });
+    expect(existsSync(stale.worktreePath)).toBe(false);
+    expect(await runGit(fixture.path, 'worktree', 'list')).not.toContain(stale.worktreePath);
+
+    const { id } = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    expect(await store.opened(id)).toMatchObject({ status: 'open' });
+  });
+
   it('a second close while one is underway waits for it, so it cannot remove the next session of the PR', async () => {
     const s = await createPr();
     let removes = 0;

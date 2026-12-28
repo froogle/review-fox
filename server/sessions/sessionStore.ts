@@ -298,9 +298,10 @@ export class SessionStore {
   private async closeNow(id: number): Promise<void> {
     const { db, exec } = this.deps;
     this.deps.agents.cancelSession(id);
-    db.prepare(
-      `UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'creating'`,
-    ).run(this.at(), id);
+    if (this.building.has(id))
+      db.prepare(
+        `UPDATE sessions SET status = 'closed', closed_at = ? WHERE id = ? AND status = 'creating'`,
+      ).run(this.at(), id);
     await Promise.allSettled([this.rebuilding.get(id)]);
     const session = await getSession(db, id);
     if (!session || session.status === 'closed') return;
