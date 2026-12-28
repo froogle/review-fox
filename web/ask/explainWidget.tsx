@@ -1,5 +1,5 @@
 import * as monaco from 'monaco-editor';
-import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import type { LineRange } from '../api';
@@ -80,6 +80,11 @@ export function useExplainWidget(
     setOpen(null);
     editor?.focus();
   }, [editor]);
+  const onEscape = useEffectEvent((e: monaco.IKeyboardEvent) => {
+    if (!open) return;
+    e.preventDefault();
+    setOpen(null);
+  });
 
   useEffect(() => {
     if (!editor) return;
@@ -98,7 +103,7 @@ export function useExplainWidget(
         );
       }),
       editor.onKeyDown((e) => {
-        if (e.keyCode === monaco.KeyCode.Escape) setOpen(null);
+        if (e.keyCode === monaco.KeyCode.Escape) onEscape(e);
       }),
     ];
     return () => {

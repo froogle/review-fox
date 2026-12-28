@@ -39,6 +39,7 @@ class StubEditor {
   private onSelection: ((e: { selection: unknown; source: string }) => void)[] = [];
   private onLayout: (() => void)[] = [];
   private onScroll: (() => void)[] = [];
+  private onKey: ((e: { keyCode: number; preventDefault: () => void }) => void)[] = [];
   scrollTop = 0;
   selection: TextSelection | null = null;
   container: HTMLElement | null = null;
@@ -65,8 +66,12 @@ class StubEditor {
   scrolled() {
     for (const f of this.onScroll) f();
   }
-  onKeyDown() {
-    return { dispose: () => {} };
+  onKeyDown(f: (e: { keyCode: number; preventDefault: () => void }) => void) {
+    this.onKey.push(f);
+    return { dispose: () => (this.onKey = this.onKey.filter((g) => g !== f)) };
+  }
+  press(keyCode: number, preventDefault: () => void) {
+    for (const f of this.onKey) f({ keyCode, preventDefault });
   }
   addContentWidget(w: monaco.editor.IContentWidget) {
     this.widgets.set(w.getId(), w);
@@ -243,6 +248,31 @@ describe('explain widget: Back to Explain (#68)', () => {
       await screen.findByRole('dialog', { name: 'Explanation of src/a.ts:10-12' }),
     ).toBeTruthy();
     expect(focus.reopen).toBeNull(); // acknowledged, so a remount won't reopen it again
+  });
+});
+
+describe('explain widget: Esc', () => {
+  const ESCAPE = 9;
+
+  it('with the popover open, closes only the popover and keeps Esc from going further', async () => {
+    const { editor } = await explained();
+
+    const preventDefault = vi.fn();
+    act(() => editor.press(ESCAPE, preventDefault));
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(preventDefault).toHaveBeenCalled();
+  });
+
+  it('with the popover closed, leaves Esc alone', () => {
+    const editor = new StubEditor();
+    render(<Harness editor={editor} />);
+    act(() => editor.select(sel(10, 12)));
+
+    const preventDefault = vi.fn();
+    act(() => editor.press(ESCAPE, preventDefault));
+
+    expect(preventDefault).not.toHaveBeenCalled();
   });
 });
 

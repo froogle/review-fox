@@ -41,6 +41,7 @@ vi.mock('./code/DiffEditor', async () => {
     if (p.reveal) reveals.add(p.reveal);
     return (
       <div
+        className="monaco-editor"
         data-testid="editor"
         data-path={p.path}
         data-reveal={p.reveal?.line ?? ''}
@@ -3102,7 +3103,6 @@ describe('the session screen (#78)', () => {
   it('Esc in the code view with a comment typed asks first; Stay keeps the code view and the text', async () => {
     await commentInCodeView();
     const code = window.location.hash;
-    act(() => screen.getByRole('textbox').blur());
 
     await userEvent.keyboard('{Escape}');
     await answerLeave('Stay');
@@ -3122,6 +3122,39 @@ describe('the session screen (#78)', () => {
 
     expect(leaveQuestion()).toBeNull();
     expect(await screen.findByRole('list', { name: 'Draft queue' })).toBeTruthy();
+  });
+
+  it('Esc that ends a composition in the comment box asks nothing and keeps the code view and the text', async () => {
+    await commentInCodeView();
+    const code = window.location.hash;
+
+    fireEvent.keyDown(screen.getByRole('textbox'), { key: 'Escape', isComposing: true });
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress(code);
+    expectCodeViewKept();
+  });
+
+  it('Esc in a changed margin draft edit asks "Throw away your edits?" in the page, not "Leave this screen?", and keeps the code view', async () => {
+    withDrafts();
+    await open();
+    await userEvent.click(
+      within(card('First') ?? document.body).getByRole('button', { name: /^Go to / }),
+    );
+    const margin = await screen.findByRole('complementary', { name: 'Drafts beside the code' });
+    await userEvent.click(await within(margin).findByRole('button', { name: 'Edit' }));
+    const box = within(margin).getByRole('textbox', { name: 'Edit draft' });
+    await userEvent.type(box, ' more');
+    const code = window.location.hash;
+
+    await userEvent.keyboard('{Escape}');
+    await act(() => new Promise((r) => setTimeout(r, 200)));
+
+    expect(within(margin).getByRole('group', { name: 'Throw away your edits?' })).toBeTruthy();
+    expect(leaveQuestion()).toBeNull();
+    await expectAddress(code);
+    expect(screen.getByRole('region', { name: /^Code of / })).toBeTruthy();
   });
 
   it('clicking the lit Code view button with a comment typed stays put: no question, the code view and the text kept', async () => {

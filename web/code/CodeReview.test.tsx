@@ -46,6 +46,7 @@ vi.mock('./DiffEditor', async () => {
         .jumpTo(file, line);
     return (
       <div
+        className="monaco-editor"
         data-testid="editor"
         data-path={p.path}
         data-reveal={p.reveal?.line ?? ''}
@@ -507,6 +508,35 @@ describe('full-screen code view', () => {
     expect(screen.getByRole('main').className).not.toContain('full');
   });
 
+  it('Esc with the focus inside the editor of the pane beside the map closes the pane', async () => {
+    await show();
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+    const inEditor = within(await editorEl()).getByRole('button', {
+      name: 'select head lines 3-5',
+    });
+    inEditor.focus();
+
+    await userEvent.keyboard('{Escape}');
+
+    await waitFor(() => expect(screen.queryByRole('region', { name: /^Code of / })).toBeNull());
+  });
+
+  it("Esc typed into an agent's Extra instructions, outside the pane beside the map, leaves the pane open", async () => {
+    await show();
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Open App routes' }));
+    await editorEl();
+    await userEvent.click(screen.getByRole('article', { name: 'Security' }));
+    const detail = screen.getByRole('region', { name: 'Security details' });
+    await userEvent.click(within(detail).getByRole('textbox', { name: 'Extra instructions' }));
+
+    await userEvent.keyboard('{Escape}');
+    await new Promise((r) => setTimeout(r, 200));
+
+    expect(screen.getByRole('region', { name: /^Code of / })).toBeTruthy();
+  });
+
   it("opens a node's files at their first change: the first file, then another tab", async () => {
     await show({
       changedFiles: [aChangedFileAt('src/app.ts', 40), aChangedFileAt('src/routes.ts', 60)],
@@ -907,5 +937,22 @@ describe('closing the code pane with a comment typed', () => {
     await answer('Leave');
 
     await waitFor(() => expect(pane()).toBeNull());
+  });
+
+  it('Esc in the chat box with a question typed asks; Stay keeps the pane and the question', async () => {
+    await show();
+    render(<LeaveQuestion />);
+    await showMap();
+    await userEvent.click(screen.getByRole('button', { name: 'Chat about App routes' }));
+    const ask = await screen.findByRole<HTMLTextAreaElement>('textbox', {
+      name: 'Ask about App routes',
+    });
+    await userEvent.type(ask, 'Why?');
+
+    await userEvent.keyboard('{Escape}');
+    await answer('Stay');
+
+    expect(pane()).toBeTruthy();
+    expect(ask.value).toBe('Why?');
   });
 });
