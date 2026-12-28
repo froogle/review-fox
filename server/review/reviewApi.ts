@@ -12,6 +12,7 @@ import { overriddenAgents } from './promptOverrides';
 import { ActiveRunError, AgentRuns } from './runs/agentRuns';
 import type { AgentRun } from './runs/storedRuns';
 import { type ReviewEvent, watchRuns } from './runs/watchRuns';
+import type { ChooseReviewers, ChooseRules } from './sources';
 
 export class SessionNotOpen extends Error {
   constructor(id: number) {
@@ -27,6 +28,8 @@ export interface ReviewApiOptions {
   runner: AgentRunner;
   now: () => Date;
   retryWait?: RetryWait | undefined;
+  reviewers?: ChooseReviewers;
+  rules?: ChooseRules;
 }
 
 export type ReviewSetup = Pick<
@@ -72,13 +75,14 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
 const agentName = (key: string) => BUILT_IN_AGENTS.find((a) => a.key === key)?.name ?? key;
 
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
-  const { db, exec, github, home, now } = opts;
+  const { db, exec, github, home, now, reviewers, rules } = opts;
+  const sources = { ...(reviewers && { reviewers }), ...(rules && { rules }) };
   const runner = retryStartupRefusal(
     limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
     opts.retryWait,
   );
   const plan = (session: Session, wholePr = false) =>
-    reviewPlan({ db, exec, github }, session, { wholePr });
+    reviewPlan({ db, exec, github }, session, { wholePr, ...sources });
   const runs = new AgentRuns({
     db,
     exec,
