@@ -1,0 +1,46 @@
+#!/usr/bin/env node
+import { writeFileSync } from 'node:fs';
+
+const fence = '```';
+const finding = (body) => ({
+  severity: 'major',
+  file: 'feature.ts',
+  line: 1,
+  title: 'Unchecked input',
+  body,
+});
+const answer = (body) => ({
+  summary: 'One problem found.',
+  findings: [finding(body)],
+  rulesUsed: [],
+});
+const plain = JSON.stringify(answer('The input is not checked.'));
+const fenced = (value) => `Here is my review.\n${fence}json\n${JSON.stringify(value, null, 2)}\n${fence}\n`;
+
+const outputs = {
+  json: () => process.stdout.write(`${plain}\n`),
+  fenced: () => process.stdout.write(fenced(answer('The input is not checked.'))),
+  'fenced-code': () =>
+    process.stdout.write(fenced(answer(`Check it:\n${fence}ts\nconst x = 1;\n${fence}\nthen use it.`))),
+  prose: () => process.stdout.write('I looked at the change and it seems fine.\n'),
+  'bad-schema': () => process.stdout.write(`${JSON.stringify({ summary: 'No findings key.', rulesUsed: [] })}\n`),
+  fail: () => {
+    process.stderr.write('fake tool failed: boom\n');
+    process.exit(3);
+  },
+  slow: () => setTimeout(() => process.stdout.write(`${plain}\n`), 60_000),
+  noisy: () => {
+    process.stdout.write('progress: still working on the review, please wait\n'.repeat(100_000));
+    process.stdout.write(fenced(answer('The input is not checked.')));
+  },
+};
+
+if (process.env.FAKE_TOOL_PID_FILE) writeFileSync(process.env.FAKE_TOOL_PID_FILE, String(process.pid));
+
+let stdin = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => (stdin += chunk));
+process.stdin.on('end', () => {
+  if (process.env.FAKE_TOOL_STDIN_FILE) writeFileSync(process.env.FAKE_TOOL_STDIN_FILE, stdin);
+  outputs[process.env.FAKE_TOOL_MODE ?? 'json']();
+});
