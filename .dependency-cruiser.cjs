@@ -122,6 +122,22 @@ module.exports = {
       },
     },
     {
+      name: 'shared-views-stay-headless',
+      severity: 'error',
+      comment:
+        'web/views/ is embedded in other apps: nothing it reaches may use review-fox session state.',
+      from: { path: '^web/views/', pathNot: TEST_CODE },
+      to: { path: '^web/sessionState/', reachable: true },
+    },
+    {
+      name: 'shared-views-import-api-types-only',
+      severity: 'error',
+      comment:
+        'web/views/ takes its data as props: it uses web/api.ts types, never its HTTP client.',
+      from: { path: '^web/views/', pathNot: TEST_CODE },
+      to: { path: String.raw`^web/api\.ts$`, dependencyTypesNot: ['type-only'] },
+    },
+    {
       name: 'web-screens-are-used-by-app-only',
       severity: 'error',
       comment: 'web/home/ and web/session/ are whole screens: only App puts them together.',
