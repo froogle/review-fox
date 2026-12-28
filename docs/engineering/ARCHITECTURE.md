@@ -291,10 +291,11 @@ failed step, an `error` run status) so the UI shows them, rather than throwing i
 
 - **Untrusted input**: request bodies (Fastify schemas), paths from requests (`isSafeRepoPath`),
   PR content and agent output (fenced in prompts, rendered without HTML), the outputs of `gh`,
-  `hc` and `claude` (parsed to `unknown` and checked), `.pr-review/` files (from the base commit,
-  validated).
-- **Agents** run with a fixed tool allowlist, `dontAsk`, Claude Code's sandbox, no user settings,
-  and a read-only worktree (ADR 0001, ADR 0002).
+  `hc`, `claude` and a tool set with `REVIEW_FOX_AGENT_COMMAND` (parsed and checked),
+  `.pr-review/` files (from the base commit, validated).
+- With Claude Code, **agents** run with a fixed tool allowlist, `dontAsk`, Claude Code's sandbox,
+  no user settings, and a read-only worktree (ADR 0001, ADR 0002); a tool set with
+  `REVIEW_FOX_AGENT_COMMAND` has none of this (ADR 0011).
 - **No authentication**: by design a single-user tool; `--host 127.0.0.1` keeps it local.
 
 ## Known trade-offs
