@@ -64,6 +64,8 @@ afterEach(async () => {
   rmSync(tmp, { recursive: true, force: true });
 });
 
+const failureIsAssertedThroughTheLog = (): undefined => undefined;
+
 const storedSession = async (id: number) => {
   const session = await getSession(db, id);
   if (!session) throw new Error(`no session ${id}`);
@@ -501,7 +503,7 @@ describe('SessionStore background work that fails', () => {
     db.close();
     release();
     await expect(opening).resolves.toBeUndefined();
-    await store.settled().catch(() => undefined);
+    await store.settled().catch(failureIsAssertedThroughTheLog);
     await nextTurn();
 
     expect(unhandled).toEqual([]);
@@ -534,7 +536,7 @@ describe('SessionStore background work that fails', () => {
     await pushToPr();
 
     await rejectingStore.rebase(await storedSession(id), { review: true });
-    await rejectingStore.settled().catch(() => undefined);
+    await rejectingStore.settled().catch(failureIsAssertedThroughTheLog);
     await nextTurn();
 
     expect(unhandled).toEqual([]);
