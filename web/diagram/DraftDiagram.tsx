@@ -1,14 +1,17 @@
-import { type JSX, lazy, Suspense, useMemo, useState } from 'react';
+import { type JSX, lazy, Suspense, useCallback, useMemo, useState } from 'react';
 
 import { mapAroundFile, nodeFindings } from '../../shared/nodeFindings';
 import {
+  type CallSite,
   type Diagram,
   type DiagramLayout,
   type DiagramNode,
   type Draft,
+  type Finding,
   postJson,
   type SessionDiagram,
 } from '../api';
+import { useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
@@ -36,6 +39,12 @@ export function DraftDiagram({
   const findings = useMemo(() => nodeFindings(cut?.nodes ?? [], runs, drafts), [cut, runs, drafts]);
   const [layout, setLayout] = useState(EMPTY_LAYOUT);
   const [height, setHeight] = useState<number | null>(null);
+  const { jumpTo, canJump } = useReviewFocus();
+  const openSite = useCallback((site: CallSite) => jumpTo(site.file, site.line), [jumpTo]);
+  const openFinding = useCallback(
+    (f: Finding) => jumpTo(f.file, f.line, { findingId: f.id }),
+    [jumpTo],
+  );
 
   let body = cut ? null : waiting(mapState(map));
   if (cut?.nodes.length === 0)
@@ -62,6 +71,9 @@ export function DraftDiagram({
               chatNodeIds={undefined}
               expandingId={expansion.pending?.node.id ?? null}
               onFitHeight={setHeight}
+              onOpenSite={openSite}
+              onOpenFinding={openFinding}
+              canOpen={canJump}
             />
             <ExpansionStatus expansion={expansion} />
           </Suspense>

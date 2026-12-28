@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 
-import type { DiagramNode } from '../api';
+import type { DiagramNode, Finding } from '../api';
 import type { FindingsOpen } from './diagramPopovers';
 
 // What every box on the map shares, set by DiagramCanvas. A box finds its own part by its id, so
@@ -17,6 +17,8 @@ interface CanvasShared {
   onCloseFindings: () => void;
   onCollapseGroup: (groupId: string) => void;
   onExpandGroup: (groupId: string) => void;
+  onOpenFinding: (finding: Finding) => void;
+  canOpen: (file: string) => boolean;
 }
 
 const Shared = createContext<CanvasShared | null>(null);

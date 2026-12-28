@@ -1,8 +1,9 @@
-import { type JSX, lazy, Suspense, useEffect, useMemo } from 'react';
+import { type JSX, lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
 
 import { FOX_PEEK } from '../../shared/foxSprites';
 import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
-import type { Diagram, DiagramNode, Draft, Finding } from '../api';
+import type { CallSite, Diagram, DiagramNode, Draft, Finding } from '../api';
+import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Fox } from '../ui/Fox';
@@ -111,6 +112,12 @@ function DiagramView({
   onChatNode: ((node: DiagramNode) => void) | undefined;
   chatNodeIds: ReadonlySet<string> | undefined;
 }): JSX.Element {
+  const { jumpTo, canJump } = useReviewFocus();
+  const openSite = useCallback((site: CallSite) => jumpTo(site.file, site.line), [jumpTo]);
+  const openFinding = useCallback(
+    (f: Finding) => jumpTo(f.file, f.line, { findingId: f.id }),
+    [jumpTo],
+  );
   return (
     <>
       <Suspense fallback={<DiagramSteps active={3} />}>
@@ -126,6 +133,9 @@ function DiagramView({
           onChat={onChatNode}
           chatNodeIds={chatNodeIds}
           expandingId={expansion.pending?.node.id ?? null}
+          onOpenSite={openSite}
+          onOpenFinding={openFinding}
+          canOpen={canJump}
         />
       </Suspense>
       <ExpansionStatus expansion={expansion} />
