@@ -1,6 +1,11 @@
 import type * as monaco from 'monaco-editor';
 
-import type { DraftEdge } from './draftEdges';
+export type EdgeMark = {
+  line: number;
+  endLine: number;
+  className: string;
+  edge: 'sides' | 'top' | 'bottom';
+};
 
 function at(line: number, column: number): monaco.IRange {
   return { startLineNumber: line, startColumn: column, endLineNumber: line, endColumn: column };
@@ -11,7 +16,7 @@ export function edgeMark({
   endLine,
   className,
   edge,
-}: DraftEdge): monaco.editor.IModelDeltaDecoration {
+}: EdgeMark): monaco.editor.IModelDeltaDecoration {
   if (edge === 'sides') {
     return {
       range: { startLineNumber: line, startColumn: 1, endLineNumber: endLine, endColumn: 1 },

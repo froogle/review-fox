@@ -13,7 +13,7 @@ const linesIn = (text: string, range: LineRange) =>
 export const hasPaddingRun = (text: string, range?: LineRange): boolean =>
   PADDING_RUN.test(range ? linesIn(text, range) : text);
 
-export interface WrapInput {
+interface WrapInput {
   head: string;
   base: string | null;
   fit: LineRange | null;

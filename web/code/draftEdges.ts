@@ -1,17 +1,11 @@
 import type { Draft } from '../api';
-
-export type DraftEdge = {
-  line: number;
-  endLine: number;
-  className: string;
-  edge: 'sides' | 'top' | 'bottom';
-};
+import type { EdgeMark } from './edgeMark';
 
 export function draftEdges(
   drafts: Pick<Draft, 'id' | 'line' | 'endLine' | 'onDiff'>[],
   currentDraftId: number | null,
-): DraftEdge[] {
-  return drafts.flatMap((d): DraftEdge[] => {
+): EdgeMark[] {
+  return drafts.flatMap((d): EdgeMark[] => {
     const current = d.id === currentDraftId ? ' rb-draft-current' : '';
     const base = `${d.onDiff ? 'rb-draft-on' : 'rb-draft-off'}${current}`;
     return [
