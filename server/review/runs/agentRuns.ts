@@ -191,7 +191,12 @@ export class AgentRuns {
     {
       extraInstructions = null,
       regenerateBaseMap = false,
-    }: { extraInstructions?: string | null; regenerateBaseMap?: boolean } = {},
+      runner = this.deps.runner,
+    }: {
+      extraInstructions?: string | null;
+      regenerateBaseMap?: boolean;
+      runner?: AgentRunner;
+    } = {},
   ): AgentRun {
     const { db } = this.deps;
     const { session } = plan;
@@ -202,7 +207,6 @@ export class AgentRuns {
       .get(session.id, reviewer.key);
     if (active !== undefined) throw new ActiveRunError(`${reviewer.name} is already running`);
 
-    const { runner } = this.deps;
     const id = this.insertRun(session, reviewer, runner, { extraInstructions });
     const run = new RunDriver(this.control, id, session, this.sessionSignal(session.id), runner);
     void this.drive(run, plan, reviewer, { extraInstructions, regenerateBaseMap }).catch(
@@ -211,16 +215,16 @@ export class AgentRuns {
     return this.existing(id);
   }
 
-  startReview(plan: ReviewPlan): AgentRun[] {
+  startReview(plan: ReviewPlan, runner = this.deps.runner): AgentRun[] {
     const started = [];
     for (const agent of plan.agents) {
       try {
-        started.push(this.start(plan, agent));
+        started.push(this.start(plan, agent, { runner }));
       } catch (e) {
         if (!(e instanceof ActiveRunError)) throw e;
       }
     }
-    void this.startFollowUp(plan);
+    void this.startFollowUp(plan, runner);
     return started;
   }
 
@@ -240,12 +244,12 @@ export class AgentRuns {
   // context is gathered, if any thread has pushback, or as a failed run saying why the threads
   // couldn't be checked. Nothing when the session is closed or the server stops meanwhile, or when
   // the context itself fails (the other agents' runs report that). Never rejects.
-  async startFollowUp(plan: ReviewPlan): Promise<void> {
+  async startFollowUp(plan: ReviewPlan, runner = this.deps.runner): Promise<void> {
     const signal = this.sessionSignal(plan.session.id);
     try {
       const check = await plan.pushback().catch(() => null);
       if (check === null || signal.aborted) return;
-      if ('error' in check || check.threads.length > 0) this.start(plan, FOLLOW_UP);
+      if ('error' in check || check.threads.length > 0) this.start(plan, FOLLOW_UP, { runner });
     } catch (e) {
       if (e instanceof ActiveRunError || signal.aborted) return;
       console.error(`Could not start the follow-up agent: ${errorMessage(e)}`);
