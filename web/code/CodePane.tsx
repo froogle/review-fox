@@ -106,6 +106,7 @@ export function CodePane({
             placeholder="What it does, how it talks to its neighbours, what could break…"
             chat={chat}
             autoFocus
+            holdText
           />
         )}
         {chatNode === null &&

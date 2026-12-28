@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { ChatTurn } from '../api';
 import { streamed } from '../testing/streamed';
+import { holdsText } from '../ui/useBlockUnload';
 import { ChatThread } from './ChatThread';
 import { useChatTurns } from './chatTurns';
 
@@ -63,10 +64,25 @@ const items = () =>
 const nodeChatUrl = (nodeId: string) =>
   `/api/sessions/3/diagram/chat/${encodeURIComponent(nodeId)}`;
 
-function Session({ nodeId = 'api', shown = true }: { nodeId?: string; shown?: boolean }) {
+function Session({
+  nodeId = 'api',
+  shown = true,
+  holdText = false,
+}: {
+  nodeId?: string;
+  shown?: boolean;
+  holdText?: boolean;
+}) {
   const chat = useChatTurns(nodeChatUrl);
   return shown ? (
-    <ChatThread threadKey={nodeId} label="API routes" placeholder="Ask" chat={chat} autoFocus />
+    <ChatThread
+      threadKey={nodeId}
+      label="API routes"
+      placeholder="Ask"
+      chat={chat}
+      autoFocus
+      holdText={holdText}
+    />
   ) : null;
 }
 const show = () => render(<Session />);
@@ -326,6 +342,37 @@ describe('ChatThread', () => {
     expect(await screen.findByText('Same.')).toBeTruthy();
     expect(items()).toEqual(['Before?', 'Old.', 'Again?', 'Same.']);
     expect(server.gets).toHaveLength(1);
+  });
+
+  describe('unsent question (#161)', () => {
+    it('with holdText, holds a typed question but not a blank one', async () => {
+      stubServer([]);
+      render(<Session holdText />);
+      await userEvent.type(input(), ' '.repeat(3));
+      expect(holdsText(true)).toBe(false);
+      await userEvent.type(input(), 'Why?');
+      expect(holdsText(true)).toBe(true);
+      await userEvent.clear(input());
+      expect(holdsText(true)).toBe(false);
+    });
+
+    it('with holdText, lets go on Send and holds again when Stop puts the question back', async () => {
+      const s = streamed();
+      stubServer([], s.response);
+      render(<Session holdText />);
+      await ask('Too slow?');
+      expect(holdsText(true)).toBe(false);
+      await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+      expect(input().value).toBe('Too slow?');
+      expect(holdsText(true)).toBe(true);
+    });
+
+    it('without holdText, a typed question is not held', async () => {
+      stubServer([]);
+      show();
+      await userEvent.type(input(), 'Why?');
+      expect(holdsText(true)).toBe(false);
+    });
   });
 
   describe('focus (#61)', () => {

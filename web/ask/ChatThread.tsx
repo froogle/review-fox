@@ -2,6 +2,7 @@ import { Fragment, type JSX, useEffect, useState } from 'react';
 
 import { errorMessage } from '../../shared/errors';
 import { Markdown } from '../ui/Markdown';
+import { useBlockUnload } from '../ui/useBlockUnload';
 import { AgentProgress } from './AgentProgress';
 import type { ChatTurns, Turn } from './chatTurns';
 
@@ -11,18 +12,21 @@ export function ChatThread({
   placeholder,
   chat,
   autoFocus = false,
+  holdText = false,
 }: {
   threadKey: string;
   label: string;
   placeholder: string;
   chat: ChatTurns;
   autoFocus?: boolean;
+  holdText?: boolean;
 }): JSX.Element {
   const { turns, head, loading, loadError, asking } = chat.thread(threadKey);
   const [clearError, setClearError] = useState<string | null>(null);
   const [text, setText] = useState('');
   const busy = asking?.kind === 'loading';
   const { open } = chat;
+  useBlockUnload(holdText && text.trim() !== '');
 
   useEffect(() => open(threadKey), [open, threadKey]);
 
