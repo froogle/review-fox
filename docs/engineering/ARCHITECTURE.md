@@ -49,15 +49,15 @@ anything that changes independently.
 
 ## Top-level folders
 
-| Folder           | Runtime                                   | Responsibility                                                                                                                                                                                                                                                                                           |
-| ---------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                                                                                                                  |
-| `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                                                                                                                   |
-| `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the empty-review rule and its message, the severities, which review findings land on which diagram node, the part of a map around one file, and whether a fix is blank. Imports nothing from `server/` or `web/` |
-| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, contrast check, browser checks); shell scripts tested as subprocesses, Vite config in-process                                                                                                      |
-| `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                                                                                                                            |
-| `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                                                                                                                       |
-| `docs/`          | –                                         | ADRs, engineering docs, agent-skill docs, screenshots                                                                                                                                                                                                                                                    |
+| Folder           | Runtime                                   | Responsibility                                                                                                                                                                                                                                                                                                                     |
+| ---------------- | ----------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `server/`        | Node.js (run from source with `tsx`)      | HTTP API, sessions, agents, persistence                                                                                                                                                                                                                                                                                            |
+| `web/`           | browser (bundled by Vite into `web/dist`) | the UI                                                                                                                                                                                                                                                                                                                             |
+| `shared/`        | both                                      | pure code both runtimes use: the theme list, error helpers, the own-PR refusal message, the empty-review rule and its message, the severities, which review findings land on which diagram node, the part of a map around one file, and whether a fix is blank. Imports nothing from `server/` or `web/`                           |
+| `scripts/`       | Node.js, shell                            | install and update-to-a-release scripts, the release tag check, plus development scripts (dev server, demo, browser checks, custom lint rules) and the workflow trigger check (`workflowTriggers.test.ts`), with test helpers in `scripts/testing/`; update and release tag scripts tested as subprocesses, Vite config in-process |
+| `bin/`           | shell                                     | the `review-fox` launcher and its update loop                                                                                                                                                                                                                                                                                      |
+| `test/fixtures/` | –                                         | recorded claude transcripts and diagram fixtures replayed by tests                                                                                                                                                                                                                                                                 |
+| `docs/`          | –                                         | ADRs, engineering docs, the product spec, screenshots                                                                                                                                                                                                                                                                              |
 
 ## Server modules
 
@@ -233,13 +233,16 @@ session again rebases it first when GitHub reports a new head, then reviews that
 a `ReviewApi` whose methods take a stored session. Starting a review returns a `ReviewHandle`: its
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
 Every comment says what produced it: provider, model, the rules the reviewer cited
-(_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins this, and the Contract guard workflow
-fails on a pull request that changes, renames or removes a `*.contract.*` file (ADR 0009 says what that does and does not stop); new contract files
-are added beside it. A calling program can pass `reviewers` and `rules` functions to `createReviewApi`,
-each handed the set review-fox ships and returning the set to use; `reviewPlan` calls `reviewers` on every
-plan build, and `rules` once per agent when a run first needs the review context (ADR 0010, pinned by `server/review/sources.contract.test.ts`).
-Sessions are opened and closed through the same API (`openSession`, `closeSession`,
-ADR 0012), pinned by `server/review/sessionApi.contract.test.ts`.
+(_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins
+this, and the Contract guard workflow fails on a pull request that changes, renames or removes a
+`*.contract.*` file (ADR 0009 says what that does and does not stop); new contract files are added
+beside it. A calling program can pass `reviewers` and `rules` functions to `createReviewApi`, each
+handed the set review-fox ships and returning the set to use; `reviewPlan` calls `reviewers` on
+every plan build, and `rules` once per agent when a run first needs the review context (ADR 0010,
+pinned by `server/review/sources.contract.test.ts`). PR sessions are opened and any session closed
+through the same API (`openSession`, `closeSession`, ADR 0012), pinned by
+`server/review/sessionApi.contract.test.ts`; local sessions are opened by `server/routes/local.ts`
+through the session store.
 
 **Posting.** `GET post-preview` builds a preview from the postable drafts (`isPostable`) and the
 accepted follow-ups;
