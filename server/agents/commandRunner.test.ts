@@ -126,7 +126,7 @@ describe('toolRunner', () => {
   const fakeToolRunner = (
     opts: { env?: Record<string, string>; program?: string; provider?: string } = {},
   ) =>
-    toolRunner(opts.program ?? tool, [], {
+    toolRunner(opts.program ?? tool, {
       spawn: spawnAgent,
       env: { PATH: dirname(process.execPath), ...opts.env },
       ...(opts.provider !== undefined && { provider: opts.provider }),

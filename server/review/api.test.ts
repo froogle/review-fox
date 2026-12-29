@@ -535,7 +535,7 @@ describe('a review through a command-line tool', () => {
   const tool = fileURLToPath(new URL('../../test/fixtures/tools/fakeTool.mjs', import.meta.url));
 
   it("gives the tool's finding as a comment that names the tool, and the run, with no model or token count", async () => {
-    const commandRunner = toolRunner(tool, [], {
+    const commandRunner = toolRunner(tool, {
       spawn: spawnAgent,
       env: { PATH: dirname(process.execPath), FAKE_TOOL_MODE: 'json' },
     });

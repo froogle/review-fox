@@ -27,7 +27,7 @@ const TRANSCRIPT_KEPT = 64 * 1024;
 const CUT_MARKER = '[truncated]\n';
 const FALLBACK_PATH = '/usr/bin:/bin';
 
-export function toolRunner(program: string, args: string[], opts: ToolRunnerOptions): AgentRunner {
+export function toolRunner(program: string, opts: ToolRunnerOptions): AgentRunner {
   if (!isAbsolute(program)) throw new Error(`Give the tool's absolute path, not ${program}`);
   const provider = opts.provider ?? basename(program);
   if (namesClaudeCode(provider))
@@ -37,7 +37,7 @@ export function toolRunner(program: string, args: string[], opts: ToolRunnerOpti
   const launch = (spec: AgentSpec, input: AgentInput, run: Run) => {
     let child: AgentProcess;
     try {
-      child = opts.spawn(program, args, {
+      child = opts.spawn(program, [], {
         cwd: input.cwd,
         env: absolutePathOnly(opts.env),
         stdin: commandPrompt(spec, input),
@@ -152,5 +152,5 @@ export function commandRunnerFromEnv(
     );
   }
   const provider = env['REVIEW_FOX_AGENT_NAME']?.trim() ?? '';
-  return toolRunner(command, [], { spawn, env, ...(provider !== '' && { provider }) });
+  return toolRunner(command, { spawn, env, ...(provider !== '' && { provider }) });
 }
