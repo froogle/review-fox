@@ -217,11 +217,10 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 
 ## Runtime flows
 
-**Starting.** `main.ts` parses flags and env, chooses the agent runner (`REVIEW_FOX_RUNNER`, else
-`hc` when its server answers and its terminals can start claude, else `claude -p`), recovers hc runs
-a previous process left, and starts Fastify. On `onReady` the session store marks creations and
-rebases a restart interrupted as failed, removing a half-made worktree and putting a half-rebased
-one back at its head.
+**Starting.** `main.ts` parses flags and env, chooses the agent runner (`hc` when its server
+answers, else `claude -p`), recovers hc runs a previous process left, and starts Fastify.
+On `onReady` the session store marks creations and rebases a restart interrupted as
+failed, removing a half-made worktree and putting a half-rebased one back at its head.
 
 **Reviewing a PR.** `POST /api/sessions` → `ReviewApi.openSession` (ADR 0012) → `SessionStore.create` runs the head resolver
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
