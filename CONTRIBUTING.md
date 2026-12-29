@@ -16,8 +16,8 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
   merging.
   `main` requires no approving review, so nothing forces a review of such an edit; reviewers
   treat any edit to that file as a change to the contract's protection (see
-  [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected, so changes go through a pull
-  request; only admins can push to it directly.
+  [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected: every change, an admin's
+  included, goes through a pull request.
 
 ## Development
 
@@ -57,13 +57,21 @@ audit), `npm run architecture:graph` (a Mermaid module graph in `reports/`).
 ## Cutting a release
 
 Versions are semver `X.Y.Z` with no prerelease suffix (no `-rc.1`); releases are tagged `vX.Y.Z`.
-On an up-to-date `main` with a clean tree (pushing to `main` directly needs the maintainer's
-ruleset bypass):
+The version bump goes through a pull request like any other change; the tag comes after it
+merges:
 
 ```sh
-npm version minor            # or patch / major: bumps package.json and package-lock.json, commits, tags vX.Y.Z
-git push origin main --follow-tags
+git switch -c release-vX.Y.Z
+npm version minor --no-git-tag-version   # or patch / major: bumps package.json and package-lock.json only
+git commit -am "vX.Y.Z"
+# push the branch, open a PR and merge it; then, on main:
+git switch main && git pull
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
+
+Tag the commit that is on `main` after the merge (the merge commit, or the squash commit), never
+the branch's own commit.
 
 Pushing the tag runs the release workflow (`.github/workflows/release.yml`). On Node.js 22.20.0
 and 26 it checks the tag with `scripts/checkReleaseTag.sh` (the tag is `v` + the `package.json`
