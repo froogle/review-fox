@@ -16,6 +16,7 @@ import { overriddenAgents } from './promptOverrides';
 import { ActiveRunError, AgentRuns } from './runs/agentRuns';
 import type { AgentRun } from './runs/storedRuns';
 import { type ReviewEvent, watchRuns } from './runs/watchRuns';
+import type { ChooseReviewers, ChooseRules } from './sources';
 
 export class SessionNotOpen extends Error {
   constructor(id: number) {
@@ -47,6 +48,8 @@ export interface ReviewApiOptions {
   runner: AgentRunner;
   now: () => Date;
   retryWait?: RetryWait | undefined;
+  reviewers?: ChooseReviewers;
+  rules?: ChooseRules;
 }
 
 export type ReviewSetup = Pick<
@@ -109,14 +112,24 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
   reviews: ReviewApi;
   sessions: SessionStore;
 } {
-  const { db, exec, github, home, now } = opts;
+  const { db, exec, github, home, now, reviewers, rules } = opts;
+  const sources = { ...(reviewers && { reviewers }), ...(rules && { rules }) };
   const runner = retryStartupRefusal(
     limitConcurrency(opts.runner, MAX_CONCURRENT_AGENTS),
     opts.retryWait,
   );
-  const runs = new AgentRuns({ db, exec, github, home, runner, now, names: agentName });
+  const runs = new AgentRuns({
+    db,
+    exec,
+    github,
+    home,
+    runner,
+    now,
+    names: agentName,
+    planFor: (session) => plan(session),
+  });
   const plan = (session: Session, wholePr = false) =>
-    reviewPlan({ db, exec, github }, session, { wholePr });
+    reviewPlan({ db, exec, github }, session, { wholePr, ...sources });
   const openPlan = (session: Session, wholePr = false) => {
     if (!runs.isOpen(session.id)) throw new SessionNotOpen(session.id);
     return plan(session, wholePr);

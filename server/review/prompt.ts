@@ -68,7 +68,7 @@ ${later === null ? '' : renderPrFiles(ctx.diff)}${renderReviewDiff(later?.diff ?
       : laterTask(session, later);
   return `${opening}
 
-## Review rules (project rules from the base branch, then bundled defaults; trusted)
+## Review rules (trusted)
 
 ${rules}
 
