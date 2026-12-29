@@ -229,6 +229,8 @@ and starts each agent through the capped runner, recording the head it reviews. 
 session again rebases it first when GitHub reports a new head, then reviews that head (#77);
 `AgentRuns` stores the runs and findings, turns findings into suggested drafts and streams
 `run` / `transcript` events over SSE. The Cartographer's base map is cached per repo and base SHA.
+A finding keeps the rule it names only when its reviewer was given that rule, and its comment
+carries it as `rule` (ADR 0014).
 
 **Review API.** Everything outside `server/review/` reaches reviews through `server/review/api.ts`
 (ADR 0009), review-fox's own server included. `createReviewApi` wraps the default runner and each
