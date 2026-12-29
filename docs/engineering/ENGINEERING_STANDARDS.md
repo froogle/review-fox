@@ -240,5 +240,5 @@ Enforced by dependency-cruiser (`npm run architecture`, `.dependency-cruiser.cjs
 no unresolvable imports, no orphans, production code never imports tests or dev dependencies,
 `shared/` imports neither runtime, the server never imports `web/`, `web/` reaches the server
 only through type-only imports in `web/api.ts`, `server/agents/` stays below the review
-features, and only `server/app.ts` and other routes import route modules. See ARCHITECTURE.md
+features, and only `server/app.ts`, other route modules and tests import route modules. See ARCHITECTURE.md
 for adding a module.

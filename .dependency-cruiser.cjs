@@ -180,7 +180,8 @@ module.exports = {
     {
       name: 'routes-are-the-top',
       severity: 'error',
-      comment: 'Only the composition root (app.ts) and other routes may import route modules.',
+      comment:
+        'Only the composition root (app.ts), other routes and tests may import route modules.',
       from: { path: '^server/', pathNot: String.raw`^server/(app|routes/.*)\.ts$|${TEST_CODE}` },
       to: { path: '^server/routes/' },
     },
