@@ -8,8 +8,6 @@ import {
   EventQueue,
 } from './runner';
 
-// Spec §6.6: at most 5 agents at once (the four reviewers plus Cartographer). buildApp wraps
-// the configured runner once, so every agent started through it shares this queue.
 export const MAX_CONCURRENT_AGENTS = 5;
 
 export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
@@ -24,6 +22,7 @@ export function limitConcurrency(inner: AgentRunner, max: number): AgentRunner {
 
   return {
     provider: inner.provider,
+    ...(inner.modelFor && { modelFor: inner.modelFor.bind(inner) }),
     start<T>(spec: AgentSpec<T>, input: AgentInput) {
       const queue = new EventQueue<AgentEvent<T>>();
       const handle: AgentHandle<T> = { events: queue };

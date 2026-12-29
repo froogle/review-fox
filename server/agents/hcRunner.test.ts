@@ -21,6 +21,7 @@ import { REVIEWERS, reviewerSpec } from '../review/reviewers';
 import { loadFixtureSchema } from '../testing/fakeClaude';
 import { type FakeHc, fakeHc, type HcRun, writeSessionLog } from '../testing/fakeHc';
 import { collect, waitUntil } from '../testing/fixtures';
+import { isBuiltInClaudeCode } from './claudeCode';
 import { DIFF_PART_BYTES } from './hcClaude';
 import { createHcRunner, recoverHcRuns } from './hcRunner';
 import type { AgentEvent, AgentInput, AgentSpec } from './runner';
@@ -177,8 +178,10 @@ const DIFF_NAME = /^\d{3,}-[A-Za-z0-9._-]+\.diff$/;
 const sorted = (names: string[]) => names.toSorted((x, y) => x.localeCompare(y));
 
 describe('hc AgentRunner', () => {
-  it('names its provider claude-code', () => {
-    expect(setup(ok).runner.provider).toBe('claude-code');
+  it('names its provider claude-code and is marked as the built-in Claude Code', () => {
+    const { runner } = setup(ok);
+    expect(runner.provider).toBe('claude-code');
+    expect(isBuiltInClaudeCode(runner)).toBe(true);
   });
 
   it('runs claude in a named terminal: working from hc events, then the validated findings.json, then done', async () => {

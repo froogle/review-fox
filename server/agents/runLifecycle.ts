@@ -9,6 +9,7 @@ import {
   EventQueue,
   type Usage,
 } from './runner';
+import type { AgentProcess } from './spawn';
 
 // The part of a run every backend shares: it ends exactly once (done, error, timeout or cancel),
 // then ends the event queue and calls the backend's onEnd. Backends only do their transport.
@@ -99,4 +100,30 @@ function startRun<T>(
       onEnd = cb;
     },
   };
+}
+
+export function watchProcess(
+  child: AgentProcess,
+  run: Run,
+  name: string,
+  onClose: (code: number | null) => void,
+): void {
+  let exited = false;
+  run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
+
+  let stderrTail = '';
+  child.stderr.on('data', (d: Buffer) => (stderrTail = (stderrTail + d.toString()).slice(-2000)));
+
+  child.onError((err) => {
+    exited = true;
+    run.fail(`Could not start ${name}: ${err.message}`);
+  });
+  child.onClose((code, signal) => {
+    exited = true;
+    onClose(code);
+    if (run.finished) return;
+    const how = signal ?? `code ${String(code)}`;
+    const tail = stderrTail.trim().split('\n').slice(-3).join('\n');
+    run.fail(`${name} exited (${how}) without a result${tail === '' ? '' : ': ' + tail}`);
+  });
 }
