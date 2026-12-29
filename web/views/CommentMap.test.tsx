@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import type { ComponentProps } from 'react';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { ReviewComment, SessionMapView } from '../api';
@@ -40,10 +41,18 @@ const badgesOf = (label: string) =>
 const drawMap = async (
   feed: CommentFeed,
   comment: ReviewComment,
-  extra: { onOpenLocation?: (comment: ReviewComment) => void } = {},
+  extra: Partial<ComponentProps<typeof CommentMap>> = {},
 ) => {
   render(<CommentMap map={map} comment={comment} feed={feed} {...extra} />);
   await screen.findByText('ParcelStatusBadge', {}, { timeout: 5000 });
+};
+
+const edgeEl = (name: string): Element => {
+  const found = [...document.querySelectorAll('.react-flow__edge')].find((e) =>
+    e.getAttribute('aria-label')?.startsWith(name),
+  );
+  if (!found) throw new Error(`no edge ${name}`);
+  return found;
 };
 
 const openFindings = () => {
@@ -108,6 +117,40 @@ describe('CommentMap', () => {
     fireEvent.click(openFindings().getByRole('button', { name: 'Go to code' }));
 
     expect(onOpenLocation.mock.calls).toEqual([[comment]]);
+  });
+
+  it('hands the node to onOpenNode when its box is opened', async () => {
+    const onOpenNode = vi.fn();
+    const comment = aBadgeComment();
+    await drawMap(aFeedHolding([comment]), comment, { onOpenNode });
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open ParcelStatusBadge' }));
+
+    expect(onOpenNode.mock.calls).toEqual([
+      [expect.objectContaining({ id: 'parcel-status-badge', label: 'ParcelStatusBadge' })],
+    ]);
+  });
+
+  it('hands a call site to onOpenSite from a pinned link', async () => {
+    const onOpenSite = vi.fn();
+    const comment = aBadgeComment();
+    const withSites: SessionMapView = {
+      ...map,
+      graph: {
+        ...fdnLayered,
+        edges: fdnLayered.edges.map((e) =>
+          e.from === 'fdn-parcels-table' && e.to === 'parcel-status-badge'
+            ? { ...e, sites: [{ file: badgeFile, line: 12 }] }
+            : e,
+        ),
+      },
+    };
+    await drawMap(aFeedHolding([comment]), comment, { map: withSites, onOpenSite });
+
+    fireEvent.click(edgeEl('fdn-parcels-table → parcel-status-badge'));
+    fireEvent.click(screen.getByRole('button', { name: `Open ${badgeFile} at line 12` }));
+
+    expect(onOpenSite.mock.calls).toEqual([[{ file: badgeFile, line: 12 }]]);
   });
 
   it('disables Go to code when no onOpenLocation is given', async () => {
