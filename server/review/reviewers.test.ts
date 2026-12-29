@@ -10,10 +10,16 @@ import { saveSessionDiagram } from '../diagram/sessionDiagram';
 import type { DraftView } from '../drafts/drafts';
 import { openDb } from '../infra/db';
 import { isJsonObject, parseJson } from '../infra/json';
-import { fakeClaude, type FakeScript, loadTranscript } from '../testing/fakeClaude';
+import {
+  fakeClaude,
+  type FakeScript,
+  loadFixtureSchema,
+  loadTranscript,
+} from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
+import { REVIEWERS, reviewerSpec } from './reviewers';
 import type { AgentRun } from './runs/storedRuns';
 
 // The four built-in reviewers (spec §6.1/§6.2) and per-repo .pr-review/config.json (§5, §6.6, §6.7).
@@ -643,5 +649,12 @@ describe('extra reviewers', () => {
     expect(spawn.calls).toHaveLength(5);
     await app.close();
     await expanding.catch(() => {});
+  });
+});
+
+describe('the reviewer output schema', () => {
+  it('matches the test copy in test/fixtures/claude/review-result.schema.json', () => {
+    const copy = loadFixtureSchema();
+    for (const r of REVIEWERS) expect(reviewerSpec(r).outputSchema).toEqual(copy);
   });
 });
