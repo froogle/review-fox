@@ -5,6 +5,13 @@ import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from 
 
 const RULE_SOURCES = ['project', 'default'] as const;
 
+const ruleUsedSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'source'],
+  properties: { name: { type: 'string' }, source: { enum: RULE_SOURCES } },
+} as const;
+
 // The §6.4 output contract every reviewer returns (enforced by --json-schema and
 // re-validated by the runner).
 const reviewResultSchema = {
@@ -30,15 +37,7 @@ const reviewResultSchema = {
         },
       },
     },
-    rulesUsed: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['name', 'source'],
-        properties: { name: { type: 'string' }, source: { enum: RULE_SOURCES } },
-      },
-    },
+    rulesUsed: { type: 'array', items: ruleUsedSchema },
   },
 } as const;
 
