@@ -66,6 +66,7 @@ export class RunDriver {
     readonly id: number,
     readonly session: Session,
     private readonly signal: AbortSignal, // aborts when the session is closed or the server stops
+    private readonly runner: AgentRunner,
   ) {}
 
   // Reads the agent's events until it ends: working, usage on top of `prior`, transcript entries.
@@ -251,7 +252,10 @@ export class RunDriver {
       this.fail(message);
       return undefined;
     }
-    this.update(`model = ?`, ready.spec.model);
+    this.update(
+      `model = ?`,
+      this.runner.modelFor ? (this.runner.modelFor(ready.spec) ?? '') : ready.spec.model,
+    );
     if (this.isOver()) return undefined;
     return ready;
   }
@@ -270,16 +274,16 @@ export class RunDriver {
       diff,
     }: { prior?: Usage; cwd?: string; name?: string; diff?: PromptDiff } = {},
   ): Promise<Outcome<T> | undefined> {
-    const { deps, session, signal } = this;
+    const { runner, session, signal } = this;
     if (signal.aborted) return undefined;
-    const handle = deps.runner.start(spec, {
+    const handle = runner.start(spec, {
       ...agentInput(session, prompt),
       cwd,
       name: runName(session, name),
       ...(diff && { diff }),
     });
     const cancel = () => {
-      deps.runner.cancel(handle);
+      runner.cancel(handle);
     };
     signal.addEventListener('abort', cancel, { once: true });
     try {

@@ -38,6 +38,7 @@ const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], J
 const CONTRACT_TESTS = ['**/*.contract.test.{ts,tsx}'];
 const FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL = [
   'server/review/api.contract.test.ts',
+  'server/review/providers.contract.test.ts',
   'server/review/sessionApi.contract.test.ts',
   'server/review/sources.contract.test.ts',
 ];
@@ -51,6 +52,11 @@ const DEFAULT_TEST_TIMEOUT = {
   selector:
     ':matches(CallExpression[callee.name=/^(it|test)$/], CallExpression[callee.object.name=/^(it|test)$/], CallExpression[callee.callee.object.name=/^(it|test)$/])[arguments.2.value=15000]',
   message: '15s is the default (vitest.config.ts); drop the timeout',
+};
+const EXACT_TYPE_PIN = {
+  selector: "CallExpression[callee.property.name='toEqualTypeOf']",
+  message:
+    'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<Record<string, never>>().toExtend<Options>() for an optional field.',
 };
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
@@ -297,6 +303,21 @@ export default defineConfig(
     rules: { 'n/no-sync': 'error' },
   },
 
+  {
+    files: ['server/**/*.ts'],
+    ignores: [...TESTS, 'server/infra/json.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='JSON'][callee.property.name='parse']",
+          message:
+            'Parse untrusted text through server/infra/json.ts (parseJson, tryParseJsonObject, …), not JSON.parse.',
+        },
+      ],
+    },
+  },
+
   // Startup and command-line entry points may block and read the environment.
   {
     files: PROCESS_ENTRIES,
@@ -373,11 +394,17 @@ export default defineConfig(
   },
 
   {
+    files: ['**/*.contract.*'],
+    rules: { 'no-restricted-syntax': ['error', BARE_GET_BY, EXACT_TYPE_PIN] },
+  },
+
+  {
     files: CONTRACT_TESTS,
     rules: {
       'no-restricted-syntax': [
         'error',
         BARE_GET_BY,
+        EXACT_TYPE_PIN,
         {
           selector:
             ':matches(CallExpression[callee.property.name=/^(find(All)?By|waitFor)/], CallExpression[callee.name=/^(find(All)?By|waitFor)/]) Property[key.name="timeout"][value.value<=5000]',

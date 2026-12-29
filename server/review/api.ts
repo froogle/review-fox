@@ -25,8 +25,10 @@ export {
   type ReviewApiOptions,
   type ReviewHandle,
   type ReviewSetup,
+  type ReviewStartOptions,
   type SessionMapView,
   SessionNotOpen,
+  UnknownProvider,
 } from './reviewApi';
 export type { Reviewer } from './reviewers';
 export type { ReviewerRules, Rule } from './rules';

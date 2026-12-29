@@ -164,4 +164,4 @@ describe('the review API map contract', () => {
   });
 });
 
-expectTypeOf<ReviewApi['sessionMap']>().returns.toEqualTypeOf<SessionMapView | null>();
+expectTypeOf<ReviewApi['sessionMap']>().returns.toExtend<SessionMapView | null>();
