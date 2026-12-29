@@ -45,4 +45,4 @@ ADR 0009 gave review-fox one front door, `server/review/api.ts`, and left a seam
 - A program can run its own reviewers and rules beside review-fox's, or instead of them, with one function each and no fork of review-fox.
 - Every plan build calls `reviewers`, so a slow `reviewers` slows `setup` and `diffSize` as well as starts. A slow `rules` delays only the start of the runs' agents.
 - When a plan can't be built on open, the failed runs recorded are for the built-in reviewers and the Cartographer, whatever set the caller chose: the chosen set is unknown at that point, since choosing it may be what failed.
-- A comment still reports the rules its run cited, not the one rule it came from (ADR 0009 item 4 is not built).
+- A comment reports the rules its run cited. ADR 0014 adds the one rule it came from, for a caller's rules too.

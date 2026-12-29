@@ -31,7 +31,7 @@ review-fox should be embeddable and extensible by other programs: another progra
 - The API takes a stored `Session`, so a caller still opens sessions through review-fox's session store.
 - A change that would break a caller fails the frozen test. Making one on purpose needs an admin to override the guard, so it is a deliberate decision, not an accident.
 - The guard runs only once it is on `main`, and only on pull requests: it does not cover direct pushes until `main` requires it.
-- A comment reports the rules its run cited, not the one rule it came from: the reviewer output has no rule field.
+- A comment reports the rules its run cited. Since ADR 0014 it may also name the one rule it came from, when its reviewer was given that rule.
 - A comment is a snapshot taken when its reviewer saved. Later changes are not reported: the user accepting, discarding or editing the draft, or a re-run deleting the reviewer's untouched suggestions, so a comment id from an earlier handle can stop existing.
 
 ## Where later work plugs in
