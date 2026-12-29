@@ -40,7 +40,7 @@ export interface AgentRun {
 }
 
 // A finding as stored: the optional fields come back null.
-export interface StoredFinding extends Omit<Finding, 'endLine' | 'suggestedFix'> {
+export interface StoredFinding extends Omit<Finding, 'endLine' | 'suggestedFix' | 'rule'> {
   id: number;
   endLine: number | null;
   suggestedFix: string | null;

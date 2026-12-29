@@ -71,6 +71,8 @@ interface StoredComment {
   line?: number;
   endLine?: number;
   duplicateOf?: number;
+  ruleName?: string | null;
+  ruleSource?: string | null;
 }
 
 function storeComment(run: AgentRun, c: StoredComment = {}): number {
@@ -79,8 +81,8 @@ function storeComment(run: AgentRun, c: StoredComment = {}): number {
   const suggestedFix = c.suggestedFix === undefined ? 'bind(params)' : c.suggestedFix;
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO findings (agent_run_id, severity, file, line, end_line, title, body, suggested_fix)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO findings (agent_run_id, severity, file, line, end_line, title, body, suggested_fix, rule_name, rule_source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       run.id,
@@ -91,6 +93,8 @@ function storeComment(run: AgentRun, c: StoredComment = {}): number {
       c.title ?? 'SQL injection',
       c.findingBody ?? 'Bind the params.',
       suggestedFix,
+      c.ruleName ?? null,
+      c.ruleSource ?? null,
     );
   return addDraft(db, {
     sessionId: 1,
@@ -205,5 +209,43 @@ describe('readComments', () => {
     const id = storeComment(run);
 
     expect(readComments(db, run, [id]).map((c) => c.source.provider)).toEqual(['unknown']);
+  });
+
+  it('names the rule stored on its finding', () => {
+    const run = storeRun();
+    const id = storeComment(run, { ruleName: 'docs/security.md', ruleSource: 'project' });
+
+    expect(readComments(db, run, [id])[0]).toHaveProperty('rule', {
+      name: 'docs/security.md',
+      source: 'project',
+    });
+  });
+
+  it('leaves rule out for a finding stored without one, as every finding from before it was', () => {
+    const run = storeRun();
+    const id = storeComment(run, { ruleName: null, ruleSource: null });
+
+    expect(readComments(db, run, [id])[0]).not.toHaveProperty('rule');
+  });
+
+  it("gives each comment in one call its own finding's rule", () => {
+    const run = storeRun();
+    const withRule = storeComment(run, { ruleName: 'secrets', ruleSource: 'default' });
+    const withoutRule = storeComment(run, { line: 30 });
+
+    const [first, second] = readComments(db, run, [withRule, withoutRule]);
+
+    expect(first).toHaveProperty('rule', { name: 'secrets', source: 'default' });
+    expect(second).not.toHaveProperty('rule');
+  });
+
+  it("keeps the rule off the run's stored findings", () => {
+    const run = storeRun();
+    storeComment(run, { ruleName: 'docs/security.md', ruleSource: 'project' });
+
+    const stored = readRun(db, run.id, () => 'Security');
+
+    expect(stored?.findings).toHaveLength(1);
+    expect(stored?.findings[0]).not.toHaveProperty('rule');
   });
 });
