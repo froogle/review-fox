@@ -28,8 +28,11 @@ export {
   type SessionMapView,
   SessionNotOpen,
 } from './reviewApi';
+export type { Reviewer } from './reviewers';
+export type { ReviewerRules, Rule } from './rules';
 export { ActiveRunError } from './runs/agentRuns';
 export type { ResultSource, ReviewComment, TokenCounts } from './runs/comments';
 export type { SessionEvent } from './runs/sessionEvent';
 export type { AgentRun, StoredEntry, StoredFinding } from './runs/storedRuns';
 export type { ReviewEvent } from './runs/watchRuns';
+export { type ChooseReviewers, type ChooseRules, ReviewersError } from './sources';

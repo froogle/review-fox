@@ -30,8 +30,11 @@ import { openTestSession } from '../testing/testApp';
 import {
   ActiveRunError,
   type AgentRun,
+  type ChooseReviewers,
   createReviewApi,
   NotARepo,
+  type Reviewer,
+  ReviewersError,
   type ReviewEvent,
   SessionNotOpen,
 } from './api';
@@ -145,7 +148,10 @@ const ANSWERS: Record<string, Answer> = {
   standards: { findings: [] },
 };
 
-async function openApi({ answers = ANSWERS }: { answers?: Record<string, Answer> } = {}) {
+async function openApi({
+  answers = ANSWERS,
+  reviewers,
+}: { answers?: Record<string, Answer>; reviewers?: ChooseReviewers } = {}) {
   const fake = holdingRunner(answers);
   const github = fakeGitHub({ prs: [fakePr({ number: 7 })] });
   const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
@@ -165,6 +171,7 @@ async function openApi({ answers = ANSWERS }: { answers?: Record<string, Answer>
     home,
     runner: fake.runner,
     now: () => new Date(),
+    ...(reviewers && { reviewers }),
   });
   return { api, app, db, session, ...fake };
 }
@@ -353,6 +360,71 @@ describe('a listener that throws', () => {
       { type: 'comment' },
       { type: 'agent-ended', run: { status: 'done', error: null } },
     ]);
+  });
+});
+
+const PRIVACY: Reviewer = {
+  kind: 'reviewer',
+  key: 'privacy',
+  name: 'Privacy',
+  model: 'sonnet',
+  guidance: 'You are the Privacy reviewer. Look for personal data that leaks.',
+};
+
+const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
+  ...shipped.filter((r) => r.key !== 'security'),
+  PRIVACY,
+];
+
+describe('a reviewers option', () => {
+  it("can't start a dropped reviewer on its own", async () => {
+    const { api, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
+
+    expect(await api.startAgent(session, 'security', runOptions)).toBeUndefined();
+  });
+
+  it('is the agent list setup gives', async () => {
+    const { api, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
+
+    const { agents } = await api.setup(session);
+
+    expect(agents.map((a) => a.key)).toEqual([
+      'performance',
+      'standards',
+      'domain',
+      'privacy',
+      'cartographer',
+    ]);
+  });
+
+  it.each<[string, ChooseReviewers, string | typeof ReviewersError]>([
+    [
+      'throws',
+      () => {
+        throw new Error('Reviewers unavailable');
+      },
+      'Reviewers unavailable',
+    ],
+    [
+      'returns a bad key',
+      (shipped) => [...shipped, { ...PRIVACY, key: 'Bad Key' }],
+      ReviewersError,
+    ],
+  ])('that %s makes setup and diffSize reject', async (_, reviewers, error) => {
+    const { api, session } = await openApi({ reviewers });
+
+    await expect(api.setup(session)).rejects.toThrow(error);
+    await expect(api.diffSize(session)).rejects.toThrow(error);
+  });
+
+  it('is asked once per plan', async () => {
+    const reviewers = vi.fn<ChooseReviewers>((shipped) => shipped);
+    const { api, session } = await openApi({ reviewers });
+
+    await api.setup(session);
+    await api.startReview(session);
+
+    expect(reviewers).toHaveBeenCalledTimes(2);
   });
 });
 
