@@ -37,9 +37,12 @@ import { openTestSession } from '../testing/testApp';
 import {
   ActiveRunError,
   type AgentRun,
+  type ChooseReviewers,
   createReviewApi,
   NotARepo,
   type ReviewApi,
+  type Reviewer,
+  ReviewersError,
   type ReviewEvent,
   type Session,
   SessionNotOpen,
@@ -163,11 +166,13 @@ async function openApi({
   answers = ANSWERS,
   provider,
   providers,
+  reviewers,
   threads = [],
 }: {
   answers?: Record<string, Answer>;
   provider?: string;
   providers?: AgentRunner[];
+  reviewers?: ChooseReviewers;
   threads?: GhReviewThread[];
 } = {}) {
   const fake = holdingRunner(answers, provider);
@@ -192,6 +197,7 @@ async function openApi({
     runner: fake.runner,
     providers,
     now: () => new Date(),
+    ...(reviewers && { reviewers }),
   });
   return { api, app, db, session, ...fake };
 }
@@ -425,10 +431,15 @@ describe('a provider picked by name for a start', () => {
   };
   const starts = Object.entries(startsWith);
 
-  async function withOther(threads: GhReviewThread[] = []) {
+  async function withOther(threads: GhReviewThread[] = [], reviewers?: ChooseReviewers) {
     const other = holdingRunner(ANSWERS, 'other');
     other.release();
-    const opened = await openApi({ provider: 'default', providers: [other.runner], threads });
+    const opened = await openApi({
+      provider: 'default',
+      providers: [other.runner],
+      threads,
+      ...(reviewers && { reviewers }),
+    });
     opened.release();
     return { ...opened, other };
   }
@@ -457,6 +468,15 @@ describe('a provider picked by name for a start', () => {
       return run;
     });
     expect(followUp.provider).toBe('other');
+    expect(defaultStarts()).toBe(0);
+  });
+
+  it('runs a reviewer from the reviewers option on that provider', async () => {
+    const { api, session, starts: defaultStarts } = await withOther([], dropSecurityAddPrivacy);
+
+    const handle = await api.startAgent(session, 'privacy', { ...runOptions, provider: 'other' });
+
+    expect(handle?.runs.map((r) => [r.agentKey, r.provider])).toEqual([['privacy', 'other']]);
     expect(defaultStarts()).toBe(0);
   });
 
@@ -606,6 +626,71 @@ describe('the env given to a review API', () => {
       mark: 'given',
       onlyInProcess: false,
     });
+  });
+});
+
+const PRIVACY: Reviewer = {
+  kind: 'reviewer',
+  key: 'privacy',
+  name: 'Privacy',
+  model: 'sonnet',
+  guidance: 'You are the Privacy reviewer. Look for personal data that leaks.',
+};
+
+const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
+  ...shipped.filter((r) => r.key !== 'security'),
+  PRIVACY,
+];
+
+describe('a reviewers option', () => {
+  it("can't start a dropped reviewer on its own", async () => {
+    const { api, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
+
+    expect(await api.startAgent(session, 'security', runOptions)).toBeUndefined();
+  });
+
+  it('is the agent list setup gives', async () => {
+    const { api, session } = await openApi({ reviewers: dropSecurityAddPrivacy });
+
+    const { agents } = await api.setup(session);
+
+    expect(agents.map((a) => a.key)).toEqual([
+      'performance',
+      'standards',
+      'domain',
+      'privacy',
+      'cartographer',
+    ]);
+  });
+
+  it.each<[string, ChooseReviewers, string | typeof ReviewersError]>([
+    [
+      'throws',
+      () => {
+        throw new Error('Reviewers unavailable');
+      },
+      'Reviewers unavailable',
+    ],
+    [
+      'returns a bad key',
+      (shipped) => [...shipped, { ...PRIVACY, key: 'Bad Key' }],
+      ReviewersError,
+    ],
+  ])('that %s makes setup and diffSize reject', async (_, reviewers, error) => {
+    const { api, session } = await openApi({ reviewers });
+
+    await expect(api.setup(session)).rejects.toThrow(error);
+    await expect(api.diffSize(session)).rejects.toThrow(error);
+  });
+
+  it('is asked once per plan', async () => {
+    const reviewers = vi.fn<ChooseReviewers>((shipped) => shipped);
+    const { api, session } = await openApi({ reviewers });
+
+    await api.setup(session);
+    await api.startReview(session);
+
+    expect(reviewers).toHaveBeenCalledTimes(2);
   });
 });
 

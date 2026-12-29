@@ -68,6 +68,7 @@ function driver(runner: AgentRunner = noRunner): RunDriver {
       runner: noRunner,
       now: () => new Date('2026-12-01T12:00:00.000Z'),
       names: (key) => key,
+      planFor: () => Promise.reject(new Error('no plan')),
     },
     update: (id, sql, ...params) => {
       db.prepare(`UPDATE agent_runs SET ${sql} WHERE id = ?`).run(...params, id);

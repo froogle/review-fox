@@ -39,9 +39,9 @@ review-fox should be embeddable and extensible by other programs: another progra
 Each of these is added beside the frozen contract, never by editing it.
 
 1. **Opening sessions.** An `openSession` on the API, or a sessions API, so a caller no longer needs `SessionStore` directly.
-2. **Provider per review, and a default.** Today the runner is passed to `createReviewApi` and the Claude Code choice lives in `server/main.ts` (`chooseRunner`). Later `ReviewApiOptions.runner` becomes optional, defaulting to that choice, and start options gain an optional `provider`.
-3. **Rule sets passed in.** Rules come from `discoverRules` at the base commit and reviewers from the built-in list plus `.pr-review/reviewers`. The seam is `reviewPlan`: an optional `rules` / `reviewers` option on `createReviewApi` or per start replaces those sources.
-4. **Per-comment rule.** Adding `rule?` to each finding changes the reviewer's output schema, prompt and fixtures; worth it when rules become swappable.
+2. **Provider per review, and a default.** Done by ADR 0011: `ReviewApiOptions.runner` is optional and defaults to Claude Code through `claude -p`, given `env` (not `server/main.ts`'s `chooseRunner` choice, as first planned), and named `providers` are picked per start with `{ provider }`.
+3. **Rule sets passed in.** Done by ADR 0010: optional `reviewers` and `rules` options on `createReviewApi` choose the reviewers and the rules each agent is given.
+4. **Per-comment rule.** Adding `rule?` to each finding changes the reviewer's output schema, prompt and fixtures. Rules are now swappable (ADR 0010).
 5. **The matching phase's model** (Haiku) is not recorded; its tokens are folded into the run's.
 6. **A package surface** (`exports` in `package.json`, built JS). Today a caller imports a `.ts` path.
 7. **Withdrawn comments.** An event saying a comment was deleted or changed after it was sent, for callers that keep the stream as their list.

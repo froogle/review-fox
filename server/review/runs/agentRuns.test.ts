@@ -52,8 +52,13 @@ let plan: ReviewPlan;
 beforeEach(async () => {
   opened = await openReviewSession();
   other = fakeRunner('other');
-  runs = new AgentRuns({ ...opened.options, runner: fakeRunner('default'), names: (key) => key });
   plan = await reviewPlan(opened.options, opened.session);
+  runs = new AgentRuns({
+    ...opened.options,
+    runner: fakeRunner('default'),
+    names: (key) => key,
+    planFor: () => Promise.resolve(plan),
+  });
 });
 
 afterEach(async () => {

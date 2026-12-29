@@ -12,6 +12,9 @@ import { openTestSession } from '../testing/testApp';
 import { ConfigError } from './config';
 import { FOLLOW_UP } from './followUp';
 import { reviewPlan } from './plan';
+import { OverrideError, saveOverride } from './promptOverrides';
+import type { Reviewer } from './reviewers';
+import { type ChooseReviewers, type ChooseRules, ReviewersError } from './sources';
 
 // The Review plan: a session's agents, repo config and review context, resolved once.
 
@@ -172,6 +175,229 @@ describe('reviewPlan', () => {
     if (!first) throw new Error('no agents');
     await expect(plan.brief(first)).rejects.toBeInstanceOf(ConfigError);
     expect(github.calls).toHaveLength(before);
+  });
+});
+
+const PRIVACY: Reviewer = {
+  kind: 'reviewer',
+  key: 'privacy',
+  name: 'Privacy',
+  model: 'sonnet',
+  guidance: 'You are the Privacy reviewer. Look for personal data that leaks.',
+};
+
+const EXTRA_PRIVACY = { '.pr-review/reviewers/privacy.md': '# Repo privacy\n\nCheck logs.\n' };
+
+const keysOf = (agents: { key: string }[]) => agents.map((a) => a.key);
+
+const dropSecurityAddPrivacy: ChooseReviewers = (shipped) => [
+  ...shipped.filter((r) => r.key !== 'security'),
+  PRIVACY,
+];
+
+describe('chosen reviewers', () => {
+  it('hands the function the built-in reviewers and the repo extras, without the Cartographer or follow-up', async () => {
+    const { db, github, exec, session } = await openSession();
+    const seen: string[][] = [];
+    await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        seen.push(keysOf(shipped));
+        return shipped;
+      },
+    });
+    expect(seen).toEqual([['security', 'performance', 'standards', 'domain', 'a11y']]);
+  });
+
+  it('keeps the same agents in the same order when the function returns what it was given', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plain = await reviewPlan({ db, exec, github }, session);
+    const same = await reviewPlan({ db, exec, github }, session, { reviewers: (s) => s });
+    expect(keysOf(same.agents)).toEqual(keysOf(plain.agents));
+  });
+
+  it('accepts a repo config entry for a dropped built-in reviewer', async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { security: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    expect(keysOf(plan.agents)).not.toContain('security');
+    expect(plan.config.ok).toBe(true);
+  });
+
+  it("applies the repo config entry for an added reviewer's key", async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { privacy: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    const privacy = plan.agent('privacy');
+    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
+    expect((await plan.brief(privacy)).spec.model).toBe('haiku');
+  });
+
+  it("makes an added reviewer's prompt editable, and its next brief uses a saved override", async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: dropSecurityAddPrivacy,
+    });
+    const view = plan.promptView('privacy');
+    expect(view).toMatchObject({ editable: true, overridden: false, text: PRIVACY.guidance });
+    expect(view).not.toHaveProperty('file');
+    plan.savePrompt('privacy', 'You are the edited Privacy reviewer.', new Date());
+    const privacy = plan.agent('privacy');
+    if (privacy?.kind !== 'reviewer') throw new Error('no privacy reviewer');
+    expect((await plan.brief(privacy)).spec.systemPrompt).toMatch(
+      /^You are the edited Privacy reviewer\./,
+    );
+  });
+
+  it('rejects with ReviewersError when the caller appends a key a repo extra already has', async () => {
+    const { db, github, exec, session } = await openSession(EXTRA_PRIVACY);
+    await expect(
+      reviewPlan({ db, exec, github }, session, {
+        reviewers: (shipped) => [...shipped, PRIVACY],
+      }),
+    ).rejects.toBeInstanceOf(ReviewersError);
+  });
+
+  it("runs the caller's reviewer in place of a repo extra it filtered out by key, with an editable prompt", async () => {
+    const { db, github, exec, session } = await openSession(EXTRA_PRIVACY);
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => [...shipped.filter((r) => r.key !== PRIVACY.key), PRIVACY],
+    });
+    expect(keysOf(plan.agents).filter((k) => k === 'privacy')).toHaveLength(1);
+    expect(plan.agent('privacy')).toBe(PRIVACY);
+    const view = plan.promptView('privacy');
+    expect(view).toMatchObject({ editable: true, text: PRIVACY.guidance });
+    expect(view).not.toHaveProperty('file');
+  });
+
+  it('keeps a copied repo extra edited in its file, briefed with the copy', async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => shipped.map((r) => ({ ...r, model: 'haiku' })),
+    });
+    expect(plan.promptView('a11y')).toMatchObject({
+      editable: false,
+      file: '.pr-review/reviewers/a11y.md',
+    });
+    expect(() => plan.savePrompt('a11y', 'You are edited.', new Date())).toThrow(OverrideError);
+    const a11y = plan.agent('a11y');
+    if (a11y?.kind !== 'reviewer') throw new Error('no a11y reviewer');
+    expect((await plan.brief(a11y)).spec.model).toBe('haiku');
+  });
+
+  it("briefs a caller's reviewer that replaces a built-in with the repo's stored override for that key", async () => {
+    const { db, github, exec, session } = await openSession();
+    saveOverride(db, session.repo, 'security', 'You are the stored Security override.', new Date());
+    const own: Reviewer = { ...PRIVACY, key: 'security', name: 'Own security' };
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => [...shipped.filter((r) => r.key !== 'security'), own],
+    });
+    const security = plan.agent('security');
+    if (security?.kind !== 'reviewer') throw new Error('no security reviewer');
+    expect(security.name).toBe('Own security');
+    expect((await plan.brief(security)).spec.systemPrompt).toMatch(
+      /^You are the stored Security override\./,
+    );
+  });
+});
+
+describe('reviewers handed copies', () => {
+  const ADDED = ' Also check the caller marker.';
+  const appendInPlace: ChooseReviewers = (shipped) => {
+    for (const r of shipped) r.guidance += ADDED;
+    return shipped;
+  };
+  const securityPrompt = async (plan: Awaited<ReturnType<typeof reviewPlan>>) => {
+    const security = plan.agent('security');
+    if (security?.kind !== 'reviewer') throw new Error('no security reviewer');
+    return (await plan.brief(security)).spec.systemPrompt;
+  };
+
+  it('keeps in-place guidance edits to the build that made them', async () => {
+    const { db, github, exec, session } = await openSession();
+    await reviewPlan({ db, exec, github }, session, { reviewers: appendInPlace });
+    const second = await reviewPlan({ db, exec, github }, session, { reviewers: appendInPlace });
+    expect((await securityPrompt(second)).split(ADDED)).toHaveLength(2);
+    const plain = await reviewPlan({ db, exec, github }, session);
+    expect(await securityPrompt(plain)).not.toContain(ADDED);
+    expect(plain.promptView('security')?.text).not.toContain(ADDED);
+  });
+
+  it("makes a repo extra's prompt editable when the function edits its guidance in place", async () => {
+    const { db, github, exec, session } = await openSession();
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        const a11y = shipped.find((r) => r.key === 'a11y');
+        if (a11y) a11y.guidance = 'You are the caller Accessibility reviewer.';
+        return shipped;
+      },
+    });
+    const view = plan.promptView('a11y');
+    expect(view).toMatchObject({ editable: true });
+    expect(view).not.toHaveProperty('file');
+    expect(() => plan.savePrompt('a11y', 'You are edited.', new Date())).not.toThrow();
+  });
+
+  it('accepts a repo config entry for a reviewer the function splices out of what it was given', async () => {
+    const { db, github, exec, session } = await openSession({
+      '.pr-review/config.json': JSON.stringify({ reviewers: { security: { model: 'haiku' } } }),
+    });
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      reviewers: (shipped) => {
+        shipped.splice(
+          shipped.findIndex((r) => r.key === 'security'),
+          1,
+        );
+        return shipped;
+      },
+    });
+    expect(plan.config.ok).toBe(true);
+    expect(keysOf(plan.agents)).not.toContain('security');
+  });
+});
+
+describe('chosen rules', () => {
+  it('asks once for each reviewer, the Cartographer and the follow-up agent, however many briefs are built', async () => {
+    const { db, github, exec, session } = await openSession();
+    const asked: string[] = [];
+    const plan = await reviewPlan({ db, exec, github }, session, {
+      rules: (shipped, { agentKey }) => {
+        asked.push(agentKey);
+        return shipped;
+      },
+    });
+    await Promise.all(plan.agents.map((a) => plan.brief(a)));
+    await Promise.all(plan.agents.map((a) => plan.brief(a)));
+    await plan.pushback();
+    expect(asked).toHaveLength(7);
+    expect(new Set(asked)).toEqual(
+      new Set([
+        'security',
+        'performance',
+        'standards',
+        'domain',
+        'a11y',
+        'cartographer',
+        FOLLOW_UP.key,
+      ]),
+    );
+  });
+
+  it("rejects a brief with the function's error when it throws", async () => {
+    const { db, github, exec, session } = await openSession();
+    const failure = new Error('rules store is down');
+    const throwing: ChooseRules = () => {
+      throw failure;
+    };
+    const plan = await reviewPlan({ db, exec, github }, session, { rules: throwing });
+    const [first] = plan.agents;
+    if (!first) throw new Error('no agents');
+    await expect(plan.brief(first)).rejects.toBe(failure);
   });
 });
 

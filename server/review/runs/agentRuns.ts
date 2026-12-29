@@ -2,7 +2,7 @@ import { errorMessage } from '../../../shared/errors';
 import type { AgentRunner } from '../../agents/runner';
 import type { Session } from '../../sessions/session';
 import { FOLLOW_UP } from '../followUp';
-import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan, reviewPlan } from '../plan';
+import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan } from '../plan';
 import { runCartographer } from './cartographerRun';
 import { runFollowUp } from './followUpRun';
 import { runReviewer } from './reviewerRun';
@@ -231,7 +231,7 @@ export class AgentRuns {
   async reviewOnOpen(session: Session): Promise<void> {
     let plan: ReviewPlan;
     try {
-      plan = await reviewPlan(this.deps, session);
+      plan = await this.deps.planFor(session);
     } catch (e) {
       if (this.isOpen(session.id))
         this.failStart(session, `Could not start the review: ${errorMessage(e)}`);
