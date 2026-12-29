@@ -102,6 +102,44 @@ describe('CommentList', () => {
     ).toBe(true);
   });
 
+  it('redraws no card when the parent passes a new onOpenLocation', () => {
+    const feed = aFeedHolding([titled(1, 'First'), titled(2, 'Second')]);
+    const { rerender } = render(<CommentList feed={feed} onOpenLocation={() => undefined} />);
+    const before = [rendersOf('First'), rendersOf('Second')];
+
+    rerender(<CommentList feed={feed} onOpenLocation={() => undefined} />);
+
+    expect([rendersOf('First'), rendersOf('Second')]).toStrictEqual(before);
+  });
+
+  it('hands the comment to the newest onOpenLocation after the parent redraws', async () => {
+    const comment = aReviewComment();
+    const feed = aFeedHolding([comment]);
+    const first = vi.fn();
+    const latest = vi.fn();
+    const { rerender } = render(<CommentList feed={feed} onOpenLocation={first} />);
+    rerender(<CommentList feed={feed} onOpenLocation={latest} />);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:10' }));
+
+    expect(latest).toHaveBeenCalledExactlyOnceWith(comment);
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it('disables the place button when onOpenLocation goes away, and enables it when it comes back', () => {
+    const feed = aFeedHolding([aReviewComment()]);
+    const place = () =>
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Go to src/app.ts:10' });
+    const { rerender } = render(<CommentList feed={feed} onOpenLocation={vi.fn()} />);
+    expect(place().disabled).toBe(false);
+
+    rerender(<CommentList feed={feed} />);
+    expect(place().disabled).toBe(true);
+
+    rerender(<CommentList feed={feed} onOpenLocation={vi.fn()} />);
+    expect(place().disabled).toBe(false);
+  });
+
   it('says it is reviewing until every expected run ends, then that there are no comments', () => {
     const feed = aFeedHolding([], [aFeedRun({ id: 1 }), aFeedRun({ id: 2 })]);
     render(<CommentList feed={feed} />);

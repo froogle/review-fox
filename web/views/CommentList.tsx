@@ -1,4 +1,4 @@
-import { type JSX, memo } from 'react';
+import { type JSX, memo, useCallback, useLayoutEffect, useRef } from 'react';
 
 import type { ReviewComment } from '../api';
 import { CommentCard } from '../drafts/CommentCard';
@@ -22,9 +22,15 @@ export function CommentList({
   theme?: string;
 }): JSX.Element {
   const { comments, reviewing, failed } = useCommentFeed(feed);
+  const latest = useRef(onOpenLocation);
+  useLayoutEffect(() => {
+    latest.current = onOpenLocation;
+  });
+  const open = useCallback((comment: ReviewComment) => latest.current?.(comment), []);
+  const canOpen = onOpenLocation !== undefined;
   const repeats = comments.filter((c) => c.duplicate);
   const cards = (list: ReviewComment[]) =>
-    list.map((c) => <FeedCard key={c.id} comment={c} onOpenLocation={onOpenLocation} />);
+    list.map((c) => <FeedCard key={c.id} comment={c} onOpen={open} canOpen={canOpen} />);
   return (
     <div className="review-fox-view" data-theme={theme}>
       <ul aria-label="Comments" className="rows review-cards">
@@ -55,10 +61,12 @@ export function CommentList({
 
 const FeedCard = memo(function DrawCard({
   comment,
-  onOpenLocation,
+  onOpen,
+  canOpen,
 }: {
   comment: ReviewComment;
-  onOpenLocation: OpenLocation | undefined;
+  onOpen: OpenLocation;
+  canOpen: boolean;
 }): JSX.Element {
   const label = where(comment.file, {
     line: comment.line,
@@ -77,8 +85,8 @@ const FeedCard = memo(function DrawCard({
           label={label}
           title={label}
           open={false}
-          disabled={!onOpenLocation}
-          onOpen={() => onOpenLocation?.(comment)}
+          disabled={!canOpen}
+          onOpen={() => onOpen(comment)}
           onClose={neverOpen}
         />
       }
