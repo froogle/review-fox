@@ -4,7 +4,8 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 - **Bugs and ideas**: open an [issue](https://github.com/froogle/review-fox/issues). For a bug,
   say what you did, what you expected and what happened, plus your OS, Node.js version and
-  whether agents ran headless or under hc.
+  whether agents ran headless (`claude -p`), under hc, or through a tool
+  (`REVIEW_FOX_AGENT_COMMAND`).
 - **Security problems**: please don't open a public issue; see [SECURITY.md](SECURITY.md).
 - **Pull requests**: for anything beyond a small fix, open an issue first so we can agree the
   approach. Keep a PR to one change, and make sure `npm run quality` passes (CI runs it on

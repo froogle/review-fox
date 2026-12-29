@@ -59,7 +59,7 @@ Validate data where it enters the process; trust it after that.
 | Source                                                              | How to read it                                                                                                                             |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                                                                           |
-| Agent output (`findings.json`, stream-json `structured_output`)     | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`                                                       |
+| Agent output (`findings.json`, `structured_output`, tool stdout)    | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`                                                       |
 | `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                                                                            |
 | `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/infra/json.ts`) then narrow the fields used                                                       |
 | localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; `readStored` (`web/ui/stored.ts`), then parse and narrow, for localStorage           |
@@ -77,7 +77,8 @@ cases apart; never `(e as Error)`.
   `child_process` directly, so tests can substitute them.
   Arguments are passed as an array (no shell).
 - `process.env` is read only in `server/main.ts` (and scripts); everything else receives
-  configuration as parameters. The clock (`now`) and the home directory are parameters too.
+  configuration as parameters. The clock (`now`) and the home directory are parameters too, except
+  in `claudeCodeRunner` (`server/agents/claudeCodeRunner.ts`), which reads `homedir()` itself.
 - Every promise is awaited, returned, or explicitly handled (`no-floating-promises`). Background
   work is started with `void task().catch(handle)` or `.then(ok, fail)`, never left dangling.
 - Asynchronous fs (`node:fs/promises`) in the server. Synchronous fs is allowed only at process
@@ -104,7 +105,9 @@ cases apart; never `(e as Error)`.
   `RebaseConflict` or `BadPrRef`); keep the original as `cause` when wrapping.
 - Expected failures that callers handle (bad input, a conflict, a missing PR) are subclasses
   answered with a 4xx in one place, `answerError` in `server/app.ts`; a route catches one only when
-  its answer needs more than the message. Anything else is left to Fastify, which answers 500.
+  its answer needs more than the message, or an error `answerError` does not handle
+  (`HeadGone`, 409; `PrLookupFailed` and `ApplyFetchFailed`, 502). Anything else is left to
+  Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
 - Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) says so
@@ -161,7 +164,7 @@ package.
 
 The TypeScript toolchain is unusual: `typescript` is an alias of `@typescript/typescript6` (the
 6.0 compiler API that typescript-eslint, knip and dependency-cruiser need), and
-`typescript7` an alias of TypeScript 7, whose `tsc` runs `npm run typecheck`. Upgrade
+`typescript7` an alias of TypeScript 7, whose `tsc` is what `npm run typecheck` runs. Upgrade
 them together; drop the alias once typescript-eslint supports the TypeScript 7 API. The alias is deliberately not
 named `@typescript/native`: typescript-estree declares an optional peer of that name, which
 npm 10 (bundled with Node 22) then tries to satisfy with a TypeScript 7.1 dev build.
@@ -193,8 +196,9 @@ path, not import, so `knip.json` lists it in `ignoreDependencies`.
 
 The security model is in the README. In code:
 
-- Agents get an explicit tool allowlist, `dontAsk` permissions and Claude Code's sandbox
-  (`server/agents/reviewerPolicy.ts`); never add a bypass mode.
+- Claude Code agents get an explicit tool allowlist, `dontAsk` permissions and Claude Code's
+  sandbox (`server/agents/reviewerPolicy.ts`); never add a bypass mode. A command-line tool
+  (`REVIEW_FOX_AGENT_COMMAND`, ADR 0011) gets none of these: its wrapper must keep it read-only.
 - Rules, prompts and config are read from the PR's **base** commit.
 - Paths from requests are checked with `isSafeRepoPath` before they reach git or the filesystem.
 - PR text, code and agent output are untrusted: prompts fence them (`fenced`, `server/agents/fence.ts`), the UI renders them with

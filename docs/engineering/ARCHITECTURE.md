@@ -1,9 +1,9 @@
 # Architecture
 
-review-fox is a single-user, local web application: one Node.js process (Fastify, SQLite)
-that drives `git`, `gh` and `claude`, and a React single-page UI it serves. The domain
-vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); decisions with lasting consequences are in
-[docs/adr/](../adr/).
+review-fox is a single-user, local web application: one Node.js process (Fastify, SQLite) that
+drives `git`, `gh`, `hc` and `claude` (or a tool set with `REVIEW_FOX_AGENT_COMMAND`), and a React
+single-page UI it serves. The domain vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); decisions
+with lasting consequences are in [docs/adr/](../adr/).
 
 ## Shape
 
@@ -30,7 +30,7 @@ flowchart LR
   API -. "import type" .-> features
   UI --> shared
   features --> shared
-  agents --> ext[(claude · hc)]
+  agents --> ext[(claude · hc · a tool)]
   infra --> ext2[(git · gh · SQLite)]
 ```
 
@@ -265,16 +265,18 @@ goes back to the previous commit (checkout, put back the `node_modules` update.s
 `.update-backup`, or `npm ci` when there is none, build). It writes
 `<home>/update-result.json` and starts the server again with `--no-open`. Any other exit code
 ends it. The server never installs or builds itself. Its side (Update & restart): `POST
-/api/update/apply` refuses with 409 (agents running, not eligible, not the latest release) or
-fetches the tags and checks the tag, answers 202, and then `requestRestart` (main.ts) writes
-`<home>/update-target`, stops as on SIGTERM and exits 75. See ADR 0006.
+/api/update/apply` refuses with 409 (an update already in progress, agents running, not eligible,
+not the latest release, or no such tag after fetching the tags), answers 502 when the fetch fails,
+else answers 202, and then `requestRestart` (main.ts) writes `<home>/update-target`, stops as on
+SIGTERM and exits 75. See ADR 0006.
 
 ## Configuration
 
-Flags and environment variables are read once in `main.ts` and passed down as values
-(`home`, `roots`, `host`, `port`, runner choice). User settings live in the `settings` table and
-are re-read per request. Per-repo configuration (`.pr-review/`) is read from the base commit and
-validated with ajv; an invalid file is an error shown in the UI, never silently ignored.
+`process.env` is read once in `main.ts`; it passes down values (`home`, `roots`, `host`, `port`) and
+the env object the runner code reads its own variables from and starts agents with. User settings
+live in the `settings` table and are re-read per request. Per-repo configuration (`.pr-review/`) is
+read from the base commit and validated with ajv; an invalid file is an error shown in the UI, never
+silently ignored.
 
 ## Error handling
 
@@ -288,7 +290,9 @@ else gets Fastify's own answer (400 for a request its schema refuses, 500 for th
 
 A route catches an error itself only when its answer needs more than the message: a prefix (502 for
 `GhPostError` and `AgentRunError`) or another body (`SettingsError`'s `field`, `ApplyRefused`'s
-`reason`). `ApplyFetchFailed` (502) is also answered in its route, beside `ApplyRefused`.
+`reason`). `ApplyFetchFailed` (502) is also answered in its route, beside `ApplyRefused`, and so are
+`HeadGone` (409, rebuilding a worktree) and `PrLookupFailed` (502, PR search). The repo routes
+answer `NoGitHubRemote` as `{ noGitHubRemote }`.
 
 Background work (session creation, rebases, agent runs) records failures on its row (`error`, a
 failed step, an `error` run status) so the UI shows them, rather than throwing into a request.
