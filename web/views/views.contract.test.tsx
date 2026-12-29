@@ -131,6 +131,26 @@ describe('CommentList from the entry', () => {
     expect(cardOf('Null check missing').closest('details')).toBeNull();
   });
 
+  it('keeps only an absolute https link live in a comment and shows relative ones as text', () => {
+    render(
+      <CommentList
+        feed={fed([
+          aComment({
+            body: '**Null check missing**\n\n[rel](/account/logout) [proto](//evil.example) [ok](https://example.com)',
+          }),
+        ])}
+      />,
+    );
+
+    const card = cardOf('Null check missing');
+    expect(within(card).queryByRole('link', { name: 'rel' })).toBeNull();
+    expect(within(card).queryByRole('link', { name: 'proto' })).toBeNull();
+    expect(within(card).getByRole('link', { name: 'ok' }).getAttribute('href')).toStrictEqual(
+      'https://example.com',
+    );
+    expect(card.textContent).toContain('rel proto ok');
+  });
+
   it('says Reviewing… until every expected run has ended', () => {
     const feed = fed([], [run(1), run(2)]);
     render(<CommentList feed={feed} />);
