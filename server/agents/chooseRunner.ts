@@ -8,11 +8,6 @@ import {
   tryParseJsonObject,
 } from '../infra/json';
 
-// Which AgentRunner backend main.ts builds (spec §6.8, ADR 0002). REVIEW_FOX_RUNNER=cli|hc decides;
-// unset, it is hc when `hc` is on PATH, its server answers and its terminals can start claude, else
-// the CLI. `fallback` says why the CLI was picked instead of hc (logged, and shown in the UI via
-// GET /api/runner).
-
 export interface RunnerChoice {
   kind: 'hc' | 'cli';
   fallback: string | null;

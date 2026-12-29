@@ -1,8 +1,3 @@
-// The AgentRunner seam (spec §6.8). Backends: the CLI one in cliRunner.ts (v1) and the `hc`
-// one in hcRunner.ts, both on runLifecycle.ts. A runner knows nothing about reviewers or findings: it runs an agent
-// spec against an input and yields events, ending with a validated `result` (output that
-// matched spec.outputSchema, read by spec.readOutput) or an `error` status.
-
 export type AgentStatus = 'queued' | 'working' | 'done' | 'error';
 
 // T: the output type, the one outputSchema describes. ajv's JSONSchemaType<T> could tie the two
@@ -73,6 +68,7 @@ export interface AgentHandle<T = unknown> {
 
 export interface AgentRunner {
   readonly provider?: string | undefined;
+  modelFor?(spec: AgentSpec): string | null;
   start<T>(spec: AgentSpec<T>, input: AgentInput): AgentHandle<T>;
   cancel(handle: AgentHandle): void; // ends the run with status error 'Cancelled'
 }

@@ -96,4 +96,16 @@ describe('limitConcurrency', () => {
     expect(limitConcurrency(named, 1).provider).toBe('some-provider');
     expect(limitConcurrency(unnamed, 1).provider).toBeUndefined();
   });
+
+  it('says the model the inner runner says it runs, and has no modelFor when the inner runner has none', () => {
+    const unnamed: AgentRunner = {
+      start: () => ({ events: new EventQueue() }),
+      cancel: () => {},
+    };
+    expect(limitConcurrency({ ...unnamed, modelFor: () => 'gpt-x' }, 1).modelFor?.(spec)).toBe(
+      'gpt-x',
+    );
+    expect(limitConcurrency({ ...unnamed, modelFor: () => null }, 1).modelFor?.(spec)).toBeNull();
+    expect('modelFor' in limitConcurrency(unnamed, 1)).toBe(false);
+  });
 });
