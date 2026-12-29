@@ -234,7 +234,7 @@ session again rebases it first when GitHub reports a new head, then reviews that
 (ADR 0009), review-fox's own server included. `createReviewApi` wraps the default runner and each
 provider separately (a cap of 5 and a start-up retry each). The default runner is optional: without
 one it runs Claude Code, given `env`. Named `providers` are picked per start with `{ provider }`.
-It returns a `ReviewApi` whose methods take a stored session. Starting a review returns a `ReviewHandle`: its
+It returns a `ReviewApi` whose review methods take a stored session. Starting a review returns a `ReviewHandle`: its
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
 Every comment says what produced it: provider, model, the rules the reviewer cited
 (_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins
