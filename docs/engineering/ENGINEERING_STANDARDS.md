@@ -179,7 +179,7 @@ GHSA-qm7q-q8h9-jg8q, moderate) in two ways, and both are replaced:
   Because the plugin loads it, `dompurify` is also a direct dependency, at the same `^3.5.1`.
 
 Drop all three (the override, the plugin and the direct dependency) once `monaco-editor` vendors
-DOMPurify 3.5.0 or later. `npm run smoke:monaco` checks the editors after either change.
+DOMPurify 3.5.1 or later. `npm run smoke:monaco` checks the editors after either change.
 
 `dejavu-fonts-ttf` (dev) is a third-party npm repackage of the DejaVu fonts, not DejaVu's own
 release. It holds the fonts that CI's Ubuntu runner falls back to, because it has none of the app's
