@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
@@ -2319,30 +2319,6 @@ describe('each comment is emitted once its reviewer has saved it', () => {
       for (const title of ['Made up', 'Standards', 'Other source', 'Plain'])
         expect(byTitle.get(title)).not.toHaveProperty('rule');
       expect(run.rulesUsed).toEqual(rulesUsed);
-    });
-
-    it('drops a rule left out to fit the prompt', async () => {
-      const seed = join(tmp, 'seed');
-      const big = 'x'.repeat(30_000);
-      await runGit(seed, 'checkout', 'main');
-      for (const dir of ['a/b/c/d', 'a/b/c', 'a/b', 'a']) {
-        mkdirSync(join(seed, dir), { recursive: true });
-        writeFileSync(join(seed, dir, 'AGENTS.md'), big);
-      }
-      await runGit(seed, 'add', '.');
-      await runGit(seed, 'commit', '-m', 'nested rules');
-      await runGit(seed, 'checkout', 'login');
-      await runGit(seed, 'rebase', 'main');
-      writeFileSync(join(seed, 'a/b/c/d/x.rb'), 'x\n');
-      await runGit(seed, 'add', '.');
-      await runGit(seed, 'commit', '-m', 'nested change');
-      await runGit(seed, 'push', '-f', join(tmp, 'origin.git'), 'main', 'login:refs/pull/8/head');
-      const skipped = { name: 'a/AGENTS.md', source: 'project' };
-
-      const { run, byTitle } = await commentsFor([citing('Skipped', skipped)]);
-
-      expect(run.rulesSent).toContainEqual({ ...skipped, scope: 'a/', skipped: true });
-      expect(byTitle.get('Skipped')).not.toHaveProperty('rule');
     });
   });
 });

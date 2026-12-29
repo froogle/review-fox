@@ -16,6 +16,7 @@ import {
   type FakeScript,
   loadFixtureSchema,
   loadTranscript,
+  withResult,
 } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
@@ -222,6 +223,43 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
       skipped: true,
     });
     await app.close();
+  });
+
+  it('drops a rule left out to fit the prompt', async () => {
+    const big = 'x'.repeat(30_000);
+    const skipped = { name: 'a/AGENTS.md', source: 'project' };
+    const finding = {
+      severity: 'major',
+      file: 'a/b/c/d/x.rb',
+      line: 1,
+      title: 'Skipped',
+      body: 'Skipped: details.',
+      rule: skipped,
+    };
+    const { app, session } = await openSession({
+      baseFiles: {
+        'a/b/c/d/AGENTS.md': big,
+        'a/b/c/AGENTS.md': big,
+        'a/b/AGENTS.md': big,
+        'a/AGENTS.md': big,
+      },
+      prFiles: { 'a/b/c/d/x.rb': 'x\n' },
+      scripts: [
+        {
+          events: withResult(sample, {
+            structured_output: { summary: 'S.', findings: [finding], rulesUsed: [] },
+          }),
+        },
+      ],
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await settled(app, session.id, 1);
+    await app.close();
+    expect(run?.rulesSent).toContainEqual({ ...skipped, scope: 'a/', skipped: true });
+    const db = openDb(home);
+    const rows = db.prepare('SELECT rule_name, rule_source FROM findings').all();
+    db.close();
+    expect(rows).toEqual([{ rule_name: null, rule_source: null }]);
   });
 
   it('does not let large-PR excluded files (lockfiles, generated) pull in nested rules', async () => {

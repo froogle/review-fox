@@ -5,7 +5,7 @@
 
 ## Context
 
-ADR 0009 left a seam for a per-comment rule (its item 4). A comment reported the rules its whole run cited (`source.rules`), not the one rule it came from, because the reviewer's output had no rule field. Since ADR 0010 a calling program can choose the rules each agent is given, so knowing which of its rules a comment enforces is worth more than before.
+ADR 0009 left a seam for a per-comment rule (its item 4). A comment reported the rules its whole run cited (`source.rules`), not the one rule it came from, because the reviewer's output had no rule field. Since ADR 0010 a calling program can choose the rules each agent is given, so knowing which of its rules a comment enforces is worth more than before. Here, the rules an agent was given are the rules the server sent it in the prompt (`rulesSent`, stored as `agent_runs.rules_sent`), less any marked `skipped`.
 
 A comment already says which agent, provider and model produced it, and the run's tokens (`source.agent`, `source.provider`, `source.model`, `source.runTokens`). Only the rule was missing.
 
@@ -29,5 +29,6 @@ A comment already says which agent, provider and model produced it, and the run'
 - A caller can tell which of its rules each comment enforces, and can trust that the rule named is always one it supplied.
 - A reviewer that names a rule it was not given loses only the label, not the finding.
 - Run-level `rulesUsed` is still stored as reported, unchecked; only the per-comment rule is checked.
+- So a comment's `rule` need not appear in its `source.rules`, which comes from the run's `rulesUsed`.
 - Rule names are not required to be unique within a caller's list (ADR 0010), so two rules with the same name and source cannot be told apart on a comment.
 - The web app does not show the rule yet.
