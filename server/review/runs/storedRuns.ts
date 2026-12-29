@@ -10,7 +10,7 @@ export interface AgentRun {
   sessionId: number;
   agentKey: string;
   name: string;
-  model: string;
+  model: string | null;
   status: AgentStatus;
   // Which phase a multi-phase run is in: the Cartographer's 'base-map' (building the cached
   // repo map) then 'slice'. null for single-phase agents.
@@ -93,7 +93,7 @@ export function readRun(
         rulesSent: string | null;
       }
     >(
-      `SELECT id, session_id AS sessionId, agent_key AS agentKey, model, status, started_at AS startedAt,
+      `SELECT id, session_id AS sessionId, agent_key AS agentKey, NULLIF(model, '') AS model, status, started_at AS startedAt,
          step, finished_at AS finishedAt, input_tokens AS inputTokens,
          fresh_input_tokens AS freshInputTokens, cache_read_tokens AS cacheReadTokens,
          cache_creation_tokens AS cacheCreationTokens, num_turns AS numTurns, output_tokens AS outputTokens, cost_usd AS costUsd,
