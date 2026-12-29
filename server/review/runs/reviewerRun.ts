@@ -5,7 +5,8 @@ import { sessionRange } from '../../sessions/session';
 import { type DuplicateLink, matchDuplicates } from '../matching';
 import { findingLines, heldByPlace } from '../placeRule';
 import type { ReviewerBrief } from '../plan';
-import type { Finding } from '../reviewers';
+import type { Finding, RuleUsed } from '../reviewers';
+import type { ReviewerRules } from '../rules';
 import { readComments } from './comments';
 import type { RunDriver } from './runDriver';
 import { readRun } from './storedRuns';
@@ -43,7 +44,7 @@ export async function runReviewer(run: RunDriver, brief: ReviewerBrief): Promise
     () => {
       dropUntouchedSuggestions(db, run.id, brief.later);
       for (const [i, f] of findings.entries())
-        draftIds.push(addFinding(run, f, changed, held.get(i)));
+        draftIds.push(addFinding(run, f, brief.rules, changed, held.get(i)));
       return summary;
     },
     matched.note,
@@ -61,15 +62,17 @@ function emitComments(run: RunDriver, draftIds: number[]) {
 function addFinding(
   run: RunDriver,
   f: Finding,
+  rules: ReviewerRules,
   changed: ChangedFile[],
   duplicate: DuplicateLink | undefined,
 ): number {
   const { id, session } = run;
   const { db } = run.deps;
+  const rule = givenRule(rules, f.rule);
   const { lastInsertRowid } = db
     .prepare(
-      `INSERT INTO findings (agent_run_id, severity, file, line, end_line, title, body, suggested_fix)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO findings (agent_run_id, severity, file, line, end_line, title, body, suggested_fix, rule_name, rule_source)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       id,
@@ -80,6 +83,8 @@ function addFinding(
       f.title,
       f.body,
       f.suggestedFix ?? null,
+      rule?.name ?? null,
+      rule?.source ?? null,
     );
   const { line, endLine } = findingLines(f);
   const hunks = changed.find((c) => c.path === f.file)?.hunks ?? [];
@@ -99,6 +104,11 @@ function addFinding(
     anchoredSha: session.headSha,
     onDiff: isOnDiff(hunks, line, endLine),
   }).id;
+}
+
+function givenRule(rules: ReviewerRules, cited: RuleUsed | undefined): RuleUsed | null {
+  if (!cited) return null;
+  return rules.rules.some((r) => r.name === cited.name && r.source === cited.source) ? cited : null;
 }
 
 function dropUntouchedSuggestions(db: Db, runId: number, later: boolean) {

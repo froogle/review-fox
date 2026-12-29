@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
@@ -2277,5 +2277,80 @@ describe('each comment is emitted once its reviewer has saved it', () => {
         keyOf.get(Number(c['runId'])),
       );
     await app.close();
+  });
+
+  describe('a comment names only a rule its reviewer was given', () => {
+    const INJECTION = { name: 'default/security/injection.md', source: 'default' };
+
+    const citing = (title: string, rule?: { name: string; source: string }) => ({
+      ...finding(title, 2),
+      ...(rule && { rule }),
+    });
+
+    async function commentsFor(
+      findings: ReturnType<typeof citing>[],
+      rulesUsed: { name: string; source: string }[] = [],
+    ) {
+      const { app, session } = await openSession({
+        events: withResult(sample, { structured_output: { summary: 'S.', findings, rulesUsed } }),
+      });
+      const { events, until } = await listen(app, session.id);
+      await runSecurity(app, session.id);
+      await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+      const [run] = await waitFor(app, session.id, 'done');
+      await app.close();
+      const byTitle = new Map(commentsIn(events).map((c) => [c['title'], c]));
+      return { run, byTitle };
+    }
+
+    it('keeps the rule when the reviewer was sent it', async () => {
+      const { byTitle } = await commentsFor([citing('Injected', INJECTION)]);
+      expect(byTitle.get('Injected')?.['rule']).toEqual(INJECTION);
+    });
+
+    it("drops a made-up rule, another reviewer's rule and a sent name with the other source", async () => {
+      const madeUp = { name: 'docs/made-up.md', source: 'project' };
+      const { byTitle } = await commentsFor(
+        [
+          citing('Made up', madeUp),
+          citing('Standards', { name: 'default/standards/conventions.md', source: 'default' }),
+          citing('Other source', { name: INJECTION.name, source: 'project' }),
+        ],
+        [madeUp],
+      );
+      expect(byTitle.size).toBe(3);
+      for (const c of byTitle.values()) expect(c).not.toHaveProperty('rule');
+    });
+
+    it('drops a rule left out to fit the prompt', async () => {
+      const seed = join(tmp, 'seed');
+      const big = 'x'.repeat(30_000);
+      await runGit(seed, 'checkout', 'main');
+      for (const dir of ['a/b/c/d', 'a/b/c', 'a/b', 'a']) {
+        mkdirSync(join(seed, dir), { recursive: true });
+        writeFileSync(join(seed, dir, 'AGENTS.md'), big);
+      }
+      await runGit(seed, 'add', '.');
+      await runGit(seed, 'commit', '-m', 'nested rules');
+      await runGit(seed, 'checkout', 'login');
+      await runGit(seed, 'rebase', 'main');
+      writeFileSync(join(seed, 'a/b/c/d/x.rb'), 'x\n');
+      await runGit(seed, 'add', '.');
+      await runGit(seed, 'commit', '-m', 'nested change');
+      await runGit(seed, 'push', '-f', join(tmp, 'origin.git'), 'main', 'login:refs/pull/8/head');
+      const skipped = { name: 'a/AGENTS.md', source: 'project' };
+
+      const { run, byTitle } = await commentsFor([citing('Skipped', skipped)]);
+
+      expect(run.rulesSent).toContainEqual({ ...skipped, scope: 'a/', skipped: true });
+      expect(byTitle.get('Skipped')).not.toHaveProperty('rule');
+    });
+
+    it('gives no rule to a finding that names none, and stores rulesUsed as reported', async () => {
+      const rulesUsed = [INJECTION, { name: 'docs/made-up.md', source: 'project' }];
+      const { run, byTitle } = await commentsFor([citing('Plain')], rulesUsed);
+      expect(byTitle.get('Plain')).not.toHaveProperty('rule');
+      expect(run.rulesUsed).toEqual(rulesUsed);
+    });
   });
 });
