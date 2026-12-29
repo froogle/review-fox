@@ -11,7 +11,7 @@ review-fox should be embeddable and extensible: another program that brings it i
 
 - **React views fed by a feed with no React in it.** `web/views/` holds the shared views. `commentFeed(runs)` (`commentFeed.ts`) is plain TypeScript: it takes the runs a handle started, then `add`s each event, and keeps the comments in order (worst severity first, then file, line, id) and whether the review is still running. `useCommentFeed(feed)` reads it in React. `CommentList` shows the comments; `CommentMap` shows the map around one comment's file, with a badge on each box for the comments on it. Turned down: an iframe page (not fed by the parent, a second screen to keep in step), a mounted bundle first (a second build and shadow-DOM CSS before anyone needs it), data only (no views).
 - **Read-only.** The views show comments; they don't accept, discard, edit or post them. Those wait for a "withdrawn or changed" comment event (ADR 0009, later work point 7) and a drafts API beside the review API.
-- **review-fox's own screen uses the same parts.** The session screen's draft cards are `CommentCard` (`web/drafts/CommentCard.tsx`) plus the session's own pill, badges and controls; its map under a draft is `FileMap` (`web/diagram/FileMap.tsx`) fed by the session. The views and the session screen can't drift apart.
+- **review-fox's own screen uses the same parts.** The session screen's draft cards are `CommentCard` (`web/drafts/CommentCard.tsx`) plus the session's own pill, badges and controls; its map under a draft is `FileMap` (`web/diagram/FileMap.tsx`) fed by the session. The views and the session screen share the card and the map, so they can differ only in what each puts around them.
 - **Headless by rule.** The views take their data and callbacks as props. Two dependency rules in `.dependency-cruiser.cjs` guard this: `shared-views-stay-headless` follows everything reachable from `web/views/` and fails if any of it uses review-fox's session state (`web/sessionState/`); `shared-views-import-api-types-only` fails if a file in `web/views/` itself imports anything but types from `web/api.ts`. The second rule covers only `web/views/`'s own imports (see Limits).
 - **The map comes from the review API.** `ReviewApi.sessionMap(session)` returns `SessionMapView` (`{graph, layout, stale}`) or `null` when there is no map yet, or no such session. `SessionMapView`, `Diagram` and `DiagramLayout` are exported types of `server/review/api.ts`.
 - **Their own stylesheet.** `web/views/views.css` loads only what the views need: the size and font tokens (`tokens.css`), the colour themes, and the control, card, map, Markdown and drafts rules. It leaves out `base.css` and `components.css`, so it resets nothing on the parent's `html`, `body` or elements. Size and font tokens sit on `[data-theme]:not([data-theme] [data-theme])` and on `.review-fox-view`, never on `:root`.
@@ -34,10 +34,10 @@ review-fox should be embeddable and extensible: another program that brings it i
 
 Two new frozen contract files, under the guard ADR 0009 describes, pin part of this:
 
-- `web/views/views.contract.test.tsx`: the four value exports; the events a parent sends; the `feed`, `map`, `comment` and `onOpenLocation` props; `useCommentFeed` returning `comments` and `reviewing`; and, through the entry, `CommentList` showing a comment's title once with its file:line, severity and body, keeping one card for a repeated id, folding repeats away and saying "Reviewing…" until every expected run has ended, and `CommentMap` putting a badge on the box holding the comment's file.
+- `web/views/views.contract.test.tsx`: the four value exports; the events a parent sends; the `feed`, `map`, `comment` and `onOpenLocation` props; `useCommentFeed` returning `comments` and `reviewing`; and, through the entry, `CommentList` showing a comment's title once with its file:line, severity and body, keeping one card for a repeated id, folding repeats away, keeping an absolute https link in a comment's body live while a relative or protocol-relative one shows as text, and saying "Reviewing…" until every expected run has ended, and `CommentMap` putting a badge on the box holding the comment's file.
 - `server/review/sessionMap.contract.test.ts`: `ReviewApi.sessionMap` (no map before the Cartographer has run, its map once the run has ended, `null` for an unknown session, a closed session's map still readable) and comments and stripped runs passing through JSON unchanged.
 
-The failed reviewers and the theme ids are described here but not pinned yet: no frozen test covers them. Ordinary tests cover the failed list, and the `comment-feed` browser check renders the views under two known theme ids, but nothing pins the `div.review-fox-view` root, the `theme` prop or what an unknown id does.
+The rest of "What is promised" is described here but not pinned yet: no frozen test covers it. That includes the failed reviewers, the `div.review-fox-view` root, the `theme`, `onOpenNode` and `onOpenSite` props, what an unknown theme id does, and the link rule outside a comment's body. Ordinary tests cover the failed list, and the `comment-feed` browser check renders the views under two known theme ids.
 
 ## Requirements on the parent
 
@@ -69,8 +69,8 @@ The contract files are frozen; the helpers they use stay editable, except `openR
 
 - A parent React app shows review-fox's comments and a comment's map, fed by its own code, with no review-fox session, route or HTTP call in the page.
 - review-fox's own screen proves the parts: the session screen and the views render the same card and map.
-- Loading `views.css` changes no colour, font or scrollbar outside the views' root; the `comment-feed` browser check (`scripts/smoke/commentFeed.mjs`) proves it on a parent page with its own styles.
-- Changing a view's props, export names or root breaks a frozen test, so it is a deliberate decision.
+- Loading `views.css` changes no colour, font or scrollbar outside the views' root, unless the parent page carries its own `data-theme` (Limits); the `comment-feed` browser check (`scripts/smoke/commentFeed.mjs`) proves it on a parent page with its own styles and no `data-theme`.
+- Changing the export names, or the `feed`, `map`, `comment` and `onOpenLocation` props, breaks a frozen test, so it is a deliberate decision; the root and the other props are not pinned yet (above).
 
 ## Later
 
