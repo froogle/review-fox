@@ -24,24 +24,24 @@ Status: the original design (2026-11-28), since built. For how the code works no
 
 ## 2. Stack and runtime
 
-| Concern      | Choice                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language     | TypeScript throughout                                                                                                                                                           |
-| Server       | Node + Fastify, bound to `0.0.0.0` by default (`--host`/`HOST` override), no auth                                                                                               |
-| Frontend     | React + Vite                                                                                                                                                                    |
-| Live updates | Server-Sent Events (agent status, findings, transcript)                                                                                                                         |
-| Storage      | SQLite via `better-sqlite3` at `~/.review-fox/review-fox.db`                                                                                                                    |
-| Diagram      | React Flow + ELK auto-layout                                                                                                                                                    |
-| Code view    | Monaco diff editor                                                                                                                                                              |
-| GitHub       | `gh` CLI (user already authenticated over HTTPS) — no separate token                                                                                                            |
-| Agents       | `claude` in an `hc` (herdr-core) terminal when `hc` is available, else `claude -p --output-format stream-json` child processes; `REVIEW_FOX_RUNNER=cli\|hc` chooses             |
-| Launch       | `scripts/install.sh` links a `review-fox` launcher into `~/.local/bin`; it starts the server (production build) and opens the browser. `npm start` also works from the checkout |
+| Concern      | Choice                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Language     | TypeScript throughout                                                                                                                                                                                                                                                                                                                      |
+| Server       | Node + Fastify, bound to `0.0.0.0` by default (`--host`/`HOST` override), no auth                                                                                                                                                                                                                                                          |
+| Frontend     | React + Vite                                                                                                                                                                                                                                                                                                                               |
+| Live updates | Server-Sent Events (agent status, findings, transcript)                                                                                                                                                                                                                                                                                    |
+| Storage      | SQLite via `better-sqlite3` at `~/.review-fox/review-fox.db`                                                                                                                                                                                                                                                                               |
+| Diagram      | React Flow + ELK auto-layout                                                                                                                                                                                                                                                                                                               |
+| Code view    | Monaco diff editor                                                                                                                                                                                                                                                                                                                         |
+| GitHub       | `gh` CLI (user already authenticated over HTTPS) — no separate token                                                                                                                                                                                                                                                                       |
+| Agents       | `claude` in an `hc` (herdr-core) terminal when `hc` is available, else `claude -p --output-format stream-json` child processes; `REVIEW_FOX_RUNNER=cli\|hc` chooses; `REVIEW_FOX_AGENT_COMMAND=<absolute path>` runs every agent through that tool instead, and `REVIEW_FOX_RUNNER` is then ignored ([ADR 0011](adr/0011-ai-providers.md)) |
+| Launch       | `scripts/install.sh` links a `review-fox` launcher into `~/.local/bin`; it starts the server (production build) and opens the browser. `npm start` also works from the checkout                                                                                                                                                            |
 
 **Locations**
 
-- Source: `~/develops/review-fox/`
+- Source: any checkout; `scripts/install.sh` links the launcher to the checkout it is run from
 - App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log and target
-- Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/`
+- Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/` (`<repo>-local-<id>/` for a local session; `base-map-…/` while a base map is built)
 
 ---
 
@@ -89,7 +89,7 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
   - "Re-run with extra instructions" box (v1)
 - **Large PR badge** when the diff exceeds the large-PR threshold (§6.5).
 - **"PR has new commits" banner** when the head SHA has moved (§11).
-- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`), a session (`#/session/<id>`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
+- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`, with its search as `?q=…`), a session (`#/session/<id>`), its diagram view (`#/session/<id>/diagram`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
 
 ---
 
@@ -140,7 +140,7 @@ Per-repo extras: any markdown prompt file in `.pr-review/reviewers/` becomes an 
 | Cartographer             | Sonnet        |
 | Post consolidation       | Sonnet        |
 
-Every agent runs at medium effort (`--effort medium`), Haiku ones included, whichever runner starts it; the runner unsets `CLAUDE_CODE_EFFORT_LEVEL` so the shell can't override it.
+Every agent runs at medium effort (`--effort medium`), Haiku ones included, whichever Claude Code backend starts it; the runner unsets `CLAUDE_CODE_EFFORT_LEVEL` so the shell can't override it.
 
 ### 6.3 Input to each agent (front-loaded)
 
@@ -197,6 +197,7 @@ Strict JSON, which is the contract between server and agents:
 - **Never** use a bypass-permissions mode.
 - Per-repo opt-in in `.pr-review/config.json` can allow specific commands (e.g. `npm run lint`, `semgrep`) for specific reviewers.
 - Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). No settings files load, not even the project's (`--setting-sources ""`, hooks off): a PR's own `.claude/settings.json` could otherwise run code. The server puts the project's rules, read from the base commit, in the prompt (§5). The exact flags are in [ADR 0001](adr/0001-claude-cli-reviewer-flags.md).
+- These are Claude Code flags. A tool named by `REVIEW_FOX_AGENT_COMMAND` runs without them, and its wrapper script must keep it read-only ([ADR 0011](adr/0011-ai-providers.md), Safety).
 
 ### 6.8 Runner
 
@@ -210,6 +211,7 @@ Backends:
 
 - **v1 — CLI:** spawns `claude -p --output-format stream-json` per agent in the worktree, and parses the stream for status, transcript, usage, and the final JSON result.
 - **Slice 5 — `hc` (herdr-core):** runs each reviewer as an interactive `claude` in an `hc` terminal named `review-<pr>-<reviewer>-<repo hash>` (6 hex chars of the repo path, so the same PR number in two repos doesn't collide), labelled by PR. Status comes from `hc events --json`, filtered to the run's label. The result is written by the agent to a `findings.json` file. Adds an **"Open in terminal"** button (`hc attach`) to watch or steer a reviewer live.
+- **Command runner ([ADR 0011](adr/0011-ai-providers.md)):** any command-line tool named by `REVIEW_FOX_AGENT_COMMAND`. The prompt goes in on stdin and the JSON answer comes back on stdout. It reports no tokens and no model.
 - Herdr panes are deliberately not used (layout coupling; `hc` gives the same status without it).
 
 ### 6.9 Re-run with extra instructions
@@ -318,7 +320,7 @@ Enabled when all agents have finished (or errored) and you choose to post.
    - Write a review summary. Off-diff comments (§9) are not part of it: they are added under it.
    - **Your hand-written comments are only typo-fixed**, unless you tick "Polish mine too".
 2. **Preview screen** — the summary box holds only your own words: empty in the plain preview, Claude's summary as a starting point in the consolidated one. Off-diff comments are listed apart, read-only, and posted under the summary. Edit any inline comment or the summary; choose **Comment / Request changes / Approve**. When the drafts change or move after the preview is built, Post is disabled until you **Rebuild preview**; a rebuild brings the comments up to date, keeps your edited summary and says that Claude's new summary was not used, and asks first only when you edited an inline comment. If Claude can't tidy the review, the preview says so plainly and offers to continue without Claude. Accepted follow-ups are listed apart, each under the thread it replies in; consolidation never changes them and the summary doesn't mention them.
-3. **Confirm → post** as **one** GitHub review with inline comments via `gh api graphql`, as your `gh` user: a pending review, one thread per inline comment, one reply per accepted follow-up in its existing thread, then the submit; a failure part-way deletes the pending review ([ADR 0003](adr/0003-graphql-posting.md)). Two accepted follow-ups on one thread aren't posted: discard one first. Threads are never resolved.
+3. **Confirm → post** as **one** GitHub review with inline comments via `gh api graphql`, as your `gh` user: a pending review, one thread per inline comment, one reply per accepted follow-up in its existing thread, then the submit; a failure part-way deletes the pending review ([ADR 0003](adr/0003-graphql-posting.md)). Two accepted follow-ups on one thread aren't posted: discard one first. Posting never resolves a thread; the Follow-ups tab can reply in a thread or resolve it straight away ([ADR 0005](adr/0005-posting-outside-a-review.md)).
 
 Nothing is posted without the preview confirmation.
 
@@ -328,7 +330,7 @@ Nothing is posted without the preview confirmation.
 
 - When you return to the tab, check whether the PR head SHA has changed.
 - If it has, show a **"PR has new commits"** banner. While a session is open, never act automatically: the screen never changes under the user, and nothing happens until Rebase is clicked. Opening the session again from home is different: a PR session whose head has moved is rebased and its new head reviewed on its own ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
-- Later (slice 5): offer to rebase the session — move the worktree, re-anchor drafts whose lines still match, flag the rest, and offer to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
+- Rebase moves the worktree, re-anchors drafts whose lines still match, flags the rest, and offers to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
 
 ---
 
