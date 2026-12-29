@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { limitConcurrency } from '../../agents/limit';
+import { retryStartupRefusal } from '../../agents/retry';
+import type { AgentHandle, AgentInput, AgentRunner, AgentSpec } from '../../agents/runner';
 import { type Db, openDb } from '../../infra/db';
 import type { Exec } from '../../infra/exec';
 import type { Session } from '../../sessions/session';
@@ -55,7 +58,7 @@ afterEach(() => {
   tmp.remove();
 });
 
-function driver(): RunDriver {
+function driver(runner: AgentRunner = noRunner): RunDriver {
   const control: RunControl = {
     deps: {
       db,
@@ -72,7 +75,7 @@ function driver(): RunDriver {
     },
     emit: () => undefined,
   };
-  return new RunDriver(control, runId, session, new AbortController().signal);
+  return new RunDriver(control, runId, session, new AbortController().signal, runner);
 }
 
 const result = { output: {}, model: null, usage: NO_USAGE };
@@ -102,5 +105,54 @@ describe('RunDriver.finishWith', () => {
 
     expect(called).toBe(false);
     expect(stored()?.status).toBe('error');
+  });
+});
+
+const spec: AgentSpec = {
+  key: 'security',
+  model: 'claude-sonnet-5-6',
+  systemPrompt: '',
+  outputSchema: {},
+  readOutput: (output) => ({ output }),
+};
+
+const brief = () =>
+  Promise.resolve({
+    rules: { rules: [], missing: null, skipped: [] },
+    spec,
+    prompt: '',
+    diff: { section: '', files: [], note: '', diff: null },
+  });
+
+class ModelRunner implements AgentRunner {
+  constructor(private readonly model: string) {}
+
+  modelFor(): string {
+    return this.model;
+  }
+
+  start<T>(agent: AgentSpec<T>, input: AgentInput): AgentHandle<T> {
+    return noRunner.start(agent, input);
+  }
+
+  cancel(handle: AgentHandle): void {
+    noRunner.cancel(handle);
+  }
+}
+
+describe('RunDriver.prepare', () => {
+  it("records the spec's model when the runner does not say which model it runs", async () => {
+    await driver().prepare(brief, null);
+
+    expect(stored()?.model).toBe('claude-sonnet-5-6');
+  });
+
+  it('records the model a class runner says it runs, through the concurrency cap and the retry', async () => {
+    await driver(retryStartupRefusal(limitConcurrency(new ModelRunner('class-model'), 5))).prepare(
+      brief,
+      null,
+    );
+
+    expect(stored()?.model).toBe('class-model');
   });
 });

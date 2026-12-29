@@ -35,6 +35,12 @@ const PROCESS_ENTRIES = [
 // code where synchronous filesystem calls are allowed (n/no-sync below).
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
+const BARE_GET_BY = {
+  selector:
+    'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
+  message:
+    'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
+};
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
   rules: {
@@ -280,6 +286,21 @@ export default defineConfig(
     rules: { 'n/no-sync': 'error' },
   },
 
+  {
+    files: ['server/**/*.ts'],
+    ignores: [...TESTS, 'server/infra/json.ts'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: "CallExpression[callee.object.name='JSON'][callee.property.name='parse']",
+          message:
+            'Parse untrusted text through server/infra/json.ts (parseJson, tryParseJsonObject, …), not JSON.parse.',
+        },
+      ],
+    },
+  },
+
   // Startup and command-line entry points may block and read the environment.
   {
     files: PROCESS_ENTRIES,
@@ -345,13 +366,20 @@ export default defineConfig(
       '@typescript-eslint/no-empty-function': 'off',
       // Test files export nothing; test helpers are typed by their callers.
       '@typescript-eslint/explicit-module-boundary-types': 'off',
+      'no-restricted-syntax': ['error', BARE_GET_BY],
+    },
+  },
+
+  {
+    files: ['**/*.contract.*'],
+    rules: {
       'no-restricted-syntax': [
         'error',
+        BARE_GET_BY,
         {
-          selector:
-            'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
+          selector: "CallExpression[callee.property.name='toEqualTypeOf']",
           message:
-            'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
+            'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<Record<string, never>>().toExtend<Options>() for an optional field.',
         },
       ],
     },

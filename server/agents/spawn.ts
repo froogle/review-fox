@@ -4,7 +4,6 @@ import type { Readable } from 'node:stream';
 // Called once the child has exited and its output has been read.
 export type CloseListener = (code: number | null, signal: NodeJS.Signals | null) => void;
 
-// How the backends start a long-lived child (claude -p, hc events).
 export interface AgentProcess {
   stdout: Readable;
   stderr: Readable;

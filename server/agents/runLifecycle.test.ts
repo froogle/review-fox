@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { isObjectOf, isString } from '../infra/json';
+import { fakeClaude, type FakeScript } from '../testing/fakeClaude';
 import { collect } from '../testing/fixtures';
 import { outputReader } from './agentOutput';
-import { createRunner, type Run } from './runLifecycle';
+import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentSpec } from './runner';
+import type { AgentProcess } from './spawn';
 
 const spec: AgentSpec = {
   key: 'security',
@@ -159,5 +161,50 @@ describe('run lifecycle', () => {
     } finally {
       compile.mockRestore();
     }
+  });
+});
+
+function watched(script: FakeScript, onClose: (code: number | null, run: Run) => void = () => {}) {
+  const spawn = fakeClaude(script);
+  let child!: AgentProcess;
+  const runner = createRunner((_, __, run) => {
+    child = spawn('tool', [], { cwd: '/work', env: {} });
+    watchProcess(child, run, 'tool', (code) => onClose(code, run));
+  });
+  const handle = runner.start(spec, input);
+  return { handle, child, killed: spawn.killed };
+}
+
+describe('watchProcess', () => {
+  it('fails a run whose child is killed from outside with the signal', async () => {
+    const { handle, child } = watched({ events: [], hang: true });
+    await new Promise((r) => setImmediate(r));
+    child.kill('SIGTERM');
+    expect(await collect(handle.events)).toEqual([
+      { type: 'status', status: 'error', error: 'tool exited (SIGTERM) without a result' },
+    ]);
+  });
+
+  it('shows only the last three lines of a long stderr', async () => {
+    const { handle } = watched({
+      events: [],
+      stderr: 'noise\n'.repeat(400) + 'one\ntwo\nthree\n',
+      exitCode: 1,
+    });
+    expect(await collect(handle.events)).toEqual([
+      {
+        type: 'status',
+        status: 'error',
+        error: 'tool exited (code 1) without a result: one\ntwo\nthree',
+      },
+    ]);
+  });
+
+  it('does not kill a child that has already exited when its run then fails', async () => {
+    const { handle, killed } = watched({ events: [] }, (_, run) => run.fail('bad answer'));
+    expect(await collect(handle.events)).toEqual([
+      { type: 'status', status: 'error', error: 'bad answer' },
+    ]);
+    expect(killed).toEqual([]);
   });
 });

@@ -2,9 +2,10 @@ import { createInterface } from 'node:readline';
 
 import { errorMessage } from '../../shared/errors';
 import { isJsonObject, type JsonObject, parseJson, stringOrEmpty } from '../infra/json';
+import { builtInClaudeCode, CLAUDE_CODE } from './claudeCode';
 import { messageEntries, MessageUsage, tokenCounts } from './claudeMessages';
 import { DEFAULT_TOOLS, isolationArgs, reviewerSettings } from './reviewerPolicy';
-import { createRunner, type Run } from './runLifecycle';
+import { createRunner, type Run, watchProcess } from './runLifecycle';
 import type { AgentInput, AgentRunner, AgentSpec, Usage } from './runner';
 import type { AgentProcess, SpawnAgent } from './spawn';
 import { refusal } from './startupCheck';
@@ -19,7 +20,9 @@ export interface CliRunnerOptions {
 }
 
 export function createCliRunner(opts: CliRunnerOptions): AgentRunner {
-  return createRunner((spec, input, run) => launch(opts, spec, input, run), 'claude-code');
+  return builtInClaudeCode(
+    createRunner((spec, input, run) => launch(opts, spec, input, run), CLAUDE_CODE),
+  );
 }
 
 function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run: Run) {
@@ -37,14 +40,6 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
     run.fail(`Could not start claude: ${errorMessage(e)}`);
     return;
   }
-  let exited = false;
-  run.onEnd((status) => status === 'error' && !exited && child.kill('SIGTERM'));
-  const fail = run.fail;
-
-  // stderr is kept for error messages only, never parsed (ADR 0001 §7).
-  let stderrTail = '';
-  child.stderr.on('data', (d: Buffer) => (stderrTail = (stderrTail + d.toString()).slice(-2000)));
-
   const liveUsage = new MessageUsage();
   const lines = createInterface({ input: child.stdout });
   lines.on('line', (line) => {
@@ -53,25 +48,14 @@ function launch(opts: CliRunnerOptions, spec: AgentSpec, input: AgentInput, run:
     try {
       event = parseJson(line);
     } catch {
-      fail('Unparseable line in claude output');
+      run.fail('Unparseable line in claude output');
       return;
     }
     // Valid JSON that is not an object has no type, so it is ignored like unknown event types.
     if (isJsonObject(event)) handleEvent(event, run, liveUsage);
   });
 
-  child.onError((err) => {
-    exited = true;
-    fail(`Could not start claude: ${err.message}`);
-  });
-  child.onClose((code, signal) => {
-    exited = true;
-    lines.close();
-    if (run.finished) return;
-    const how = signal ?? `code ${String(code)}`;
-    const tail = stderrTail.trim().split('\n').slice(-3).join('\n');
-    fail(`claude exited (${how}) without a result${tail === '' ? '' : ': ' + tail}`);
-  });
+  watchProcess(child, run, 'claude', () => lines.close());
 }
 
 // One stream-json event. Anything but system, assistant, user and result events

@@ -39,7 +39,7 @@ export interface AppOptions {
   now?: () => Date;
   exec?: Exec;
   github?: GitHub; // default: the gh CLI; tests pass a FakeGitHub
-  runner: AgentRunner; // built in main.ts (CLI or hc backend); tests pass one over a fake claude
+  runner: AgentRunner;
   terminals?: AgentTerminals; // only with the hc backend: "Open in terminal"
   runnerFallback?: string | null; // why the CLI backend runs instead of the default hc (chooseRunner)
   // Run the update check once the app is ready (main.ts). Off by default, so tests never reach
