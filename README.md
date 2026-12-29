@@ -118,7 +118,7 @@ Sessions are saved, so you can close the tab and come back later. Every screen h
 
 ### Safe by default
 
-With Claude Code, the default, agents only read: each runs in Claude Code's sandbox, with no writes and no network, and without your own Claude settings, hooks or MCP servers. A tool set with `REVIEW_FOX_AGENT_COMMAND` is not isolated. PRs are checked out into separate worktrees, so with Claude Code your checkout is never touched. See the [security model](#security-model).
+With Claude Code, the default, agents only read: each runs in Claude Code's sandbox, with no writes to your code (under hc, only its own findings file) and no network, and without your own Claude settings, hooks or MCP servers. A tool set with `REVIEW_FOX_AGENT_COMMAND` is not isolated. PRs are checked out into separate worktrees, so with Claude Code your checkout is never touched. See the [security model](#security-model).
 
 ## Requirements
 
@@ -126,7 +126,7 @@ With Claude Code, the default, agents only read: each runs in Claude Code's sand
 - Node.js >= 22.20 and npm
 - git
 - [GitHub CLI](https://cli.github.com) (`gh`), logged in (`gh auth login`)
-- [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude`), logged in, unless `REVIEW_FOX_AGENT_COMMAND` names another tool
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) (`claude`): the install script needs it; logged in, unless `REVIEW_FOX_AGENT_COMMAND` names another tool
 - Optional: `hc` (herdr-core). When it is on your PATH, its server answers and its terminals can start `claude`, each agent runs as an interactive `claude` in an hc terminal you can attach to; otherwise agents run headless with `claude -p`.
 
 ## Install
@@ -149,7 +149,7 @@ scripts/update.sh          # the latest release
 scripts/update.sh v0.2.0   # a specific release, e.g. to go back one
 ```
 
-It fetches the release tags, checks out the release, runs `npm ci` and builds the UI, and writes its output to `~/.review-fox/update.log` (in `REVIEW_FOX_HOME` when set). It refuses to run when the checkout has uncommitted changes, so it can't overwrite your edits. If it fails, it keeps your previous dependencies in `.update-backup/` until the next run. Start `review-fox` again when it's done.
+It fetches the release tags, checks out the release, runs `npm ci` and builds the UI, and writes its output to `~/.review-fox/update.log` (in `REVIEW_FOX_HOME` when set). It refuses to run when the checkout has uncommitted or untracked changes, so it can't overwrite your edits. If it fails, it keeps your previous dependencies in `.update-backup/` until the next run. Start `review-fox` again when it's done.
 
 If you cloned `main` before releases existed, your checkout has no `scripts/update.sh` yet: run `git pull` once, then `scripts/update.sh`. From then on you get the update banner.
 

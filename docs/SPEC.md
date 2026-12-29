@@ -40,7 +40,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 **Locations**
 
 - Source: any checkout; `scripts/install.sh` links the launcher to the checkout it is run from
-- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log and target
+- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log, target and result (`update-result.json`)
 - Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/` (`<repo>-local-<id>/` for a local session; `base-map-…/` while a base map is built)
 
 ---
@@ -51,7 +51,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or looks up a pasted PR URL and then opens it like a picked PR (the Start review confirm, or straight into its open session).
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
-5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
+5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer (and the follow-up agent when a thread has pushback) run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
 7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
@@ -193,7 +193,7 @@ Strict JSON, which is the contract between server and agents:
 
 ### 6.7 Permissions and isolation
 
-- **Read-only by default**: an explicit tool allowlist (read, search, read-only git: `git log`, `git blame`, `git show`, `git diff`). No edits, no test/build execution, no network.
+- **Read-only by default**: an explicit tool allowlist (read, search, read-only git: `git log`, `git blame`, `git show`, `git diff`). No edits (under hc, it writes only its own `findings.json`), no test/build execution, no network.
 - **Never** use a bypass-permissions mode.
 - Per-repo opt-in in `.pr-review/config.json` can allow specific commands (e.g. `npm run lint`, `semgrep`) for specific reviewers.
 - Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). No settings files load, not even the project's (`--setting-sources ""`, hooks off): a PR's own `.claude/settings.json` could otherwise run code. The server puts the project's rules, read from the base commit, in the prompt (§5). The exact flags are in [ADR 0001](adr/0001-claude-cli-reviewer-flags.md).
