@@ -8,9 +8,13 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 - **Security problems**: please don't open a public issue; see [SECURITY.md](SECURITY.md).
 - **Pull requests**: for anything beyond a small fix, open an issue first so we can agree the
   approach. Keep a PR to one change, and make sure `npm run quality` passes (CI runs it on
-  every PR). A PR may add a `*.contract.test.ts` file but never change, rename or remove one;
-  CI's `Contract guard` check refuses it. `main` is protected, so all changes go through a pull
-  request.
+  every PR). A PR may add a file whose path contains `.contract.` (such as a `*.contract.test.ts`)
+  but never change, rename or remove one; CI's `Contract guard` check fails on such a PR. A PR that
+  also edits its workflow (`.github/workflows/contract-guard.yml`) can get past it.
+  `main` requires no approving review, so nothing forces a review of such an edit; reviewers
+  treat any edit to that file as a change to the contract's protection (see
+  [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected: nobody can push to it
+  directly, so changes go through a pull request; admins can bypass its rules only on a pull request.
 
 ## Development
 
@@ -73,7 +77,7 @@ generated notes. A tag that fails gets no release: fix the problem and cut the n
 
 ## Conventions
 
-- **Tests**: `*.test.ts` under `server/`, `shared/` and `scripts/` run in node; `*.test.tsx` under `web/` run in jsdom. Server tests go through HTTP (`testApp(...).inject`, `server/testing/testApp.ts`) against a temp `home` dir; UI tests stub `fetch`.
+- **Tests**: `*.test.ts` under `server/`, `shared/` and `scripts/` run in node; `*.test.tsx` under `web/` run in jsdom. How each kind of test reaches the server, git and the agents is in [ENGINEERING_STANDARDS.md](docs/engineering/ENGINEERING_STANDARDS.md#tests).
 - **Migrations**: append a SQL string to `migrations` in `server/infra/db.ts`. Applied in order, tracked by `PRAGMA user_version`. Never edit a shipped one.
 - **External commands**: take an `Exec` (from `server/infra/exec.ts`) as a dependency, never call `child_process` directly, so tests can pass a stub.
 - **Config/time**: pass `home`, `roots`, `now` into `buildApp`; don't read env or the clock inside modules.
