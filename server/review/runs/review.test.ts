@@ -2280,17 +2280,15 @@ describe('each comment is emitted once its reviewer has saved it', () => {
   });
 
   describe('a comment names only a rule its reviewer was given', () => {
-    const INJECTION = { name: 'default/security/injection.md', source: 'default' };
+    type Cited = { name: string; source: string };
+    const INJECTION: Cited = { name: 'default/security/injection.md', source: 'default' };
 
-    const citing = (title: string, rule?: { name: string; source: string }) => ({
+    const citing = (title: string, rule?: Cited) => ({
       ...finding(title, 2),
       ...(rule && { rule }),
     });
 
-    async function commentsFor(
-      findings: ReturnType<typeof citing>[],
-      rulesUsed: { name: string; source: string }[] = [],
-    ) {
+    async function commentsFor(findings: ReturnType<typeof citing>[], rulesUsed: Cited[] = []) {
       const { app, session } = await openSession({
         events: withResult(sample, { structured_output: { summary: 'S.', findings, rulesUsed } }),
       });
@@ -2303,23 +2301,24 @@ describe('each comment is emitted once its reviewer has saved it', () => {
       return { run, byTitle };
     }
 
-    it('keeps the rule when the reviewer was sent it', async () => {
-      const { byTitle } = await commentsFor([citing('Injected', INJECTION)]);
-      expect(byTitle.get('Injected')?.['rule']).toEqual(INJECTION);
-    });
-
-    it("drops a made-up rule, another reviewer's rule and a sent name with the other source", async () => {
-      const madeUp = { name: 'docs/made-up.md', source: 'project' };
-      const { byTitle } = await commentsFor(
+    it('keeps only a rule the security reviewer was sent, and stores rulesUsed as reported', async () => {
+      const madeUp: Cited = { name: 'docs/made-up.md', source: 'project' };
+      const rulesUsed = [INJECTION, madeUp];
+      const { run, byTitle } = await commentsFor(
         [
+          citing('Injected', INJECTION),
           citing('Made up', madeUp),
           citing('Standards', { name: 'default/standards/conventions.md', source: 'default' }),
           citing('Other source', { name: INJECTION.name, source: 'project' }),
+          citing('Plain'),
         ],
-        [madeUp],
+        rulesUsed,
       );
-      expect(byTitle.size).toBe(3);
-      for (const c of byTitle.values()) expect(c).not.toHaveProperty('rule');
+      expect(byTitle.size).toBe(5);
+      expect(byTitle.get('Injected')?.['rule']).toEqual(INJECTION);
+      for (const title of ['Made up', 'Standards', 'Other source', 'Plain'])
+        expect(byTitle.get(title)).not.toHaveProperty('rule');
+      expect(run.rulesUsed).toEqual(rulesUsed);
     });
 
     it('drops a rule left out to fit the prompt', async () => {
@@ -2344,13 +2343,6 @@ describe('each comment is emitted once its reviewer has saved it', () => {
 
       expect(run.rulesSent).toContainEqual({ ...skipped, scope: 'a/', skipped: true });
       expect(byTitle.get('Skipped')).not.toHaveProperty('rule');
-    });
-
-    it('gives no rule to a finding that names none, and stores rulesUsed as reported', async () => {
-      const rulesUsed = [INJECTION, { name: 'docs/made-up.md', source: 'project' }];
-      const { run, byTitle } = await commentsFor([citing('Plain')], rulesUsed);
-      expect(byTitle.get('Plain')).not.toHaveProperty('rule');
-      expect(run.rulesUsed).toEqual(rulesUsed);
     });
   });
 });
