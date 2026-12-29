@@ -11,7 +11,6 @@ body,
 #root {
   height: 100%;
 }
-/* The update banner (when shown) takes its height from the screen below it, which fills the rest. */
 #root {
   display: flex;
   flex-direction: column;
