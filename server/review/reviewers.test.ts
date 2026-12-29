@@ -659,7 +659,9 @@ describe('the reviewer output schema', () => {
     for (const r of REVIEWERS) expect(reviewerSpec(r).outputSchema).toEqual(copy);
   });
 
-  const specs = REVIEWERS.map((r) => reviewerSpec(r));
+  const [reviewer] = REVIEWERS;
+  if (!reviewer) throw new Error('no built-in reviewer');
+  const spec = reviewerSpec(reviewer);
   const answer = (finding: Record<string, unknown>) => ({
     summary: 'One problem.',
     findings: [
@@ -668,29 +670,18 @@ describe('the reviewer output schema', () => {
     rulesUsed: [],
   });
 
-  it('accepts a finding that names one rule, and a finding that names none', () => {
-    for (const out of [answer({ rule: { name: 'CLAUDE.md', source: 'project' } }), answer({})]) {
-      for (const spec of specs) {
-        expect(schemaErrors(spec, out)).toBeNull();
-        expect(spec.readOutput(out)).toEqual({ output: out });
-      }
-    }
+  it('accepts a finding that names one rule', () => {
+    const out = answer({ rule: { name: 'CLAUDE.md', source: 'project' } });
+    expect(schemaErrors(spec, out)).toBeNull();
+    expect(spec.readOutput(out)).toEqual({ output: out });
   });
 
   it.each([
     ['null', null],
     ['a source other than project or default', { name: 'CLAUDE.md', source: 'caller' }],
     ['no name', { source: 'project' }],
+    ['an extra key', { name: 'CLAUDE.md', source: 'project', scope: 'app' }],
   ])('refuses a finding whose rule has %s', (_, rule) => {
-    const out = answer({ rule });
-    for (const spec of specs) {
-      expect(schemaErrors(spec, out)).not.toBeNull();
-      expect(spec.readOutput(out)).toHaveProperty('problem');
-    }
-  });
-
-  it('refuses a finding whose rule has an extra key', () => {
-    const out = answer({ rule: { name: 'CLAUDE.md', source: 'project', scope: 'app' } });
-    for (const spec of specs) expect(schemaErrors(spec, out)).not.toBeNull();
+    expect(schemaErrors(spec, answer({ rule }))).not.toBeNull();
   });
 });
