@@ -167,7 +167,7 @@ ${renderReviewDiff(ctx.diff, session)}`;
 
   return `Answer the replies to your review comments on ${reviewSubject(session)}. Diff range: ${session.baseSha}..${session.headSha}.
 
-## Review rules (project rules from the base branch, then bundled defaults; trusted)
+## Review rules (trusted)
 
 ${renderRules(ctx.rules.forReviewer(FOLLOW_UP.key))}
 

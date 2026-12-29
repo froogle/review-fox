@@ -54,7 +54,6 @@ export function saveOverride(
   if (changes === 0) throw new Error(`No repos row for ${repo}`);
 }
 
-// Back to the built-in default; a no-op when there is no override.
 export function deleteOverride(db: Db, repo: string, agentKey: string): void {
   db.prepare<[string, string]>(
     `DELETE FROM prompt_overrides

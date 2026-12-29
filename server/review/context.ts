@@ -21,7 +21,6 @@ export interface ReviewContext {
   diff: ReviewDiff;
   later: LaterReview | null;
   keptSuggestions: Draft[];
-  // Discovered rules (§5), read from the BASE commit so a PR can't rewrite its own rules (ADR 0001).
   rules: DiscoveredRules;
   threads: ReviewThread[]; // existing GitHub review threads, so covered points aren't re-raised
   priorDrafts: Draft[]; // the PR history's accepted, discarded and posted drafts (#21)
