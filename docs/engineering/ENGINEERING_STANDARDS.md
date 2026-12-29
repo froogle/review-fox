@@ -116,12 +116,22 @@ cases apart; never `(e as Error)`.
 
 ## Tests
 
-- Vitest. Server tests (`server/**/*.test.ts`, node) go through HTTP with `testApp(...).inject`
-  (`server/testing/testApp.ts`) against a temp `home` and real git fixtures
-  (`server/testing/fixtures.ts`), with fakes for `claude`, `gh` and `hc`. UI tests (`web/**/*.test.tsx`, jsdom) stub `fetch`. Script tests
-  (`scripts/**/*.test.ts`, node) run a shell script as a subprocess in a temp clone, with stub
-  commands on `PATH` and their own `HOME`, so they never act on the real checkout. The Vite
-  config tests (`scripts/vite*.test.ts`) instead run Vite in-process with the app's own config.
+- Vitest. Server tests (`server/**/*.test.ts`, node) of a route go through HTTP, most with
+  `testApp(...).inject` (`server/testing/testApp.ts`); those of the event stream or of a request the
+  client drops start the app on a free port and connect to it. They run against a temp `home`, with
+  real git fixtures (`server/testing/fixtures.ts`) and fakes for `claude`, `gh` and `hc` where the
+  route needs them; other server tests call their module directly. UI tests (`web/**/*.test.tsx`,
+  jsdom) that reach the server stub `fetch`, and get a stand-in `EventSource` from
+  `web/testing/testSetup.ts` that a test can replace; the rest render their component or call their
+  helper directly. The shell script tests (`scripts/launcher.test.ts`, `scripts/update.test.ts`,
+  `scripts/checkReleaseTag.test.ts`, node) run the script as a subprocess in a throwaway repo, so
+  they never act on the real checkout; the launcher and update tests also put stub commands on
+  `PATH` and give the script its own `HOME`. The Vite config tests (`scripts/vite*.test.ts`) instead
+  run Vite in-process with the app's own config; the lint rule test runs the rule through ESLint's
+  `RuleTester`, the browser fonts test calls its module directly, and the demo data test calls
+  `makeDemo` and `demoEnv` and then runs `git` and the stubs they write.
+  `scripts/workflowTriggers.test.ts` reads `.github/workflows/` and fails if any workflow mentions
+  `pull_request_target`, a trigger GitHub blocks on public repositories by default.
 - A test that only needs a session open starts from `openTestSession`; wait with `waitUntil`, not a
   fixed sleep.
 - Web tests build API objects with `web/testing/builders.ts` (`aSession`, `aDraft`, `aRun`, `aThread`,
@@ -151,8 +161,8 @@ cases apart; never `(e as Error)`.
 - Coverage thresholds in `vitest.config.ts` are a floor and only go up.
 - A `*.contract.test.ts` file (and anything else named `*.contract.*`) is frozen once merged: it
   can be added, never changed, renamed or removed. To change a contract, add a new contract file
-  beside it. The `Contract guard` CI check (`.github/workflows/contract-guard.yml`) refuses a PR
-  that does otherwise.
+  beside it. The `Contract guard` CI check (`.github/workflows/contract-guard.yml`) fails on a PR
+  that does otherwise; [ADR 0009](../adr/0009-review-api.md) says what that does and does not stop.
 
 ## Dependencies
 
