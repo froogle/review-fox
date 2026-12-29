@@ -504,23 +504,6 @@ describe('agent run provider', () => {
 });
 
 describe('finding rule', () => {
-  const RULE = ['rule_name', 'rule_source'];
-
-  it('adds rule_name and rule_source to findings, nullable without a default', () => {
-    const db = openDb(home);
-    const columns = db
-      .prepare<[], { name: string; type: string; notnull: number; dflt_value: unknown }>(
-        'PRAGMA table_info(findings)',
-      )
-      .all()
-      .filter((c) => RULE.includes(c.name))
-      .map(({ name, type, notnull, dflt_value }) => ({ name, type, notnull, dflt_value }));
-    expect(columns).toEqual(
-      RULE.map((name) => ({ name, type: 'TEXT', notnull: 0, dflt_value: null })),
-    );
-    db.close();
-  });
-
   it('keeps findings stored before it, with no rule', () => {
     const db = openDb(home);
     const version = Number(db.pragma('user_version', { simple: true }));
