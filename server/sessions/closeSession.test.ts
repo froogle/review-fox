@@ -125,6 +125,7 @@ describe('POST /api/sessions/:id/close', () => {
       runner: noRunner,
       now: () => new Date(),
       names: (key) => key,
+      planFor: () => Promise.reject(new Error('no plan')),
     });
     const before = runs.sessionSignal(1);
     runs.cancelSession(1);

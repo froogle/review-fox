@@ -14,7 +14,7 @@ import type { Exec } from '../../infra/exec';
 import { agentInput, runName } from '../../sessions/runNames';
 import type { Session } from '../../sessions/session';
 import { ConfigError } from '../config';
-import type { Brief } from '../plan';
+import type { Brief, ReviewPlan } from '../plan';
 import type { SessionEvent } from './sessionEvent';
 import { sentRules } from './storedRuns';
 
@@ -26,6 +26,7 @@ export interface AgentRunsDeps {
   runner: AgentRunner;
   now: () => Date;
   names: (agentKey: string) => string;
+  planFor: (session: Session) => Promise<ReviewPlan>;
 }
 
 // What a run's driver is given by AgentRuns, which keeps the state every run shares.
@@ -233,7 +234,6 @@ export class RunDriver {
     let ready: B;
     try {
       const b = await brief();
-      // Nothing to review against (Domain without domain rules): record it instead of a false pass.
       this.update(`rules_sent = ?`, JSON.stringify(sentRules(b.rules)));
       const { missing } = b.rules;
       if (missing !== null) {

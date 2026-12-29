@@ -35,15 +35,11 @@ import { deleteOverride, OverrideError, readOverride, saveOverride } from './pro
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';
 import type { ReviewerRules } from './rules';
+import { chosenReviewers, chosenRules, type ReviewSources } from './sources';
 
 export type Agent = Reviewer | Cartographer | FollowUpAgent;
 
-// The agents every repo has; an extra reviewer may not take their keys.
 export const BUILT_IN_AGENTS: Agent[] = [...REVIEWERS, CARTOGRAPHER, FOLLOW_UP];
-
-// Whether `agent` is built in, so can have a prompt override. By key: extra reviewers can't take
-// a built-in key.
-const isBuiltIn = (agent: Agent): boolean => BUILT_IN_AGENTS.some((a) => a.key === agent.key);
 
 // What one agent is started with; T is its spec's output type.
 export interface Brief<T> {
@@ -69,12 +65,9 @@ export interface PriorIssues {
   kept: Draft[];
 }
 
-// A review of a session at its base..head: the agents that apply, the repo config, and the
-// review context, gathered once on the first brief and shared by every agent briefed after it.
 export interface ReviewPlan {
   session: Session;
-  agents: Agent[]; // started by every Run review: built-in reviewers, extra reviewers, Cartographer
-  // Any of those, or the follow-up agent (#23), which a Run review starts only on pushback.
+  agents: Agent[];
   agent(key: string): Agent | undefined;
   config: ParsedConfig; // `error` is shown in the UI, and every brief fails with it
   reviewerErrors: string[]; // .pr-review/reviewers/ files that could not become a reviewer
@@ -89,9 +82,6 @@ export interface ReviewPlan {
   // The agent's system prompt as its brief would have it; undefined for an unknown agent. Throws
   // ConfigError for an invalid config.
   promptView(key: string): PromptView | undefined;
-  // Save or reset (back to the default) the session's repo's prompt override for a built-in
-  // agent, then its prompt view; undefined for an unknown agent. Throw OverrideError for an extra
-  // reviewer (edited in its file in the repo) or invalid text, ConfigError for an invalid config.
   savePrompt(key: string, text: string, now: Date): PromptView | undefined;
   resetPrompt(key: string): PromptView | undefined;
 }
@@ -104,9 +94,7 @@ interface PromptParts {
 }
 
 export type PromptView =
-  // A built-in agent's: `overridden` = the repo has a prompt override for it.
   | (PromptParts & { editable: true; overridden: boolean })
-  // An extra reviewer's, edited in `file`, the repo file that defines it, instead.
   | (PromptParts & { editable: false; overridden: false; file: string });
 
 // Stands in for the editable part, to find where the spec builders put it.
@@ -115,7 +103,7 @@ const EDITABLE = '\0editable\0';
 export async function reviewPlan(
   deps: { db: Db; exec: Exec; github: GitHub },
   session: Session,
-  { wholePr = false }: { wholePr?: boolean } = {},
+  { wholePr = false, reviewers, rules }: { wholePr?: boolean } & ReviewSources = {},
 ): Promise<ReviewPlan> {
   // Read from the main repo, which holds the fetched commits and outlives the worktree.
   const extras = await discoverExtraReviewers(
@@ -124,11 +112,15 @@ export async function reviewPlan(
     session.baseSha,
     BUILT_IN_AGENTS.map((a) => a.key),
   );
-  const agents: Agent[] = [...REVIEWERS, ...extras.reviewers, CARTOGRAPHER];
-  const config = parseRepoConfig(
-    await readRepoConfig(deps.exec, session.repo, session.baseSha),
-    agents.map((a) => a.key),
-  );
+  const shipped = [...REVIEWERS, ...extras.reviewers];
+  const agents: Agent[] = [...(await chosenReviewers(shipped, session, reviewers)), CARTOGRAPHER];
+  const config = parseRepoConfig(await readRepoConfig(deps.exec, session.repo, session.baseSha), [
+    ...new Set([...shipped, ...agents].map((a) => a.key)),
+  ]);
+  const definedInRepo = (agent: Agent): boolean =>
+    extras.reviewers.some(
+      (r) => r.key === agent.key && agent.kind === 'reviewer' && r.guidance === agent.guidance,
+    );
   const agentOf = (key: string) => [...agents, FOLLOW_UP].find((a) => a.key === key);
   // An agent's spec with its repo config entry applied: what its runs are started with.
   const specOf = (agent: Agent): AgentSpec<ReviewResult | Diagram | FollowUpOutput> => {
@@ -146,11 +138,10 @@ export async function reviewPlan(
       }
     }
   };
-  // The agent as its runs are started: a built-in agent with the repo's prompt override (if any)
-  // as its guidance. Read when a brief or view is built, so a save applies to runs started
-  // afterwards and never to one in progress. An extra reviewer is edited in its file instead.
   const started = <A extends Agent>(agent: A): { agent: A; overridden: boolean } => {
-    const override = isBuiltIn(agent) ? readOverride(deps.db, session.repo, agent.key) : undefined;
+    const override = definedInRepo(agent)
+      ? undefined
+      : readOverride(deps.db, session.repo, agent.key);
     return override === undefined
       ? { agent, overridden: false }
       : { agent: { ...agent, guidance: override }, overridden: true };
@@ -158,7 +149,15 @@ export async function reviewPlan(
   let context: Promise<ReviewContext> | undefined;
   const gathered = () => {
     if (!config.ok) throw new ConfigError(config.error);
-    context ??= gatherContext(deps, session, config.config, wholePr);
+    context ??= gatherContext(deps, session, config.config, wholePr).then(async (ctx) => ({
+      ...ctx,
+      rules: await chosenRules(
+        ctx.rules,
+        [...agents.map((a) => a.key), FOLLOW_UP.key],
+        session,
+        rules,
+      ),
+    }));
     return context;
   };
   // A head file's contents, or null when it isn't there (read in the main repo, as diffs are).
@@ -217,15 +216,15 @@ export async function reviewPlan(
     const text = shown.agent.guidance;
     const template = specOf({ ...shown.agent, guidance: EDITABLE });
     const [before = '', after = ''] = template.systemPrompt.split(EDITABLE);
-    return isBuiltIn(agent)
-      ? { before, text, after, editable: true, overridden: shown.overridden }
-      : { before, text, after, editable: false, overridden: false, file: extraReviewerFile(key) };
+    return definedInRepo(agent)
+      ? { before, text, after, editable: false, overridden: false, file: extraReviewerFile(key) }
+      : { before, text, after, editable: true, overridden: shown.overridden };
   }
-  // Applies `change` to a built-in agent's prompt override, then views its prompt.
   function changePrompt(key: string, change: () => void): PromptView | undefined {
     const agent = agentOf(key);
     if (!agent) return undefined;
-    if (!isBuiltIn(agent)) throw new OverrideError(`${agent.name}'s prompt can't be edited here`);
+    if (definedInRepo(agent))
+      throw new OverrideError(`${agent.name}'s prompt can't be edited here`);
     change();
     return promptView(key);
   }
