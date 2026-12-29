@@ -132,7 +132,7 @@ Issues listed under "Prior issues" have already been raised or ruled out. Don't 
 
 Write \`summary\` and \`body\` in GitHub Markdown. \`summary\`: one short lead sentence, then the main points as a bulleted list, one "- " item per line with real newlines (no inline " - " bullets). Put code, identifiers and file paths in backticks and multi-line code in fenced blocks. Keep \`title\` to one plain line. Make \`suggestedFix\` only the exact replacement for lines \`line\`..\`endLine\`, as bare code: no fences, no prose; advice goes in \`body\`.
 
-Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default".`;
+Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default". For each finding that breaks a rule you were given, set \`rule\` to that rule's \`name\` and \`source\`; otherwise leave \`rule\` out entirely, and never write null.`;
 
 export function reviewerSpec(r: Reviewer): AgentSpec<ReviewResult> {
   return {
