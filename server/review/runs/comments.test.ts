@@ -211,24 +211,7 @@ describe('readComments', () => {
     expect(readComments(db, run, [id]).map((c) => c.source.provider)).toEqual(['unknown']);
   });
 
-  it('names the rule stored on its finding', () => {
-    const run = storeRun();
-    const id = storeComment(run, { ruleName: 'docs/security.md', ruleSource: 'project' });
-
-    expect(readComments(db, run, [id])[0]).toHaveProperty('rule', {
-      name: 'docs/security.md',
-      source: 'project',
-    });
-  });
-
-  it('leaves rule out for a finding stored without one, as every finding from before it was', () => {
-    const run = storeRun();
-    const id = storeComment(run, { ruleName: null, ruleSource: null });
-
-    expect(readComments(db, run, [id])[0]).not.toHaveProperty('rule');
-  });
-
-  it("gives each comment in one call its own finding's rule", () => {
+  it("gives each comment its own finding's rule, and none for a row stored without one, as old rows are", () => {
     const run = storeRun();
     const withRule = storeComment(run, { ruleName: 'secrets', ruleSource: 'default' });
     const withoutRule = storeComment(run, { line: 30 });
