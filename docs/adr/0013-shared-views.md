@@ -47,7 +47,7 @@ The failed reviewers and the theme ids are described here but not pinned yet: no
 ## Limits
 
 - **A comment is a snapshot**, taken when its reviewer saved. A later accept, discard, edit or re-run is not reported. A re-run gives new ids and leaves the old comments in the old feed.
-- **`duplicate` is the only state shown**: duplicates go in a closed fold, "N repeats of earlier comments". It is the session screen's "suppressed" fold under another name: `duplicate` is true when the draft's state is `suppressed`, a repeat of an earlier draft or of an existing GitHub review thread, resolved or not.
+- **`duplicate` is the only state shown**: duplicates go in a closed fold, "1 repeat of earlier comments" or "N repeats of earlier comments". It is the session screen's "suppressed" fold under another name: `duplicate` is true when the draft's state is `suppressed`, a repeat of an earlier draft or of an existing GitHub review thread, resolved or not.
 - **A map can be `stale`**: built for an earlier head. The views show it as it is.
 - **`file` is unchecked agent output.** The views only show it and hand it back through callbacks. A parent must check it against the repo before reading a file with it.
 - **Comment bodies are agent output, and their relative links resolve against the parent page's address.** `Markdown` keeps relative links live (opening in a new tab), so a link such as `[details](/some/path)` written by a reviewer points at the parent's own origin, with its cookies, not at review-fox.

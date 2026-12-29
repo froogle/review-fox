@@ -69,6 +69,21 @@ describe('CommentList', () => {
     expect(cardOf('Repeat two').closest('details')).toBe(fold);
   });
 
+  it('labels a fold holding one repeat in the singular', () => {
+    render(
+      <CommentList
+        feed={aFeedHolding([
+          aReviewComment({ id: 1 }),
+          aReviewComment({ id: 2, duplicate: true, body: '**Repeat one**\n\nAgain.' }),
+        ])}
+      />,
+    );
+
+    const fold = screen.getByText('1 repeat of earlier comments').closest('details');
+    expect(cardOf('Repeat one').closest('details')).toBe(fold);
+    expect(fold?.open).toBe(false);
+  });
+
   it('hands the comment to onOpenLocation when its place is clicked', async () => {
     const comment = aReviewComment();
     const onOpenLocation = vi.fn();

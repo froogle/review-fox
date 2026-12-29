@@ -6,7 +6,7 @@ const page = await openSmokePage('commentFeed');
 
 const state = `(() => {
   const cards = document.querySelectorAll('ul[aria-label="Comments"] > li').length;
-  const fold = document.querySelector('details[aria-label$="repeats of earlier comments"]');
+  const fold = document.querySelector('details[aria-label$="of earlier comments"]');
   const repeats = fold?.querySelectorAll('ul[aria-label="Repeated comments"] > li').length ?? 0;
   const reviewing = [...document.querySelectorAll('[role=status]')].some(
     (s) => s.textContent.trim() === 'Reviewing…',

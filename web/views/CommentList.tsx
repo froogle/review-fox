@@ -31,7 +31,9 @@ export function CommentList({
         {cards(comments.filter((c) => !c.duplicate))}
       </ul>
       {repeats.length > 0 && (
-        <Fold label={`${repeats.length} repeats of earlier comments`}>
+        <Fold
+          label={`${repeats.length} ${repeats.length === 1 ? 'repeat' : 'repeats'} of earlier comments`}
+        >
           <ul aria-label="Repeated comments" className="rows review-cards">
             {cards(repeats)}
           </ul>
