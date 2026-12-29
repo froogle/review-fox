@@ -150,4 +150,64 @@ describe('Markdown', () => {
     expect(c.textContent).toContain('bad');
     expect(c.textContent).toContain('data');
   });
+
+  const HOSTILE_LINKS: [label: string, url: string][] = [
+    ['root', '/account/logout'],
+    ['parent', '../x'],
+    ['path', 'x/y'],
+    ['query', '?q'],
+    ['frag', '#frag'],
+    ['protocol', '//evil.com'],
+    ['backslash', '/\\evil.com'],
+    ['script', 'javascript:x'],
+    ['mixedscript', 'JaVaScRiPt:x'],
+    ['padded', '< javascript:x>'],
+    ['tabbed', '<\tjavascript:x>'],
+  ];
+  const LIVE_LINKS: [label: string, url: string][] = [
+    ['secure', 'https://e.com'],
+    ['plain', 'HTTP://e.com/x'],
+    ['mixed', 'hTtPs://e.com/y'],
+  ];
+  const linkText = [...LIVE_LINKS, ...HOSTILE_LINKS]
+    .map(([label, url]) => `[${label}](${url})`)
+    .join(' ');
+
+  it.each([false, true])(
+    'with absoluteLinksOnly keeps only absolute http(s) links live and shows the rest as text (inline: %s)',
+    (inline) => {
+      const c = render(
+        <Markdown inline={inline} absoluteLinksOnly>
+          {linkText}
+        </Markdown>,
+      ).container;
+
+      const links = [...c.querySelectorAll('a')];
+      expect(links.map((a) => [a.textContent, a.getAttribute('href')])).toStrictEqual([
+        ['secure', 'https://e.com'],
+        ['plain', 'HTTP://e.com/x'],
+        ['mixed', 'hTtPs://e.com/y'],
+      ]);
+      for (const a of links) {
+        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
+        expect(a.getAttribute('target')).toBe('_blank');
+      }
+      for (const [label] of HOSTILE_LINKS) expect(c.textContent).toContain(label);
+    },
+  );
+
+  it.each([false, true])(
+    'without absoluteLinksOnly keeps relative links live, as review-fox’s own screens do (inline: %s)',
+    (inline) => {
+      const c = render(
+        <Markdown inline={inline}>{'[root](/account/logout) [frag](#frag) [query](?q)'}</Markdown>,
+      ).container;
+
+      expect([...c.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toStrictEqual([
+        '/account/logout',
+        '#frag',
+        '?q',
+      ]);
+    },
+  );
 });

@@ -93,7 +93,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 ## Markdown
 
 - Render agent output and GitHub comments with `<Markdown>` (`web/ui/Markdown.tsx`; `inline` for titles, `language` for fences without one).
-- It treats content as untrusted: no raw HTML, no images, only http(s)/relative links.
+- It treats content as untrusted: no raw HTML, no images, only http(s)/relative links. `absoluteLinksOnly` keeps only absolute http(s) links live and shows the rest as text; the shared views in `web/views/` set it.
 - Code is highlighted with highlight.js classes coloured from the tokens.
 - Body text uses `--fs-read`/`--lh-read`; inline code `--code-text`/`--code-bg`; bare file references and `path:line` (a jump link with `jump`) `--code-symbol`.
 - A file link (`.ref-link`) is an `<a role="button">`: a `<button>` can't wrap with the text around it.

@@ -23,6 +23,7 @@ export function CommentCard({
   onClick,
   ref,
   style,
+  absoluteLinksOnly = false,
 }: {
   comment: { body: string; file: string; suggestedFix: string | null };
   badge: ReactNode;
@@ -42,6 +43,7 @@ export function CommentCard({
   onClick?: MouseEventHandler<HTMLLIElement>;
   ref?: Ref<HTMLLIElement> | undefined;
   style?: CSSProperties | undefined;
+  absoluteLinksOnly?: boolean;
 }): JSX.Element {
   return (
     <li
@@ -53,7 +55,13 @@ export function CommentCard({
       className={className}
       onClick={onClick}
     >
-      <CardHead badge={badge} title={title} pill={pill} after={after} />
+      <CardHead
+        badge={badge}
+        title={title}
+        pill={pill}
+        after={after}
+        absoluteLinksOnly={absoluteLinksOnly}
+      />
       {rolled ? (
         location
       ) : (
@@ -65,9 +73,17 @@ export function CommentCard({
           </div>
           {content ?? (
             <>
-              <CommentBody text={splitTitle(comment.body).rest} {...(jump && { jump })} />
+              <CommentBody
+                text={splitTitle(comment.body).rest}
+                {...(jump && { jump })}
+                absoluteLinksOnly={absoluteLinksOnly}
+              />
               {hasFix(comment.suggestedFix) && (
-                <SuggestedFix fix={comment.suggestedFix} file={comment.file} />
+                <SuggestedFix
+                  fix={comment.suggestedFix}
+                  file={comment.file}
+                  absoluteLinksOnly={absoluteLinksOnly}
+                />
               )}
             </>
           )}

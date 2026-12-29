@@ -83,6 +83,7 @@ const FeedCard = memo(function DrawCard({
         />
       }
       agent={comment.agent.name}
+      absoluteLinksOnly
     />
   );
 });

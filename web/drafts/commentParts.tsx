@@ -45,19 +45,23 @@ export function CardHead({
   Heading = 'h3',
   pill,
   after,
+  absoluteLinksOnly = false,
 }: {
   badge?: ReactNode;
   title: string | null;
   Heading?: 'h3' | 'h5';
   pill?: ReactNode;
   after?: ReactNode;
+  absoluteLinksOnly?: boolean;
 }): JSX.Element {
   return (
     <div className="review-card-head">
       {badge}
       {title !== null && title !== '' && (
         <Heading className="review-card-title">
-          <Markdown inline>{title}</Markdown>
+          <Markdown inline absoluteLinksOnly={absoluteLinksOnly}>
+            {title}
+          </Markdown>
         </Heading>
       )}
       {pill}
@@ -102,13 +106,25 @@ export function LocationChip({
   );
 }
 
-export function CommentBody({ text, jump }: { text: string; jump?: MarkdownJump }): ReactNode {
+export function CommentBody({
+  text,
+  jump,
+  absoluteLinksOnly = false,
+}: {
+  text: string;
+  jump?: MarkdownJump;
+  absoluteLinksOnly?: boolean;
+}): ReactNode {
   const long = text.length > 600 || text.split('\n').length > 12;
   const [open, setOpen] = useState(false);
   if (!text.trim()) return null;
   return (
     <div className="review-body">
-      <Markdown className={long && !open ? 'clamped' : undefined} jump={jump}>
+      <Markdown
+        className={long && !open ? 'clamped' : undefined}
+        jump={jump}
+        absoluteLinksOnly={absoluteLinksOnly}
+      >
         {text}
       </Markdown>
       {long && (
@@ -124,13 +140,23 @@ export function CommentBody({ text, jump }: { text: string; jump?: MarkdownJump 
   );
 }
 
-export function SuggestedFix({ fix, file }: { fix: string; file: string }): JSX.Element | null {
+export function SuggestedFix({
+  fix,
+  file,
+  absoluteLinksOnly = false,
+}: {
+  fix: string;
+  file: string;
+  absoluteLinksOnly?: boolean;
+}): JSX.Element | null {
   const markdown = fixMarkdown(readFix(fix));
   if (markdown === null) return null;
   return (
     <figure className="suggested-fix" aria-label="Suggested fix">
       <figcaption>Suggested fix</figcaption>
-      <Markdown language={languageOf(file)}>{markdown}</Markdown>
+      <Markdown language={languageOf(file)} absoluteLinksOnly={absoluteLinksOnly}>
+        {markdown}
+      </Markdown>
     </figure>
   );
 }

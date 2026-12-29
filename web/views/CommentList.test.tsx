@@ -179,4 +179,30 @@ describe('CommentList', () => {
     expect(rendersOf('First')).toBeGreaterThan(first);
     expect(rendersOf('Second')).toBe(second);
   });
+
+  it('keeps only absolute http(s) links live in a card’s title, body and fix', () => {
+    render(
+      <CommentList
+        feed={aFeedHolding([
+          aReviewComment({
+            body: [
+              '**Logout [rel](/account/logout) and [ok](https://example.com)**',
+              'See [rel](/account/logout), [far](//evil.com) and [ok](https://example.com).',
+            ].join('\n\n'),
+            suggestedFix: 'Follow [fix](/x) and [back](../x) instead.',
+          }),
+        ])}
+      />,
+    );
+
+    const card = screen.getByRole('listitem');
+    expect(
+      within(card)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toStrictEqual(['https://example.com', 'https://example.com']);
+    for (const text of ['rel', 'far', 'fix', 'back']) {
+      expect(within(card).getAllByText(text).length).toBeGreaterThan(0);
+    }
+  });
 });
