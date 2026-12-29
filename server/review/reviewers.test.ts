@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { schemaErrors } from '../agents/agentOutput';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { saveSessionDiagram } from '../diagram/sessionDiagram';
@@ -656,5 +657,40 @@ describe('the reviewer output schema', () => {
   it('matches the test copy in test/fixtures/claude/review-result.schema.json', () => {
     const copy = loadFixtureSchema();
     for (const r of REVIEWERS) expect(reviewerSpec(r).outputSchema).toEqual(copy);
+  });
+
+  const specs = REVIEWERS.map((r) => reviewerSpec(r));
+  const answer = (finding: Record<string, unknown>) => ({
+    summary: 'One problem.',
+    findings: [
+      { severity: 'major', file: 'feature.ts', line: 1, title: 'T', body: 'B', ...finding },
+    ],
+    rulesUsed: [],
+  });
+
+  it('accepts a finding that names one rule, and a finding that names none', () => {
+    for (const out of [answer({ rule: { name: 'CLAUDE.md', source: 'project' } }), answer({})]) {
+      for (const spec of specs) {
+        expect(schemaErrors(spec, out)).toBeNull();
+        expect(spec.readOutput(out)).toEqual({ output: out });
+      }
+    }
+  });
+
+  it.each([
+    ['null', null],
+    ['a source other than project or default', { name: 'CLAUDE.md', source: 'caller' }],
+    ['no name', { source: 'project' }],
+  ])('refuses a finding whose rule has %s', (_, rule) => {
+    const out = answer({ rule });
+    for (const spec of specs) {
+      expect(schemaErrors(spec, out)).not.toBeNull();
+      expect(spec.readOutput(out)).toHaveProperty('problem');
+    }
+  });
+
+  it('refuses a finding whose rule has an extra key', () => {
+    const out = answer({ rule: { name: 'CLAUDE.md', source: 'project', scope: 'app' } });
+    for (const spec of specs) expect(schemaErrors(spec, out)).not.toBeNull();
   });
 });

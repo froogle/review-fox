@@ -17,7 +17,16 @@
           "endLine": { "type": "integer" },
           "title": { "type": "string" },
           "body": { "type": "string" },
-          "suggestedFix": { "type": "string" }
+          "suggestedFix": { "type": "string" },
+          "rule": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "source"],
+            "properties": {
+              "name": { "type": "string" },
+              "source": { "enum": ["project", "default"] }
+            }
+          }
         }
       }
     },

@@ -34,6 +34,7 @@ const reviewResultSchema = {
           title: { type: 'string' },
           body: { type: 'string' },
           suggestedFix: { type: 'string' },
+          rule: ruleUsedSchema,
         },
       },
     },
@@ -49,9 +50,10 @@ export interface Finding {
   title: string;
   body: string;
   suggestedFix?: string;
+  rule?: RuleUsed;
 }
 
-interface RuleUsed {
+export interface RuleUsed {
   name: string;
   source: (typeof RULE_SOURCES)[number];
 }
@@ -63,6 +65,7 @@ export interface ReviewResult {
 }
 
 // The type reviewResultSchema describes, as a guard.
+const isRuleUsed = isObjectOf<RuleUsed>({ name: isString, source: isOneOf(RULE_SOURCES) });
 const isFinding = isObjectOf<Finding>({
   severity: isOneOf(SEVERITIES),
   file: isString,
@@ -71,8 +74,8 @@ const isFinding = isObjectOf<Finding>({
   title: isString,
   body: isString,
   suggestedFix: isOptional(isString),
+  rule: isOptional(isRuleUsed),
 });
-const isRuleUsed = isObjectOf<RuleUsed>({ name: isString, source: isOneOf(RULE_SOURCES) });
 const isReviewResult = isObjectOf<ReviewResult>({
   summary: isString,
   findings: isArrayOf(isFinding),
