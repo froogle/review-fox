@@ -11,8 +11,9 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
   approach. Keep a PR to one change, and make sure `npm run quality` passes (CI runs it on
   every PR). A PR may add a file whose path contains `.contract.` (such as a `*.contract.test.ts`)
   but never change, rename or remove one; CI's `Contract guard` check fails on such a PR. That check
-  is not yet required to merge, and a PR that also edits its workflow
-  (`.github/workflows/contract-guard.yml`) can get past it.
+  is required to merge, but a PR that also edits its workflow
+  (`.github/workflows/contract-guard.yml`) can get past it, and an admin can bypass it when
+  merging.
   `main` requires no approving review, so nothing forces a review of such an edit; reviewers
   treat any edit to that file as a change to the contract's protection (see
   [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected, so changes go through a pull

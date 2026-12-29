@@ -106,8 +106,8 @@ cases apart; never `(e as Error)`.
 - Expected failures that callers handle (bad input, a conflict, a missing PR) are subclasses
   answered with a 4xx in one place, `answerError` in `server/app.ts`; a route catches one only when
   its answer needs more than the message, or an error `answerError` does not handle
-  (`HeadGone`, 409; `PrLookupFailed` and `ApplyFetchFailed`, 502). Anything else is left to
-  Fastify, which answers 500.
+  (`HeadGone`, 409; `PrLookupFailed`, `ApplyFetchFailed`, `GhPostError` and `AgentRunError`,
+  502). Anything else is left to Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
 - Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) says so
@@ -254,5 +254,5 @@ Enforced by dependency-cruiser (`npm run architecture`, `.dependency-cruiser.cjs
 no unresolvable imports, no orphans, production code never imports tests or dev dependencies,
 `shared/` imports neither runtime, the server never imports `web/`, `web/` reaches the server
 only through type-only imports in `web/api.ts`, `server/agents/` stays below the review
-features, and only `server/app.ts`, other route modules and tests import route modules. See ARCHITECTURE.md
-for adding a module.
+features, only `server/app.ts`, other route modules and tests import route modules, and the
+layering rules listed in ARCHITECTURE.md (Dependency rules), which also covers adding a module.
