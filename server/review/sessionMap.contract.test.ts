@@ -125,8 +125,8 @@ describe('the review API map contract', () => {
 
     const map = api.sessionMap(session);
     if (!map) throw new Error('no map');
-    expect(nodeIds(map.graph)).toEqual(expect.arrayContaining(nodeIds(GRAPH)));
-    expect(edgeEnds(map.graph)).toEqual(expect.arrayContaining(edgeEnds(GRAPH)));
+    expect(nodeIds(map.graph)).toStrictEqual(expect.arrayContaining(nodeIds(GRAPH)));
+    expect(edgeEnds(map.graph)).toStrictEqual(expect.arrayContaining(edgeEnds(GRAPH)));
     for (const part of [map.layout.positions, map.layout.layers, map.layout.groups])
       expect(part).toBeTypeOf('object');
     expect(map.stale).toBe(false);
@@ -146,7 +146,7 @@ describe('the review API map contract', () => {
 
     const map = api.sessionMap(session);
     if (!map) throw new Error('no map');
-    expect(nodeIds(map.graph)).toEqual(expect.arrayContaining(nodeIds(GRAPH)));
+    expect(nodeIds(map.graph)).toStrictEqual(expect.arrayContaining(nodeIds(GRAPH)));
   });
 
   it("sends comments and a run's id, agent and status through JSON unchanged", async () => {

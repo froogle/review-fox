@@ -39,7 +39,6 @@ const CONTRACT_TESTS = ['**/*.contract.test.{ts,tsx}'];
 const FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL = [
   'server/review/api.contract.test.ts',
   'server/review/sessionApi.contract.test.ts',
-  'server/review/sessionMap.contract.test.ts',
   'server/review/sources.contract.test.ts',
 ];
 const BARE_GET_BY = {
