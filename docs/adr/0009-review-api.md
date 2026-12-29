@@ -38,7 +38,7 @@ review-fox should be embeddable and extensible by other programs: another progra
 
 Each of these is added beside the frozen contract, never by editing it.
 
-1. **Opening sessions.** Done by ADR 0012: `openSession` and `closeSession` on the API. Local sessions are still opened through the session store.
+1. **Opening sessions.** An `openSession` on the API, or a sessions API, so a caller no longer needs `SessionStore` directly.
 2. **Provider per review, and a default.** Done by ADR 0011: `ReviewApiOptions.runner` is optional and defaults to Claude Code through `claude -p`, given `env` (not `server/main.ts`'s `chooseRunner` choice, as first planned), and named `providers` are picked per start with `{ provider }`.
 3. **Rule sets passed in.** Done by ADR 0010: optional `reviewers` and `rules` options on `createReviewApi` choose the reviewers and the rules each agent is given.
 4. **Per-comment rule.** Adding `rule?` to each finding changes the reviewer's output schema, prompt and fixtures. Rules are now swappable (ADR 0010).
