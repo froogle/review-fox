@@ -15,7 +15,7 @@ hc is the **default** backend (since the security gate below passed). `server/ag
 
 - `REVIEW_FOX_AGENT_COMMAND` set (ADR 0011): that tool runs every agent, `chooseRunner` is not called and `REVIEW_FOX_RUNNER` is ignored.
 - `REVIEW_FOX_RUNNER=cli` or `=hc` decides, with no probing. Any other value stops the server at startup.
-- Unset: hc when `hc server status --json` answers with the core's `pid` and `hc exec --json --timeout 10 env claude --version` reports `code` 0 (an hc terminal gets the core's PATH, which may not include claude), both within 3 s; otherwise the CLI backend, so agents run headless. The server logs one line with the reason ("hc is not on PATH", "the hc server did not respond", "hc terminals cannot start claude (<first stderr line>); is claude on the hc server's PATH?", "hc exec failed (<hc's error>); is hc up to date?" or "hc terminals did not start claude in time"), `GET /api/runner` returns it as `fallback`, and the Agents sidebar shows a muted "Headless agents · hc unavailable" with the reason as its tooltip.
+- Unset: hc when `hc server status --json` answers with the core's `pid` and `hc exec --json --timeout 10 env claude --version` reports `code` 0 (an hc terminal gets the core's PATH, which may not include claude), both within 3 s; otherwise the CLI backend, so agents run headless. The server logs one line with the reason ("hc is not on PATH", "the hc server did not respond", "hc terminals cannot start claude (<reason>)", with "; is claude on the hc server's PATH?" added when claude itself failed (its first stderr line, the signal that killed it, or its exit code), "hc exec failed (<hc's error>); is hc up to date?" or "hc terminals did not start claude in time"), `GET /api/runner` returns it as `fallback`, and the Agents sidebar shows a muted "Headless agents · hc unavailable" with the reason as its tooltip.
 
 For each run, the backend (`server/agents/hcRunner.ts`; each run is `HcTerminalRun` in `hcRun.ts`, with `hcClaude.ts` and `hcTerminal.ts`):
 
@@ -27,7 +27,7 @@ For each run, the backend (`server/agents/hcRunner.ts`; each run is `HcTerminalR
 The claude flags are ADR 0001's, without the `-p`-only ones (`-p`, `--output-format`, `--verbose`, `--no-session-persistence`, `--json-schema`):
 
 ```
---model <m> --effort medium --session-id <uuid> --setting-sources "" --strict-mcp-config --no-chrome --settings <ADR 0001 SETTINGS_JSON>
+--session-id <uuid> --no-chrome --model <m> --effort medium --setting-sources "" --strict-mcp-config --settings <ADR 0001 SETTINGS_JSON>
 --tools Read,Grep,Glob,Bash,Write
 --allowedTools 'Read(./**)' 'Bash(git log:*)' 'Bash(git show:*)' 'Bash(git diff:*)' 'Bash(git blame:*)'
                [Bash(<allowed command>:*) ...] 'Read(//<run dir>/**)' 'Edit(//<run dir>/findings.json)'
