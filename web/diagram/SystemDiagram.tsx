@@ -45,7 +45,7 @@ export function SystemDiagram({
 }): JSX.Element {
   const words = useSessionWords();
   const userLayout = useUserLayout(sessionId);
-  const { runs, run, diagram, expansion } = useSessionMap();
+  const { runs, run, diagram, expansion, startError } = useSessionMap();
   const { setLayout } = userLayout;
   const saved = diagram?.layout;
   useEffect(() => {
@@ -62,7 +62,7 @@ export function SystemDiagram({
     if (graph) onMapChange?.();
   }, [graph, onMapChange]);
 
-  const progress = mapProgress(sessionId, mapState({ run, diagram }), words.touch);
+  const progress = mapProgress(sessionId, mapState({ run, diagram, startError }), words.touch);
   return (
     <section aria-label="System diagram" className="canvas diagram">
       <DiagramBar

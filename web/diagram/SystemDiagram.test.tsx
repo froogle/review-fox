@@ -224,6 +224,72 @@ describe('SystemDiagram', () => {
     expect(screen.getAllByRole('button', { name: /Regenerate map/ })).toHaveLength(1);
   });
 
+  describe('starting the map when a diagram is opened', () => {
+    const START_MAP_URL = '/api/sessions/1/agents/cartographer/run';
+    const mapStarts = () => fetchMock.mock.calls.filter(([url]) => url === START_MAP_URL);
+    const settle = () => act(async () => {});
+
+    beforeEach(() => {
+      fetchMock.mockImplementation(async () => Response.json({}, { status: 202 }));
+    });
+
+    it('starts the map once the runs arrive without a Cartographer', () => {
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      expect(mapStarts()).toHaveLength(0);
+
+      events().emit('runs', [security]);
+
+      expect(mapStarts()).toHaveLength(1);
+      expect(fetchMock).toHaveBeenCalledWith(
+        START_MAP_URL,
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+
+    it('starts the map only once, however often the runs update', async () => {
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [{ ...security, status: 'working' }]);
+      events().emit('run', security);
+      await settle();
+      events().emit('runs', [security]);
+      await settle();
+
+      expect(mapStarts()).toHaveLength(1);
+    });
+
+    it('does not start the map again by itself after a failed start', async () => {
+      fetchMock.mockImplementation(async () =>
+        Response.json({ error: 'claude is not installed' }, { status: 500 }),
+      );
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [security]);
+      await settle();
+      events().emit('runs', [security]);
+      await settle();
+
+      expect(mapStarts()).toHaveLength(1);
+    });
+
+    it.each(['queued', 'working', 'done', 'error'] as const)(
+      'does not start the map when the Cartographer run is %s',
+      async (status) => {
+        render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+        events().emit('runs', [security, run({ status })]);
+        await settle();
+
+        expect(mapStarts()).toHaveLength(0);
+      },
+    );
+
+    it('does not start the map while no diagram is open', async () => {
+      render(<p>Files</p>, { wrapper: SessionProviders });
+      events().emit('runs', [security]);
+      await settle();
+
+      expect(mapStarts()).toHaveLength(0);
+    });
+  });
+
   describe('review findings on nodes', () => {
     const finding = (
       id: number,
