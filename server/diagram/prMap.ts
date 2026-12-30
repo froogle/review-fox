@@ -6,7 +6,7 @@ import type { Diagram, DiagramEdge, DiagramNode } from './diagram';
 const MAX_COMPONENTS = 25;
 
 export function cutPrMap(mapOfMain: Diagram, changedFiles: ChangedPath[]): Diagram {
-  const components = mapOfMain.nodes.map((node) => withChangedFiles(node, changedFiles));
+  const components = mapOfMain.nodes.map((node) => withChangedFiles(node, mapOfMain, changedFiles));
   const changedIds = new Set(components.filter((node) => node.changed).map((node) => node.id));
   const roomForNeighbours = Math.max(0, MAX_COMPONENTS - changedIds.size);
   const neighbourIds = neighboursByLinks(mapOfMain.edges, changedIds).slice(0, roomForNeighbours);
@@ -17,16 +17,31 @@ export function cutPrMap(mapOfMain: Diagram, changedFiles: ChangedPath[]): Diagr
     const touchesChange = changedIds.has(edge.from) || changedIds.has(edge.to);
     return touchesChange && keptIds.has(edge.from) && keptIds.has(edge.to);
   });
-  return { ...mapOfMain, groups: groupsAround(mapOfMain.groups, nodes), nodes, edges };
+  return {
+    layers: mapOfMain.layers,
+    groups: groupsAround(mapOfMain.groups, nodes),
+    nodes,
+    edges,
+  };
 }
 
-function withChangedFiles(node: DiagramNode, changedFiles: ChangedPath[]): DiagramNode {
+export function isOnMap(map: Diagram, path: string): boolean {
+  return map.nodes.some((node) => listsPath(node.files, path));
+}
+
+function withChangedFiles(
+  node: DiagramNode,
+  mapOfMain: Diagram,
+  changedFiles: ChangedPath[],
+): DiagramNode {
   const ownChanges = changedFiles.filter((file) =>
     bothPaths(file).some((path) => listsPath(node.files, path)),
   );
   const oldPaths = new Set(ownChanges.map((file) => file.oldPath));
   const keptFiles = node.files.filter((path) => !oldPaths.has(path));
-  const files = new Set([...keptFiles, ...ownChanges.map((file) => file.path)]);
+  const isNowElsewhere = (path: string) => isOnMap(mapOfMain, path) && !listsPath(node.files, path);
+  const newPaths = ownChanges.map((file) => file.path).filter((path) => !isNowElsewhere(path));
+  const files = new Set([...keptFiles, ...newPaths]);
   return { ...node, files: [...files], changed: ownChanges.length > 0 };
 }
 

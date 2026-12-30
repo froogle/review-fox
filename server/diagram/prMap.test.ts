@@ -6,6 +6,12 @@ import { cutPrMap } from './prMap';
 
 const modified = (path: string): ChangedPath => ({ path, oldPath: null, status: 'modified' });
 
+const renamed = (oldPath: string, path: string): ChangedPath => ({
+  path,
+  oldPath,
+  status: 'renamed',
+});
+
 const component = (id: string, files: string[], place: Partial<DiagramNode> = {}): DiagramNode => ({
   id,
   label: id,
@@ -62,19 +68,38 @@ describe('cutPrMap', () => {
     expect(map).toEqual({ ...shop, nodes: [], edges: [] });
   });
 
-  it('follows a renamed file, whichever of its two paths the map lists', () => {
-    const renamed: ChangedPath = {
-      path: 'server/orders/book.ts',
-      oldPath: 'server/orders.ts',
-      status: 'renamed',
-    };
-
-    const map = cutPrMap(shop, [renamed]);
-
-    expect(changedIdsOf(map)).toEqual(['orders']);
-    expect(map.nodes.find((node) => node.id === 'orders')?.files).toEqual([
-      'server/orders/book.ts',
+  it.each([
+    { listed: 'old path', path: 'server/orders.ts' },
+    { listed: 'new path', path: 'server/orders/book.ts' },
+  ])('follows a renamed file when the map lists its $listed', ({ path }) => {
+    const map = cutPrMap(mapOf([component('orders', [path])]), [
+      renamed('server/orders.ts', 'server/orders/book.ts'),
     ]);
+
+    expect(map.nodes).toEqual([
+      { ...component('orders', ['server/orders/book.ts']), changed: true },
+    ]);
+  });
+
+  it('puts a file moved between two listed folders only on the component it moved to, and lights both', () => {
+    const map = cutPrMap(mapOf([component('app', ['app/']), component('lib', ['lib/'])]), [
+      renamed('app/a.ts', 'lib/a.ts'),
+    ]);
+
+    expect(changedIdsOf(map)).toEqual(['app', 'lib']);
+    expect(map.nodes.map((node) => node.files)).toEqual([['app/'], ['lib/', 'lib/a.ts']]);
+  });
+
+  it('keeps a renamed folder on its component when no other lists the new one', () => {
+    const map = cutPrMap(mapOf([component('app', ['app/'])]), [renamed('app/a.ts', 'src/a.ts')]);
+
+    expect(map.nodes).toEqual([{ ...component('app', ['app/', 'src/a.ts']), changed: true }]);
+  });
+
+  it("leaves out how often main's map was updated, and its version", () => {
+    const map = cutPrMap({ ...shop, version: 4, updates: 3 }, []);
+
+    expect(Object.keys(map)).toEqual(['layers', 'groups', 'nodes', 'edges']);
   });
 
   it('keeps a component whose only file is deleted, as changed', () => {
