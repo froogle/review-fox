@@ -125,7 +125,7 @@ function fileExpandPrompt(graph: Diagram, file: string): string {
 ${fencedMap(graph, { file })}`;
 }
 
-function fencedMap(graph: Diagram, head: object): string {
+export function fencedMap(graph: Diagram, head: object): string {
   const map = JSON.stringify(
     {
       ...head,
