@@ -8,11 +8,6 @@ import { indented, standingDrafts } from './prompt';
 import type { Finding } from './reviewers';
 import type { RunDriver } from './runs/runDriver';
 
-// The matching agent (#22, the safety net): after a reviewer run, a one-shot run on a fast model
-// checks the run's findings against the PR's prior issues as they stood before the run. A finding
-// it judges a repeat becomes a suppressed draft linked to what it repeats. It runs as a second
-// phase of the reviewer's run (its usage and transcript go on the reviewer's card).
-
 // What a suppressed finding repeats: a prior draft, or a GitHub thread by its root comment's id.
 export type DuplicateLink = { draftId: number } | { threadId: string };
 
