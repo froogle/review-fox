@@ -32,17 +32,12 @@ ${items.join('\n')}`;
 }
 
 function renderRuleList(list: Rule[]): string[] {
-  const toLookUp = list.filter((r) => r.fullTextAt !== undefined);
-  const [first] = toLookUp;
-  if (first?.fullTextAt === undefined) return list.map(renderRule);
-
-  const position = list.indexOf(first);
-  const inFull = (r: Rule) => r.fullTextAt === undefined;
-  return [
-    ...list.slice(0, position).map(renderRule),
-    renderRulesToLookUp(toLookUp, first.fullTextAt),
-    ...list.slice(position).filter(inFull).map(renderRule),
-  ];
+  const titleOnly = list.filter((r) => r.fullTextAt !== undefined);
+  return list.flatMap((rule) => {
+    if (rule.fullTextAt === undefined) return renderRule(rule);
+    if (rule === titleOnly[0]) return renderRulesToLookUp(titleOnly, rule.fullTextAt);
+    return [];
+  });
 }
 
 // The rules section: how to read the rules, what was cut to fit, then each rule.
