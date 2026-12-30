@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { aRun } from '../testing/builders';
 import { FakeEventSource } from '../testing/fakeEventSource';
-import { SessionEventsProvider, useAgentsRunning, useSessionEvents } from './sessionEvents';
+import { SessionEventsProvider, useReviewStillRunning, useSessionEvents } from './sessionEvents';
 
 beforeEach(() => {
   FakeEventSource.instances = [];
@@ -18,7 +18,7 @@ afterEach(() => {
 describe('session events', () => {
   it('share one stream between everything that reads them', () => {
     const Runs = (): ReactNode => <p>{useSessionEvents().runs?.length ?? 'no'} runs</p>;
-    const Running = (): ReactNode => <p>{useAgentsRunning() ? 'running' : 'idle'}</p>;
+    const Running = (): ReactNode => <p>{useReviewStillRunning() ? 'running' : 'idle'}</p>;
     render(
       <SessionEventsProvider sessionId={3}>
         <Runs />
@@ -33,6 +33,21 @@ describe('session events', () => {
     expect(screen.getByText('1 runs')).toBeTruthy();
     expect(screen.getByText('running')).toBeTruthy();
     expect(FakeEventSource.instances.map((es) => es.url)).toEqual(['/api/sessions/3/events']);
+  });
+
+  it.each([
+    ['cartographer', false],
+    ['follow-up', true],
+  ])('with only the %s working, review still running is %s', (agentKey, expected) => {
+    const { result } = renderHook(() => useReviewStillRunning(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <SessionEventsProvider sessionId={3}>{children}</SessionEventsProvider>
+      ),
+    });
+
+    FakeEventSource.at(0).emit('runs', [aRun({ agentKey })]);
+
+    expect(result.current).toBe(expected);
   });
 
   it('counts every reconnect once its snapshot arrives', () => {

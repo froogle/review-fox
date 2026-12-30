@@ -36,7 +36,7 @@ const EVENTS: { value: ReviewEvent; label: string }[] = [
 export function RunningNotice({ running }: { running: boolean }): ReactNode {
   return (
     running && (
-      <p role="status">Reviewers are still running. Wait for them to finish before posting.</p>
+      <p role="status">The review is still running. Wait for it to finish before posting.</p>
     )
   );
 }

@@ -5,7 +5,7 @@ import { FOX_CARRY, FOX_HOP } from '../../shared/foxSprites';
 import { type Draft, getJson, type PostedReview, postJson, type ReviewPreview } from '../api';
 import { useHeldEditCount } from '../sessionState/draftEdits';
 import { type KeptPreview, type PreviewBasis, useKeptPreview } from '../sessionState/keptPreview';
-import { useAgentsRunning } from '../sessionState/sessionEvents';
+import { useReviewStillRunning } from '../sessionState/sessionEvents';
 import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { useElapsed } from '../ui/useElapsed';
@@ -31,7 +31,7 @@ export function PostReview({
 }): JSX.Element {
   const { polishMine, update } = useKeptPreview(sessionId);
   const [open, setOpen] = useState(false);
-  const agentsRunning = useAgentsRunning();
+  const agentsRunning = useReviewStillRunning();
   const [last, setLast] = useState<PostedReview | null>(null);
   useEffect(() => {
     void (async () => {
@@ -329,8 +329,6 @@ function usePostingPhase(sessionId: number, basisOf: (plain: boolean) => Preview
   };
 }
 
-// Before posting: start (consolidating the drafts with Claude), optionally polishing your own
-// drafts too. Not while reviewers are running.
 const unsavedEditsQuestion = (count: number) =>
   count === 1
     ? "1 draft going in the review has an edit you haven't saved. The review uses its saved text."
