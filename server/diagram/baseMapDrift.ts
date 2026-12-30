@@ -40,15 +40,20 @@ export function carryForward(
 }
 
 function tidyMap(graph: Diagram, changedPaths: ChangedPath[]): Diagram {
+  const deleted = new Set(
+    changedPaths.filter((change) => change.status === 'deleted').map((change) => change.path),
+  );
+  const newPaths = new Map(changedPaths.map((change) => [change.oldPath, change.path]));
+
   const lostAllFiles = new Set(
     graph.nodes
       .filter((node) => node.files.length > 0)
-      .filter((node) => filesAfter(node.files, changedPaths).length === 0)
+      .filter((node) => filesAfter(node.files, deleted, newPaths).length === 0)
       .map((node) => node.id),
   );
   const nodes = graph.nodes
     .filter((node) => !lostAllFiles.has(node.id))
-    .map((node) => ({ ...node, files: filesAfter(node.files, changedPaths) }));
+    .map((node) => ({ ...node, files: filesAfter(node.files, deleted, newPaths) }));
 
   const changedFiles = new Set(changedPaths.flatMap(bothPaths));
   const edges = dropCallSitesIn(graph, changedFiles).edges.filter(
@@ -58,11 +63,11 @@ function tidyMap(graph: Diagram, changedPaths: ChangedPath[]): Diagram {
   return { ...graph, nodes, edges };
 }
 
-function filesAfter(files: string[], changedPaths: ChangedPath[]): string[] {
-  const deleted = new Set(
-    changedPaths.filter((change) => change.status === 'deleted').map((change) => change.path),
-  );
-  const newPaths = new Map(changedPaths.map((change) => [change.oldPath, change.path]));
+function filesAfter(
+  files: string[],
+  deleted: Set<string>,
+  newPaths: Map<string | null, string>,
+): string[] {
   return files.filter((file) => !deleted.has(file)).map((file) => newPaths.get(file) ?? file);
 }
 

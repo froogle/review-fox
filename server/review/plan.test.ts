@@ -105,19 +105,21 @@ describe('reviewPlan', () => {
     const { db, github, exec, session } = await openSession();
     const before = github.calls.length;
     const plan = await reviewPlan({ db, exec, github }, session);
-    const briefs = await Promise.all(plan.agents.map((a) => plan.brief(a)));
+    const briefs = new Map(
+      await Promise.all(plan.agents.map(async (a) => [a.key, await plan.brief(a)] as const)),
+    );
     const calls = github.calls.slice(before);
     expect(ops(calls, 'pr')).toBe(1);
     expect(ops(calls, 'issue')).toBe(1);
     expect(ops(calls, 'reviewThreads')).toBe(1);
-    expect(briefs.every((b) => b.prompt.includes('### Title\nChange'))).toBe(true);
-    const reviewerBriefs = briefs.slice(0, 5);
-    expect(reviewerBriefs.every((b) => b.prompt.includes('#3 Bug'))).toBe(true);
+    for (const { prompt } of briefs.values()) expect(prompt).toContain('### Title\nChange');
+    for (const key of ['security', 'performance', 'standards', 'domain', 'a11y'])
+      expect(briefs.get(key)?.prompt).toContain('#3 Bug');
     // Per agent: its own system prompt, task and rules.
-    expect(briefs[0]?.spec.systemPrompt).toMatch(/^You are the Security reviewer/);
-    expect(briefs[4]?.spec.systemPrompt).toMatch(/^You are the Accessibility reviewer/);
-    expect(briefs[5]?.prompt).toMatch(/^Map the system around pull request #7/);
-    expect(briefs[3]?.rules.missing).toMatch(/No domain rules found/);
+    expect(briefs.get('security')?.spec.systemPrompt).toMatch(/^You are the Security reviewer/);
+    expect(briefs.get('a11y')?.spec.systemPrompt).toMatch(/^You are the Accessibility reviewer/);
+    expect(briefs.get('cartographer')?.prompt).toMatch(/^Map the system around pull request #7/);
+    expect(briefs.get('domain')?.rules.missing).toMatch(/No domain rules found/);
   });
 
   it('gives the reviewers, the Cartographer and the follow-up agent the diff in their prompt as data too (#90)', async () => {

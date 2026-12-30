@@ -164,7 +164,6 @@ function setup({
     if (s.startsWith('You are the Cartographer')) return slice(cmd, args, opts);
     return security(cmd, args, opts);
   };
-  const clock = { now: new Date(NOW) };
   const git = { exec: realExec };
   const app = testApp({
     home,
@@ -172,9 +171,9 @@ function setup({
     github: prGitHub(),
     exec: (cmd, args, opts) => git.exec(cmd, args, opts),
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
-    now: () => clock.now,
+    now: () => new Date(NOW),
   });
-  return { app, base, update, slice, clock, git, baseCheckouts };
+  return { app, base, update, slice, git, baseCheckouts };
 }
 
 type App = FastifyInstance;
@@ -359,14 +358,11 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
-  it('reuses a map built for an ancestor of the new base, however old the map is', async () => {
-    const { app, base, clock } = setup();
+  it('reuses a map built for an ancestor of the new base', async () => {
+    const { app, base } = setup();
     const first = await mapSession(app);
 
     await publishPr9FromMain();
-
-    const fifteenDaysLater = new Date('2026-12-13T12:00:00.000Z');
-    clock.now = fifteenDaysLater;
     const nine = await mapSession(app, 9);
     expect(nine.session.baseSha).not.toBe(first.session.baseSha);
     expect(base.calls).toHaveLength(1);

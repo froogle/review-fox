@@ -159,11 +159,11 @@ function providersByName(runner: AgentRunner, providers: AgentRunner[]): Map<str
 }
 
 export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
-  return createReviewServer({ ...opts, reviewOnOpen: false }).reviews;
+  return createReviewServer({ ...opts, reviewOnOpen: false, mapOnRequest: false }).reviews;
 }
 
 export function createReviewServer(
-  opts: ReviewApiOptions & { reviewOnOpen: boolean; mapOnRequest?: boolean },
+  opts: ReviewApiOptions & { reviewOnOpen: boolean; mapOnRequest: boolean },
 ): {
   reviews: ReviewApi;
   sessions: SessionStore;
@@ -193,7 +193,7 @@ export function createReviewServer(
     now,
     names: agentName,
     planFor: (session) => plan(session),
-    mapOnRequest: opts.mapOnRequest ?? false,
+    mapOnRequest: opts.mapOnRequest,
   });
   const plan = (session: Session, wholePr = false) =>
     reviewPlan({ db, exec, github }, session, { wholePr, ...sources });

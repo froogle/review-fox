@@ -219,7 +219,7 @@ export class AgentRuns {
   }
 
   agentsToStart(sessionId: number, agents: readonly Agent[]): Agent[] {
-    const leaveMapOut = this.deps.mapOnRequest === true && !this.hasMapRun(sessionId);
+    const leaveMapOut = this.deps.mapOnRequest && !this.hasMapRun(sessionId);
     return leaveMapOut ? agents.filter((agent) => agent.kind !== 'cartographer') : [...agents];
   }
 

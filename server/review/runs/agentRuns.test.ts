@@ -59,6 +59,7 @@ beforeEach(async () => {
     runner: fakeRunner('default'),
     names: (key) => key,
     planFor: () => Promise.resolve(plan),
+    mapOnRequest: false,
   });
 });
 

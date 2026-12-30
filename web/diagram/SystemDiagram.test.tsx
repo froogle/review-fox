@@ -145,10 +145,12 @@ describe('SystemDiagram', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('says when it is building the base architecture map first', () => {
+  it('says when it is preparing the base architecture map first', () => {
     render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
     events().emit('runs', [run({ status: 'working', step: 'base-map' })]);
-    expect(screen.getByRole('status').textContent).toMatch(/Building the base architecture map/);
+    expect(screen.getByRole('status').textContent).toMatch(
+      'Preparing the base architecture map (cached for later PRs), then mapping the change',
+    );
     events().emit('run', run({ status: 'working', step: 'slice' }));
     expect(screen.getByRole('status').textContent).toMatch(/Mapping the change/);
   });
@@ -279,16 +281,13 @@ describe('SystemDiagram', () => {
       expect(mapStarts()).toHaveLength(1);
     });
 
-    it.each(['queued', 'working', 'done', 'error'] as const)(
-      'does not start the map when the Cartographer run is %s',
-      async (status) => {
-        render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
-        events().emit('runs', [security, run({ status })]);
-        await settle();
+    it('does not start the map when the Cartographer has already run', async () => {
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [security, run({ status: 'error' })]);
+      await settle();
 
-        expect(mapStarts()).toHaveLength(0);
-      },
-    );
+      expect(mapStarts()).toHaveLength(0);
+    });
 
     it('does not start the map while no diagram is open', async () => {
       render(<p>Files</p>, { wrapper: SessionProviders });

@@ -63,16 +63,18 @@ export function buildPrompt(
   reviewerKey: string,
   { later = null }: { later?: LaterReview | null } = {},
 ): string {
-  const opening =
-    later === null
-      ? wholePrTask(`Review ${reviewSubject(session)}`, session)
-      : laterTask(session, later);
   const rules = renderRulesSection(ctx.rules.forReviewer(reviewerKey));
-  const diff =
-    later === null
-      ? renderReviewDiff(ctx.diff, session)
-      : `${renderPrFiles(ctx.diff)}${renderReviewDiff(later.diff, later.range)}`;
-  const pr = renderPrSection(`${renderDescription(ctx)}\n\n${renderIssues(ctx)}\n\n${diff}`);
+  const about = `${renderDescription(ctx)}\n\n${renderIssues(ctx)}`;
+
+  if (later === null) {
+    const opening = wholePrTask(`Review ${reviewSubject(session)}`, session);
+    const pr = renderPrSection(`${about}\n\n${renderReviewDiff(ctx.diff, session)}`);
+    return `${opening}\n\n${rules}\n\n${pr}`;
+  }
+
+  const opening = laterTask(session, later);
+  const diff = `${renderPrFiles(ctx.diff)}${renderReviewDiff(later.diff, later.range)}`;
+  const pr = renderPrSection(`${about}\n\n${diff}`);
   return `${opening}\n\n${rules}\n\n${pr}`;
 }
 

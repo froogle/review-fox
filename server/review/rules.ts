@@ -119,10 +119,17 @@ function ruleReader(
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const CODE_BLOCK = /^ *(```|~~~)[\s\S]*?^ *\1/gm;
 const HEADING = /^#{1,6}[ \t]+(\S.*)$/m;
+const BULLETS_AND_BOLD = /(?:^[-*] +)|\*\*/gm;
+const STATUS = /^(?:[Ss]tatus:|#{1,6} +Status *\r?\n)\s*(["']?)(\S.*)\1$/m;
+const NO_LONGER_APPLIES = /^(?:super[sc]eded|rejected|deprecated)\b/i;
 
 function adrTitle(path: string, text: string): string {
-  const prose = text.replace(FRONT_MATTER, '').replaceAll(CODE_BLOCK, '');
-  return HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
+  const withoutCode = text.replaceAll(CODE_BLOCK, '');
+  const prose = withoutCode.replace(FRONT_MATTER, '');
+  const title = HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
+  const plainText = withoutCode.replaceAll(BULLETS_AND_BOLD, '');
+  const status = STATUS.exec(plainText)?.[2]?.trim() ?? '';
+  return NO_LONGER_APPLIES.test(status) ? `${title} (${status})` : title;
 }
 
 function shellQuoted(text: string): string {

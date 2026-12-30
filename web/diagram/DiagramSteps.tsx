@@ -28,7 +28,7 @@ export function DiagramSteps({
   const steps = baseMap
     ? STEPS.with(
         1,
-        'Building the base architecture map (cached for later PRs), then mapping the change',
+        'Preparing the base architecture map (cached for later PRs), then mapping the change',
       )
     : STEPS;
   const list = (
