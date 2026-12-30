@@ -41,7 +41,7 @@ export function DraftDiagram({
     [jumpTo],
   );
 
-  if (!graph) return <MapSection file={file}>{waiting(mapState(map))}</MapSection>;
+  if (!graph) return <MapSection file={file}>{waiting(mapState(map), map.startMap)}</MapSection>;
   return (
     <FileMap
       graph={graph}
@@ -60,13 +60,16 @@ export function DraftDiagram({
   );
 }
 
-function waiting(state: MapState): JSX.Element {
+function waiting(state: MapState, startMap: () => Promise<void>): JSX.Element {
   switch (state.kind) {
     case 'no-run': {
+      if (state.error === null) return <BuildingMap />;
       return (
-        <p className="diagram-message">
-          No map yet: the Cartographer hasn’t run in this session. Re-run everything in the Agents
-          sidebar to build one.
+        <p role="alert" className="diagram-message">
+          Could not start the Cartographer: {state.error}{' '}
+          <button type="button" onClick={() => void startMap()}>
+            Try again
+          </button>
         </p>
       );
     }
@@ -78,11 +81,7 @@ function waiting(state: MapState): JSX.Element {
       );
     }
     case 'building': {
-      return (
-        <p role="status" className="diagram-message">
-          <Spinner /> The map is being built. It shows here when the Cartographer finishes.
-        </p>
-      );
+      return <BuildingMap />;
     }
     case 'load-failed': {
       return (
@@ -104,6 +103,14 @@ function waiting(state: MapState): JSX.Element {
       return <LoadingMap />;
     }
   }
+}
+
+function BuildingMap(): JSX.Element {
+  return (
+    <p role="status" className="diagram-message">
+      <Spinner /> The map is being built. It shows here when the Cartographer finishes.
+    </p>
+  );
 }
 
 function NoBox({
