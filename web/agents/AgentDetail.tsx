@@ -4,16 +4,9 @@ import { hasFix } from '../../shared/fix';
 import { FOX_SLEEP } from '../../shared/foxSprites';
 import { SEVERITIES } from '../../shared/nodeFindings';
 import { type AgentRun, type Finding, postJson, type StoredEntry } from '../api';
+import { Chevron, splitTitle, SuggestedFix } from '../drafts/commentParts';
 import { DraftControls } from '../drafts/DraftControls';
-import {
-  Chevron,
-  Location,
-  OpenInCodeView,
-  ReviewBody,
-  ReviewCardHead,
-  splitTitle,
-  SuggestedFix,
-} from '../drafts/ReviewCard';
+import { Location, OpenInCodeView, ReviewBody, ReviewCardHead } from '../drafts/ReviewCard';
 import { type DraftsApi, isDecided } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';

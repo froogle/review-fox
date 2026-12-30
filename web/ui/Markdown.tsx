@@ -4,9 +4,6 @@ import rehypeHighlight from 'rehype-highlight';
 import remarkBreaks from 'remark-breaks';
 import remarkGfm from 'remark-gfm';
 
-// Renders untrusted Markdown (agent output shaped by PR text, GitHub comments). Raw HTML is never
-// rendered (no rehype-raw), images are not loaded, and only http(s) or relative links stay live.
-
 const LANGUAGES: Record<string, string> = {
   ts: 'typescript',
   tsx: 'typescript',
@@ -179,6 +176,8 @@ const safeUrl = (url: string) => {
   return scheme === undefined || scheme === 'http' || scheme === 'https' ? url : '';
 };
 
+const absoluteUrl = (url: string) => (/^https?:\/\//i.test(url) ? url : '');
+
 const isInlineCode = (children: ReactNode, className: string | undefined): children is string =>
   typeof children === 'string' && !children.includes('\n') && !className?.includes('language-');
 
@@ -213,20 +212,23 @@ export function Markdown({
   className,
   inline,
   jump,
+  absoluteLinksOnly = false,
 }: {
   children: string;
   language?: string | undefined;
   className?: string | undefined;
   inline?: boolean;
   jump?: MarkdownJump | undefined;
+  absoluteLinksOnly?: boolean;
 }): JSX.Element {
+  const urlTransform = absoluteLinksOnly ? absoluteUrl : safeUrl;
   if (inline) {
     return (
       <Jump value={jump}>
         <span className="markdown-inline">
           <ReactMarkdown
             remarkPlugins={[remarkGfm]}
-            urlTransform={safeUrl}
+            urlTransform={urlTransform}
             components={components}
             allowedElements={INLINE}
             unwrapDisallowed
@@ -244,7 +246,7 @@ export function Markdown({
         <ReactMarkdown
           remarkPlugins={[remarkGfm, remarkBreaks, fileRefs, defaultLanguage(language)]}
           rehypePlugins={[[rehypeHighlight, { detect: false }]]}
-          urlTransform={safeUrl}
+          urlTransform={urlTransform}
           components={components}
           skipHtml
         >

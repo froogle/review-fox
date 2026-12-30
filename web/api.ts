@@ -33,7 +33,9 @@ export type {
   DiffSize,
   StoredFinding as Finding,
   PromptView,
+  ReviewComment,
   SessionEvent,
+  SessionMapView,
   StoredEntry,
 } from '../server/review/api';
 export type { RunnerInfo, SessionConfig } from '../server/routes/agents';

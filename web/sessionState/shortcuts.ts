@@ -1,6 +1,4 @@
-// A modal <dialog> is open (posting a review, #15): the page behind it takes no keys, wherever
-// the focus is (it can fall back to the page when the focused control goes away).
-export const modalIsOpen = (): boolean => document.querySelector('dialog[open]') !== null;
+import { modalIsOpen } from '../ui/modalIsOpen';
 
 // A key the session's shortcuts leave alone: pressed with a modifier, already handled, typed
 // into a field (or Monaco), or meant for an open modal.

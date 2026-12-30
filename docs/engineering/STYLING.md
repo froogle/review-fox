@@ -1,6 +1,6 @@
 # Styling
 
-Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). Styles are global: element defaults in `web/styles/base.css`, classes any screen uses in `web/styles/components.css`, and one sheet per feature in its folder (`web/diagram/diagram.css`, `web/drafts/drafts.css`, …). `web/styles/index.css` imports them all in cascade order; add a new sheet there, and don't reorder the lines without checking what overlaps. `web/main.tsx` imports it once, then the colour themes (`web/styles/themes.css`). Only the Monaco sheets (`web/code/diffTheme.css`, `draftLines.css`) load with the editor instead. No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components. The one exception is the pixel fox ("Illustrations", below).
+Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an icon tile, luminous aqua accent). Styles are global. The shared sheets are `web/styles/tokens.css` (size and font tokens), `base.css`, `controls.css`, `components.css` and `cards.css` (shared element and class rules; read the file). The other sheets sit beside the code they style (`web/diagram/diagram.css`, `web/ui/markdown.css`, …). `web/styles/index.css` is the import order: add a new sheet there, and check what overlaps before you reorder its lines. Not loaded through it: the colour themes (`web/styles/themes.css`), which `web/main.tsx` imports after it; the Monaco sheets (`web/code/diffTheme.css`, `draftLines.css`) and React Flow's own sheet (imported by `web/diagram/DiagramCanvas.tsx`), which load with the editor and the diagram canvas; and `web/views/views.css`, the shared views' sheet for a parent app (ADR 0013). No CSS modules or CSS-in-JS. Use the tokens and classes below; don't add new colours or sizes in components. The one exception is the pixel fox ("Illustrations", below).
 
 ## Elements and rows
 
@@ -9,12 +9,13 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 ## Themes and font scale
 
-- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/styles/themes.css` defining every colour token below as `#rrggbb` (Navy's block is also the `:root` fallback)
+- 12 colour themes (#27), each a `[data-theme="<id>"]` block in `web/styles/themes.css` defining every colour token below as `#rrggbb` (Monaco appends alpha to them, `web/code/diffTheme.ts`). No theme block sets `:root`: `web/index.html` sets `data-theme` before first paint, `navy` when nothing is cached
 - `data-theme` sits on `<html>`; an element with its own `data-theme` (the settings swatches) renders in that theme
 - A new colour token goes in **every** block.
+- A new theme is a block in `web/styles/themes.css` plus an entry (id, name, dark or light) in `shared/themes.ts`, the list the settings panel shows and the server checks a saved theme against.
 - `--shadow` is the box-shadow colour (black on dark themes, a slate on light ones), used as `color-mix(in srgb, var(--shadow) N%, transparent)`; no stylesheet hard-codes a colour or falls back on a defined token (checked in `web/styles/themes.test.tsx`).
 - `npm test` checks WCAG AA contrast for text, status, severity, diff and code tokens on their surfaces (`web/styles/contrast.ts`), including the code colours and draft outlines on the diff editor's inserted-line wash and the changed-characters wash stacked on it, blended at the alphas in `web/code/diffWash.ts` (the single source of the wash alphas, as Monaco paints them). The contrast check lives in that test (`web/styles/themes.test.tsx`).
-- Size tokens stay in `web/styles/base.css` `:root`.
+- Size and font tokens live in `web/styles/tokens.css`, on `[data-theme]:not([data-theme] [data-theme])` (the outermost themed element; the `:not` skips the settings swatches, which carry their own `data-theme`) and on `.review-fox-view` (the root of the shared views, `web/views/`, which may sit inside a parent page's own `data-theme`). Never on `:root`: the shared views' stylesheet (`web/views/views.css`, ADR 0013) must set nothing outside their root, unless the parent page carries its own `data-theme` (ADR 0013, Limits).
 - **Font scale**: `--font-scale` (on `<html>`, 0.8–1.5) multiplies every `--fs-*` token (and `--fs-read`); Monaco's `fontSize` follows it. Sizes written as raw px don't scale, so use the `--fs-*` tokens for text, and multiply a length that has to fit text by `--font-scale`: `calc(120px * var(--font-scale))`.
 
 ## Tokens
@@ -92,14 +93,14 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 ## Markdown
 
 - Render agent output and GitHub comments with `<Markdown>` (`web/ui/Markdown.tsx`; `inline` for titles, `language` for fences without one).
-- It treats content as untrusted: no raw HTML, no images, only http(s)/relative links.
+- It treats content as untrusted: no raw HTML, no images, only http(s)/relative links. `absoluteLinksOnly` keeps only absolute http(s) links live and shows the rest as text; the shared views in `web/views/` set it.
 - Code is highlighted with highlight.js classes coloured from the tokens.
 - Body text uses `--fs-read`/`--lh-read`; inline code `--code-text`/`--code-bg`; bare file references and `path:line` (a jump link with `jump`) `--code-symbol`.
 - A file link (`.ref-link`) is an `<a role="button">`: a `<button>` can't wrap with the text around it.
 
 ## Review cards
 
-- Drafts in the queue, findings in agent detail; a draft is `web/drafts/DraftCard.tsx`, a follow-up `FollowUpCard.tsx`, the shared parts in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
+- Drafts in the queue, findings in agent detail; a draft is `web/drafts/DraftCard.tsx` (a `CommentCard.tsx` plus the session's pill, badges and controls), a follow-up `FollowUpCard.tsx`, the parts any card uses in `web/drafts/commentParts.tsx` (no session state, so the shared views use them too), the parts that read the session (`ReviewCardHead`, `StatePill`, `Location`, `OpenInCodeView`, `ReviewBody`) in `web/drafts/ReviewCard.tsx`, a draft's actions in `web/drafts/DraftControls.tsx`.
 - `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix` (Markdown; a fix that is bare code rather than prose or fenced Markdown shows as a code block)
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
@@ -154,7 +155,7 @@ The session view works from **1024px** wide with the rail open, at up to 150% te
 ## Diagram
 
 - `<section class="canvas diagram">`
-- Nodes are `button.card.diagram-node` (`.changed` = accent ring + glow, `aria-current` = open in the split) with a `.diagram-expand` (+) button and a `.diagram-chat` (💬) button (`.has-chat` keeps it shown with a `.dot.diagram-chat-dot` in `--accent` when the node has a chat thread)
+- Nodes are `button.card.diagram-node` (`.changed` = accent ring + glow, `aria-current` = open in the split) with a `.diagram-expand` (+) button when the map can expand (not in the shared map, `web/views/CommentMap.tsx`) and a `.diagram-chat` (💬) button when it offers chat (not in a map around one file, `web/diagram/FileMap.tsx`) (`.has-chat` keeps it shown with a `.dot.diagram-chat-dot` in `--accent` when the node has a chat thread)
 - `.diagram-toast` floats expansion progress
 - Zoomed out, map text grows so it stays readable (about 10px on screen down to the fit floor): `DiagramCanvas` sets `--far` (`textScale`, `web/diagram/layout/edgeLabels.ts`, 1–2) from the zoom, which card, group, lane and link labels multiply by, and link labels are cleared at that size. One type scale for every box: `--map-name` (card, collapsed group and group names) and `--map-detail` (kinds, a collapsed group's counts, finding count badges). Below 0.8 the `.far` canvas shows a card's name only (no icon or kind). A collapsed group's counts wrap onto a second line rather than cut, with the dot kept at the end of the first part ("2 components ·" / "1 changed"), so a wrapped line never starts with it. Lane headings balance their lines (`text-wrap: balance`). At the zoom floor a long card name may be cut; the card's hover shows it in full.
 - A group's label row is its own node (`groupHead`, `web/diagram/flowNodes.ts`) drawn over the links, in the band above the group's cards (`GROUP_HEADER`, 36 units, so a label at the largest text scale clears the group's border), with the label on a `--surface` chip; its hover shows the full name.

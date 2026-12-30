@@ -6,6 +6,8 @@ export type {
   AgentSpec,
   Usage,
 } from '../agents/runner';
+export type { Diagram } from '../diagram/diagram';
+export type { DiagramLayout } from '../diagram/sessionDiagram';
 export { NoGitHubRemote } from '../github/github';
 export { BadPrRef } from '../sessions/prSessions';
 export type { Session } from '../sessions/session';
@@ -24,6 +26,7 @@ export {
   type ReviewHandle,
   type ReviewSetup,
   type ReviewStartOptions,
+  type SessionMapView,
   SessionNotOpen,
   UnknownProvider,
 } from './reviewApi';

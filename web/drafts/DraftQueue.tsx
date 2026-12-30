@@ -6,10 +6,11 @@ import { toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { prefersReducedMotion } from '../ui/prefersReducedMotion';
 import { useAction } from '../ui/useAction';
+import { splitTitle } from './commentParts';
 import { DraftBadge, DraftCard } from './DraftCard';
 import { Fold } from './Fold';
 import { FollowUpCard } from './FollowUpCard';
-import { ReviewCardHead, splitTitle } from './ReviewCard';
+import { ReviewCardHead } from './ReviewCard';
 import { firstLine } from './ReviewThreadView';
 
 // The first card of the draft under root, matched by its data-draft-id.

@@ -2,6 +2,7 @@ import { type JSX, useState } from 'react';
 
 import { ReviewFinished, ReviewProgress } from '../agents/ReviewProgress';
 import type { ReviewThreadList, Session } from '../api';
+import { joinTitle, splitTitle } from '../drafts/commentParts';
 import { draftCardIn, DraftQueue } from '../drafts/DraftQueue';
 import {
   type DraftsTab,
@@ -10,7 +11,6 @@ import {
   listedFollowUps,
   useFollowUpsFocus,
 } from '../drafts/FollowUpsTab';
-import { joinTitle, splitTitle } from '../drafts/ReviewCard';
 import { PostReview } from '../posting/PostReview';
 import { type LostEdit, useLostDraftEdits } from '../sessionState/draftEdits';
 import { type DraftsApi, where } from '../sessionState/draftQueue';

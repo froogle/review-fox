@@ -6,8 +6,10 @@ import { useExpandedBody } from '../sessionState/expandedBody';
 import { type Expanded, toggled, useReviewFocus } from '../sessionState/reviewFocus';
 import { useSessionWords } from '../sessionState/sessionWords';
 import { Markdown } from '../ui/Markdown';
+import { CommentCard } from './CommentCard';
+import { Chevron, splitTitle } from './commentParts';
 import { DraftControls } from './DraftControls';
-import { Chevron, Location, ReviewCardHead, splitTitle } from './ReviewCard';
+import { Location, StatePill } from './ReviewCard';
 
 export function DraftCard({
   draft: d,
@@ -46,16 +48,15 @@ export function DraftCard({
       )}
     </>
   );
-  const badge = <DraftBadge draft={d} />;
   const sev = d.severity ? ` sev-${d.severity}` : '';
   const excerpt = d.body.trim().split('\n', 1)[0] ?? '';
   return (
-    <li
+    <CommentCard
+      comment={d}
       ref={cardRef}
       style={style}
-      data-draft-id={d.id}
-      tabIndex={-1}
-      aria-current={current || undefined}
+      draftId={d.id}
+      current={current}
       className={`review-card draft-${d.state}${sev}${current ? ' current' : ''} selectable${rolled ? ' rolled' : ''}`}
       onClick={(e) => {
         if (
@@ -67,22 +68,16 @@ export function DraftCard({
         if (rolled) setOpen(true);
         onSelect(d);
       }}
-    >
-      {rolled ? (
+      rolled={rolled}
+      badge={<DraftBadge draft={d} />}
+      title={rolled ? (title ?? excerpt) : title}
+      pill={<StatePill state={d.state} stale={stale} />}
+      after={after}
+      location={<Location file={d.file} range={d} draftRef={{ draftId: d.id }} />}
+      agent={d.origin === 'agent' ? (d.agentName ?? 'agent') : 'you'}
+      badges={<DiffBadge onDiff={d.onDiff} />}
+      content={
         <>
-          <ReviewCardHead
-            badge={badge}
-            title={title ?? excerpt}
-            state={d.state}
-            after={after}
-            stale={stale}
-          />
-          <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
-        </>
-      ) : (
-        <>
-          <ReviewCardHead badge={badge} title={title} state={d.state} after={after} stale={stale} />
-          <DraftMeta draft={d} />
           {stale && (
             <p role="status">
               Lines changed in {words.newWork}, so this draft won’t be {words.published}. Comment on
@@ -98,10 +93,10 @@ export function DraftCard({
           ) : (
             <DraftControls draft={d} drafts={drafts} />
           )}
-          {!collapsed && !inCodeView && <DraftExpansion draft={d} />}
         </>
-      )}
-    </li>
+      }
+      below={!collapsed && !inCodeView && <DraftExpansion draft={d} />}
+    />
   );
 }
 
@@ -116,24 +111,18 @@ export function DraftBadge({ draft: d }: { draft: Draft }): JSX.Element {
   );
 }
 
-function DraftMeta({ draft: d }: { draft: Draft }) {
-  return (
-    <div className="review-card-meta">
-      <Location file={d.file} range={d} draftRef={{ draftId: d.id }} />
-      <span className="muted">{d.origin === 'agent' ? (d.agentName ?? 'agent') : 'you'}</span>
-      {d.onDiff ? (
-        <span className="badge on-diff" title="Posts as a comment on the changed lines">
-          on-diff
-        </span>
-      ) : (
-        <span
-          className="badge off-diff"
-          title="On lines the PR didn't change, so it is posted under the review summary"
-        >
-          off-diff
-        </span>
-      )}
-    </div>
+function DiffBadge({ onDiff }: { onDiff: boolean }): JSX.Element {
+  return onDiff ? (
+    <span className="badge on-diff" title="Posts as a comment on the changed lines">
+      on-diff
+    </span>
+  ) : (
+    <span
+      className="badge off-diff"
+      title="On lines the PR didn't change, so it is posted under the review summary"
+    >
+      off-diff
+    </span>
   );
 }
 

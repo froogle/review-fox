@@ -258,6 +258,26 @@ describe('draft comments', () => {
     );
   });
 
+  it('keeps relative links live in a queued draft’s title, body and fix', async () => {
+    stubApi([
+      draft({
+        id: 1,
+        body: '**See [rel](/account/logout)**\n\nAnd [frag](#frag).',
+        suggestedFix: 'Follow [fix](/x) instead.',
+      }),
+    ]);
+    renderSession();
+
+    const item = await within(await screen.findByRole('list', { name: 'Draft queue' })).findByRole(
+      'listitem',
+    );
+    expect(
+      within(item)
+        .getAllByRole('link')
+        .map((a) => a.getAttribute('href')),
+    ).toStrictEqual(['/account/logout', '#frag', '/x']);
+  });
+
   it('marks off-diff drafts in the queue', async () => {
     stubApi([
       draft({

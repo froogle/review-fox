@@ -12,7 +12,6 @@ import { type JSX, useCallback, useEffect, useMemo, useReducer, useRef, useState
 import { errorMessage } from '../../shared/errors';
 import type { NodeFindings } from '../../shared/nodeFindings';
 import type { CallSite, Diagram, DiagramLayout, DiagramNode, Finding } from '../api';
-import { useReviewFocus } from '../sessionState/reviewFocus';
 import { CanvasProvider } from './canvasContext';
 import { DetailControls, ZoomWatch } from './DetailControls';
 import { useFit } from './diagramFit';
@@ -63,6 +62,9 @@ export function DiagramCanvas({
   chatNodeIds,
   expandingId,
   onFitHeight,
+  onOpenSite,
+  onOpenFinding,
+  canOpen,
 }: {
   graph: Diagram;
   layout: DiagramLayout;
@@ -71,11 +73,14 @@ export function DiagramCanvas({
   findings: Map<string, NodeFindings<Finding>>;
   openNodeId: string | null;
   onOpen: ((node: DiagramNode) => void) | undefined;
-  onExpand: (node: DiagramNode) => void;
+  onExpand: ((node: DiagramNode) => void) | undefined;
   onChat: ((node: DiagramNode) => void) | undefined;
   chatNodeIds: ReadonlySet<string> | undefined; // nodes with a chat thread (#45)
   expandingId: string | null;
   onFitHeight?: ((px: number) => void) | undefined;
+  onOpenSite: (site: CallSite) => void;
+  onOpenFinding: (finding: Finding) => void;
+  canOpen: (file: string) => boolean;
 }): JSX.Element {
   const flow = useRef<ReactFlowInstance<FlowNode> | null>(null);
   const box = useRef<HTMLDivElement | null>(null);
@@ -92,7 +97,6 @@ export function DiagramCanvas({
     showTip,
     leaveEdge,
   } = usePopovers(openNodeId, box);
-  const { jumpTo } = useReviewFocus();
   // Hovering a card (or a collapsed group) focuses it (#28); otherwise the open node is the focus.
   const [hovered, setHovered] = useState<string | null>(null);
   // Level of detail (#35, mapView.ts).
@@ -195,6 +199,8 @@ export function DiagramCanvas({
       onCloseFindings: closeFindings,
       onCollapseGroup: collapseGroup,
       onExpandGroup: expandGroup,
+      onOpenFinding,
+      canOpen,
     }),
     [
       openNodeId,
@@ -208,6 +214,8 @@ export function DiagramCanvas({
       closeFindings,
       collapseGroup,
       expandGroup,
+      onOpenFinding,
+      canOpen,
     ],
   );
   const nodes = useMemo(
@@ -285,7 +293,7 @@ export function DiagramCanvas({
   if (!placed) return <DiagramSteps active={3} />;
   const tipEdge = edgeTip ? visible?.edges[edgeTip.index] : undefined;
   const openSite = (site: CallSite) => {
-    jumpTo(site.file, site.line);
+    onOpenSite(site);
     closePopovers();
   };
   return (

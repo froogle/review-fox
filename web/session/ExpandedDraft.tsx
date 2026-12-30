@@ -5,7 +5,7 @@ import { ChatThread } from '../ask/ChatThread';
 import type { ChatTurns } from '../ask/chatTurns';
 import { DraftCode } from '../code/DraftCode';
 import { DraftDiagram } from '../diagram/DraftDiagram';
-import { splitTitle } from '../drafts/ReviewCard';
+import { splitTitle } from '../drafts/commentParts';
 import { type DraftsApi, where } from '../sessionState/draftQueue';
 import { type Expanded, useReviewFocus } from '../sessionState/reviewFocus';
 import { nodeTarget } from './openNode';

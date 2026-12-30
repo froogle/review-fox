@@ -5,6 +5,8 @@ import { claudeCodeRunner } from '../agents/claudeCodeRunner';
 import { limitConcurrency, MAX_CONCURRENT_AGENTS } from '../agents/limit';
 import { retryStartupRefusal, type RetryWait } from '../agents/retry';
 import type { AgentRunner } from '../agents/runner';
+import type { Diagram } from '../diagram/diagram';
+import { type DiagramLayout, getSessionDiagram } from '../diagram/sessionDiagram';
 import { ensureRepo, findRepo, type GitHub } from '../github/github';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
@@ -71,6 +73,12 @@ export type ReviewSetup = Pick<
   'agents' | 'agent' | 'config' | 'reviewerErrors' | 'promptView' | 'savePrompt' | 'resetPrompt'
 >;
 
+export interface SessionMapView {
+  graph: Diagram;
+  layout: DiagramLayout;
+  stale: boolean;
+}
+
 export interface ReviewHandle {
   runs: AgentRun[];
   events: AsyncIterable<ReviewEvent>;
@@ -104,6 +112,7 @@ export interface ReviewApi extends Pick<AgentRuns, PassThrough> {
   setup(session: Session, opts?: { wholePr?: boolean }): Promise<ReviewSetup>;
   diffSize(session: Session): Promise<DiffSize>;
   overriddenAgents(repo: string): string[];
+  sessionMap(session: Session): SessionMapView | null;
   openSession(input: OpenSessionInput): Promise<OpeningSession>;
   closeSession(id: number): Promise<Session | undefined>;
 }
@@ -260,6 +269,10 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
       );
     },
     overriddenAgents: (repo) => overriddenAgents(db, repo),
+    sessionMap(session) {
+      const map = getSessionDiagram(db, session.id);
+      return map ? { graph: map.graph, layout: map.layout, stale: map.stale } : null;
+    },
     async openSession({ repo, pr }) {
       await sessions.recover();
       const row =

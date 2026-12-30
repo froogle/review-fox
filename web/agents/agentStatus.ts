@@ -4,7 +4,6 @@ import type { AgentRun } from '../api';
 
 const LABEL = { queued: 'Queued', working: 'Working', error: 'Error' } as const;
 
-// The status class (web/styles/components.css) that colours it.
 export function statusClass(run: AgentRun): string {
   if (run.status === 'error') return 'status-error';
   if (run.status !== 'done') return 'status-working';

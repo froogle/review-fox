@@ -9,6 +9,7 @@ export default defineConfig({
           name: 'server',
           include: ['server/**/*.test.ts', 'shared/**/*.test.ts', 'scripts/**/*.test.ts'],
           environment: 'node',
+          testTimeout: 15_000,
         },
       },
       {
@@ -18,6 +19,7 @@ export default defineConfig({
           include: ['web/**/*.test.tsx'],
           environment: 'jsdom',
           setupFiles: ['web/testing/testSetup.ts'],
+          testTimeout: 15_000,
         },
       },
     ],

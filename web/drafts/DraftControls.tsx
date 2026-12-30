@@ -7,7 +7,8 @@ import type { DraftsApi, DraftTextEdit } from '../sessionState/draftQueue';
 import { type ReviewFocus, useReviewFocus } from '../sessionState/reviewFocus';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
-import { joinTitle, ReviewBody, splitTitle, SuggestedFix } from './ReviewCard';
+import { joinTitle, splitTitle, SuggestedFix } from './commentParts';
+import { ReviewBody } from './ReviewCard';
 
 export function DraftControls({ draft, drafts }: { draft: Draft; drafts: DraftsApi }): JSX.Element {
   const { kept, keep } = useDraftEdit(draft);

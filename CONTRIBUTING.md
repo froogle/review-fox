@@ -30,10 +30,17 @@ npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API 
 npm run demo [-- --shots <dir> [--width <px>]]  # the app on made-up data in its own /tmp folder; --shots saves home, repo and session screenshots, then stops
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
-npm run smoke    # the browser checks, also run by CI: every smoke:* script in package.json (the three below among them), in headless Chromium (CHROME=<binary>), saving screenshots
+npm run smoke    # the browser checks, also run by CI: every smoke:* script in package.json (all listed below), in headless Chromium (CHROME=<binary>), saving screenshots
 npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
 npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font; the stale-preview notices and Rebuild preview
 npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text; the draft editor's box sizes (in the list and the code-view margin); the new-draft and reply boxes grow
+npm run smoke:fox [-- <dir>]          # the pixel fox gallery at normal and 1.5× text: its room in a tile, the agent badges wide and narrow, the fox in the posting dialog
+npm run smoke:call-sites [-- <dir>]   # a pinned link tooltip lists its call sites, uncovered and on screen, on the map and under a draft
+npm run smoke:comment-box [-- <dir>]  # selecting lines in the editor: the ? / Comment bubble, the comment box near the bottom and beside long lines, adding a draft, Esc
+npm run smoke:draft-chat [-- <dir>]   # a draft card's Code | Diagram row and its Chat thread, with the answer shown
+npm run smoke:map-canvas [-- <dir>]   # the map canvas: links attach to cards, framing an open node, the zoom buttons above the legend and a disabled one that still looks disabled
+npm run smoke:wrapped-lines [-- <dir>] # drafts on wrapped lines in five editors settle in place, thread scrolling, the selected row
+npm run smoke:comment-feed [-- <dir>] # the shared views (ADR 0013) fed recorded comments on a page with its own styles, in two themes: the cards, fold, "Reviewing…" and map badge, and that the parent page keeps its own colours and fonts
 ```
 
 `npm run quality` fails on the first problem and never changes files. Its steps, each runnable

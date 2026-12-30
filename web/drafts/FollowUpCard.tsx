@@ -3,8 +3,9 @@ import type { JSX } from 'react';
 import type { Draft } from '../api';
 import { type DraftsApi, where } from '../sessionState/draftQueue';
 import { useReviewFocus } from '../sessionState/reviewFocus';
+import { splitTitle } from './commentParts';
 import { DraftControls } from './DraftControls';
-import { ReviewCardHead, splitTitle } from './ReviewCard';
+import { ReviewCardHead } from './ReviewCard';
 import { FollowUpThreadIfAny } from './ReviewThreadView';
 
 // A follow-up (#23): your reply to pushback on one of your GitHub threads, shown with the thread

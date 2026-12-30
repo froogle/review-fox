@@ -3,7 +3,6 @@ import type { JSX, MouseEvent } from 'react';
 
 import { type NodeFindings, SEVERITIES } from '../../shared/nodeFindings';
 import type { Finding } from '../api';
-import { useReviewFocus } from '../sessionState/reviewFocus';
 import { useCanvas } from './canvasContext';
 
 // Popover height (diagram.css ul.finding-popover max-height) plus its offset: when there's less
@@ -28,8 +27,7 @@ export function FindingBadges({
   label: string;
   findings: NodeFindings<Finding>;
 }): JSX.Element {
-  const jump = useReviewFocus();
-  const { findingsOpen, onToggleFindings, onCloseFindings } = useCanvas();
+  const { findingsOpen, onToggleFindings, onCloseFindings, onOpenFinding, canOpen } = useCanvas();
   const open = findingsOpen?.id === id;
   const shown = SEVERITIES.filter((s) => findings.counts[s] > 0);
   const total = findings.findings.length;
@@ -88,10 +86,10 @@ export function FindingBadges({
               <button
                 type="button"
                 className="btn-subtle"
-                disabled={!jump.canJump(f.file)}
+                disabled={!canOpen(f.file)}
                 onClick={() => {
                   onCloseFindings();
-                  jump.jumpTo(f.file, f.line, { findingId: f.id });
+                  onOpenFinding(f);
                 }}
               >
                 Go to code

@@ -34,11 +34,29 @@ const PROCESS_ENTRIES = [
 // code where synchronous filesystem calls are allowed (n/no-sync below).
 const SERVER_STARTUP = ['server/main.ts', 'server/infra/db.ts'];
 const SYMBOL_ONLY = String.raw`:matches(JSXText[value=/^\s*[^\w\s]{1,2}\s*$/], JSXExpressionContainer[expression.value=/^\s*[^\w\s]{1,2}\s*$/])`;
+const CONTRACT_TESTS = ['**/*.contract.test.{ts,tsx}'];
+const FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL = [
+  'server/review/api.contract.test.ts',
+  'server/review/findingRule.contract.test.ts',
+  'server/review/providers.contract.test.ts',
+  'server/review/sessionApi.contract.test.ts',
+  'server/review/sources.contract.test.ts',
+];
 const BARE_GET_BY = {
   selector:
     'ExpressionStatement > CallExpression[callee.property.name=/^get(All)?By/], ExpressionStatement > CallExpression[callee.name=/^get(All)?By/]',
   message:
     'A bare getBy query reads like leftover code. Fix: wrap it in an assertion, e.g. expect(screen.getByText(...)).toBeTruthy().',
+};
+const DEFAULT_TEST_TIMEOUT = {
+  selector:
+    ':matches(CallExpression[callee.name=/^(it|test)$/], CallExpression[callee.object.name=/^(it|test)$/], CallExpression[callee.callee.object.name=/^(it|test)$/])[arguments.2.value=15000]',
+  message: '15s is the default (vitest.config.ts); drop the timeout',
+};
+const EXACT_TYPE_PIN = {
+  selector: "CallExpression[callee.property.name='toEqualTypeOf']",
+  message:
+    'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<Record<string, never>>().toExtend<Options>() for an optional field.',
 };
 const RULE_LISTS_GROUPED_BY_BLANK_LINES = ['eslint.config.js'];
 const local = {
@@ -363,20 +381,33 @@ export default defineConfig(
       '@typescript-eslint/no-empty-function': 'off',
       // Test files export nothing; test helpers are typed by their callers.
       '@typescript-eslint/explicit-module-boundary-types': 'off',
-      'no-restricted-syntax': ['error', BARE_GET_BY],
+      'no-restricted-syntax': ['error', BARE_GET_BY, DEFAULT_TEST_TIMEOUT],
     },
   },
 
   {
+    files: CONTRACT_TESTS,
+    ignores: FROZEN_CONTRACT_TESTS_BEFORE_STRICT_EQUAL,
+    rules: { 'vitest/prefer-strict-equal': 'error' },
+  },
+
+  {
     files: ['**/*.contract.*'],
+    rules: { 'no-restricted-syntax': ['error', BARE_GET_BY, EXACT_TYPE_PIN] },
+  },
+
+  {
+    files: CONTRACT_TESTS,
     rules: {
       'no-restricted-syntax': [
         'error',
         BARE_GET_BY,
+        EXACT_TYPE_PIN,
         {
-          selector: "CallExpression[callee.property.name='toEqualTypeOf']",
+          selector:
+            ':matches(CallExpression[callee.property.name=/^(find(All)?By|waitFor)/], CallExpression[callee.name=/^(find(All)?By|waitFor)/]) Property[key.name="timeout"][value.value<=5000]',
           message:
-            'A contract file is never edited, so an exact type pin breaks the day the type gains an optional field. Fix: pin with toExtend instead (ADR 0009), e.g. expectTypeOf<{ provider: string }>().toExtend<Options>() and expectTypeOf<Record<string, never>>().toExtend<Options>() for an optional field.',
+            'A wait of 5 seconds or less in a contract test can time out on a slow CI run, and a contract test can never be fixed once merged. Fix: raise the timeout to about 12_000 and give the test a timeout above it, e.g. 15_000.',
         },
       ],
     },
