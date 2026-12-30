@@ -31,7 +31,7 @@ export const CARTOGRAPHER: Cartographer = {
   guidance: GUIDANCE,
 };
 
-const FEW_MINUTES = 3 * 60 * 1000;
+const PR_MAP_TIMEOUT_MS = 3 * 60 * 1000;
 
 const systemPrompt = (
   c: Cartographer,
@@ -60,7 +60,7 @@ export function cartographerSpec(c: Cartographer): AgentSpec<Diagram> {
     systemPrompt: systemPrompt(c),
     outputSchema: diagramSchema,
     readOutput: outputReader(isDiagram, (answer) => repeatedNodeProblem(answer.nodes)),
-    timeoutMs: FEW_MINUTES,
+    timeoutMs: PR_MAP_TIMEOUT_MS,
   };
 }
 

@@ -11,6 +11,7 @@ import {
   type SessionDiagram,
 } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
+import { baseName } from '../ui/baseName';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
@@ -122,8 +123,7 @@ function BuildingMap(): JSX.Element {
 function BeingPlaced({ file }: { file: string }): JSX.Element {
   return (
     <p role="status" className="diagram-message">
-      <Spinner /> <span className="mono">{file.split('/').at(-1)}</span> is still being placed on
-      the map.
+      <Spinner /> <span className="mono">{baseName(file)}</span> is still being placed on the map.
     </p>
   );
 }
@@ -146,7 +146,7 @@ function NoBox({
   return (
     <div className="diagram-note">
       <span>
-        <span className="mono">{file.split('/').at(-1)}</span> isn’t on the map yet.
+        <span className="mono">{baseName(file)}</span> isn’t on the map yet.
       </span>
       <button
         type="button"

@@ -21,10 +21,6 @@ interface Anchor {
   onPointerLeave: () => void;
 }
 
-// When the level of detail (`collapsedKey`) changes the map (`compact`) reflows; it is moved so
-// that what is under the pointer (or the middle of the view) stays where it was on screen. `shift`
-// is added to every position drawn. Not while our own fit runs (`fitting`): that frames the
-// reflowed map (see useFit). The pointer handlers go on the canvas (`box`).
 export function useAnchor(inputs: AnchorInputs): Anchor {
   const { box, flow, fitting, compact, collapsedKey, placed, keepView, openNodeId } = inputs;
   const pointer = useRef<{ x: number; y: number } | null>(null);
