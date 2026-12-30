@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { casesToRun } from './casesToRun.ts';
 import { growingBoxCases } from './growingBoxes.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
@@ -551,6 +552,61 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
+const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';
+const OLD_FOLDER = 'helpers/';
+const FILE_NAMES = [
+  `modified ${FILE} +4 −1`,
+  'modified packages/storefront/app/components/checkout/delivery_address_form.ts +4 −1',
+  'modified packages/storefront/app/services/shipping_rates.ts +4 −1',
+  'modified docs/adr/0002-hc-runner.md +4 −1',
+  'modified README.md +4 −1',
+  `renamed ${OLD_PATH} → packages/storefront/app/components/checkout/delivery_estimate.ts +0 −0`,
+];
+
+async function accessibleNameProblems() {
+  const { nodes } = await page.send('Accessibility.getFullAXTree');
+  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
+  const list = nodes.find((n) => n.role?.value === 'list' && n.name?.value === 'Changed files');
+  const inList = (n) => n !== undefined && (n === list || inList(byId.get(n.parentId)));
+  const buttons = nodes
+    .filter((n) => n.role?.value === 'button' && inList(n))
+    .map((n) => n.name?.value);
+  const visibleRowTexts =
+    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button')]
+    .map((row) => {
+      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const texts = [];
+      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+        if (!n.parentElement.closest('.visually-hidden')) texts.push(n.textContent);
+      }
+      return texts.join('');
+    })`);
+  return [
+    ...FILE_NAMES.filter((name) => !buttons.includes(name)).map(
+      (name) => `no Changed files button is named "${name}" (names: ${JSON.stringify(buttons)})`,
+    ),
+    ...visibleRowTexts
+      .filter((text) => text.includes('→') || text.includes(OLD_FOLDER))
+      .map((text) => `a Changed files row shows the old path: "${text}"`),
+  ];
+}
+
+const FILE_NAMES_CASE = {
+  name: '1600-file-names-read',
+  width: 1600,
+  clicks: [],
+  expect: LIST,
+  after: accessibleNameProblems,
+};
+const allCases = [
+  ...CASES,
+  ...THREAD_CASES,
+  ...EDIT_CASES,
+  ...growingBoxCases(FILE),
+  FILE_NAMES_CASE,
+];
+const chosenCases = casesToRun(allCases, process.env);
+
 for (const {
   name,
   width,
@@ -567,7 +623,7 @@ for (const {
   after,
   leave,
   steps,
-} of [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
+} of chosenCases) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);
@@ -614,49 +670,5 @@ for (const {
   await page.report(name, [...measured, ...extra, ...errors]);
   if (leave) await leave(page);
 }
-
-const OLD_PATH = 'packages/storefront/app/helpers/delivery_estimate.ts';
-const OLD_FOLDER = 'helpers/';
-const FILE_NAMES = [
-  `modified ${FILE} +4 −1`,
-  'modified packages/storefront/app/components/checkout/delivery_address_form.ts +4 −1',
-  'modified packages/storefront/app/services/shipping_rates.ts +4 −1',
-  'modified docs/adr/0002-hc-runner.md +4 −1',
-  'modified README.md +4 −1',
-  `renamed ${OLD_PATH} → packages/storefront/app/components/checkout/delivery_estimate.ts +0 −0`,
-];
-
-async function accessibleNameProblems() {
-  const { nodes } = await page.send('Accessibility.getFullAXTree');
-  const byId = new Map(nodes.map((n) => [n.nodeId, n]));
-  const list = nodes.find((n) => n.role?.value === 'list' && n.name?.value === 'Changed files');
-  const inList = (n) => n !== undefined && (n === list || inList(byId.get(n.parentId)));
-  const buttons = nodes
-    .filter((n) => n.role?.value === 'button' && inList(n))
-    .map((n) => n.name?.value);
-  const visibleRowTexts =
-    await page.evaluate(`[...document.querySelectorAll('ul[aria-label="Changed files"] button')]
-    .map((row) => {
-      const walker = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-      const texts = [];
-      for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-        if (!n.parentElement.closest('.visually-hidden')) texts.push(n.textContent);
-      }
-      return texts.join('');
-    })`);
-  return [
-    ...FILE_NAMES.filter((name) => !buttons.includes(name)).map(
-      (name) => `no Changed files button is named "${name}" (names: ${JSON.stringify(buttons)})`,
-    ),
-    ...visibleRowTexts
-      .filter((text) => text.includes('→') || text.includes(OLD_FOLDER))
-      .map((text) => `a Changed files row shows the old path: "${text}"`),
-  ];
-}
-
-await page.resize(1600, 800);
-await page.open('');
-await page.waitFor('!!window.smokeLayout');
-await page.report('1600-file-names-read', await accessibleNameProblems());
 
 await page.finish();
