@@ -45,4 +45,4 @@ Each of these is added beside the frozen contract, never by editing it.
 5. **The matching phase's model** (Haiku) is not recorded; its tokens are folded into the run's.
 6. **A package surface** (`exports` in `package.json`, built JS). Today a caller imports a `.ts` path.
 7. **Withdrawn comments.** An event saying a comment was deleted or changed after it was sent, for callers that keep the stream as their list.
-8. **Views.** Comments carry no UI state. Shared views should read from `ReviewHandle` or `subscribe`, not from `server/routes/`.
+8. **Views.** Started by ADR 0013 (a read-only comments list and a comment's map; actions wait for point 7). Comments carry no UI state. Shared views should read from `ReviewHandle` or `subscribe`, not from `server/routes/`.
