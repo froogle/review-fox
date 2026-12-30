@@ -2,8 +2,6 @@ import type { AgentInput, AgentRunner, AgentSpec } from './runner';
 
 export class AgentRunError extends Error {}
 
-// One agent run for a request that waits on it (consolidation, explain, expand): resolves to the
-// validated output. Aborting `signal` cancels the run. Throws AgentRunError with the runner's message.
 export async function runOnce<T>(
   runner: AgentRunner,
   spec: AgentSpec<T>,

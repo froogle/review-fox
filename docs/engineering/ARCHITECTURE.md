@@ -1,9 +1,9 @@
 # Architecture
 
-review-fox is a single-user, local web application: one Node.js process (Fastify, SQLite)
-that drives `git`, `gh` and `claude`, and a React single-page UI it serves. The domain
-vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); decisions with lasting consequences are in
-[docs/adr/](../adr/).
+review-fox is a single-user, local web application: one Node.js process (Fastify, SQLite) that
+drives `git`, `gh`, `hc` and `claude` (or a tool set with `REVIEW_FOX_AGENT_COMMAND`), and a React
+single-page UI it serves. The domain vocabulary is in [GLOSSARY.md](../../GLOSSARY.md); decisions
+with lasting consequences are in [docs/adr/](../adr/).
 
 ## Shape
 
@@ -30,16 +30,17 @@ flowchart LR
   API -. "import type" .-> features
   UI --> shared
   features --> shared
-  agents --> ext[(claude · hc)]
+  agents --> ext[(claude · hc · a tool)]
   infra --> ext2[(git · gh · SQLite)]
 ```
 
 **Style.** A modular monolith organised by feature, with the two runtimes as the top-level split.
 Inside the server, dependencies point one way: routes → features → review → diagram → agents →
-infrastructure. The exceptions are the session record and the drafts, which `review/`
-and `diagram/` read too. There is no separate domain layer: the domain logic (re-anchoring drafts,
-reviewer policy, plan resolution, the posting preview) is plain functions next to the feature
-that owns it, which keeps an app of this size navigable without indirection.
+infrastructure. The exceptions are `sessions/` and `drafts/`, which `review/` and `diagram/` import
+too (`review/` builds the session store, ADR 0012). There is no separate domain layer: the domain
+logic (re-anchoring drafts, reviewer policy, plan resolution, the posting preview) is plain
+functions next to the feature that owns it, which keeps an app of this size navigable without
+indirection.
 
 **Why not `src/modules/<feature>/{domain,application,infrastructure}`.** The application is
 about 30k lines of source with a single deployment and a single user. The feature boundaries that
@@ -68,7 +69,7 @@ anything that changes independently.
 | `start.ts`                                                    | Binds the server and serves `web/dist`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | `startServer`                                                                                                                                                           |
 | `foxBanner.ts`                                                | The fox printed at startup when stdout is a terminal.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `foxBanner`                                                                                                                                                             |
 | `app.ts`                                                      | Composition root: database, GitHub adapter, the review API and its session store (`createReviewServer`, ADR 0012), lifecycle hooks, the error handler; registers the route modules.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `buildApp(AppOptions)`                                                                                                                                                  |
-| `routes/`                                                     | One module per feature (`repos`, `sessions`, `local`, `agents`, `diagram`, `code`, `drafts`, `posting`, `update`), each `register*Routes(app, RouteContext)`, except `update`, which takes its own deps (`UpdateCheck`, `Launcher`), and `local`, which takes `{ db, exec, sessions }`. Request schemas and status codes live here, nothing else; expected errors are answered in `app.ts` (Error handling, below). `routes/context.ts` holds the `RouteContext`, the shared param schemas and preHandlers, and the loaders that throw `NotFound`. `routes/chatThreadRoutes.ts` (`registerChatThread`) adds the chat routes the drafts and diagram modules share.                                                                                                                                                                                                                                                                                                                                                                         | `register*Routes`                                                                                                                                                       |
+| `routes/`                                                     | One module per feature (`repos`, `sessions`, `local`, `agents`, `diagram`, `code`, `drafts`, `posting`, `update`), each `register*Routes(app, RouteContext)`, except `update`, which takes its own deps (`UpdateCheck`, `Launcher`), and `local`, which takes `{ db, exec, sessions }`. Request schemas and status codes live here, nothing else; expected errors are answered in `app.ts` (Error handling, below). `routes/context.ts` holds the `RouteContext`, the shared param schemas and preHandlers, the loaders that throw `NotFound`, and `requestSignal` and `streamAgentReply`. `routes/chatThreadRoutes.ts` (`registerChatThread`) adds the chat routes the drafts and diagram modules share.                                                                                                                                                                                                                                                                                                                                 | `register*Routes`                                                                                                                                                       |
 | `sessions/session.ts`                                         | The session record (`Session`, `SessionStep`, `RebaseState`, `HeadResolver`), what a review is of, for prompts (`reviewSubject`), and its diff range (`sessionRange`, run in the main repo).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | types, `reviewSubject`, `sessionRange`                                                                                                                                  |
 | `sessions/sessionStore.ts`                                    | The session store: every write to a session row (create, rebase, dismiss, close, recovery).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | `SessionStore`, `getSession`, `listOpenSessions`                                                                                                                        |
 | `sessions/prSessions.ts`                                      | PR mode: PR references, the PR head resolver.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             | `parsePrRef`, `prResolver`                                                                                                                                              |
@@ -105,7 +106,7 @@ anything that changes independently.
 | `infra/json.ts`                                               | Reading untrusted and stored JSON, type guards for it.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | `parseJson`, `parseJsonObject`, `isJsonObject`, `readStoredJson`                                                                                                        |
 | `infra/files.ts`                                              | `pathExists`, the async stand-in for `existsSync`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | `pathExists`                                                                                                                                                            |
 | `infra/version.ts`                                            | Release versions: the one pattern they are checked with, and which of two is newer.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `RELEASE_VERSION`, `isNewer`                                                                                                                                            |
-| `testing/`                                                    | Test doubles and fixtures: real git repos with `refs/pull/<n>/head`, fake `claude`, `gh` and `hc`, and the app ready to call (`testApp`). Never imported by production code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |                                                                                                                                                                         |
+| `testing/`                                                    | Test doubles and fixtures: real git repos with `refs/pull/<n>/head`, fake `claude` and `hc`, an in-memory `GitHub` (`fakeGitHub`), and the app ready to call (`testApp`). Never imported by production code.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |                                                                                                                                                                         |
 
 ## Web modules
 
@@ -117,7 +118,7 @@ by `ui/route.ts`; it also holds the home lists and the settings, so they outlive
 | Folder               | What lives there                                                                                                                                                                                                                                                                                                                                                            |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `home/`              | Everything before a session is open: the home screen (`Home`, its data in `useHome`), the repo list and its name filter (`fuzzy`), one repo's page (the PR lists and search, Review my changes), open session cards, creating or recreating a session's workspace.                                                                                                          |
-| `session/`           | The session screen's frame: `SessionView`, header, agents rail, the drafts list and the Comments \| Diagram switch (`ViewSwitch`), the rail's open state, width and key (`sessionPanels`), new-commits banner and rebase outcome, the local-session parts. It puts the features below together.                                                                             |
+| `session/`           | The session screen's frame: `SessionView`, header, agents rail, the drafts list (`DraftsList`) and the Drafts \| Diagram switch (`ViewSwitch`), the rail's open state, width and key (`sessionPanels`), new-commits banner and rebase outcome, the local-session parts. It puts the features below together.                                                                |
 | `agents/`            | Agent cards in the rail, agent detail and transcript, an agent's prompt, open in terminal, re-run everything.                                                                                                                                                                                                                                                               |
 | `code/`              | The code pane: tabs and file view (`CodePane`, `CodeFileView`), Monaco (`DiffEditor`, theme, languages), draft outlines and the draft margin, GitHub threads shown in the code.                                                                                                                                                                                             |
 | `diagram/`           | The change map: the session's map both views share (`sessionMap`), `SystemDiagram`, a draft's diagram (`DraftDiagram`), `DiagramCanvas` (lazy chunk, React Flow), its cards, badges and tips, and what the boxes share (`canvasContext`). `diagram/layout/` is the geometry, without React: ELK layout, lanes, groups, edges, level of detail, `mapView`.                   |
@@ -136,9 +137,10 @@ doesn't import another, except `drafts/` (its cards and threads) and `ask/`.
 [MODULES.md](MODULES.md) describes behaviour that spans several modules, and
 [STYLING.md](STYLING.md) the styling.
 
-`web/api.ts` is the only module that talks to the server and the only one that imports from
-`server/`, type-only, so the browser and server share one definition of every API shape and no
-server code reaches the bundle.
+`web/api.ts` is the only module that sends requests to the server (the session's SSE stream is
+opened in `sessionState/sessionEvents.tsx`) and the only one that imports from `server/`, type-only,
+so the browser and server share one definition of every API shape and no server code reaches the
+bundle.
 
 ### Shared pieces to reuse
 
@@ -164,16 +166,16 @@ Look here before writing one of these again.
 
 **Server:**
 
-| For                                        | Use                                                                    |
-| ------------------------------------------ | ---------------------------------------------------------------------- |
-| A route about a session or a repo          | the param schemas and `require*` loaders in `routes/context.ts`        |
-| A request that waits on an agent           | `runOnce` with `requestSignal`; `streamAgentReply` to stream its steps |
-| The input of an agent in a session         | `agentInput` (`sessions/runNames.ts`)                                  |
-| Untrusted text in a prompt                 | `fenced` (`agents/fence.ts`); a new tag is added to its list           |
-| git output, a file at a commit             | `gitIn`, `fileAt` (`git/git.ts`)                                       |
-| A session's diff range                     | `sessionRange` (`sessions/session.ts`)                                 |
-| A repo's row that must exist               | `knownRepo` (`github/github.ts`); in a route, `requireRepo`            |
-| JSON from outside, a failed command's text | the guards in `infra/json.ts`, `failedOutput` (`infra/exec.ts`)        |
+| For                                        | Use                                                                                                  |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------- |
+| A route about a session or a repo          | the param schemas and `require*` loaders in `routes/context.ts`                                      |
+| A request that waits on an agent           | `runOnce` with `requestSignal`; `streamAgentReply` to stream its steps (both in `routes/context.ts`) |
+| The input of an agent in a session         | `agentInput` (`sessions/runNames.ts`)                                                                |
+| Untrusted text in a prompt                 | `fenced` (`agents/fence.ts`); a new tag is added to its list                                         |
+| git output, a file at a commit             | `gitIn`, `fileAt` (`git/git.ts`)                                                                     |
+| A session's diff range                     | `sessionRange` (`sessions/session.ts`)                                                               |
+| A repo's row that must exist               | `knownRepo` (`github/github.ts`); in a route, `requireRepo`                                          |
+| JSON from outside, a failed command's text | the guards in `infra/json.ts`, `failedOutput` (`infra/exec.ts`)                                      |
 
 The test helpers are in [ENGINEERING_STANDARDS.md](ENGINEERING_STANDARDS.md), "Tests".
 
@@ -190,11 +192,12 @@ Machine-checked by dependency-cruiser on every `npm run quality` (`.dependency-c
 7. `web/` imports `server/` only from `web/api.ts`, and only types.
 8. Inside the server, `infra/` imports no other server folder; `git/` and `github/` import only
    each other and `infra/`; `agents/` imports only `infra/`; `diagram/` never imports `review/`.
-9. Only `server/app.ts` (and other route modules) import `server/routes/`.
+9. Only `server/app.ts`, other route modules and tests import `server/routes/`.
 10. Only process startup (`main.ts`, `start.ts`) and tests import the composition root.
-11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/`, and the session's
-    features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` imports the
-    `home/` and `session/` screens, and only `main.tsx` imports `App.tsx`.
+11. Inside `web/`, `ui/` imports no feature, `sessionState/` imports only `ui/` and `api.ts`, and
+    the session's features don't import each other, except `drafts/` and `ask/`. Only `App.tsx` (and
+    the smoke pages) import the `home/` and `session/` screens, and only `main.tsx` imports
+    `App.tsx`.
 12. Outside `server/review/`, code (tests aside) imports the review layer only through
     `server/review/api.ts`.
 
@@ -226,12 +229,13 @@ failed, removing a half-made worktree and putting a half-rebased one back at its
 
 **Reviewing a PR.** `POST /api/sessions` → `ReviewApi.openSession` (ADR 0012) → `SessionStore.create` runs the head resolver
 (fetch `refs/pull/<n>/head`, the base branch, merge-base) and adds a detached worktree, as
-steps the UI polls. Once the session is open, the store starts its review (`ReviewApi.reviewOnOpen`,
+steps the UI polls. Once the session is open, the store starts its review (`AgentRuns.reviewOnOpen`,
 ADR 0007): it resolves the review plan (agents, repo config and rules from the **base** commit)
 and starts each agent through the capped runner, recording the head it reviews. Opening an open PR
 session again rebases it first when GitHub reports a new head, then reviews that head (#77);
 `AgentRuns` stores the runs and findings, turns findings into suggested drafts and streams
-`run` / `transcript` events over SSE. The Cartographer's base map is cached per repo and base SHA.
+`run`, `transcript`, `comment` and `closed` events over SSE. The Cartographer's base map is cached
+per repo and base SHA.
 A finding keeps the rule it names only when its reviewer was given that rule, and its comment
 carries it as `rule` (ADR 0014).
 
@@ -261,10 +265,10 @@ accepted follow-ups;
 `POST consolidated-preview` asks a one-shot agent to merge them; `POST posted-reviews` posts one
 review through `gh api` after the user confirms.
 
-**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, the hc
-runner waits for its terminals, folder trust and session logs to be cleaned up, then SQLite is
-closed. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the launcher is
-forwarded to it.
+**Stopping.** SIGINT/SIGTERM closes Fastify: SSE streams end, agents are cancelled, SQLite is closed
+once session work settles; then the hc runner waits for its terminals, folder trust and session logs
+to be cleaned up. Under the launcher, Ctrl-C reaches the server directly and a SIGTERM to the
+launcher is forwarded to it.
 
 **Updating.** The launcher (`bin/review-fox`) runs the server in a loop, with
 `REVIEW_FOX_LAUNCHER=1`. When the server exits 75, the launcher reads the release tag from
@@ -273,16 +277,18 @@ goes back to the previous commit (checkout, put back the `node_modules` update.s
 `.update-backup`, or `npm ci` when there is none, build). It writes
 `<home>/update-result.json` and starts the server again with `--no-open`. Any other exit code
 ends it. The server never installs or builds itself. Its side (Update & restart): `POST
-/api/update/apply` refuses with 409 (agents running, not eligible, not the latest release) or
-fetches the tags and checks the tag, answers 202, and then `requestRestart` (main.ts) writes
-`<home>/update-target`, stops as on SIGTERM and exits 75. See ADR 0006.
+/api/update/apply` refuses with 409 (an update already in progress, agents running, not eligible,
+not the latest release, or no such tag after fetching the tags), answers 502 when the fetch fails,
+else answers 202, and then `requestRestart` (main.ts) writes `<home>/update-target`, stops as on
+SIGTERM and exits 75. See ADR 0006.
 
 ## Configuration
 
-Flags and environment variables are read once in `main.ts` and passed down as values
-(`home`, `roots`, `host`, `port`, runner choice). User settings live in the `settings` table and
-are re-read per request. Per-repo configuration (`.pr-review/`) is read from the base commit and
-validated with ajv; an invalid file is an error shown in the UI, never silently ignored.
+`process.env` is read once in `main.ts`; it passes down values (`home`, `roots`, `host`, `port`) and
+the env object the runner code reads its own variables from and starts agents with. User settings
+live in the `settings` table and are re-read per request. Per-repo configuration (`.pr-review/`) is
+read from the base commit and validated with ajv; an invalid file is an error shown in the UI, never
+silently ignored.
 
 ## Error handling
 
@@ -296,7 +302,10 @@ else gets Fastify's own answer (400 for a request its schema refuses, 500 for th
 
 A route catches an error itself only when its answer needs more than the message: a prefix (502 for
 `GhPostError` and `AgentRunError`) or another body (`SettingsError`'s `field`, `ApplyRefused`'s
-`reason`). `ApplyFetchFailed` (502) is also answered in its route, beside `ApplyRefused`.
+`reason`). `ApplyFetchFailed` (502) is also answered in its route, beside `ApplyRefused`, and so are
+`HeadGone` (409, rebuilding a worktree) and `PrLookupFailed` (502, PR search). The thread reply
+answers `ReplyUnconfirmed` with 200 and a `warning`. The repo routes answer `NoGitHubRemote` as
+`{ noGitHubRemote }`.
 
 Background work (session creation, rebases, agent runs) records failures on its row (`error`, a
 failed step, an `error` run status) so the UI shows them, rather than throwing into a request.

@@ -33,7 +33,7 @@ check: `docs/engineering/STYLING.md`, "Browser checks".
 - External commands go through the injected `Exec`; `process.env` is read only in
   `server/main.ts`; time comes from `now`.
 - New migrations are appended to `server/infra/db.ts`; shipped ones are immutable.
-- `typescript` is the TypeScript 6 API for tooling; `tsc` is TypeScript 7 (`typescript7`).
+- `typescript` is the TypeScript 6 API for tooling; type check with `npm run typecheck`, which runs TypeScript 7 (`typescript7`) by path because a bare `tsc` is TypeScript 6.
 - A rule that fails is fixed in the code. A suppression needs a rule name, one line or one
   declaration of scope, and `-- reason`; new dependencies need the justification in
   ENGINEERING_STANDARDS.md.

@@ -12,8 +12,6 @@ const ruleUsedSchema = {
   properties: { name: { type: 'string' }, source: { enum: RULE_SOURCES } },
 } as const;
 
-// The §6.4 output contract every reviewer returns (enforced by --json-schema and
-// re-validated by the runner).
 const reviewResultSchema = {
   type: 'object',
   additionalProperties: false,

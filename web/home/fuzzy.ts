@@ -1,5 +1,3 @@
-// Editor-style fuzzy match: the query's characters appear in the text in order, not necessarily
-// adjacent, ignoring case (`rvbs` matches `review-fox`). An empty query matches everything.
 export function fuzzyMatch(query: string, text: string): boolean {
   const q = query.toLowerCase();
   const t = text.toLowerCase();

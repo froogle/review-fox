@@ -4,18 +4,20 @@ Thanks for your interest. Bug reports, ideas and pull requests are welcome.
 
 - **Bugs and ideas**: open an [issue](https://github.com/froogle/review-fox/issues). For a bug,
   say what you did, what you expected and what happened, plus your OS, Node.js version and
-  whether agents ran headless or under hc.
+  whether agents ran headless (`claude -p`), under hc, or through a tool
+  (`REVIEW_FOX_AGENT_COMMAND`).
 - **Security problems**: please don't open a public issue; see [SECURITY.md](SECURITY.md).
 - **Pull requests**: for anything beyond a small fix, open an issue first so we can agree the
   approach. Keep a PR to one change, and make sure `npm run quality` passes (CI runs it on
   every PR). A PR may add a file whose path contains `.contract.` (such as a `*.contract.test.ts`)
   but never change, rename or remove one; CI's `Contract guard` check fails on such a PR. That check
-  is not yet required to merge, and a PR that also edits its workflow
-  (`.github/workflows/contract-guard.yml`) can get past it.
+  is required to merge, but a PR that also edits its workflow
+  (`.github/workflows/contract-guard.yml`) can get past it, and an admin can bypass it when
+  merging.
   `main` requires no approving review, so nothing forces a review of such an edit; reviewers
   treat any edit to that file as a change to the contract's protection (see
-  [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected, so changes go through a pull
-  request; only admins can push to it directly.
+  [ADR 0009](docs/adr/0009-review-api.md)). `main` is protected: every change, an admin's
+  included, goes through a pull request.
 
 ## Development
 
@@ -28,7 +30,7 @@ npm run dev      # hot reload: Vite HMR on 127.0.0.1:4317 (HOST overrides), API 
 npm run demo [-- --shots <dir> [--width <px>]]  # the app on made-up data in its own /tmp folder; --shots saves home, repo and session screenshots, then stops
 npm test         # Vitest: server (node) + web (jsdom) projects
 npm run quality  # the mandatory gate, also run by CI: everything below, in order
-npm run smoke    # the browser checks, also run by CI: all below, in headless Chromium (CHROME=<binary>), saving screenshots
+npm run smoke    # the browser checks, also run by CI: every smoke:* script in package.json (the three below among them), in headless Chromium (CHROME=<binary>), saving screenshots
 npm run smoke:monaco [-- <dir>]       # syntax colours + diff tinting in the editors
 npm run smoke:post-review [-- <dir>]  # the post review form's layout, wide and narrow, normal and largest font; the stale-preview notices and Rebuild preview
 npm run smoke:layout [-- <dir>]       # the session view's layout, at narrow widths and large text; the draft editor's box sizes (in the list and the code-view margin); the new-draft and reply boxes grow
@@ -55,13 +57,21 @@ audit), `npm run architecture:graph` (a Mermaid module graph in `reports/`).
 ## Cutting a release
 
 Versions are semver `X.Y.Z` with no prerelease suffix (no `-rc.1`); releases are tagged `vX.Y.Z`.
-On an up-to-date `main` with a clean tree (pushing to `main` directly needs the maintainer's
-ruleset bypass):
+The version bump goes through a pull request like any other change; the tag comes after it
+merges:
 
 ```sh
-npm version minor            # or patch / major: bumps package.json and package-lock.json, commits, tags vX.Y.Z
-git push origin main --follow-tags
+git switch -c release-vX.Y.Z
+npm version minor --no-git-tag-version   # or patch / major: bumps package.json and package-lock.json only
+git commit -am "vX.Y.Z"
+# push the branch, open a PR and merge it; then, on main:
+git switch main && git pull
+git tag vX.Y.Z
+git push origin vX.Y.Z
 ```
+
+Tag the commit that is on `main` after the merge (the merge commit, or the squash commit), never
+the branch's own commit.
 
 Pushing the tag runs the release workflow (`.github/workflows/release.yml`). On Node.js 22.20.0
 and 26 it checks the tag with `scripts/checkReleaseTag.sh` (the tag is `v` + the `package.json`

@@ -5,7 +5,6 @@ export class FakeEventSource {
   // Tests reset it with `FakeEventSource.instances = []` before each test.
   // eslint-disable-next-line sonarjs/public-static-readonly -- reassigned by the tests' beforeEach
   static instances: FakeEventSource[] = [];
-  // SessionView opens several streams (sidebar, diagram, posting): emit on all of them.
   static readonly all = {
     emit: (type: string, data: unknown) => {
       for (const es of FakeEventSource.instances) es.emit(type, data);

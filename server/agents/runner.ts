@@ -5,7 +5,7 @@ export type AgentStatus = 'queued' | 'working' | 'done' | 'error';
 // schema the agent is given), so each spec reads its output with a typed guard written next to
 // its schema (agentOutput.ts: outputReader).
 export interface AgentSpec<T = unknown> {
-  key: string; // e.g. 'security'; later 'performance', 'cartographer', ...
+  key: string;
   model: string; // CLI alias or full model id
   systemPrompt: string;
   outputSchema: object; // JSON Schema the final result must match

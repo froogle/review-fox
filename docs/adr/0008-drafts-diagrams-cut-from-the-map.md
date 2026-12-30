@@ -6,7 +6,7 @@
 
 ## Context
 
-Drafts fill the session's main area (#78), and the map is behind the Comments | Diagram switch. A reviewer reading a draft still wants to see how the code it is about fits in, without leaving the list. Two ways to give a draft its own diagram were weighed:
+Drafts fill the session's main area (#78), and the map is behind the Drafts | Diagram switch. A reviewer reading a draft still wants to see how the code it is about fits in, without leaving the list. Two ways to give a draft its own diagram were weighed:
 
 - build one per draft, with an agent run scoped to the draft, and keep a stored ELK graph per ticket that grows as more drafts and expansions are drawn; or
 - cut it from the map the Cartographer already made for the session.
