@@ -20,13 +20,14 @@ interface FitInputs {
 
 export function useFit(inputs: FitInputs): void {
   const { box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight } = inputs;
-  const { keepView } = inputs;
+  const keepView = useRef(inputs.keepView);
+  keepView.current = inputs.keepView;
   const shown = useRef(openNodeId);
   const fitted = useRef(placed);
   useEffect(() => {
     const switched = shown.current !== null && openNodeId !== null && shown.current !== openNodeId;
     shown.current = openNodeId;
-    const grewInView = keepView && fitted.current !== null && fitted.current !== placed;
+    const grewInView = keepView.current && fitted.current !== null && fitted.current !== placed;
     fitted.current = placed;
     const el = box.current;
     if (!el || !placed) return;
@@ -84,7 +85,7 @@ export function useFit(inputs: FitInputs): void {
       ro.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [box, flow, fitting, live, placed, keepView, openNodeId, refitKey, fitFloor, onHeight]);
+  }, [box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight]);
 }
 
 function show(f: ReactFlowInstance<FlowNode>, target: FitTarget): void {

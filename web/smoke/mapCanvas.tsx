@@ -173,8 +173,8 @@ class CartographerRuns extends EventTarget {
     const runs = [cartographerRun(isGrowing ? 'working' : 'done')];
     setTimeout(() => this.send('runs', runs), 0);
     Object.assign(window, {
-      smokeFinishMap: () => {
-        storedMap.graph = graph;
+      smokeFinishMap: ({ grows }: { grows: boolean }) => {
+        if (grows) storedMap.graph = graph;
         this.send('run', cartographerRun('done'));
       },
     });

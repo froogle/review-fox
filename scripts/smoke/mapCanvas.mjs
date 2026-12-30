@@ -524,29 +524,51 @@ const routerAt = String.raw`(() => {
   return { x: r.left, y: r.top, zoom: Number(zoom), cards: document.querySelectorAll('${DIAGRAM} ${CARDS}').length };
 })()`;
 
-async function growsInView(theme) {
-  const name = `${theme}-grows-in-view`;
+async function zoomedWhileMapped(name, theme) {
   await openAt(name, theme, 1280, 800, '&growing');
   const problems = await showDiagram();
   await press('Open Router');
   problems.push(...(await settle()), ...(await zoomButton(DIAGRAM, 'in')));
   const before = await page.evaluate(routerAt);
   await step(`${name}-before`, problems, `zoom ${before.zoom}`);
+  return before;
+}
 
-  await page.evaluate('window.smokeFinishMap()');
+function viewMoved(before, after) {
+  const off = Math.hypot(after.x - before.x, after.y - before.y);
+  return [
+    ...(after.zoom === before.zoom ? [] : [`the zoom went from ${before.zoom} to ${after.zoom}`]),
+    ...(off <= 1 ? [] : [`Router moved ${off.toFixed(1)}px on screen`]),
+  ];
+}
+
+async function sameMapKeepsView(theme) {
+  const name = `${theme}-same-map-keeps-view`;
+  const before = await zoomedWhileMapped(name, theme);
+
+  await page.evaluate('window.smokeFinishMap({ grows: false })');
+  await sleep(500);
+  const settled = await settle();
+  const after = await page.evaluate(routerAt);
+  await step(`${name}-after`, [...settled, ...viewMoved(before, after)], `zoom ${after.zoom}`);
+}
+
+async function growsInView(theme) {
+  const name = `${theme}-grows-in-view`;
+  const before = await zoomedWhileMapped(name, theme);
+
+  await page.evaluate('window.smokeFinishMap({ grows: true })');
   const grew = await page.waitFor(
     `document.querySelectorAll('${DIAGRAM} ${CARDS}').length > ${before.cards}`,
   );
   const settled = await settle();
   const after = await page.evaluate(routerAt);
-  const off = Math.hypot(after.x - before.x, after.y - before.y);
   await step(
     `${name}-after`,
     [
       ...(grew ? [] : ['no box was added to the map']),
       ...settled,
-      ...(after.zoom === before.zoom ? [] : [`the zoom went from ${before.zoom} to ${after.zoom}`]),
-      ...(off <= 1 ? [] : [`Router moved ${off.toFixed(1)}px on screen`]),
+      ...viewMoved(before, after),
       ...((await codeBeside()) ? [] : ['the open box was closed']),
     ],
     `${before.cards} to ${after.cards} cards, zoom ${after.zoom}`,
@@ -562,6 +584,7 @@ for (const theme of ['navy', 'sand'])
     linkEnds,
     controlsDiagram,
     controlsDraft,
+    sameMapKeepsView,
     growsInView,
   ])
     if (runCase.name.includes(only)) await runCase(theme);
