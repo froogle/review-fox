@@ -9,7 +9,7 @@
   <a href="#security-model"><b>Security model</b></a>
 </p>
 
-review-fox runs on your machine and reviews GitHub pull requests, or your own work before you push it, with a pack of Claude reviewers. Pick a PR and they get to work at once: each one reads the change for its own kind of problem, one draws a map of the code it touches, and what they find comes back as draft comments for you to keep, edit or bin. Nothing goes to GitHub until you have read the review and said yes.
+review-fox runs on your machine and reviews GitHub pull requests, or your own work before you push it, with a pack of Claude reviewers. Pick a PR and they get to work at once: each one reads the change for its own kind of problem, and what they find comes back as draft comments for you to keep, edit or bin. Open the diagram and another agent draws a map of the code the PR touches. Nothing goes to GitHub until you have read the review and said yes.
 
 Free and open source (Apache 2.0). It uses your own `gh` and Claude Code logins.
 
@@ -34,7 +34,7 @@ Security, Performance, Code Quality / Standards and Domain Rules run in parallel
 
 ### Reviews by your project's rules
 
-Reviewers read the repo's own `CLAUDE.md` / `AGENTS.md`, ADRs, linter configs and `.pr-review/rules/`, always from the base branch, so a PR can't rewrite the rules it is judged by.
+Reviewers read the repo's own `CLAUDE.md` / `AGENTS.md`, ADRs, linter configs and `.pr-review/rules/`, always from the base branch, so a PR can't rewrite the rules it is judged by. ADRs go out as titles to look up, each with the command that prints it. An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. One that the repo's large-PR exclusions leave out of the review stays a title.
 
 </td>
 </tr>
@@ -179,8 +179,8 @@ At startup it prints the URL it answers on: for a single address, that address; 
 
 1. Pick a repo. review-fox lists the git repos under your repo folders (Settings, or `REVIEW_FOX_ROOTS`; default `~/develops`).
 2. Pick a PR from the repo's page: your PRs with feedback waiting, PRs where your review was requested, or all your open PRs. The search box finds any open PR by author, title or number, and takes a pasted PR URL, which it looks up and asks about like any picked PR.
-3. review-fox fetches the PR head into a worktree under `~/.review-fox/worktrees/` and starts the reviewers and the Cartographer. At most five agents run at once.
-4. Explore the map, open code, read findings and work through the draft queue. Re-run a reviewer with extra instructions, or **Re-run everything**.
+3. review-fox fetches the PR head into a worktree under `~/.review-fox/worktrees/` and starts the reviewers. At most five agents run at once.
+4. Open **Diagram** to explore the map: the first time you open one in a session, the Cartographer starts drawing it. Open code, read findings and work through the draft queue. Re-run a reviewer with extra instructions, or **Re-run everything**.
 5. **Post review…**: preview the consolidated review, edit it, pick Comment / Request changes / Approve and confirm.
 6. **← Back** leaves the session open with its agents running; reopen it from **Open sessions**. **Close session** shuts it down and removes the worktree.
 

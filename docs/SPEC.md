@@ -51,7 +51,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or looks up a pasted PR URL and then opens it like a picked PR (the Start review confirm, or straight into its open session).
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
-5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer (and the follow-up agent when a thread has pushback) run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
+5. **Fan out agents** — as soon as the session is open, with no click, four reviewers (and the follow-up agent when a thread has pushback) run in parallel (§6). The Cartographer (§7) runs with them only if the session already has a map run; otherwise it starts when a diagram is first opened. A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
 7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
@@ -71,20 +71,20 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
 
 ## 4. UI layout
 
-- **Left sidebar — agents.** One card per agent (4 reviewers + Cartographer + any per-repo extras). Status colour:
+- **Left sidebar — agents.** One card per agent (4 reviewers + any per-repo extras, + the Cartographer once the session has a map run). Status colour:
   - **Amber** — working
   - **Green** — finished, no blocker findings
   - **Red** — finished, ≥1 blocker finding
   - **Grey / error** — crashed or timed out (distinct from red), with Retry
   - Each card shows the tokens used (a tooltip splits them into fresh input, cache read, cache write, output and turns).
-  - **Re-run everything** in the header: after a confirm listing what will run, rebases onto the PR's new commits first (offered, ticked, when the head moved) or refreshes a local session's snapshot, then re-runs every reviewer (built-in + extra) and the Cartographer (optionally rebuilding the base map) under the usual concurrency cap, with overall progress. Suggested drafts are replaced as in §6.9; the diagram layout is kept.
-- **Main area — system diagram** (§7). Loading state until the Cartographer finishes.
+  - **Re-run everything** in the header: after a confirm listing what will run, rebases onto the PR's new commits first (offered, ticked, when the head moved) or refreshes a local session's snapshot, then re-runs every reviewer (built-in + extra) under the usual concurrency cap, with overall progress. Only when the session has a map run does it also re-run the Cartographer and offer a tick box to rebuild the base map. Suggested drafts are replaced as in §6.9; the diagram layout is kept.
+- **Main area — system diagram** (§7). Opening it starts the Cartographer if the session has no map run. Loading state until the Cartographer finishes; if it can't be started, the view says why, with **Try again**.
 - **Split view** — clicking a diagram box splits the main area: diagram on one side, Monaco code view on the other.
 - **Draft queue panel** — all draft comments (yours and agent-suggested), with state and on-/off-diff marker.
 - **Agent detail** (click an agent card):
   - Summary verdict
   - Findings grouped by severity; each with accept / discard / jump-to-code
-  - Rules sent to the run (name, source project vs bundled default, scope, truncated or skipped), marking the ones the model cited
+  - Rules sent to the run (name, source project vs bundled default, scope, truncated or skipped, "title only" for an ADR sent as a title), marking the ones the model cited
   - Collapsible live transcript
   - "Re-run with extra instructions" box (v1)
 - **Large PR badge** when the diff exceeds the large-PR threshold (§6.5).
@@ -101,9 +101,11 @@ When a review runs, review-fox reads the project's rules at the base commit and 
 
 1. `.pr-review/` in the repo — domain rules, per-reviewer rule overrides, extra reviewers, model overrides, allowed commands, exclusions.
 2. `CLAUDE.md`, `AGENTS.md` — the root ones (up to 40k characters each; other rule files 20k), plus any nested ones whose directory contains a changed file (either side of a rename; files the large-PR exclusions leave out, such as lockfiles and vendored code, don't count). A nested file governs its subtree (Claude Code convention): they're given nearest first, labelled with the directory they apply to, within an overall prompt budget (the prompt names any truncated or left out). Read from the base commit, so a PR can't add or edit its own.
-3. `docs/adr/**`
+3. `docs/adr/**` — sent as titles to look up: each ADR's path, its title, any files it names that the PR changes, and the `git show` command that prints it at the base commit. An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. One that the repo's large-PR exclusions leave out of the review stays a title ([ADR 0015](adr/0015-what-a-review-is-sent.md)).
 4. Existing tool configs, treated as standards: ESLint, Prettier, RuboCop, `.editorconfig`, tsconfig strictness, `CONTRIBUTING.md`, etc. The standards reviewer must never flag something the project's own linter config explicitly allows.
 5. Bundled default rule packs (security, performance, standards), shipped and versioned with the app.
+
+The Cartographer gets only `.pr-review/rules/cartographer/`: it draws and does not judge.
 
 Domain rules are `.pr-review/rules/domain/*.md` and the scoped nested `CLAUDE.md`/`AGENTS.md` above. **Domain reviewer with no domain rules found** reports "no domain rules found" and shows **grey/amber, not green** — no false pass.
 
@@ -188,7 +190,7 @@ Strict JSON, which is the contract between server and agents:
 
 ### 6.6 Limits
 
-- Concurrency cap: 5 (all 4 reviewers + Cartographer start at once).
+- Concurrency cap: 5 (all 4 built-in reviewers start at once, with room for the Cartographer).
 - Per-agent timeout: 15 min → error state with Retry.
 - A start-up refusal is retried once by itself after 5 s (see Agent run in `GLOSSARY.md`).
 - No cost cap; tokens are shown per agent card.
@@ -224,9 +226,9 @@ Any agent can be re-run with free-text extra instructions appended to its prompt
 
 ## 7. System diagram (Cartographer)
 
-A dedicated **Cartographer agent** runs in parallel with the reviewers and appears in the sidebar.
+A dedicated **Cartographer agent** draws the map. It starts when a diagram is first opened in a session, and appears in the sidebar from then on. Later reviews of that session run it in parallel with the reviewers ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 
-**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
+**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run of its own; opening it starts the session's map if there is no map run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
 
 **Output (structured JSON, not Mermaid)**
 
@@ -278,10 +280,13 @@ Rendered with React Flow + ELK layout, left to right.
 
 **Caching**
 
-- A base architecture map is cached per repo in SQLite, keyed by base SHA and refreshed when stale. It is built in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
+- A base architecture map is cached per repo in SQLite, keyed by base SHA. A review takes the map for its base commit, else the one of the nearest earlier commit, tidied in code. It is built or updated in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
+- An earlier map is checked for drift: the components with a changed file, plus the new files. A new file that no component lists counts as drift, stylesheets included, unless it is a test, doc, config file or image. A changed file that a component does list always counts, whatever its type. Test folders are left out at any depth, a docs folder only at the repo's root.
+- Drift is compared with the number of components left after tidying: up to a fifth, the map is reused as it is; up to all of them, the changed parts are redrawn; beyond that, the map is built again. It is also built from the start when there is no earlier map, when an update fails, and when an update is due after ten in a row ([ADR 0015](adr/0015-what-a-review-is-sent.md)).
+- An update redraws the components that changed and adds new ones. A component that didn't change is never replaced: it can only gain new files and new links.
 - The base map asks for call sites on every link, Grepped from the caller's files.
 - Later PRs only compute the change-centric slice and highlights on top of it.
-- A "Regenerate map" button forces a refresh.
+- A "Regenerate map" button builds the base map again from the start.
 - Stored maps carry the map contract `version` (4 = call sites on links). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
 
 ---
@@ -332,7 +337,7 @@ Nothing is posted without the preview confirmation.
 
 - When you return to the tab, check whether the PR head SHA has changed.
 - If it has, show a **"PR has new commits"** banner. While a session is open, never act automatically: the screen never changes under the user, and nothing happens until Rebase is clicked. Opening the session again from home is different: a PR session whose head has moved is rebased and its new head reviewed on its own ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
-- Rebase moves the worktree, re-anchors drafts whose lines still match, flags the rest, and offers to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
+- Rebase moves the worktree, re-anchors drafts whose lines still match, flags the rest, and offers to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs, and only if it has a finished run. Agents whose inputs are unchanged are not offered.
 
 ---
 
