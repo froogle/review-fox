@@ -178,7 +178,8 @@ is checked in headless Chromium: `npm run smoke` (a CI job too). Each check save
   `npm run smoke` and the `smoke` job in `.github/workflows/quality.yml`.
 - Break the CSS and see the check fail before trusting it.
 - The layout check takes over five minutes in one go. `SMOKE_ONLY=<text>` runs only the cases with
-  that text in their name, and `SMOKE_PART=2/6` runs the second of six parts: start all six at once
+  that text in their name, plus any that share a page with one of them (a `resize` case carries on
+  from the page before it). `SMOKE_PART=2/6` runs the second of six parts: start all six at once
   and the whole check takes about a minute on a 16-core machine.
 - The checks render only with the DejaVu fonts from `dejavu-fonts-ttf`, the ones CI's runner
   falls back to (with Ubuntu's slight hinting), through a fontconfig file the launcher writes, so a
