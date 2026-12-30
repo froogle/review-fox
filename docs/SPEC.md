@@ -24,24 +24,24 @@ Status: the original design (2026-11-28), since built. For how the code works no
 
 ## 2. Stack and runtime
 
-| Concern      | Choice                                                                                                                                                                          |
-| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Language     | TypeScript throughout                                                                                                                                                           |
-| Server       | Node + Fastify, bound to `0.0.0.0` by default (`--host`/`HOST` override), no auth                                                                                               |
-| Frontend     | React + Vite                                                                                                                                                                    |
-| Live updates | Server-Sent Events (agent status, findings, transcript)                                                                                                                         |
-| Storage      | SQLite via `better-sqlite3` at `~/.review-fox/review-fox.db`                                                                                                                    |
-| Diagram      | React Flow + ELK auto-layout                                                                                                                                                    |
-| Code view    | Monaco diff editor                                                                                                                                                              |
-| GitHub       | `gh` CLI (user already authenticated over HTTPS) — no separate token                                                                                                            |
-| Agents       | `claude -p --output-format stream-json` child processes (v1); optional `hc` (herdr-core) backend later                                                                          |
-| Launch       | `scripts/install.sh` links a `review-fox` launcher into `~/.local/bin`; it starts the server (production build) and opens the browser. `npm start` also works from the checkout |
+| Concern      | Choice                                                                                                                                                                                                                                                                                                                                     |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Language     | TypeScript throughout                                                                                                                                                                                                                                                                                                                      |
+| Server       | Node + Fastify, bound to `0.0.0.0` by default (`--host`/`HOST` override), no auth                                                                                                                                                                                                                                                          |
+| Frontend     | React + Vite                                                                                                                                                                                                                                                                                                                               |
+| Live updates | Server-Sent Events (agent status, findings, transcript)                                                                                                                                                                                                                                                                                    |
+| Storage      | SQLite via `better-sqlite3` at `~/.review-fox/review-fox.db`                                                                                                                                                                                                                                                                               |
+| Diagram      | React Flow + ELK auto-layout                                                                                                                                                                                                                                                                                                               |
+| Code view    | Monaco diff editor                                                                                                                                                                                                                                                                                                                         |
+| GitHub       | `gh` CLI (user already authenticated over HTTPS) — no separate token                                                                                                                                                                                                                                                                       |
+| Agents       | `claude` in an `hc` (herdr-core) terminal when `hc` is available, else `claude -p --output-format stream-json` child processes; `REVIEW_FOX_RUNNER=cli\|hc` chooses; `REVIEW_FOX_AGENT_COMMAND=<absolute path>` runs every agent through that tool instead, and `REVIEW_FOX_RUNNER` is then ignored ([ADR 0011](adr/0011-ai-providers.md)) |
+| Launch       | `scripts/install.sh` links a `review-fox` launcher into `~/.local/bin`; it starts the server (production build) and opens the browser. `npm start` also works from the checkout                                                                                                                                                            |
 
 **Locations**
 
-- Source: `~/develops/review-fox/`
-- App data: `~/.review-fox/` (DB, cached rule packs, logs)
-- Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/`
+- Source: any checkout; `scripts/install.sh` links the launcher to the checkout it is run from
+- App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log, target and result (`update-result.json`)
+- Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/` (`<repo>-local-<id>/` for a local session; `base-map-…/` while a base map is built)
 
 ---
 
@@ -51,7 +51,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 2. **Pick PR** — the repo's page lists your open PRs with feedback waiting, PRs where your review was requested and all your open PRs (title, author, size; a capped list says "showing 100 of N"). One search box finds any open PR by author, title or number, or looks up a pasted PR URL and then opens it like a picked PR (the Start review confirm, or straight into its open session).
 3. **Create workspace** — `git fetch origin pull/<n>/head`, `git worktree add` at that SHA under `~/.review-fox/worktrees/`. Read-only for agents. Removed when the review session is closed.
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
-5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
+5. **Fan out agents** — as soon as the session is open, with no click, four reviewers + Cartographer (and the follow-up agent when a thread has pushback) run in parallel (§6, §7). A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
 7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
@@ -76,7 +76,7 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
   - **Green** — finished, no blocker findings
   - **Red** — finished, ≥1 blocker finding
   - **Grey / error** — crashed or timed out (distinct from red), with Retry
-  - Each card shows tokens used and cost.
+  - Each card shows the tokens used (a tooltip splits them into fresh input, cache read, cache write, output and turns).
   - **Re-run everything** in the header: after a confirm listing what will run, rebases onto the PR's new commits first (offered, ticked, when the head moved) or refreshes a local session's snapshot, then re-runs every reviewer (built-in + extra) and the Cartographer (optionally rebuilding the base map) under the usual concurrency cap, with overall progress. Suggested drafts are replaced as in §6.9; the diagram layout is kept.
 - **Main area — system diagram** (§7). Loading state until the Cartographer finishes.
 - **Split view** — clicking a diagram box splits the main area: diagram on one side, Monaco code view on the other.
@@ -89,13 +89,13 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
   - "Re-run with extra instructions" box (v1)
 - **Large PR badge** when the diff exceeds the large-PR threshold (§6.5).
 - **"PR has new commits" banner** when the head SHA has moved (§11).
-- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`), a session (`#/session/<id>`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
+- **URLs** (#73): every screen has a hash URL, so a refresh or the browser's Back keeps your place and a session can be bookmarked: the repo list (`#/`), a repo's page (`#/repo/<path>`, with its search as `?q=…`), a session (`#/session/<id>`), its diagram view (`#/session/<id>/diagram`) and its full-screen code view at a file and line (`#/session/<id>/code?file=…&line=…`). A URL for an unknown or closed session says so and offers the repo list.
 
 ---
 
 ## 5. Rules discovery
 
-When a repo is opened, review-fox looks in the project for rules and falls back to bundled defaults for anything the project doesn't specify. **Project conventions always win over defaults.**
+When a review runs, review-fox reads the project's rules at the base commit and falls back to bundled defaults for anything the project doesn't specify. **Project conventions always win over defaults.**
 
 **Sources, highest precedence first**
 
@@ -140,7 +140,7 @@ Per-repo extras: any markdown prompt file in `.pr-review/reviewers/` becomes an 
 | Cartographer             | Sonnet        |
 | Post consolidation       | Sonnet        |
 
-Every agent runs at medium effort (`--effort medium`), Haiku ones included, whichever runner starts it; the runner unsets `CLAUDE_CODE_EFFORT_LEVEL` so the shell can't override it.
+Every agent runs at medium effort (`--effort medium`), Haiku ones included, whichever Claude Code backend starts it; the runner unsets `CLAUDE_CODE_EFFORT_LEVEL` so the shell can't override it.
 
 ### 6.3 Input to each agent (front-loaded)
 
@@ -189,14 +189,15 @@ Strict JSON, which is the contract between server and agents:
 - Concurrency cap: 5 (all 4 reviewers + Cartographer start at once).
 - Per-agent timeout: 15 min → error state with Retry.
 - A start-up refusal is retried once by itself after 5 s (see Agent run in `GLOSSARY.md`).
-- No cost cap; tokens and cost are shown per agent card.
+- No cost cap; tokens are shown per agent card.
 
 ### 6.7 Permissions and isolation
 
-- **Read-only by default**: an explicit tool allowlist (read, search, read-only git: `git log`, `git blame`, `git show`, `git diff`). No edits, no test/build execution, no network.
+- **Read-only by default**: an explicit tool allowlist (read, search, read-only git: `git log`, `git blame`, `git show`, `git diff`). No edits (under hc, it writes only its own `findings.json`), no test/build execution, no network.
 - **Never** use a bypass-permissions mode.
 - Per-repo opt-in in `.pr-review/config.json` can allow specific commands (e.g. `npm run lint`, `semgrep`) for specific reviewers.
-- Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). Only project settings plus the reviewer prompt apply. Verify the exact CLI flags (`--allowedTools`/`--disallowedTools`, setting-source selection) during slice 1 rather than assuming them.
+- Agents are isolated from the user's **user-level** Claude settings (global `CLAUDE.md`, hooks, plugins). No settings files load, not even the project's (`--setting-sources ""`, hooks off): a PR's own `.claude/settings.json` could otherwise run code. The server puts the project's rules, read from the base commit, in the prompt (§5). The exact flags are in [ADR 0001](adr/0001-claude-cli-reviewer-flags.md).
+- These are Claude Code flags. A tool named by `REVIEW_FOX_AGENT_COMMAND` runs without them, and its wrapper script must keep it read-only ([ADR 0011](adr/0011-ai-providers.md), Safety).
 
 ### 6.8 Runner
 
@@ -209,7 +210,8 @@ Strict JSON, which is the contract between server and agents:
 Backends:
 
 - **v1 — CLI:** spawns `claude -p --output-format stream-json` per agent in the worktree, and parses the stream for status, transcript, usage, and the final JSON result.
-- **Slice 5 — `hc` (herdr-core):** runs each reviewer as an interactive `claude` in an `hc` terminal named `review-<pr>-<reviewer>-<repo hash>` (6 hex chars of the repo path, so the same PR number in two repos doesn't collide), labelled by PR. Status comes from `hc events` (JSON-RPC socket `/run/user/1000/herdr-core/default.sock`, or `hc events` as JSON lines). The result is written by the agent to a `findings.json` file. Adds an **"Open in terminal"** button (`hc attach`) to watch or steer a reviewer live.
+- **Slice 5 — `hc` (herdr-core):** runs each reviewer as an interactive `claude` in an `hc` terminal named `review-<pr>-<reviewer>-<repo hash>` (6 hex chars of the repo path, so the same PR number in two repos doesn't collide), labelled by PR. Status comes from `hc events --json`, filtered to the run's label. The result is written by the agent to a `findings.json` file. Adds an **"Open in terminal"** button (`hc attach`) to watch or steer a reviewer live.
+- **Command runner ([ADR 0011](adr/0011-ai-providers.md)):** any command-line tool named by `REVIEW_FOX_AGENT_COMMAND`. The prompt goes in on stdin and the JSON answer comes back on stdout. It reports no tokens and no model.
 - Herdr panes are deliberately not used (layout coupling; `hc` gives the same status without it).
 
 ### 6.9 Re-run with extra instructions
@@ -247,7 +249,7 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
     {
       "from": "id",
       "to": "id",
-      "label": "string",
+      "label": "string (optional)",
       "why": "one short sentence (optional)",
       "sites": [{ "file": "path from the repo root", "line": 1 }]
     }
@@ -259,9 +261,9 @@ A dedicated **Cartographer agent** runs in parallel with the reviewers and appea
 
 Rendered with React Flow + ELK layout, left to right.
 
-**Layers and groups.** `layers` are the project's own architectural layers, discovered from its code (e.g. a Rails app: Views/Components → Controllers → Services → Models → Database/External), ordered from the user-facing side to persistence/external. Each is drawn as a lane, separated by dashed vertical lines and labelled at the top. `groups` are feature groups inside one layer (e.g. "Orders page", "Order service"), drawn as labelled boxes in their lane; a node's `group` must be in its own layer. Inside a group the cards are laid out as a small graph along the group's own links: callers in a row above what they use, siblings side by side (at most three per row), links running straight down; a group without internal links is a compact grid of 2–3 columns. `kind` only picks the node's icon. Config, locales/i18n, assets and generated files go in their own layer ("Config & i18n"), not UI; UI nodes are grouped by the page/screen/route they belong to, other nodes by feature or bounded context. Maps stored before layers existed are laid out in lanes by `kind` (config/locales files in a Config & i18n lane), and a map without groups gets groups derived from shared folders, file names and page naming (show_view.rb, index_view.rb).
+**Layers and groups.** `layers` are the project's own architectural layers, discovered from its code (e.g. a Rails app: Views/Components → Controllers → Services → Models → Database/External), ordered from the user-facing side to persistence/external. Each is drawn as a lane, separated by dashed vertical lines and labelled at the top. `groups` are feature groups inside one layer (e.g. "Orders page", "Order service"), drawn as labelled boxes in their lane; a node's `group` must be in its own layer. Inside a group the cards are laid out as a small graph along the group's own links: callers in a row above what they use, siblings side by side (at most three per row), links running straight down; a group without internal links is a compact grid of up to 3 columns (two cards stack one above the other). `kind` only picks the node's icon. Config, locales/i18n, assets and generated files go in their own layer ("Config & i18n"), not UI; UI nodes are grouped by the page/screen/route they belong to, other nodes by feature or bounded context. A map stored before layers existed reads as no map yet, with a Regenerate map button. A map without groups gets groups derived from shared folders, file names and page naming (show_view.rb, index_view.rb).
 
-**Nested groups and level of detail.** A group may name a broader group of the same layer as its `parent` (no cycles), so the map reads from far away: high-level groups for the app's screens or areas and its services or bounded contexts ("Storefront", "Payment services"), sub-groups inside them ("Order show page" > "Line items table"; "Order service"), then the components. Sub-groups are drawn as boxes inside their group. The map shows detail by zoom: zoomed far out (below 0.55) each top-level group is one box with its label, member count, how many members changed and their findings badges; from 0.55 the top level opens and its sub-groups are boxes; each further level opens at 0.7 and 0.85. A collapsed group keeps its place and size, so nothing moves while zooming. Links between collapsed groups (or a group and a component) are joined into one link with a count; its tooltip lists every link with its why. The initial view fits the whole map (down to 0.45 for a map with groups), so a large map starts at its high-level groups. Click a collapsed group to open it (and frame it), the − beside an open group's label collapses it, and the canvas controls have Expand all / Collapse all; these hold until the zoom crosses a level. The groups around the node open in the code pane never collapse. Maps without nesting work as one level.
+**Nested groups and level of detail.** A group may name a broader group of the same layer as its `parent` (no cycles), so the map reads from far away: high-level groups for the app's screens or areas and its services or bounded contexts ("Storefront", "Payment services"), sub-groups inside them ("Order show page" > "Line items table"; "Order service"), then the components. Sub-groups are drawn as boxes inside their group. The map shows detail by zoom: zoomed far out (below 0.55) each top-level group is one box with its label, member count, how many members changed and their findings badges; from 0.55 the top level opens and its sub-groups are boxes; each further level opens at 0.7 and 0.85. A collapsed group shrinks to a small box and the map closes up around it; what is under the pointer stays in place while zooming. Links between collapsed groups (or a group and a component) are joined into one link with a count; its tooltip lists every link with its why. The initial view fits the whole map (down to 0.45 for a map with groups), so a large map starts at its high-level groups. Click a collapsed group to open it (and frame it), the − beside an open group's label collapses it, and the canvas controls have Expand all / Collapse all; these hold until the zoom crosses a level. The groups around the node open in the code pane never collapse. Maps without nesting work as one level.
 
 **Reading the links.** Edges have arrowheads. Edges between nodes in the same lane run as short orthogonal connectors down the lane's left side (one trunk per caller), unlabelled. Hovering a node, or the open node, focuses it: its outgoing and incoming links are highlighted in two colours with their labels, its neighbours stay bright and everything else is dimmed. Hovering or clicking a link shows its label, `why` and the files at both ends. It also lists the link's call sites (`file:line`, up to 3), or "No call site recorded"; a joined link between collapsed groups lists each underlying link with its own. In a pinned tooltip (a clicked link) each call site is a button that opens that file at that line: as a diff if the PR changes the file, read-only otherwise. This works on the full map and on a draft's diagram.
 
@@ -318,7 +320,7 @@ Enabled when all agents have finished (or errored) and you choose to post.
    - Write a review summary. Off-diff comments (§9) are not part of it: they are added under it.
    - **Your hand-written comments are only typo-fixed**, unless you tick "Polish mine too".
 2. **Preview screen** — the summary box holds only your own words: empty in the plain preview, Claude's summary as a starting point in the consolidated one. Off-diff comments are listed apart, read-only, and posted under the summary. Edit any inline comment or the summary; choose **Comment / Request changes / Approve**. When the drafts change or move after the preview is built, Post is disabled until you **Rebuild preview**; a rebuild brings the comments up to date, keeps your edited summary and says that Claude's new summary was not used, and asks first only when you edited an inline comment. If Claude can't tidy the review, the preview says so plainly and offers to continue without Claude. Accepted follow-ups are listed apart, each under the thread it replies in; consolidation never changes them and the summary doesn't mention them.
-3. **Confirm → post** as **one** GitHub review with inline comments via `gh api graphql`, as your `gh` user: a pending review, one thread per inline comment, one reply per accepted follow-up in its existing thread, then the submit; a failure part-way deletes the pending review ([ADR 0003](adr/0003-graphql-posting.md)). Two accepted follow-ups on one thread aren't posted: discard one first. Threads are never resolved.
+3. **Confirm → post** as **one** GitHub review with inline comments via `gh api graphql`, as your `gh` user: a pending review, one thread per inline comment, one reply per accepted follow-up in its existing thread, then the submit; a failure part-way deletes the pending review ([ADR 0003](adr/0003-graphql-posting.md)). Two accepted follow-ups on one thread aren't posted: discard one first. Posting never resolves a thread; the Follow-ups tab can reply in a thread or resolve it straight away ([ADR 0005](adr/0005-posting-outside-a-review.md)).
 
 Nothing is posted without the preview confirmation.
 
@@ -328,7 +330,7 @@ Nothing is posted without the preview confirmation.
 
 - When you return to the tab, check whether the PR head SHA has changed.
 - If it has, show a **"PR has new commits"** banner. While a session is open, never act automatically: the screen never changes under the user, and nothing happens until Rebase is clicked. Opening the session again from home is different: a PR session whose head has moved is rebased and its new head reviewed on its own ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
-- Later (slice 5): offer to rebase the session — move the worktree, re-anchor drafts whose lines still match, flag the rest, and offer to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
+- Rebase moves the worktree, re-anchors drafts whose lines still match, flags the rest, and offers to re-run reviewers whose files changed. Rule: a finished reviewer (built-in or per-repo extra) is offered when a file that differs between the old and new head is in the PR's diff (before or after the rebase; both sides of renames); the Cartographer is offered when any file differs. Agents whose inputs are unchanged are not offered.
 
 ---
 
@@ -338,7 +340,7 @@ Nothing is posted without the preview confirmation.
 - `sessions` — repo_id, kind (pr/local), pr_number (0 for local), base_ref (local), base_sha, head_sha, worktree_path, status, created/closed
 - `agent_runs` — session_id, agent_key, model, status, started/finished, tokens, cost, summary, raw_result, extra_instructions, error
 - `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix
-- `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
+- `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded/posted/suppressed), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
 - `architecture_maps` — repo_id, base_sha, graph_json, created_at
 - `session_diagrams` — session_id, graph_json
 - `posted_reviews` — session_id, github_review_id, event, posted_at

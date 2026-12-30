@@ -1,6 +1,5 @@
 // ESLint flat config: the mandatory lint gate (`npm run lint`, zero warnings).
 // Maintainability metrics live in eslint.advisory.config.js, which extends this file.
-// Rule choices and every rule turned off here are explained in docs/engineering/ENGINEERING_STANDARDS.md.
 import { fileURLToPath } from 'node:url';
 
 import js from '@eslint/js';
@@ -91,7 +90,6 @@ export default defineConfig(
     plugins: { 'simple-import-sort': simpleImportSort },
     languageOptions: { ecmaVersion: 2023, sourceType: 'module' },
     rules: {
-      // Suppressions must say why (see "Suppression policy" in ENGINEERING_STANDARDS.md).
       '@eslint-community/eslint-comments/require-description': ['error', { ignore: [] }],
       '@eslint-community/eslint-comments/no-unlimited-disable': 'error',
       '@eslint-community/eslint-comments/disable-enable-pair': ['error', { allowWholeFile: true }],
@@ -112,7 +110,6 @@ export default defineConfig(
       // short, conventional names (e, i, db, ref, props) read fine.
       'unicorn/no-null': 'off',
       'unicorn/prevent-abbreviations': 'off',
-      // React components are PascalCase files, everything else camelCase.
       // Tool-mandated names (vite-env.d.ts) are declaration files, exempt below.
       'unicorn/filename-case': ['error', { cases: { camelCase: true, pascalCase: true } }],
       // Array callbacks taking a named function are fine when the function takes one argument;

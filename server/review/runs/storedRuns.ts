@@ -122,7 +122,6 @@ export function readRun(
   };
 }
 
-// A done run always has raw_result, unless it was skipped for lack of rules (see drive()).
 function verdictOf(
   status: AgentStatus,
   rawResult: string | null,

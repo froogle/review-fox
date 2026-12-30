@@ -51,7 +51,7 @@ export function CodePane({
   const resize = useResizableWidth(pane, {
     storageKey: WIDTH_KEY,
     min: MIN_WIDTH,
-    edge: 'left',
+    handleSide: 'left',
     room: (el) => (el.parentElement?.clientWidth ?? 0) - MIN_DIAGRAM,
   });
 

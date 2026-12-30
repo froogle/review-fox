@@ -373,10 +373,6 @@ ul.finding-popover > li > button {
 .diagram-node.changed:hover {
   border-color: var(--accent-strong);
 }
-/* Reading the links (#28, web/diagram/layout/diagramEdges.ts). Edges carry arrowheads; edges inside a lane run
-   down its left gutter from hidden ports beside the card's own input port. Hovering a card (or
-   the open card) focuses it: its outgoing links in accent, incoming in violet, both thicker and
-   labelled, its neighbours stay bright and everything else fades. */
 .diagram .react-flow__handle.lane-handle {
   opacity: 0;
 }

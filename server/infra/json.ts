@@ -29,8 +29,6 @@ export function tryParseJsonObject(text: string): JsonObject | undefined {
 
 // Reads back JSON this app serialised itself from a `T` (a SQLite column, a run file it
 // created). Never use it for text from outside the app: validate that instead.
-// The one sanctioned unchecked JSON cast in the codebase: re-validating the app's own rows would
-// only restate the types of the code that wrote them.
 /* eslint-disable @typescript-eslint/no-unnecessary-type-parameters, @typescript-eslint/no-unsafe-type-assertion -- return-only generic by design: a typed read of the app's own stored JSON (see above). */
 export function readStoredJson<T>(text: string): T {
   return JSON.parse(text) as T;

@@ -196,7 +196,8 @@ module.exports = {
     {
       name: 'routes-are-the-top',
       severity: 'error',
-      comment: 'Only the composition root (app.ts) and other routes may import route modules.',
+      comment:
+        'Only the composition root (app.ts), other routes and tests may import route modules.',
       from: { path: '^server/', pathNot: String.raw`^server/(app|routes/.*)\.ts$|${TEST_CODE}` },
       to: { path: '^server/routes/' },
     },
@@ -219,7 +220,6 @@ module.exports = {
       mainFields: ['module', 'main', 'types', 'typings'],
       extensions: ['.ts', '.tsx', '.js', '.mjs', '.cjs', '.json', '.d.ts'],
     },
-    // Vite's import suffixes (?worker, ?raw, ?url) resolve to the file before the query.
     reporterOptions: {
       dot: { collapsePattern: 'node_modules/(@[^/]+/[^/]+|[^/]+)' },
       archi: { collapsePattern: '^(server|web|shared)/[^/]+' },

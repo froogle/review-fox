@@ -50,7 +50,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `.canvas` (dot-grid area, e.g. the diagram)
 - `.panel` (bordered box)
-- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review, Start review and Updating dialogs)
+- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review, Start review and Updating dialogs, and the "Leave this screen?" question)
 - `.drawer` (a full-height side drawer over the main area, next to the rail; width, padding and z-index come from its own class, `.agent-drawer`, `.prompt-dialog` or `.rerun-dialog`, z-index 20; each has a ✕ at its top right, `.agent-drawer-close`; the instructions and re-run drawers also close on Esc, and their ✕ is titled "Close (Esc)")
 - `.row`, `.stack` (on a `form` too: one full-width column)
 - `.grow`, `.truncate`, `.truncate-start` (cuts at the start, keeping a path's tail: repo paths)

@@ -34,7 +34,7 @@ import { refusal } from './startupCheck';
 // terminal, folder trust and session log, and everything given back when it ends.
 
 export interface HcRunnerOptions {
-  exec: Exec; // hc run/get/keys/kill/rm
+  exec: Exec;
   spawn: SpawnAgent; // the long-lived `hc events`
   userHome: string;
   runsDir: string; // per-run dirs (task.md, findings.json), e.g. <REVIEW_FOX_HOME>/runs
