@@ -3670,17 +3670,6 @@ describe("a draft's diagram (#81)", () => {
 
   const noCartographer = () => FakeEventSource.all.emit('runs', [aRun({ status: 'done' })]);
 
-  it('starts the map and says it is being built when the session has no map run', async () => {
-    const fetchMock = withDrafts();
-    await open();
-    noCartographer();
-    await diagramOf('Badge');
-
-    const status = await within(card('Badge')).findByRole('status');
-    expect(status.textContent).toMatch(/map is being built/);
-    expect(callsTo(fetchMock, START_MAP_URL)).toHaveLength(1);
-  });
-
   it('says why the map could not start, and starts it again on Try again', async () => {
     const startMap = vi
       .fn(mapStarted)

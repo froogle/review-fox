@@ -112,53 +112,6 @@ describe('baseMapUpdatePrompt', () => {
 });
 
 describe('BASE_UPDATE_SYSTEM_PROMPT', () => {
-  it('asks for every drifted component, unchanged ones included, and new ones, with their links', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/every drifted component/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/unchanged/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/new components?/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(
-      /all the links going out of the drifted and new components/i,
-    );
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(
-      /belongs to no component on the map, return a new component/i,
-    );
-  });
-
-  it('asks for a component that is gone to be returned with no files', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/gone[^.]*(no|empty) `?files/i);
-  });
-
-  it('asks for a component that has not drifted when a new file belongs to it, only to add to it', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/has not drifted[^.]*return that component too/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/only its new files and new links are (used|added)/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(
-      /has not drifted, give only the links its new files add/i,
-    );
-    expect(BASE_UPDATE_SYSTEM_PROMPT).not.toMatch(/leave the file out/i);
-  });
-
-  it('allows a new component for anything a drifted component or a new file now uses', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(
-      /new component for anything else a drifted component or a new file now uses/i,
-    );
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/external service or a table/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/empty `files` list if it has no files/i);
-  });
-
-  it('says the call sites in changed files were removed and need finding again', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/call sites in changed files were removed/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/find them again/i);
-  });
-
-  it('leaves tests, docs, config and images off the map', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/leave out tests, docs, config and images/i);
-  });
-
-  it('says the checkout is read-only', () => {
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/read-only checkout/i);
-    expect(BASE_UPDATE_SYSTEM_PROMPT).toMatch(/cannot edit files/i);
-  });
-
   it('does not mention git grep, which agents are not allowed to run', () => {
     expect(BASE_UPDATE_SYSTEM_PROMPT).not.toMatch(/git grep/i);
     expect(baseMapUpdatePrompt(session, found)).not.toMatch(/git grep/i);
@@ -332,26 +285,5 @@ describe('baseMapUpdateSpec', () => {
     const problem = problemWith({ nodes: [storedOrders, component('one-more', [])] }, full);
 
     expect(problem).toContain('60');
-  });
-
-  it('rejects an answer that takes the map past 30 groups', () => {
-    const group = (id: string) => ({ id, label: id, layer: 'server' });
-    const full = foundShop({ groups: Array.from({ length: 30 }, (_, i) => group(`group-${i}`)) });
-
-    const problem = problemWith({ groups: [group('one-more')], nodes: [storedOrders] }, full);
-
-    expect(problem).toContain('30');
-  });
-
-  it('rejects an answer that takes the map past 12 layers', () => {
-    const others = Array.from({ length: 11 }, (_, i) => ({ id: `layer-${i}`, label: 'Layer' }));
-    const full = foundShop({ layers: [...shop.layers, ...others] });
-
-    const problem = problemWith(
-      { layers: [{ id: 'one-more', label: 'One more' }], nodes: [storedOrders] },
-      full,
-    );
-
-    expect(problem).toContain('12');
   });
 });

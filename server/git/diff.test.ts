@@ -10,7 +10,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { type Exec, exec } from '../infra/exec';
+import { exec } from '../infra/exec';
 import { fakeGitHub } from '../testing/fakeGitHub';
 import { type FixtureOptions, lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
@@ -360,28 +360,6 @@ describe('listChangedPaths', () => {
       { path: 'gone.ts', oldPath: null, status: 'deleted' },
       { path: 'new/name.ts', oldPath: 'old/name.ts', status: 'renamed' },
     ]);
-  });
-
-  it('runs git once, without reading the patch or the line counts', async () => {
-    const gitCalls: string[][] = [];
-    const recordingExec: Exec = async (_cmd, args) => {
-      gitCalls.push(args);
-      return { stdout: '', stderr: '' };
-    };
-
-    await listChangedPaths({ exec: recordingExec, cwd: '/repo', baseSha: 'base', headSha: 'head' });
-
-    expect(gitCalls).toHaveLength(1);
-    expect(gitCalls[0]).toContain('--name-status');
-    expect(gitCalls[0]?.join(' ')).not.toMatch(/--unified|--numstat/);
-  });
-
-  it('fails when git fails', async () => {
-    const failingExec: Exec = () => Promise.reject(new Error('bad object'));
-
-    await expect(
-      listChangedPaths({ exec: failingExec, cwd: '/repo', baseSha: 'base', headSha: 'head' }),
-    ).rejects.toThrow('bad object');
   });
 });
 

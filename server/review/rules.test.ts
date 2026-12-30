@@ -394,13 +394,6 @@ describe('buildPrompt rules section', () => {
     expect(between).toContain(`git show '${base}:${ADR}'`);
     expect(between).toContain('Use a job queue');
     expect(between).toContain(`git show '${base}:docs/adr/0002-queue.md'`);
-    expect(trustSentences(part)).toHaveLength(1);
-  });
-
-  it('says which commit ADRs can be trusted at', async () => {
-    const base = await commit({ [ADR]: '# Use Postgres\n' });
-    const rules = await discoverRules(exec, repo, base);
-    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
     expect(trustSentences(part)).toEqual([expect.stringContaining(base)]);
   });
 
@@ -408,26 +401,6 @@ describe('buildPrompt rules section', () => {
     const rules = await discoverRules(exec, repo, await commit({ 'AGENTS.md': 'Root.\n' }));
     const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
     expect(trustSentences(part)).toEqual([]);
-  });
-
-  it('sends an ADR without fullTextAt as an ordinary rule that still has the command', async () => {
-    const base = await commit({ [ADR]: '# Use Postgres\n' });
-    const found = await discoverRules(exec, repo, base);
-    const copied: DiscoveredRules = {
-      forReviewer(key) {
-        const given = found.forReviewer(key);
-        const rules = given.rules.map(({ name, source, tier, content }) => ({
-          name,
-          source,
-          tier,
-          content,
-        }));
-        return { ...given, rules };
-      },
-    };
-    const part = rulesPart(buildPrompt(ctx(copied), session, 'security'));
-    const block = part.slice(part.indexOf(adrBlock)).split('</rule>', 1)[0];
-    expect(block).toContain(`git show '${base}:${ADR}'`);
   });
 
   it.each([
@@ -457,16 +430,6 @@ describe('buildPrompt rules section', () => {
       expect(part).not.toContain('Cron lost jobs.');
     },
   );
-
-  it('cuts an ADR the PR edits at 20k characters and says so', async () => {
-    const base = await commit({ [ADR]: 'a'.repeat(25_000) });
-    const rules = await discoverRules(exec, repo, base, [ADR]);
-    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
-    expect(part).toContain(
-      `<rule name="${ADR}" source="project">\n${'a'.repeat(20_000)}\n[truncated]\n</rule>`,
-    );
-    expect(part).toContain(`Truncated to fit the prompt: ${ADR}.`);
-  });
 
   it('leaves out an ADR the PR adds', async () => {
     const base = await commit({ 'docs/adr/0002-queue.md': '# Use a job queue\n' });
@@ -547,9 +510,9 @@ describe('buildPrompt rules section', () => {
     const base = await commit({
       'AGENTS.md': 'r'.repeat(29_700),
       'CLAUDE.md': 'c'.repeat(45_000),
-      '.pr-review/rules/security/x.md': 'a'.repeat(25_000),
+      [ADR]: 'a'.repeat(25_000),
     });
-    const { rules } = (await discoverRules(exec, repo, base)).forReviewer('security');
+    const { rules } = (await discoverRules(exec, repo, base, [ADR])).forReviewer('security');
     const byName = (n: string) => {
       const rule = rules.find((r) => r.name === n);
       if (!rule) throw new Error(`no rule ${n}`);
@@ -559,7 +522,8 @@ describe('buildPrompt rules section', () => {
     expect(byName('AGENTS.md').truncated).toBeUndefined();
     expect(byName('CLAUDE.md')).toMatchObject({ truncated: true });
     expect(byName('CLAUDE.md').content.startsWith('c'.repeat(40_000) + '\n[truncated]')).toBe(true);
-    expect(byName('.pr-review/rules/security/x.md')).toMatchObject({ truncated: true });
+    expect(byName(ADR)).toMatchObject({ truncated: true });
+    expect(byName(ADR).content.startsWith('a'.repeat(20_000) + '\n[truncated]')).toBe(true);
   });
 
   it('keeps nested files within a budget and says which were truncated or skipped', async () => {

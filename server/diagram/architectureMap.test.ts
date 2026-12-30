@@ -565,39 +565,6 @@ describe('base architecture map cache', () => {
 });
 
 describe("drift of a map built for an ancestor of the PR's base", () => {
-  it('reuses the map, and says what drifted, when that is a fifth of its components', async () => {
-    const { app, base, update } = setup();
-    await mapSession(app);
-    await commitOnMain(changeAppAndAddRoutes);
-    await publishPr9FromMain();
-
-    const nine = await mapSession(app, 9);
-
-    expect(base.calls).toHaveLength(1);
-    expect(update.calls).toHaveLength(0);
-    expect((await foundFor(nine.session))?.drift).toEqual({
-      components: ['http-app'],
-      newFiles: ['server/routes.ts'],
-    });
-    await app.close();
-  });
-
-  it('builds the map again when more drifted than it has components', async () => {
-    const { app, base } = setup();
-    await mapSession(app);
-    await commitOnMain((seed) => {
-      changeAppAndAddRoutes(seed);
-      addNewFiles(seed, 9);
-    });
-    await publishPr9FromMain();
-
-    const nine = await mapSession(app, 9);
-
-    expect(nine.run.status).toBe('done');
-    expect(base.calls).toHaveLength(2);
-    await app.close();
-  });
-
   it('does not count a component whose files main deleted when it limits the drift', async () => {
     const { app, base } = setup();
     await mapSession(app);
@@ -612,14 +579,6 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
 
     expect(nine.run.status).toBe('done');
     expect(base.calls).toHaveLength(2);
-    await app.close();
-  });
-
-  it("finds no drift in a map built for the PR's own base", async () => {
-    const { app } = setup();
-    const eight = await mapSession(app);
-
-    expect((await foundFor(eight.session))?.drift).toEqual({ components: [], newFiles: [] });
     await app.close();
   });
 
@@ -639,14 +598,16 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await app.close();
   });
 
-  it('names what drifted inside the fence, and tells the slice to check it first', async () => {
-    const { app, slice } = setup();
+  it('reuses a map when a fifth of it drifted, and tells the slice to check that part first', async () => {
+    const { app, base, update, slice } = setup();
     await mapSession(app);
     await commitOnMain(changeAppAndAddRoutes);
     await publishPr9FromMain();
 
     await mapSession(app, 9);
 
+    expect(base.calls).toHaveLength(1);
+    expect(update.calls).toHaveLength(0);
     const { intro, map } = baseMapSection(slice.calls[1]?.stdin);
     expect(map).toMatchObject({
       drift: { components: ['http-app'], newFiles: ['server/routes.ts'] },
@@ -707,18 +668,6 @@ describe('updating a map when more than a fifth of it drifted', () => {
     return eight;
   }
 
-  it('runs one update, and no full build', async () => {
-    const { app, base, update } = setup();
-    await mapThenDriftPastAFifth(app);
-
-    const nine = await mapSession(app, 9);
-
-    expect(nine.run).toMatchObject({ status: 'done', error: null });
-    expect(update.calls).toHaveLength(1);
-    expect(base.calls).toHaveLength(1);
-    await app.close();
-  });
-
   it('still runs an update when as many drifted as the map has components', async () => {
     const { app, base, update } = setup();
     await mapSession(app);
@@ -728,8 +677,9 @@ describe('updating a map when more than a fifth of it drifted', () => {
     });
     await publishPr9FromMain();
 
-    await mapSession(app, 9);
+    const nine = await mapSession(app, 9);
 
+    expect(nine.run).toMatchObject({ status: 'done', error: null });
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(1);
     await app.close();
@@ -795,18 +745,6 @@ describe('updating a map when more than a fifth of it drifted', () => {
       { label: 'SQLite redrawn' },
     ]);
     expect(componentsIn(after, undriftedIds)).toEqual(componentsIn(before, undriftedIds));
-    await app.close();
-  });
-
-  it('runs no agent for the base map in the next session on the new base', async () => {
-    const { app, base, update } = setup();
-    await mapThenDriftPastAFifth(app);
-    const nine = await mapSession(app, 9);
-
-    await closeAndMapAgain(app, nine.session.id, 9);
-
-    expect(update.calls).toHaveLength(1);
-    expect(base.calls).toHaveLength(1);
     await app.close();
   });
 

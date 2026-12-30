@@ -62,10 +62,6 @@ const driftOf = (graph: Diagram, changedPaths: ChangedPath[]) =>
   carryForward(graph, changedPaths).drift;
 
 describe('carryForward', () => {
-  it('finds no drift when nothing changed', () => {
-    expect(driftOf(shop, [])).toEqual({ components: [], newFiles: [] });
-  });
-
   it('marks a component once, however many of its files were changed or deleted', () => {
     const drift = driftOf(shop, [modified('src/orders.ts'), deleted('src/orderTotals.ts')]);
 

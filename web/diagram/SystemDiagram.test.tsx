@@ -227,21 +227,10 @@ describe('SystemDiagram', () => {
       fetchMock.mockImplementation(async () => Response.json({}, { status: 202 }));
     });
 
-    it('starts the map once the runs arrive without a Cartographer', () => {
+    it('starts the map only once, however often the runs update', async () => {
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       expect(mapStarts()).toHaveLength(0);
 
-      events().emit('runs', [security]);
-
-      expect(mapStarts()).toHaveLength(1);
-      expect(fetchMock).toHaveBeenCalledWith(
-        START_MAP_URL,
-        expect.objectContaining({ method: 'POST' }),
-      );
-    });
-
-    it('starts the map only once, however often the runs update', async () => {
-      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [{ ...security, status: 'working' }]);
       events().emit('run', security);
       await settle();
@@ -249,15 +238,6 @@ describe('SystemDiagram', () => {
       await settle();
 
       expect(mapStarts()).toHaveLength(1);
-    });
-
-    it('shows the Cartographer starting, with nothing to press', async () => {
-      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
-      events().emit('runs', [security]);
-      await settle();
-
-      expect(activeStep()).toBe('Start the Cartographer');
-      expect(screen.queryByRole('button')).toBeNull();
     });
 
     it('says why the map could not start, and starts it again on Try again', async () => {
@@ -283,6 +263,7 @@ describe('SystemDiagram', () => {
 
       expect(activeStep()).toBe('Start the Cartographer');
       expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByRole('button')).toBeNull();
     });
 
     it('does not start the map again by itself after a failed start', async () => {
