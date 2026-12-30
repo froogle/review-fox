@@ -27,6 +27,7 @@ export interface AgentRunsDeps {
   now: () => Date;
   names: (agentKey: string) => string;
   planFor: (session: Session) => Promise<ReviewPlan>;
+  mapOnRequest?: boolean;
 }
 
 // What a run's driver is given by AgentRuns, which keeps the state every run shares.

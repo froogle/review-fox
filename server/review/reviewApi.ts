@@ -162,7 +162,9 @@ export function createReviewApi(opts: ReviewApiOptions): ReviewApi {
   return createReviewServer({ ...opts, reviewOnOpen: false }).reviews;
 }
 
-export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: boolean }): {
+export function createReviewServer(
+  opts: ReviewApiOptions & { reviewOnOpen: boolean; mapOnRequest?: boolean },
+): {
   reviews: ReviewApi;
   sessions: SessionStore;
 } {
@@ -191,6 +193,7 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
     now,
     names: agentName,
     planFor: (session) => plan(session),
+    mapOnRequest: opts.mapOnRequest ?? false,
   });
   const plan = (session: Session, wholePr = false) =>
     reviewPlan({ db, exec, github }, session, { wholePr, ...sources });
@@ -244,7 +247,9 @@ export function createReviewServer(opts: ReviewApiOptions & { reviewOnOpen: bool
       const p = await openPlan(session, wholePr);
       if (runs.running(session.id)) throw new ActiveRunError('Agents are still running');
       const handle = watched(session, () =>
-        p.agents.map((agent) => runs.start(p, agent, { regenerateBaseMap, runner: r })),
+        runs
+          .agentsToStart(session.id, p.agents)
+          .map((agent) => runs.start(p, agent, { regenerateBaseMap, runner: r })),
       );
       void runs.startFollowUp(p, r);
       return handle;
