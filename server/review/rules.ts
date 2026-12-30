@@ -194,8 +194,12 @@ export async function discoverRules(
   const rootAgentFiles = AGENT_FILES.filter((p) => paths.includes(p));
   const agents = [...scoped, ...(await read('agents', rootAgentFiles))];
   const adrPaths = paths.filter((p) => p.startsWith('docs/adr/'));
-  const adrs = await Promise.all(
-    adrPaths.map(async (p) => adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha)),
+  const isChanged = (p: string) => changedPaths.includes(p);
+  const changedAdrs = await read('adr', adrPaths.filter(isChanged));
+  const adrsToLookUp = await Promise.all(
+    adrPaths
+      .filter((p) => !isChanged(p))
+      .map(async (p) => adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha)),
   );
   const toolConfigs = await read(
     'tool-config',
@@ -208,7 +212,8 @@ export async function discoverRules(
         rules: [
           ...own,
           ...agents,
-          ...adrs,
+          ...changedAdrs,
+          ...adrsToLookUp,
           ...(key === 'standards' ? toolConfigs : []),
           ...defaults,
         ],
