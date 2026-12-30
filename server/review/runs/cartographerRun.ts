@@ -11,7 +11,6 @@ import {
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
-import type { BaseMapDrift } from '../../diagram/baseMapDrift';
 import {
   baseMapUpdatePrompt,
   baseMapUpdateSpec,
@@ -24,7 +23,7 @@ import {
   withoutCallSites,
 } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
-import type { BaseMap, Diagram } from '../../diagram/diagram';
+import type { Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
@@ -40,18 +39,18 @@ export async function runCartographer(
 ): Promise<void> {
   const changed = await changedFiles(run);
   if (!changed) return;
-  const found = await baseMap(run, agent, brief.config, regenerateBaseMap);
-  if (!found) return;
+  const toDrawOn = await baseMap(run, agent, brief.config, regenerateBaseMap);
+  if (!toDrawOn) return;
   run.update(`step = 'slice'`);
   const atHead = baseSitesAtHead(
-    found.base,
+    toDrawOn.map,
     run.session.baseSha,
     new Set(changed.flatMap(bothPaths)),
   );
-  const baseMapText = renderBaseMap(found.base, run.session, atHead, found.drift);
+  const baseMapText = renderBaseMap(toDrawOn.map, run.session, atHead, toDrawOn.drift);
   const r = run.orFail(
     await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
-      prior: found.usage,
+      prior: toDrawOn.usage,
       diff: brief.diff,
     }),
   );
@@ -65,7 +64,7 @@ export async function runCartographer(
     saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
   };
-  run.finishWith(r, saveDiagram, found.note);
+  run.finishWith(r, saveDiagram, toDrawOn.note);
 }
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
@@ -77,9 +76,7 @@ async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> 
   }
 }
 
-interface BaseMapToDrawOn {
-  base: BaseMap;
-  drift: BaseMapDrift;
+interface BaseMapToDrawOn extends FoundBaseMap {
   usage: Usage;
   note?: string;
 }
@@ -100,7 +97,7 @@ async function baseMap(
   }
   if (run.isOver()) return undefined;
   if (!found) return buildInFull(run, agent, config, NO_USAGE);
-  if (!needsUpdate(found)) return { base: found.map, drift: found.drift, usage: NO_USAGE };
+  if (!needsUpdate(found)) return { ...found, usage: NO_USAGE };
   if (hasHadAllItsUpdates(found.map.graph)) return buildInFull(run, agent, config, NO_USAGE);
   return updateOrBuildInFull(run, agent, config, found);
 }
@@ -155,8 +152,8 @@ async function runBaseMapAgent(
 function saveDrawnMap(run: RunDriver, graph: Diagram, usage: Usage): BaseMapToDrawOn | undefined {
   const { db, now } = run.deps;
   try {
-    const base = saveBaseMap(db, run.session, graph, now().toISOString());
-    return { base, drift: NO_DRIFT, usage };
+    const map = saveBaseMap(db, run.session, graph, now().toISOString());
+    return { map, drift: NO_DRIFT, usage };
   } catch (e) {
     run.fail(`Could not save the base map: ${errorMessage(e)}`);
     return undefined;
