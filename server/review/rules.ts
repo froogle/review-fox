@@ -130,13 +130,27 @@ function shellQuoted(text: string): string {
   return `'${escaped}'`;
 }
 
-function adrToLookUp(path: string, text: string, baseSha: string): Rule {
+const ENDS_INSIDE_A_PATH = /[\w./-]$/;
+const STARTS_INSIDE_A_PATH = /^\.?[\w/-]/;
+
+function namesPath(text: string, path: string): boolean {
+  const textAroundPath = text.split(path);
+  return textAroundPath.some((before, i) => {
+    const after = textAroundPath[i + 1];
+    if (after === undefined) return false;
+    return !ENDS_INSIDE_A_PATH.test(before) && !STARTS_INSIDE_A_PATH.test(after);
+  });
+}
+
+function adrToLookUp(path: string, text: string, baseSha: string, changedPaths: string[]): Rule {
   const fileAtBase = shellQuoted(`${baseSha}:${path}`);
+  const named = changedPaths.filter((changed) => namesPath(text, changed));
+  const namedLine = named.length > 0 ? `Names files this PR changes: ${named.join(', ')}\n` : '';
   return {
     name: path,
     source: 'project',
     tier: 'adr',
-    content: `${adrTitle(path, text)}\n(title only; read the full text with: git show ${fileAtBase})`,
+    content: `${adrTitle(path, text)}\n${namedLine}(title only; read the full text with: git show ${fileAtBase})`,
     fullTextAt: baseSha,
   };
 }
@@ -199,7 +213,9 @@ export async function discoverRules(
   const adrsToLookUp = await Promise.all(
     adrPaths
       .filter((p) => !isChanged(p))
-      .map(async (p) => adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha)),
+      .map(async (p) =>
+        adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha, changedPaths),
+      ),
   );
   const toolConfigs = await read(
     'tool-config',

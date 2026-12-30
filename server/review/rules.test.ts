@@ -446,6 +446,58 @@ describe('buildPrompt rules section', () => {
     expect(part).not.toContain(ADR);
   });
 
+  const changedFilesNamed = (part: string) =>
+    [...part.matchAll(/^ *Names files this PR changes: (.+)$/gm)].map(([, files]) => files);
+
+  it('marks only the ADR that names a changed file, and says to start with it', async () => {
+    const base = await commit({
+      [ADR]: '# Use Postgres\n\nThe pool is set up in `src/db.ts`.\n',
+      'docs/adr/0002-queue.md': '# Use a job queue\n\nJobs live in `src/jobs.ts`.\n',
+    });
+    const rules = await discoverRules(exec, repo, base, ['src/db.ts']);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(changedFilesNamed(part)).toEqual(['src/db.ts']);
+    const markAt = part.indexOf('Names files this PR changes: src/db.ts');
+    expect(markAt).toBeGreaterThan(part.indexOf(`- name: ${ADR}`));
+    expect(markAt).toBeLessThan(part.indexOf('- name: docs/adr/0002-queue.md'));
+    expect(part).toMatch(/start with these/i);
+  });
+
+  it.each([
+    { where: 'with square brackets', path: 'app/[id]/page.tsx', text: 'See `app/[id]/page.tsx`' },
+    { where: 'with an unbalanced bracket', path: 'src/(old/a.ts', text: 'See `src/(old/a.ts`' },
+    { where: 'followed by a full stop', path: 'src/a.ts', text: 'This is done in src/a.ts.' },
+    {
+      where: 'past 20,000 characters',
+      path: 'src/a.ts',
+      text: `${'word '.repeat(5000)}\nSee src/a.ts`,
+    },
+  ])('marks an ADR that names a changed path $where', async ({ path, text }) => {
+    const base = await commit({ [ADR]: `# Use Postgres\n\n${text}\n` });
+    const rules = await discoverRules(exec, repo, base, [path]);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(changedFilesNamed(part)).toEqual([path]);
+  });
+
+  it('marks an ADR with both the old and the new path of a renamed file', async () => {
+    const base = await commit({ [ADR]: '# Use Postgres\n\nMove src/old.ts to src/new.ts\n' });
+    const rules = await discoverRules(exec, repo, base, ['src/old.ts', 'src/new.ts']);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(changedFilesNamed(part)).toEqual(['src/old.ts, src/new.ts']);
+  });
+
+  it.each(['src/a.tsx', 'lib/src/a.ts'])(
+    'does not take %s in an ADR for the changed file src/a.ts',
+    async (longerPath) => {
+      const base = await commit({
+        [ADR]: `# Use Postgres\n\nSee \`${longerPath}\` and \`src/db.ts\`.\n`,
+      });
+      const rules = await discoverRules(exec, repo, base, ['src/a.ts', 'src/db.ts']);
+      const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+      expect(changedFilesNamed(part)).toEqual(['src/db.ts']);
+    },
+  );
+
   it('labels nested AGENTS.md / CLAUDE.md with the directory they govern', async () => {
     const base = await commit({
       'AGENTS.md': 'Root.\n',
