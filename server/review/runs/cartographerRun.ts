@@ -26,7 +26,7 @@ import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
 import { applyAgentConfig, type ReviewerConfig } from '../config';
 import type { CartographerBrief } from '../plan';
-import { NO_USAGE, type RunDriver } from './runDriver';
+import { NO_USAGE, type Outcome, type RunDriver } from './runDriver';
 
 export async function runCartographer(
   run: RunDriver,
@@ -57,10 +57,11 @@ export async function runCartographer(
     sessionRange(exec, run.session),
     withBaseSites(r.output, atHead),
   ).catch(() => withoutCallSites(r.output));
-  run.finishWith(r, () => {
+  const saveDiagram = () => {
     saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
-  });
+  };
+  run.finishWith(r, saveDiagram, found.note);
 }
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
@@ -76,6 +77,7 @@ interface BaseMapToDrawOn {
   base: BaseMap;
   drift: BaseMapDrift;
   usage: Usage;
+  note?: string;
 }
 
 // undefined = the run is over or the server is stopping.
@@ -93,39 +95,63 @@ async function baseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  if (!found) {
-    const buildSpec = applyAgentConfig(baseMapSpec(agent), config);
-    return runBaseMapAgent(run, buildSpec, baseMapPrompt(run.session));
-  }
-  if (needsUpdate(found)) {
-    const updateSpec = applyAgentConfig(baseMapUpdateSpec(agent, found), config);
-    return runBaseMapAgent(run, updateSpec, baseMapUpdatePrompt(run.session, found));
-  }
+  if (!found) return buildInFull(run, agent, config, NO_USAGE);
+  if (needsUpdate(found)) return updateOrBuildInFull(run, agent, config, found);
   return { base: found.map, drift: found.drift, usage: NO_USAGE };
+}
+
+async function updateOrBuildInFull(
+  run: RunDriver,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
+  found: FoundBaseMap,
+): Promise<BaseMapToDrawOn | undefined> {
+  const spec = applyAgentConfig(baseMapUpdateSpec(agent, found), config);
+  const prompt = baseMapUpdatePrompt(run.session, found);
+  const update = await runBaseMapAgent(run, spec, prompt, NO_USAGE);
+  if (!update || run.isOver()) return undefined;
+  if (!('error' in update)) return saveDrawnMap(run, update.output, update.usage);
+
+  const built = await buildInFull(run, agent, config, update.usage);
+  const note = `Updating the architecture map failed, so it was built in full: ${update.error}`;
+  return built && { ...built, note };
+}
+
+async function buildInFull(
+  run: RunDriver,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
+  prior: Usage,
+): Promise<BaseMapToDrawOn | undefined> {
+  const spec = applyAgentConfig(baseMapSpec(agent), config);
+  const outcome = await runBaseMapAgent(run, spec, baseMapPrompt(run.session), prior);
+  const build = run.orFail(outcome, 'Base architecture map failed: ');
+  return build && saveDrawnMap(run, build.output, build.usage);
 }
 
 async function runBaseMapAgent(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
   prompt: string,
-): Promise<BaseMapToDrawOn | undefined> {
-  const { db, exec, home, now } = run.deps;
-  const { session } = run;
+  prior: Usage,
+): Promise<Outcome<Diagram> | undefined> {
+  const { exec, home } = run.deps;
   run.update(`step = 'base-map'`);
-  let outcome;
   try {
-    outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
-      run.runAgent(spec, prompt, { cwd, name: 'base-map' }),
+    return await withBaseCheckout(exec, home, run.session, String(run.id), (cwd) =>
+      run.runAgent(spec, prompt, { prior, cwd, name: 'base-map' }),
     );
   } catch (e) {
     run.fail(`Could not check out the base commit: ${errorMessage(e)}`);
     return undefined;
   }
-  const r = run.orFail(outcome, 'Base architecture map failed: ');
-  if (!r) return undefined;
+}
+
+function saveDrawnMap(run: RunDriver, graph: Diagram, usage: Usage): BaseMapToDrawOn | undefined {
+  const { db, now } = run.deps;
   try {
-    const base = saveBaseMap(db, session, r.output, now().toISOString());
-    return { base, drift: NO_DRIFT, usage: r.usage };
+    const base = saveBaseMap(db, run.session, graph, now().toISOString());
+    return { base, drift: NO_DRIFT, usage };
   } catch (e) {
     run.fail(`Could not save the base map: ${errorMessage(e)}`);
     return undefined;

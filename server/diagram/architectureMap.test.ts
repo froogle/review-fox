@@ -11,7 +11,13 @@ import { openDb } from '../infra/db';
 import { type Exec, exec as realExec } from '../infra/exec';
 import { type JsonObject, parseJson, readStoredJson } from '../infra/json';
 import type { Session } from '../sessions/session';
-import { fakeClaude, loadTranscript, withResult, withSitesOn } from '../testing/fakeClaude';
+import {
+  fakeClaude,
+  type FakeScript,
+  loadTranscript,
+  withResult,
+  withSitesOn,
+} from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
@@ -20,6 +26,7 @@ import {
   makeFixtureRepo,
   makeTempHome,
   runGit,
+  waitUntil,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
 import { baseMapSpec, findBaseMap, saveBaseMap } from './architectureMap';
@@ -86,6 +93,11 @@ const redrawnGraph: Diagram = {
   ...baseGraph,
   nodes: baseGraph.nodes.map((node) => ({ ...node, label: `${node.label} redrawn` })),
 };
+const baseMapEvents = withResult(cartographerSample, { structured_output: baseGraph });
+const redrawnEvents = withResult(cartographerSample, { structured_output: redrawnGraph });
+const malformedEvents = withResult(cartographerSample, {
+  structured_output: { nodes: 'nope', edges: [] },
+});
 
 beforeEach(async () => {
   ({ tmp, home, root, remove: removeTmp } = makeTempHome());
@@ -122,11 +134,17 @@ const failingRevList: Exec = (cmd, args, opts) =>
 
 const system = (args: string[]) => args[args.indexOf('--append-system-prompt') + 1] ?? '';
 
-function setup(baseEvents = withResult(cartographerSample, { structured_output: baseGraph })) {
+interface AgentScripts {
+  baseEvents?: JsonObject[];
+  updateScript?: FakeScript;
+}
+
+function setup({
+  baseEvents = baseMapEvents,
+  updateScript = { events: redrawnEvents },
+}: AgentScripts = {}) {
   const base = fakeClaude({ events: baseEvents });
-  const update = fakeClaude({
-    events: withResult(cartographerSample, { structured_output: redrawnGraph }),
-  });
+  const update = fakeClaude(updateScript);
   const slice = fakeClaude({ events: cartographerSample });
   const security = fakeClaude({ events: securitySample });
   const baseCheckouts: string[] = [];
@@ -352,7 +370,9 @@ describe('base architecture map cache', () => {
 
   it('gives a slice link no call sites from a map built for an ancestor of the base (#68)', async () => {
     const readme = { file: 'README.md', line: 1 };
-    const { app } = setup(withSitesOn(cartographerSample, 'http-app', 'sessions', [readme]));
+    const { app } = setup({
+      baseEvents: withSitesOn(cartographerSample, 'http-app', 'sessions', [readme]),
+    });
     const link = async (sessionId: number) =>
       (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` }))
         .json<SessionDiagram>()
@@ -440,7 +460,9 @@ describe('base architecture map cache', () => {
       ...baseGraph,
       edges: [...baseGraph.edges, { from: 'http-app', to: 'ghost' }],
     };
-    const { app } = setup(withResult(cartographerSample, { structured_output: dangling }));
+    const { app } = setup({
+      baseEvents: withResult(cartographerSample, { structured_output: dangling }),
+    });
     const { run } = await mapSession(app);
     expect(run).toMatchObject({ status: 'done', error: null });
     const db = openDb(home);
@@ -454,9 +476,7 @@ describe('base architecture map cache', () => {
   });
 
   it('reports a failed base map as the step that failed, without running the slice', async () => {
-    const { app, slice } = setup(
-      withResult(cartographerSample, { structured_output: { nodes: 'nope', edges: [] } }),
-    );
+    const { app, slice } = setup({ baseEvents: malformedEvents });
     const { run } = await mapSession(app);
     expect(run).toMatchObject({ status: 'error', step: 'base-map' });
     expect(run.error).toMatch(/^Base architecture map failed: Output does not match the schema/);
@@ -835,6 +855,88 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     expect(base.calls).toHaveLength(2);
     expect(update.calls).toHaveLength(0);
+    await app.close();
+  });
+
+  it('builds in full at the new base when the update fails, and says why in the finished run', async () => {
+    const { app, base, update } = setup({ updateScript: { events: malformedEvents } });
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run.status).toBe('done');
+    expect(nine.run.error).toMatch(
+      /^Updating the architecture map failed, so it was built in full: Output does not match the schema/,
+    );
+    expect(update.calls).toHaveLength(1);
+    expect(base.calls).toHaveLength(2);
+    expect((await foundFor(nine.session))?.map.baseSha).toBe(nine.session.baseSha);
+    await app.close();
+  });
+
+  it("counts a failed update's tokens in the run's total, with the full build's", async () => {
+    const { app } = setup({ updateScript: { events: malformedEvents } });
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    const outputTokensPerAgent = 2897;
+    expect(nine.run.outputTokens).toBe(3 * outputTokensPerAgent);
+    await app.close();
+  });
+
+  it('fails the run, and saves no map, when the full build after a failed update fails too', async () => {
+    const before = setup();
+    const eight = await mapThenDriftPastAFifth(before.app);
+    await before.app.close();
+
+    const { app, base, slice } = setup({
+      baseEvents: malformedEvents,
+      updateScript: { events: malformedEvents },
+    });
+    const nine = await mapSession(app, 9);
+
+    expect(base.calls).toHaveLength(1);
+    expect(nine.run).toMatchObject({ status: 'error', step: 'base-map' });
+    expect(nine.run.error).toMatch(/^Base architecture map failed: Output does not match/);
+    expect(slice.calls).toHaveLength(0);
+    expect((await foundFor(nine.session))?.map.baseSha).toBe(eight.session.baseSha);
+    await app.close();
+  });
+
+  function watchBaseCheckouts(git: { exec: Exec }) {
+    const watched = { added: 0, cleanedUp: false };
+    let ownPruneIsNext = false;
+    git.exec = async (cmd, args, opts) => {
+      const command = args.slice(0, 2).join(' ');
+      const isBaseCheckout = args.some((arg) => arg.includes('base-map-'));
+      const isOwnPrune = ownPruneIsNext && command === 'worktree prune';
+      if (isOwnPrune) ownPruneIsNext = false;
+      if (isBaseCheckout && command === 'worktree add') watched.added++;
+
+      const result = await realExec(cmd, args, opts);
+
+      if (isBaseCheckout && command === 'worktree remove') ownPruneIsNext = true;
+      if (isOwnPrune) watched.cleanedUp = true;
+      return result;
+    };
+    return watched;
+  }
+
+  it('starts no full build when the session is closed during the update', async () => {
+    const hangingUpdate = { events: redrawnEvents.slice(0, 1), hang: true };
+    const { app, update, git } = setup({ updateScript: hangingUpdate });
+    await mapThenDriftPastAFifth(app);
+    const nine = await open(app, 9);
+    const baseCheckouts = watchBaseCheckouts(git);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/review` });
+    await waitUntil(() => update.calls.length === 1);
+
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/close` });
+    await waitUntil(() => baseCheckouts.cleanedUp);
+
+    expect(update.killed).toHaveLength(1);
+    expect(baseCheckouts.added).toBe(1);
     await app.close();
   });
 });
