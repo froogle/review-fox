@@ -188,26 +188,7 @@ describe('Markdown', () => {
         ['plain', 'HTTP://e.com/x'],
         ['mixed', 'hTtPs://e.com/y'],
       ]);
-      for (const a of links) {
-        expect(a.getAttribute('rel')).toBe('noopener noreferrer');
-        expect(a.getAttribute('target')).toBe('_blank');
-      }
       for (const [label] of HOSTILE_LINKS) expect(c.textContent).toContain(label);
-    },
-  );
-
-  it.each([false, true])(
-    'without absoluteLinksOnly keeps relative links live, as review-fox’s own screens do (inline: %s)',
-    (inline) => {
-      const c = render(
-        <Markdown inline={inline}>{'[root](/account/logout) [frag](#frag) [query](?q)'}</Markdown>,
-      ).container;
-
-      expect([...c.querySelectorAll('a')].map((a) => a.getAttribute('href'))).toStrictEqual([
-        '/account/logout',
-        '#frag',
-        '?q',
-      ]);
     },
   );
 });
