@@ -9,6 +9,7 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { readStoredJson } from '../infra/json';
 import type { Session } from '../sessions/session';
+import type { BaseMapDrift } from './baseMapDrift';
 import { type Cartographer, LAYERS_AND_GROUPS } from './cartographer';
 import {
   type BaseMap,
@@ -29,10 +30,17 @@ import {
 const MAX_COMMITS_BEHIND = 50;
 const MAX_AGE_DAYS = 14;
 
+export interface FoundBaseMap {
+  map: BaseMap;
+  drift: BaseMapDrift;
+}
+
+const NO_DRIFT: BaseMapDrift = { components: [], newFiles: [] };
+
 export async function findBaseMap(
   deps: { db: Db; exec: Exec; now: () => Date },
   session: Session,
-): Promise<BaseMap | undefined> {
+): Promise<FoundBaseMap | undefined> {
   const { db, exec, now } = deps;
   const repoId = knownRepo(db, session.repo).id;
   const rows = db
@@ -46,7 +54,7 @@ export async function findBaseMap(
     .filter((r) => !mapIsStale(r.graph));
 
   const exact = maps.find((r) => r.baseSha === session.baseSha);
-  if (exact) return exact;
+  if (exact) return { map: exact, drift: NO_DRIFT };
 
   const oldest = now().getTime() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
   const git = gitIn(exec, session.repo);
@@ -57,7 +65,7 @@ export async function findBaseMap(
       const behind = Number(
         (await git('rev-list', '--count', `${r.baseSha}..${session.baseSha}`)).trim(),
       );
-      if (behind <= MAX_COMMITS_BEHIND) return r;
+      if (behind <= MAX_COMMITS_BEHIND) return { map: r, drift: NO_DRIFT };
     } catch {
       // not an ancestor (or unknown object): not reusable
     }

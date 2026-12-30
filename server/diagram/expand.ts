@@ -30,7 +30,7 @@ export async function expandNode(
   const range = sessionRange(exec, session);
   const files = await listChangedFiles(range);
   const changed = new Set(files.map((f) => f.path));
-  const base = await findBaseMap(deps, session);
+  const base = (await findBaseMap(deps, session))?.map;
 
   // Read after the git commands above, so a change made meanwhile is kept.
   const diagram = getSessionDiagram(db, session.id);

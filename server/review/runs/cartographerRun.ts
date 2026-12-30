@@ -4,6 +4,7 @@ import {
   baseMapPrompt,
   baseMapSpec,
   findBaseMap,
+  type FoundBaseMap,
   renderBaseMap,
   saveBaseMap,
   withBaseCheckout,
@@ -80,15 +81,15 @@ async function baseMap(
   spec: AgentSpec<Diagram>,
   regenerate: boolean,
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
-  let base: BaseMap | undefined;
+  let found: FoundBaseMap | undefined;
   try {
-    if (!regenerate) base = await findBaseMap(run.deps, run.session);
+    if (!regenerate) found = await findBaseMap(run.deps, run.session);
   } catch (e) {
     run.fail(`Could not read the cached base map: ${errorMessage(e)}`);
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec);
+  return found ? { base: found.map, usage: NO_USAGE } : buildBaseMap(run, spec);
 }
 
 async function buildBaseMap(
