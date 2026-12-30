@@ -19,7 +19,7 @@ import {
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
-import { baseSitesAtHead } from './callSites';
+import { dropCallSitesIn } from './callSites';
 import type { Diagram } from './diagram';
 import { mergeExpansion } from './expand';
 import type { SessionDiagram } from './sessionDiagram';
@@ -657,17 +657,15 @@ describe('Cartographer', () => {
         await app.close();
       });
 
-      it('keeps none from a base map built at an ancestor, and none in a renamed file', () => {
+      it('keeps none in a renamed file', () => {
         const graph: Diagram = {
           layers: [],
           groups: [],
           nodes: [],
           edges: [{ from: 'a', to: 'b', sites: [unchanged, { file: 'old.ts', line: 3 }] }],
         };
-        const base = { baseSha: 'base', createdAt: '', graph };
 
-        expect(baseSitesAtHead(base, 'later', new Set()).edges).toEqual([{ from: 'a', to: 'b' }]);
-        expect(baseSitesAtHead(base, 'base', new Set(['new.ts', 'old.ts'])).edges).toEqual([
+        expect(dropCallSitesIn(graph, new Set(['new.ts', 'old.ts'])).edges).toEqual([
           { from: 'a', to: 'b', sites: [unchanged] },
         ]);
       });

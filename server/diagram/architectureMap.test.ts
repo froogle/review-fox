@@ -369,10 +369,11 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
-  it('gives a slice link no call sites from a map built for an ancestor of the base (#68)', async () => {
+  it("gives a slice link an ancestor's call sites in files unchanged since, and none in files main changed", async () => {
     const readme = { file: 'README.md', line: 1 };
+    const changedOnMain = { file: 'server/db.ts', line: 1 };
     const { app } = setup({
-      baseEvents: withSitesOn(cartographerSample, 'http-app', 'sessions', [readme]),
+      baseEvents: withSitesOn(cartographerSample, 'http-app', 'sessions', [readme, changedOnMain]),
     });
     const link = async (sessionId: number) =>
       (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` }))
@@ -380,15 +381,12 @@ describe('base architecture map cache', () => {
         .graph.edges.find((e) => e.from === 'http-app' && e.to === 'sessions');
     const eight = await mapSession(app);
 
+    await commitOnMain(changeDb);
     await publishPr9FromMain();
     const nine = await mapSession(app, 9);
 
-    expect(await link(eight.session.id)).toMatchObject({ sites: [readme] });
-    expect(await link(nine.session.id)).toEqual({
-      from: 'http-app',
-      to: 'sessions',
-      label: 'getSession',
-    });
+    expect(await link(eight.session.id)).toMatchObject({ sites: [readme, changedOnMain] });
+    expect(await link(nine.session.id)).toMatchObject({ sites: [readme] });
     await app.close();
   });
 

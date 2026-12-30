@@ -1,6 +1,6 @@
 import type { DiffRange } from '../git/diff';
 import { keepHeadLines } from '../git/headLines';
-import type { BaseMap, CallSite, Diagram, DiagramEdge } from './diagram';
+import type { CallSite, Diagram, DiagramEdge } from './diagram';
 
 export async function checkCallSites(range: DiffRange, graph: Diagram): Promise<Diagram> {
   const kept = new Set(
@@ -11,14 +11,6 @@ export async function checkCallSites(range: DiffRange, graph: Diagram): Promise<
     ),
   );
   return keepSites(graph, (s) => kept.has(s));
-}
-
-export function baseSitesAtHead(
-  base: BaseMap,
-  baseSha: string,
-  changedPaths: Set<string>,
-): Diagram {
-  return keepSites(base.graph, (s) => base.baseSha === baseSha && !changedPaths.has(s.file));
 }
 
 export function withoutCallSites(graph: Diagram): Diagram {

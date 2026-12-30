@@ -17,8 +17,8 @@ import {
   hasHadAllItsUpdates,
 } from '../../diagram/baseMapUpdate';
 import {
-  baseSitesAtHead,
   checkCallSites,
+  dropCallSitesIn,
   withBaseSites,
   withoutCallSites,
 } from '../../diagram/callSites';
@@ -42,11 +42,7 @@ export async function runCartographer(
   const toDrawOn = await baseMap(run, agent, brief.config, regenerateBaseMap);
   if (!toDrawOn) return;
   run.update(`step = 'slice'`);
-  const atHead = baseSitesAtHead(
-    toDrawOn.map,
-    run.session.baseSha,
-    new Set(changed.flatMap(bothPaths)),
-  );
+  const atHead = dropCallSitesIn(toDrawOn.map.graph, new Set(changed.flatMap(bothPaths)));
   const baseMapText = renderBaseMap(toDrawOn.map, run.session, atHead, toDrawOn.drift);
   const r = run.orFail(
     await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
