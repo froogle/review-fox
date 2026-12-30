@@ -5,7 +5,6 @@ import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
 import type { CallSite, Diagram, DiagramNode, Draft, Finding } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
-import { useSessionWords } from '../sessionState/sessionWords';
 import { Fox } from '../ui/Fox';
 import { Spinner } from '../ui/Spinner';
 import { type Expansion, ExpansionStatus } from './diagramExpansion';
@@ -43,9 +42,8 @@ export function SystemDiagram({
   onMapChange?: () => void; // the map was loaded or changed (the chat list follows it)
   drafts?: Draft[];
 }): JSX.Element {
-  const words = useSessionWords();
   const userLayout = useUserLayout(sessionId);
-  const { runs, run, diagram, expansion, startError } = useSessionMap();
+  const { runs, run, diagram, expansion, startError, startMap } = useSessionMap();
   const { setLayout } = userLayout;
   const saved = diagram?.layout;
   useEffect(() => {
@@ -62,7 +60,7 @@ export function SystemDiagram({
     if (graph) onMapChange?.();
   }, [graph, onMapChange]);
 
-  const progress = mapProgress(sessionId, mapState({ run, diagram, startError }), words.touch);
+  const progress = mapProgress(sessionId, mapState({ run, diagram, startError }), startMap);
   return (
     <section aria-label="System diagram" className="canvas diagram">
       <DiagramBar
@@ -151,7 +149,11 @@ function DiagramView({
   );
 }
 
-function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Element | null {
+function mapProgress(
+  sessionId: number,
+  state: MapState,
+  startMap: () => Promise<void>,
+): JSX.Element | null {
   switch (state.kind) {
     case 'connecting': {
       return (
@@ -161,12 +163,14 @@ function mapProgress(sessionId: number, state: MapState, touch: string): JSX.Ele
       );
     }
     case 'no-run': {
+      if (state.error === null) return <DiagramSteps active={0} />;
       return (
-        <div className="empty-state diagram-message">
-          <Fox sprite={FOX_PEEK} />
-          <strong>No system diagram yet</strong>
-          Re-run everything in the Agents sidebar and the Cartographer will map the components{' '}
-          {touch}.
+        <div role="alert" className="diagram-message">
+          <DiagramSteps active={0} failed />
+          <p>Could not start the Cartographer: {state.error}</p>
+          <button type="button" onClick={() => void startMap()}>
+            Try again
+          </button>
         </div>
       );
     }

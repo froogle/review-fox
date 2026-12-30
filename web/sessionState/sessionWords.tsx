@@ -7,7 +7,6 @@ type SessionWords = Record<
   | 'published'
   | 'draftsGo'
   | 'change'
-  | 'touch'
   | 'changedFiles'
   | 'unchanged'
   | 'newWork'
@@ -23,7 +22,6 @@ function sessionWords(kind: Session['kind']): SessionWords {
         published: 'exported',
         draftsGo: 'will go in the exported review. Nobody sees them until you share it.',
         change: 'these changes',
-        touch: 'these changes touch',
         changedFiles: 'the changed files',
         unchanged: 'Not in your changes',
         newWork: 'the refreshed snapshot',
@@ -35,7 +33,6 @@ function sessionWords(kind: Session['kind']): SessionWords {
         published: 'posted',
         draftsGo: 'will be posted',
         change: 'this PR',
-        touch: 'this PR touches',
         changedFiles: 'this PR’s changed files',
         unchanged: 'Unchanged in this PR',
         newWork: 'the new commits',

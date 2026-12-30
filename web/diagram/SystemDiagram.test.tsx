@@ -127,15 +127,6 @@ describe('SystemDiagram', () => {
     expect(screen.getByRole('status').textContent).toMatch(/Loading the system diagram/);
   });
 
-  it('says how to get a diagram when the Cartographer has not run', () => {
-    render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
-    events().emit('runs', [security]);
-    expect(screen.getByText('No system diagram yet')).toBeTruthy();
-    expect(document.querySelector('[data-fox="peek"]')).not.toBeNull();
-    expect(screen.getByText(/Re-run everything/)).toBeTruthy();
-    expect(screen.queryByText(/Start review/)).toBeNull();
-  });
-
   it('shows the Cartographer step and its elapsed time while it maps the change', () => {
     vi.useFakeTimers({
       now: new Date('2026-11-28T12:01:05.000Z'),
@@ -228,6 +219,9 @@ describe('SystemDiagram', () => {
     const START_MAP_URL = '/api/sessions/1/agents/cartographer/run';
     const mapStarts = () => fetchMock.mock.calls.filter(([url]) => url === START_MAP_URL);
     const settle = () => act(async () => {});
+    const failTheStart = (status: number, error: string) =>
+      fetchMock.mockImplementationOnce(async () => Response.json({ error }, { status }));
+    const activeStep = () => query('.diagram-progress .step-active').textContent;
 
     beforeEach(() => {
       fetchMock.mockImplementation(async () => Response.json({}, { status: 202 }));
@@ -255,6 +249,40 @@ describe('SystemDiagram', () => {
       await settle();
 
       expect(mapStarts()).toHaveLength(1);
+    });
+
+    it('shows the Cartographer starting, with nothing to press', async () => {
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [security]);
+      await settle();
+
+      expect(activeStep()).toBe('Start the Cartographer');
+      expect(screen.queryByRole('button')).toBeNull();
+    });
+
+    it('says why the map could not start, and starts it again on Try again', async () => {
+      failTheStart(500, 'claude is not installed');
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [security]);
+      await settle();
+      expect(screen.getByRole('alert').textContent).toMatch('claude is not installed');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await settle();
+
+      expect(mapStarts()).toHaveLength(2);
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(activeStep()).toBe('Start the Cartographer');
+    });
+
+    it('shows the map starting, not an error, when another tab already started it', async () => {
+      failTheStart(409, 'Cartographer is already running');
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [security]);
+      await settle();
+
+      expect(activeStep()).toBe('Start the Cartographer');
+      expect(screen.queryByRole('alert')).toBeNull();
     });
 
     it('does not start the map again by itself after a failed start', async () => {
