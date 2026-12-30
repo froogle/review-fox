@@ -318,7 +318,7 @@ Only `accepted` drafts are posted.
 
 ## 10. Posting the review
 
-Enabled when all agents have finished (or errored) and you choose to post.
+Enabled when every agent but the Cartographer has finished (or errored) and you choose to post. A map still being drawn doesn't hold it up.
 
 1. **Consolidate (Claude, Sonnet):**
    - De-duplicate overlapping drafts (e.g. security and quality both flagging the same line).

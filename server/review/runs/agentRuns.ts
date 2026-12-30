@@ -170,8 +170,6 @@ export class AgentRuns {
     return latestRunIds(this.deps.db, sessionId).map((id) => this.existing(id));
   }
 
-  // Whether any of the session's agents is queued or working (spec §10: post only once every
-  // agent has finished or errored).
   running(sessionId: number): boolean {
     return anyRunActive(this.deps.db, sessionId);
   }
