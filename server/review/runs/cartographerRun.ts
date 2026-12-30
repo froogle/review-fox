@@ -91,15 +91,21 @@ async function baseMap(
   return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec);
 }
 
-// Runs the base-map agent in a temporary checkout of the base commit and caches its map.
 async function buildBaseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
+  return runBaseMapAgent(run, spec, baseMapPrompt(run.session));
+}
+
+async function runBaseMapAgent(
+  run: RunDriver,
+  spec: AgentSpec<Diagram>,
+  prompt: string,
+): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   const { db, exec, home, now } = run.deps;
   const { session } = run;
   run.update(`step = 'base-map'`);
-  const prompt = baseMapPrompt(session);
   let outcome;
   try {
     outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
