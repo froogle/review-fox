@@ -2,6 +2,7 @@ import { join } from 'node:path';
 
 import { unfenced } from '../agents/fence';
 import type { AgentSpec } from '../agents/runner';
+import { listChangedPaths } from '../git/diff';
 import { gitIn } from '../git/git';
 import { removeWorktree } from '../git/worktrees';
 import { knownRepo } from '../github/github';
@@ -9,7 +10,7 @@ import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
 import { readStoredJson } from '../infra/json';
 import type { Session } from '../sessions/session';
-import type { BaseMapDrift } from './baseMapDrift';
+import { type BaseMapDrift, carryForward } from './baseMapDrift';
 import { type Cartographer, LAYERS_AND_GROUPS } from './cartographer';
 import {
   type BaseMap,
@@ -65,12 +66,28 @@ export async function findBaseMap(
       const behind = Number(
         (await git('rev-list', '--count', `${r.baseSha}..${session.baseSha}`)).trim(),
       );
-      if (behind <= MAX_COMMITS_BEHIND) return { map: r, drift: NO_DRIFT };
+      if (behind <= MAX_COMMITS_BEHIND) return await carryToBase(exec, session, r);
     } catch {
       // not an ancestor (or unknown object): not reusable
     }
   }
   return undefined;
+}
+
+async function carryToBase(
+  exec: Exec,
+  session: Session,
+  map: BaseMap,
+): Promise<FoundBaseMap | undefined> {
+  const range = { exec, cwd: session.repo, baseSha: map.baseSha, headSha: session.baseSha };
+  const changedPaths = await listChangedPaths(range).catch(() => undefined);
+  if (!changedPaths) return undefined;
+
+  const { graph, drift } = carryForward(map.graph, changedPaths);
+  const driftCount = drift.components.length + drift.newFiles.length;
+  if (driftCount > graph.nodes.length) return undefined;
+
+  return { map: { ...map, graph }, drift };
 }
 
 // One map per repo + base SHA; Regenerate map replaces it. Returns the map as stored.

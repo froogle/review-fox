@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { SpawnAgent } from '../agents/spawn';
 import { openDb } from '../infra/db';
+import { type Exec, exec as realExec } from '../infra/exec';
 import { type JsonObject, parseJson, readStoredJson } from '../infra/json';
+import type { Session } from '../sessions/session';
 import { fakeClaude, loadTranscript, withResult, withSitesOn } from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import {
@@ -20,7 +22,7 @@ import {
   runGit,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
-import { baseMapSpec } from './architectureMap';
+import { baseMapSpec, findBaseMap } from './architectureMap';
 import { CARTOGRAPHER } from './cartographer';
 import type { SessionDiagram } from './sessionDiagram';
 
@@ -64,7 +66,12 @@ const baseGraph = {
 
 beforeEach(async () => {
   ({ tmp, home, root, remove: removeTmp } = makeTempHome());
-  fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 8);
+  fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 8, {
+    baseFiles: {
+      'server/app.ts': 'export const app = 1;\n',
+      'server/db.ts': 'export const db = 1;\n',
+    },
+  });
 });
 
 afterEach(() => {
@@ -75,6 +82,15 @@ const prGitHub = () =>
   fakeGitHub({
     prs: [8, 9].map((number) => fakePr({ number, author: 'bob', additions: 1, changedFiles: 1 })),
   });
+
+const NOW = '2026-11-28T12:00:00.000Z';
+
+const failingDiffFrom =
+  (sha: string): Exec =>
+  (cmd, args, opts) =>
+    args[0] === 'diff' && args.includes(sha)
+      ? Promise.reject(new Error('diff broke'))
+      : realExec(cmd, args, opts);
 
 const system = (args: string[]) => args[args.indexOf('--append-system-prompt') + 1] ?? '';
 
@@ -94,15 +110,17 @@ function setup(baseEvents = withResult(cartographerSample, { structured_output: 
     if (s.startsWith('You are the Cartographer')) return slice(cmd, args, opts);
     return security(cmd, args, opts);
   };
-  const clock = { now: new Date('2026-11-28T12:00:00.000Z') };
+  const clock = { now: new Date(NOW) };
+  const git = { exec: realExec };
   const app = testApp({
     home,
     roots: [root],
     github: prGitHub(),
+    exec: (cmd, args, opts) => git.exec(cmd, args, opts),
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
     now: () => clock.now,
   });
-  return { app, base, slice, clock, baseCheckouts };
+  return { app, base, slice, clock, git, baseCheckouts };
 }
 
 type App = FastifyInstance;
@@ -137,6 +155,24 @@ async function mapSession(app: App, pr = 8) {
 async function closeAndMapAgain(app: App, sessionId: number) {
   await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/close` });
   return mapSession(app);
+}
+
+async function publishPr9FromMain() {
+  const seed = join(tmp, 'seed');
+  await runGit(seed, 'checkout', '-b', 'feature-9', 'main');
+  writeFileSync(join(seed, 'nine.ts'), 'export const nine = 9;\n');
+  await runGit(seed, 'add', '.');
+  await runGit(seed, 'commit', '-m', 'nine');
+  await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature-9:refs/pull/9/head');
+}
+
+async function commitOnMain(change: (seed: string) => void) {
+  const seed = join(tmp, 'seed');
+  await runGit(seed, 'checkout', 'main');
+  change(seed);
+  await runGit(seed, 'add', '-A');
+  await runGit(seed, 'commit', '-m', 'change main');
+  await runGit(seed, 'push', join(tmp, 'origin.git'), 'main');
 }
 
 describe('base architecture map cache', () => {
@@ -239,13 +275,7 @@ describe('base architecture map cache', () => {
     const { app, base, clock } = setup();
     const first = await mapSession(app);
 
-    // PR #9 branches off main's tip, one commit after PR #8's base.
-    const seed = join(tmp, 'seed');
-    await runGit(seed, 'checkout', '-b', 'feature-9', 'main');
-    writeFileSync(join(seed, 'nine.ts'), 'export const nine = 9;\n');
-    await runGit(seed, 'add', '.');
-    await runGit(seed, 'commit', '-m', 'nine');
-    await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature-9:refs/pull/9/head');
+    await publishPr9FromMain();
 
     clock.now = new Date('2026-12-05T12:00:00.000Z'); // 7 days later
     const nine = await mapSession(app, 9);
@@ -268,12 +298,7 @@ describe('base architecture map cache', () => {
         .graph.edges.find((e) => e.from === 'http-app' && e.to === 'sessions');
     const eight = await mapSession(app);
 
-    const seed = join(tmp, 'seed');
-    await runGit(seed, 'checkout', '-b', 'feature-9', 'main');
-    writeFileSync(join(seed, 'nine.ts'), 'export const nine = 9;\n');
-    await runGit(seed, 'add', '.');
-    await runGit(seed, 'commit', '-m', 'nine');
-    await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature-9:refs/pull/9/head');
+    await publishPr9FromMain();
     const nine = await mapSession(app, 9);
 
     expect(await link(eight.session.id)).toMatchObject({ sites: [readme] });
@@ -450,6 +475,89 @@ describe('base architecture map cache', () => {
       await app.close();
       db.close();
     });
+  });
+});
+
+describe("drift of a map built for an ancestor of the PR's base", () => {
+  const changeAppAndAddRoutes = (seed: string) => {
+    writeFileSync(join(seed, 'server/app.ts'), 'export const app = 2;\n');
+    writeFileSync(join(seed, 'server/routes.ts'), 'export const routes = 1;\n');
+  };
+
+  async function foundFor(session: Session) {
+    const db = openDb(home);
+    const found = await findBaseMap({ db, exec: realExec, now: () => new Date(NOW) }, session);
+    db.close();
+    return found;
+  }
+
+  it('reuses the map, and says what drifted, when no more drifted than it has components', async () => {
+    const { app, base } = setup();
+    await mapSession(app);
+    await commitOnMain(changeAppAndAddRoutes);
+    await publishPr9FromMain();
+
+    const nine = await mapSession(app, 9);
+
+    expect(base.calls).toHaveLength(1);
+    expect((await foundFor(nine.session))?.drift).toEqual({
+      components: ['http-app'],
+      newFiles: ['server/routes.ts'],
+    });
+    await app.close();
+  });
+
+  it('builds the map again when more drifted than it has components', async () => {
+    const { app, base } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      changeAppAndAddRoutes(seed);
+      writeFileSync(join(seed, 'server/db.ts'), 'export const db = 2;\n');
+    });
+    await publishPr9FromMain();
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run.status).toBe('done');
+    expect(base.calls).toHaveLength(2);
+    await app.close();
+  });
+
+  it("finds no drift in a map built for the PR's own base", async () => {
+    const { app } = setup();
+    const eight = await mapSession(app);
+
+    expect((await foundFor(eight.session))?.drift).toEqual({ components: [], newFiles: [] });
+    await app.close();
+  });
+
+  it('leaves a file deleted on main out of the map the slice is drawn on', async () => {
+    const { app, slice } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      rmSync(join(seed, 'server/db.ts'));
+    });
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    const slicePrompt = slice.calls[1]?.stdin;
+    expect(slicePrompt).toContain('server/app.ts');
+    expect(slicePrompt).not.toContain('server/db.ts');
+    await app.close();
+  });
+
+  it('builds the map again when git cannot say what changed since it was drawn', async () => {
+    const { app, base, git } = setup();
+    const eight = await mapSession(app);
+    await publishPr9FromMain();
+    git.exec = failingDiffFrom(eight.session.baseSha);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run).toMatchObject({ status: 'done', error: null });
+    expect(base.calls).toHaveLength(2);
+    await app.close();
   });
 });
 
