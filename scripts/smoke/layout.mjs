@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { casesToRun } from './casesToRun.ts';
 import { growingBoxCases } from './growingBoxes.mjs';
 
 const FILE = 'packages/storefront/app/components/checkout/delivery_options_summary.ts';
@@ -551,6 +552,9 @@ async function dragRail(dx) {
   await mouse('mouseReleased', x + dx);
 }
 
+const allCases = [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)];
+const chosenCases = casesToRun(allCases, process.env);
+
 for (const {
   name,
   width,
@@ -567,7 +571,7 @@ for (const {
   after,
   leave,
   steps,
-} of [...CASES, ...THREAD_CASES, ...EDIT_CASES, ...growingBoxCases(FILE)]) {
+} of chosenCases) {
   page.takeErrors();
   await page.resize(width, height);
   if (!resize) await page.open(query);
