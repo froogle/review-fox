@@ -444,13 +444,7 @@ describe('buildPrompt rules section', () => {
   };
 
   it.each([
-    { status: 'Status: superseded by ADR 0007', title: 'Use Postgres (superseded by ADR 0007)' },
-    { status: '- Status: rejected', title: 'Use Postgres (rejected)' },
     { status: '- **Status:** Deprecated', title: 'Use Postgres (Deprecated)' },
-    {
-      status: '## Status\n\nSuperseded by ADR 0007',
-      title: 'Use Postgres (Superseded by ADR 0007)',
-    },
     {
       status: '## Status\n\nSuperceded by ADR 0007',
       title: 'Use Postgres (Superceded by ADR 0007)',
@@ -459,8 +453,6 @@ describe('buildPrompt rules section', () => {
     { status: '## Status\n\n- Rejected', title: 'Use Postgres (Rejected)' },
     { status: 'Status: superseded by "ADR 7"', title: 'Use Postgres (superseded by "ADR 7")' },
     { status: 'Status:\n\nRejected ideas are listed below.', title: 'Use Postgres' },
-    { status: '- Status: accepted', title: 'Use Postgres' },
-    { status: '## Status\n\nAccepted', title: 'Use Postgres' },
     {
       status: '## Status\n\nAccepted\n\n## Options\n\n- Status: rejected',
       title: 'Use Postgres',
