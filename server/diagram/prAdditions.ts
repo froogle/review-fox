@@ -1,7 +1,7 @@
 import { fileSections } from '../agents/diffSections';
 import { fenced } from '../agents/fence';
 import { bothPaths, type ChangedFile, type DiffRange } from '../git/diff';
-import { isLeftOffTheMap } from './baseMapDrift';
+import { isLeftOffTheMap, listsPath } from './baseMapDrift';
 import { addToMap } from './baseMapUpdate';
 import { type Diagram, type DiagramEdge, readDiagram } from './diagram';
 import { mergeExpansion } from './expand';
@@ -104,8 +104,10 @@ export function withAdditions(
   answer: Diagram,
   { toPlace, changedPaths }: { toPlace: string[]; changedPaths: Set<string> },
 ): ReturnType<typeof readDiagram> {
-  const taken = new Set([...changedPaths].filter((path) => !toPlace.includes(path)));
-  const isFree = (path: string) => !taken.has(path) && !isOnMap(mapOfMain, path);
+  const knownPaths = [...changedPaths, ...mapOfMain.nodes.flatMap((node) => node.files)];
+  const holdsKnownPath = (path: string) => knownPaths.some((known) => listsPath([path], known));
+  const isFree = (path: string) =>
+    toPlace.includes(path) || !(isOnMap(mapOfMain, path) || holdsKnownPath(path));
   const merged = addToMap(mapOfMain, withEachFileOnce(answer, isFree), toPlace);
   const mostLinks = mapOfMain.edges.length + MAX_NEW_LINKS;
   return readDiagram({ ...merged, edges: merged.edges.slice(0, mostLinks) });

@@ -362,6 +362,19 @@ describe('what the agent adds', () => {
     expect(boxOf(map, 'tests')).toBeUndefined();
   });
 
+  it('adds a new component without its folder when files of the map or the PR sit in it', async () => {
+    await openPr();
+    const ledger = component('ledger', ['db/ledger.sql', 'server/']);
+    cartographer.answer = additions([refunds, ledger], [{ from: 'refunds', to: 'ledger' }]);
+
+    await runToEnd();
+
+    expect(boxOf(await readMap(), 'ledger')).toMatchObject({
+      files: ['db/ledger.sql'],
+      changed: false,
+    });
+  });
+
   it("shows a component of main's map that the user's extra instructions asked for, with its links", async () => {
     await openPr();
     const stripe = component('stripe', [], { group: 'money' });
