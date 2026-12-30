@@ -245,6 +245,11 @@ const addNewFiles = (seed: string, count: number) => {
     writeFileSync(join(seed, `server/new-${i}.ts`), 'export const added = 1;\n');
 };
 
+const driftPastAFifth = (seed: string) => {
+  changeAppAndAddRoutes(seed);
+  changeDb(seed);
+};
+
 async function foundFor(session: Session) {
   const db = openDb(home);
   const found = await findBaseMap({ db, exec: realExec }, session);
@@ -695,11 +700,6 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
 });
 
 describe('updating a map when more than a fifth of it drifted', () => {
-  const driftPastAFifth = (seed: string) => {
-    changeAppAndAddRoutes(seed);
-    changeDb(seed);
-  };
-
   async function mapThenDriftPastAFifth(app: App) {
     const eight = await mapSession(app);
     await commitOnMain(driftPastAFifth);
@@ -937,6 +937,72 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     expect(update.killed).toHaveLength(1);
     expect(baseCheckouts.added).toBe(1);
+    await app.close();
+  });
+});
+
+describe('building in full after ten updates', () => {
+  const addFilesPastAFifth = (seed: string) => {
+    addNewFiles(seed, 3);
+  };
+
+  function setUpdateCount(session: Session, count: number) {
+    const db = openDb(home);
+    db.prepare(
+      `UPDATE architecture_maps SET graph_json = json_set(graph_json, '$.updates', ?)
+       WHERE base_sha = ?`,
+    ).run(count, session.baseSha);
+    db.close();
+  }
+
+  const updateCount = async (session: Session) => (await foundFor(session))?.map.graph.updates;
+
+  it('counts the first update of a map stored without a count', async () => {
+    const { app, update } = setup();
+    const eight = await mapSession(app);
+    expect(await updateCount(eight.session)).toBeUndefined();
+    await commitOnMain(addFilesPastAFifth);
+    await publishPr9FromMain();
+
+    const nine = await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(1);
+    expect(await updateCount(nine.session)).toBe(1);
+    await app.close();
+  });
+
+  it('runs the tenth update, then builds in full and drops the count when the next is due', async () => {
+    const { app, base, update } = setup();
+    const eight = await mapSession(app);
+    setUpdateCount(eight.session, 9);
+
+    await commitOnMain(addFilesPastAFifth);
+    await publishPrFromMain(9);
+    const nine = await mapSession(app, 9);
+    expect(update.calls).toHaveLength(1);
+    expect(await updateCount(nine.session)).toBe(10);
+
+    await commitOnMain(driftPastAFifth);
+    await publishPrFromMain(10);
+    const ten = await mapSession(app, 10);
+    expect(ten.run).toMatchObject({ status: 'done', error: null });
+    expect(update.calls).toHaveLength(1);
+    expect(base.calls).toHaveLength(2);
+    expect(await updateCount(ten.session)).toBeUndefined();
+    await app.close();
+  });
+
+  it('runs no agent for a map with ten updates while little has drifted', async () => {
+    const { app, base, update } = setup();
+    const eight = await mapSession(app);
+    setUpdateCount(eight.session, 10);
+    await commitOnMain(changeAppAndAddRoutes);
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(0);
+    expect(base.calls).toHaveLength(1);
     await app.close();
   });
 });

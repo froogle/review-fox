@@ -62,6 +62,7 @@ export const mapIsStale = (graph: Diagram): boolean => (graph.version ?? 1) < MA
 
 export interface Diagram {
   version?: number; // set when stored, not by the agent
+  updates?: number;
   layers: DiagramLayer[];
   groups: DiagramGroup[];
   nodes: DiagramNode[];
@@ -183,6 +184,7 @@ const isEdge = isObjectOf<DiagramEdge>({
 // Also reads a stored map: one stored before layers and groups existed fails it.
 export const isDiagram = isObjectOf<Diagram>({
   version: isOptional(isNumber), // never in agent output: the schema has no `version`
+  updates: isOptional(isNumber),
   layers: isArrayOf(isLayer),
   groups: isArrayOf(isGroup),
   nodes: isArrayOf(isNode),

@@ -12,7 +12,11 @@ import {
   withBaseCheckout,
 } from '../../diagram/architectureMap';
 import type { BaseMapDrift } from '../../diagram/baseMapDrift';
-import { baseMapUpdatePrompt, baseMapUpdateSpec } from '../../diagram/baseMapUpdate';
+import {
+  baseMapUpdatePrompt,
+  baseMapUpdateSpec,
+  hasHadAllItsUpdates,
+} from '../../diagram/baseMapUpdate';
 import {
   baseSitesAtHead,
   checkCallSites,
@@ -96,8 +100,9 @@ async function baseMap(
   }
   if (run.isOver()) return undefined;
   if (!found) return buildInFull(run, agent, config, NO_USAGE);
-  if (needsUpdate(found)) return updateOrBuildInFull(run, agent, config, found);
-  return { base: found.map, drift: found.drift, usage: NO_USAGE };
+  if (!needsUpdate(found)) return { base: found.map, drift: found.drift, usage: NO_USAGE };
+  if (hasHadAllItsUpdates(found.map.graph)) return buildInFull(run, agent, config, NO_USAGE);
+  return updateOrBuildInFull(run, agent, config, found);
 }
 
 async function updateOrBuildInFull(
