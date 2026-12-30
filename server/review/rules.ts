@@ -18,6 +18,7 @@ export interface Rule {
   content: string;
   scope?: string; // nested AGENTS.md/CLAUDE.md: the directory it governs, e.g. `app/models/`
   truncated?: boolean;
+  fullTextAt?: string;
 }
 
 export interface ReviewerRules {
@@ -30,7 +31,7 @@ export interface DiscoveredRules {
   forReviewer(key: string): ReviewerRules;
 }
 
-const MAX_CHARS = 20_000; // per file, so one huge ADR or config can't swamp the prompt
+const FILE_MAX_CHARS = 20_000;
 const ROOT_MAX_CHARS = 40_000; // root AGENTS.md / CLAUDE.md: the main project rules, often long
 const NESTED_BUDGET = 50_000; // all scoped nested AGENTS.md/CLAUDE.md together
 const TRUNCATED = '\n[truncated]\n';
@@ -99,7 +100,7 @@ function ruleReader(
 ): (tier: RuleTier, selected: string[]) => Promise<Rule[]> {
   const show = async (path: string) => {
     const text = await git('show', `${baseSha}:${path}`);
-    const max = AGENT_FILES.includes(path) ? ROOT_MAX_CHARS : MAX_CHARS;
+    const max = AGENT_FILES.includes(path) ? ROOT_MAX_CHARS : FILE_MAX_CHARS;
     return text.length > max
       ? { content: `${text.slice(0, max)}${TRUNCATED}`, truncated: true }
       : { content: text };
@@ -113,6 +114,31 @@ function ruleReader(
         ...(await show(name)),
       })),
     );
+}
+
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
+const CODE_BLOCK = /^ *(```|~~~)[\s\S]*?^ *\1/gm;
+const HEADING = /^#{1,6}[ \t]+(\S.*)$/m;
+
+function adrTitle(path: string, text: string): string {
+  const prose = text.replace(FRONT_MATTER, '').replaceAll(CODE_BLOCK, '');
+  return HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
+}
+
+function shellQuoted(text: string): string {
+  const escaped = text.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
+}
+
+function adrToLookUp(path: string, text: string, baseSha: string): Rule {
+  const fileAtBase = shellQuoted(`${baseSha}:${path}`);
+  return {
+    name: path,
+    source: 'project',
+    tier: 'adr',
+    content: `${adrTitle(path, text)}\n(title only; read the full text with: git show ${fileAtBase})`,
+    fullTextAt: baseSha,
+  };
 }
 
 // Nested agent files, nearest first, scoped to their folder within the shared budget: when it
@@ -167,9 +193,9 @@ export async function discoverRules(
   );
   const rootAgentFiles = AGENT_FILES.filter((p) => paths.includes(p));
   const agents = [...scoped, ...(await read('agents', rootAgentFiles))];
-  const adrs = await read(
-    'adr',
-    paths.filter((p) => p.startsWith('docs/adr/')),
+  const adrPaths = paths.filter((p) => p.startsWith('docs/adr/'));
+  const adrs = await Promise.all(
+    adrPaths.map(async (p) => adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha)),
   );
   const toolConfigs = await read(
     'tool-config',

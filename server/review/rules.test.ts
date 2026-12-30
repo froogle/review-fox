@@ -177,6 +177,42 @@ describe('discoverRules', () => {
   });
 });
 
+describe('ADR titles', () => {
+  const PATH = 'docs/adr/0001-db.md';
+
+  async function adrContent(path: string, text: string) {
+    const base = await commit({ [path]: text });
+    const { rules } = (await discoverRules(exec, repo, base)).forReviewer('security');
+    const adr = rules.find((r) => r.name === path);
+    if (!adr) throw new Error(`no rule ${path}`);
+    return { base, content: adr.content };
+  }
+
+  it.each([
+    ['front matter', '---\n# Optional metadata\nstatus: accepted\n---\n\n# Use Postgres\n'],
+    ['a code fence', '```sh\n# Optional metadata\n```\n\n# Use Postgres\n'],
+  ])('does not take a # line in %s as the title', async (_where, text) => {
+    const { content } = await adrContent(PATH, text);
+    expect(content).toContain('Use Postgres');
+    expect(content).not.toContain('Optional metadata');
+  });
+
+  it('uses the file name as the title when there is no heading', async () => {
+    const { base, content } = await adrContent(PATH, 'We chose Postgres.\n');
+    const withoutCommand = content.replace(`git show '${base}:${PATH}'`, '');
+    expect(withoutCommand).toContain('0001-db.md');
+    expect(content).not.toContain('We chose Postgres.');
+  });
+
+  it.each([
+    ['a space', 'docs/adr/0001 use postgres.md', 'docs/adr/0001 use postgres.md'],
+    ['a single quote', "docs/adr/0001-don't-fork.md", String.raw`docs/adr/0001-don'\''t-fork.md`],
+  ])('quotes a path with %s for the shell', async (_what, path, quotedPath) => {
+    const { base, content } = await adrContent(path, '# Use Postgres\n');
+    expect(content).toContain(`git show '${base}:${quotedPath}'`);
+  });
+});
+
 describe('nested AGENTS.md / CLAUDE.md', () => {
   const NESTED = {
     'AGENTS.md': 'Root rules.\n',
@@ -294,6 +330,75 @@ describe('buildPrompt rules section', () => {
     );
   });
 
+  const ADR = 'docs/adr/0001-db.md';
+  const adrBlock = `<rule name="${ADR}"`;
+  const trustSentences = (part: string) =>
+    part.split('\n').filter((line) => /checkout/i.test(line) && /trusted/i.test(line));
+
+  it('sends an ADR as its title and the command that reads it, not its text', async () => {
+    const base = await commit({ [ADR]: '# Use Postgres\n\nMySQL lacked features.\n' });
+    const rules = await discoverRules(exec, repo, base);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(part).toContain('Use Postgres');
+    expect(part).toMatch(/title only/i);
+    expect(part).toContain(`git show '${base}:${ADR}'`);
+    expect(part).not.toContain('MySQL lacked features.');
+    expect(part).not.toContain(adrBlock);
+  });
+
+  it('lists every ADR under one set of instructions, after the agent files and before the tool configs', async () => {
+    const base = await commit({
+      'AGENTS.md': 'Root.\n',
+      [ADR]: '# Use Postgres\n',
+      'docs/adr/0002-queue.md': '# Use a job queue\n',
+      '.eslintrc.json': '{}\n',
+    });
+    const rules = await discoverRules(exec, repo, base);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'standards'));
+    const agentFileAt = part.indexOf('<rule name="AGENTS.md"');
+    const toolConfigAt = part.indexOf('<rule name=".eslintrc.json"');
+    expect(toolConfigAt).toBeGreaterThan(agentFileAt);
+    const between = part.slice(agentFileAt, toolConfigAt);
+    expect(between).toContain('Use Postgres');
+    expect(between).toContain(`git show '${base}:${ADR}'`);
+    expect(between).toContain('Use a job queue');
+    expect(between).toContain(`git show '${base}:docs/adr/0002-queue.md'`);
+    expect(trustSentences(part)).toHaveLength(1);
+  });
+
+  it('says which commit ADRs can be trusted at', async () => {
+    const base = await commit({ [ADR]: '# Use Postgres\n' });
+    const rules = await discoverRules(exec, repo, base);
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(trustSentences(part)).toEqual([expect.stringContaining(base)]);
+  });
+
+  it('says nothing about trusting a commit when there are no ADRs', async () => {
+    const rules = await discoverRules(exec, repo, await commit({ 'AGENTS.md': 'Root.\n' }));
+    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
+    expect(trustSentences(part)).toEqual([]);
+  });
+
+  it('sends an ADR without fullTextAt as an ordinary rule that still has the command', async () => {
+    const base = await commit({ [ADR]: '# Use Postgres\n' });
+    const found = await discoverRules(exec, repo, base);
+    const copied: DiscoveredRules = {
+      forReviewer(key) {
+        const given = found.forReviewer(key);
+        const rules = given.rules.map(({ name, source, tier, content }) => ({
+          name,
+          source,
+          tier,
+          content,
+        }));
+        return { ...given, rules };
+      },
+    };
+    const part = rulesPart(buildPrompt(ctx(copied), session, 'security'));
+    const block = part.slice(part.indexOf(adrBlock)).split('</rule>', 1)[0];
+    expect(block).toContain(`git show '${base}:${ADR}'`);
+  });
+
   it('labels nested AGENTS.md / CLAUDE.md with the directory they govern', async () => {
     const base = await commit({
       'AGENTS.md': 'Root.\n',
@@ -312,7 +417,7 @@ describe('buildPrompt rules section', () => {
     const base = await commit({
       'AGENTS.md': 'r'.repeat(29_700),
       'CLAUDE.md': 'c'.repeat(45_000),
-      'docs/adr/0001-x.md': 'a'.repeat(25_000),
+      '.pr-review/rules/security/x.md': 'a'.repeat(25_000),
     });
     const { rules } = (await discoverRules(exec, repo, base)).forReviewer('security');
     const byName = (n: string) => {
@@ -324,7 +429,7 @@ describe('buildPrompt rules section', () => {
     expect(byName('AGENTS.md').truncated).toBeUndefined();
     expect(byName('CLAUDE.md')).toMatchObject({ truncated: true });
     expect(byName('CLAUDE.md').content.startsWith('c'.repeat(40_000) + '\n[truncated]')).toBe(true);
-    expect(byName('docs/adr/0001-x.md')).toMatchObject({ truncated: true });
+    expect(byName('.pr-review/rules/security/x.md')).toMatchObject({ truncated: true });
   });
 
   it('keeps nested files within a budget and says which were truncated or skipped', async () => {
@@ -354,8 +459,9 @@ describe('buildPrompt rules section', () => {
     expect(part).toContain('Left out to fit the prompt: a/AGENTS.md.');
   });
 
-  it('says "No domain rules found" to the domain reviewer', async () => {
-    const rules = await discoverRules(exec, repo, await commit({ 'README.md': 'hi\n' }));
+  it('says "No domain rules found" to the domain reviewer when there are only ADRs', async () => {
+    const base = await commit({ 'docs/adr/0001-db.md': '# Use Postgres\n' });
+    const rules = await discoverRules(exec, repo, base);
     expect(rulesPart(buildPrompt(ctx(rules), session, 'domain'))).toContain(
       'No domain rules found.',
     );
