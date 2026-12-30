@@ -1,10 +1,5 @@
 import type { AgentSpec, PromptDiff } from '../agents/runner';
-import {
-  CARTOGRAPHER,
-  type Cartographer,
-  cartographerSpec,
-  cartographerTask,
-} from '../diagram/cartographer';
+import { CARTOGRAPHER, type Cartographer, cartographerSpec } from '../diagram/cartographer';
 import type { Diagram } from '../diagram/diagram';
 import type { Draft } from '../drafts/drafts';
 import { fileAt } from '../git/git';
@@ -12,7 +7,7 @@ import type { GitHub } from '../github/github';
 import type { ReviewThread } from '../github/reviewThreads';
 import type { Db } from '../infra/db';
 import type { Exec } from '../infra/exec';
-import { reviewSubject, type Session } from '../sessions/session';
+import type { Session } from '../sessions/session';
 import {
   applyAgentConfig,
   ConfigError,
@@ -30,7 +25,7 @@ import {
   followUpPrompt,
   followUpSpec,
 } from './followUp';
-import { buildPrompt, promptDiff } from './prompt';
+import { buildPrompt, cartographerPrompt, promptDiff } from './prompt';
 import { deleteOverride, OverrideError, readOverride, saveOverride } from './promptOverrides';
 import type { Pushback } from './pushback';
 import { type Reviewer, REVIEWERS, reviewerSpec, type ReviewResult } from './reviewers';
@@ -191,9 +186,7 @@ export async function reviewPlan(
           ...common,
           config: entry,
           spec: applyAgentConfig(cartographerSpec(started(agent).agent), entry),
-          prompt: buildPrompt(ctx, session, agent.key, {
-            task: cartographerTask(reviewSubject(session)),
-          }),
+          prompt: cartographerPrompt(ctx, session),
         };
       }
       case 'follow-up': {
