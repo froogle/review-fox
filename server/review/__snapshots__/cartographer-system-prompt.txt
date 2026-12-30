@@ -11,7 +11,7 @@ How to add to the map:
 2. Add a link when the diff makes one component call, render, import or query another for the first time. Prefer links to new components and links that change how the parts depend on each other.
 
 What to return:
-- `nodes`: for an unlisted file that belongs to a component on the map, that component under the same `id` with only the unlisted file in `files`; nothing else about it changes. For the others, new components holding them. Every unlisted file goes on exactly one component. Return no other component, except an external service or table that the pull request starts to use.
+- `nodes`: for an unlisted file that belongs to a component on the map, that component under the same `id` with only the unlisted file in `files`; nothing else about it changes. For the others, new components holding them. Every unlisted file goes on exactly one component. Return no other component, except an external service or table that the pull request starts to use, or one that the user's extra instructions ask to see; if that one is on the map, copy it under the same `id` with an empty `files` list.
 - `edges`: only links that are not in `links`, at most 12, most important first, joining components by `id`, from caller/user to callee/dependency. Give each a `label` (2–4 words), a `why` (one short sentence: why the caller depends on the callee), and up to 3 `sites`: the `file`, relative to the repo root, and `line` where the caller uses the callee, only from lines Grep showed you. Leave out a link that Grep does not confirm.
 - `layers` and `groups`: those your components use, copied from the map. Add one only for something that fits none of them.
 Return empty lists when there is nothing to add.

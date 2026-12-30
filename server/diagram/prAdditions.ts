@@ -102,19 +102,22 @@ function shortened(fileDiff: string): string {
 export function withAdditions(
   mapOfMain: Diagram,
   answer: Diagram,
-  toPlace: string[],
+  { toPlace, changedPaths }: { toPlace: string[]; changedPaths: Set<string> },
 ): ReturnType<typeof readDiagram> {
-  const merged = addToMap(mapOfMain, withEachFileOnce(answer, toPlace), toPlace);
+  const taken = new Set([...changedPaths].filter((path) => !toPlace.includes(path)));
+  const isFree = (path: string) => !taken.has(path) && !isOnMap(mapOfMain, path);
+  const merged = addToMap(mapOfMain, withEachFileOnce(answer, isFree), toPlace);
   const mostLinks = mapOfMain.edges.length + MAX_NEW_LINKS;
   return readDiagram({ ...merged, edges: merged.edges.slice(0, mostLinks) });
 }
 
-function withEachFileOnce(answer: Diagram, toPlace: string[]): Diagram {
-  const left = new Set(toPlace);
-  const nodes = answer.nodes.map((node) => ({
-    ...node,
-    files: node.files.filter((file) => left.delete(file)),
-  }));
+function withEachFileOnce(answer: Diagram, isFree: (path: string) => boolean): Diagram {
+  const used = new Set<string>();
+  const nodes = answer.nodes.map((node) => {
+    const files = node.files.filter((file) => isFree(file) && !used.has(file));
+    for (const file of files) used.add(file);
+    return { ...node, files };
+  });
   const hadFiles = new Set(answer.nodes.filter((n) => n.files.length > 0).map((n) => n.id));
   return {
     ...answer,

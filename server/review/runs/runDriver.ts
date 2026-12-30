@@ -180,12 +180,10 @@ export class RunDriver {
     );
   }
 
-  // The agent's success. An error fails the run, with `prefix` saying which phase it was.
-  // undefined = the run is over.
-  orFail<T>(outcome: Outcome<T> | undefined, prefix = ''): Success<T> | undefined {
+  orFail<T>(outcome: Outcome<T> | undefined): Success<T> | undefined {
     if (!outcome || this.isOver()) return undefined;
     if ('error' in outcome) {
-      this.fail(`${prefix}${outcome.error}`);
+      this.fail(outcome.error);
       return undefined;
     }
     return outcome;

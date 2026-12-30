@@ -172,14 +172,13 @@ export async function reviewPlan(
     const ctx = await gathered();
     if (!config.ok) throw new ConfigError(config.error); // (gathered() has checked it)
     const rulesToSend = ctx.rules.forReviewer(agent.key);
-    const common = { rules: rulesToSend, diff: promptDiff(ctx.diff, session) };
     const entry = config.config.reviewers[agent.key];
     switch (agent.kind) {
       case 'reviewer': {
         const { later } = ctx;
         return {
-          ...common,
-          diff: later ? promptDiff(later.diff, later.range) : common.diff,
+          rules: rulesToSend,
+          diff: later ? promptDiff(later.diff, later.range) : promptDiff(ctx.diff, session),
           spec: applyAgentConfig(reviewerSpec(started(agent).agent), entry),
           prompt: buildPrompt(ctx, session, agent.key, { later }),
           prior: { drafts: ctx.priorDrafts, threads: ctx.threads, kept: ctx.keptSuggestions },
@@ -200,7 +199,8 @@ export async function reviewPlan(
           throw new Error(`Could not check review threads for pushback: ${ctx.pushback.error}`);
         const pushback = ctx.pushback.threads;
         return {
-          ...common,
+          rules: rulesToSend,
+          diff: promptDiff(ctx.diff, session),
           spec: followUpSpec(started(agent).agent), // not in the repo config
           prompt: await followUpPrompt(ctx, session, pushback, readHead),
           pushback,

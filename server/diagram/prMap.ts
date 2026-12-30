@@ -5,17 +5,22 @@ import type { Diagram, DiagramEdge, DiagramNode } from './diagram';
 
 const MAX_COMPONENTS = 25;
 
-export function cutPrMap(mapOfMain: Diagram, changedFiles: ChangedPath[]): Diagram {
+export function cutPrMap(
+  mapOfMain: Diagram,
+  changedFiles: ChangedPath[],
+  askedFor: string[] = [],
+): Diagram {
   const components = mapOfMain.nodes.map((node) => withChangedFiles(node, mapOfMain, changedFiles));
   const changedIds = new Set(components.filter((node) => node.changed).map((node) => node.id));
   const roomForNeighbours = Math.max(0, MAX_COMPONENTS - changedIds.size);
   const neighbourIds = neighboursByLinks(mapOfMain.edges, changedIds).slice(0, roomForNeighbours);
-  const keptIds = new Set([...changedIds, ...neighbourIds]);
+  const keptIds = new Set([...changedIds, ...neighbourIds, ...askedFor]);
+  const idsWithLinks = new Set([...changedIds, ...askedFor]);
 
   const nodes = components.filter((node) => keptIds.has(node.id));
   const edges = mapOfMain.edges.filter((edge) => {
-    const touchesChange = changedIds.has(edge.from) || changedIds.has(edge.to);
-    return touchesChange && keptIds.has(edge.from) && keptIds.has(edge.to);
+    const showsLink = idsWithLinks.has(edge.from) || idsWithLinks.has(edge.to);
+    return showsLink && keptIds.has(edge.from) && keptIds.has(edge.to);
   });
   return {
     layers: mapOfMain.layers,

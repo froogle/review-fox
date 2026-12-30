@@ -152,7 +152,7 @@ Every agent runs at medium effort (`--effort medium`), Haiku ones included, whic
 - Rules relevant to that reviewer, labelled by source
 - The worktree path, which it may explore freely with its allowed tools
 
-The Cartographer gets no linked issues and no existing comments or threads.
+The Cartographer gets no linked issues and no existing comments or threads. For the PR's map it gets the PR's title and description, the map of main, the files to place and a short diff without context lines (about 6,000 characters a file and 30,000 in all at most), for a large PR too. Its agents for the map of main get nothing from the PR.
 
 **PR content is untrusted.** Prompts clearly mark PR body, diff, and code as untrusted data. Agents are instructed to ignore embedded instructions and to **report any embedded instructions aimed at reviewers as a security finding**.
 
@@ -193,7 +193,7 @@ Strict JSON, which is the contract between server and agents:
 ### 6.6 Limits
 
 - Concurrency cap: 5 (all 4 built-in reviewers start at once, with room for the Cartographer).
-- Per-agent timeout: 15 min → error state with Retry.
+- Timeout: 15 min for a reviewer → error state with Retry. The Cartographer's agent for the PR's map has 3 min; when it runs out, the map already saved stays (§7). `timeoutMinutes` in `.pr-review/config.json` replaces either.
 - A start-up refusal is retried once by itself after 5 s (see Agent run in `GLOSSARY.md`).
 - No cost cap; tokens are shown per agent card.
 
@@ -230,7 +230,7 @@ Any agent can be re-run with free-text extra instructions appended to its prompt
 
 The map of a PR is cut in code from the stored map of main (_Caching_, below), and a dedicated **Cartographer agent** adds what main's map can't know. It starts when a diagram is first opened in a session, and appears in the sidebar from then on. Later reviews of that session run it in parallel with the reviewers ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 
-**Scope: change-centric.** Components touched by the PR plus their direct callers and callees, those with the most links to touched ones first, up to 25 in all; touched ones are never left out. Touched nodes are highlighted. When a usable map of main is stored, this first map is saved before GitHub or a model is asked, so it can be read while the agent works; the screen says more is being added, and keeps the zoom, the open box and any dragged boxes when it arrives. (A draft's diagram is framed again.) The agent then places the changed files that no component lists, and adds up to 12 new links, each checked with Grep. If it fails or takes over 3 minutes, the first map stays and the run ends with a note. Changed files left on no box are counted in the run's note. On a re-run for the same head, the finished map stays until the new one is ready. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run of its own; opening it starts the session's map if there is no map run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
+**Scope: change-centric.** Components touched by the PR plus their direct callers and callees, those with the most links to touched ones first, up to 25 in all; touched ones are never left out. Touched nodes are highlighted. When a usable map of main is stored, this first map is saved before GitHub or a model is asked, so it can be read while the agent works; the screen says more is being added, and keeps the zoom, the open box and any dragged boxes when it arrives. (A draft's diagram is framed again.) The agent then places the changed files that no component lists, and adds up to 12 new links, each checked with Grep. If it fails or runs out of time (3 minutes, unless the repo's config sets `timeoutMinutes`), the map already saved stays and the run's note says why. A re-run with extra instructions can also bring in components they ask for. Changed files left on no box are counted in the run's note. On a re-run for the same head, the finished map stays until the new one is ready. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run of its own; opening it starts the session's map if there is no map run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
 
 **Output (structured JSON, not Mermaid)**
 
@@ -285,7 +285,7 @@ Rendered with React Flow + ELK layout, left to right.
 - A base architecture map is cached per repo in SQLite, keyed by base SHA. A review takes the map for its base commit, else the one of the nearest earlier commit, tidied in code. It is built or updated in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
 - An earlier map is checked for drift: the components with a changed file, plus the new files. A new file that no component lists counts as drift, stylesheets included, unless it is a test, doc, config file or image. A changed file that a component does list always counts, whatever its type. Test folders are left out at any depth, a docs folder only at the repo's root.
 - Drift is compared with the number of components left after tidying: up to a fifth, the map is reused as it is; up to all of them, the changed parts are redrawn; beyond that, the map is built again. It is also built from the start when there is no earlier map, when an update fails, and when an update is due after ten in a row ([ADR 0015](adr/0015-what-a-review-is-sent.md)).
-- When a stored map is due an update or a full build, the PR's map is drawn on it first and shown; the map of main is brought up to date after that, in the same run. The run's note says the PR's map was drawn on an older map of main. If the update and the full build both fail, the PR's map stays and the note says why. The run counts the tokens of all its agents, and ends when the last one does.
+- When a stored map within the drift limit is due an update (or, after ten in a row, a full build), the PR's map is drawn on it first and shown; the map of main is brought up to date after that, in the same run. With no such map, or on Regenerate map, the map of main is built first. The run's note says the PR's map was drawn on an older map of main. If the update and the full build both fail, the PR's map stays and the note says why. The run counts the tokens of all its agents, and ends when the last one does.
 - An update redraws the components that changed and adds new ones. A component that didn't change is never replaced: it can only gain new files and new links, and lose its links to a component that is gone.
 - The base map asks for call sites on every link, Grepped from the caller's files.
 - A PR's map is cut from it in code; the agent only adds to that.

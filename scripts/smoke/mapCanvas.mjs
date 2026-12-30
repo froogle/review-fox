@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { casesToRun } from './casesToRun.ts';
 
 const DIAGRAM = 'section[aria-label="System diagram"]';
 const DRAFT_MAP = "The map's boxes for this file and the boxes linked to them";
@@ -575,9 +576,8 @@ async function growsInView(theme) {
   );
 }
 
-const only = process.env.SMOKE_ONLY ?? '';
-for (const theme of ['navy', 'sand'])
-  for (const runCase of [
+const chosenCases = casesToRun(
+  [
     fitWhole,
     fitOpenNode,
     firstView,
@@ -586,7 +586,9 @@ for (const theme of ['navy', 'sand'])
     controlsDraft,
     sameMapKeepsView,
     growsInView,
-  ])
-    if (runCase.name.includes(only)) await runCase(theme);
+  ],
+  process.env,
+);
+for (const theme of ['navy', 'sand']) for (const runCase of chosenCases) await runCase(theme);
 
 await page.finish();

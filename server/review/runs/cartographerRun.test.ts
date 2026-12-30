@@ -339,6 +339,41 @@ describe('what the agent adds', () => {
     expect(idsOf(map)).toEqual(['page', 'orders', 'billing', 'refunds', 'queue']);
   });
 
+  it('adds a table the PR starts to use, with its file, but no box for a changed file it was not asked about', async () => {
+    await openPr((seed) => {
+      changeOrdersAndAddRefunds(seed);
+      write(seed, 'server/refunds.test.ts', 'test();\n');
+    });
+    const ledger = component('ledger', ['db/ledger.sql'], { kind: 'db' });
+    const tests = component('tests', ['server/refunds.test.ts']);
+    cartographer.answer = additions(
+      [refunds, ledger, tests],
+      [
+        { from: 'refunds', to: 'ledger' },
+        { from: 'tests', to: 'refunds' },
+      ],
+    );
+
+    await runToEnd();
+
+    const map = await readMap();
+    expect(boxOf(map, 'ledger')).toEqual(ledger);
+    expect(linksOf(map)).toContain('refunds -> ledger');
+    expect(boxOf(map, 'tests')).toBeUndefined();
+  });
+
+  it("shows a component of main's map that the user's extra instructions asked for, with its links", async () => {
+    await openPr();
+    const stripe = component('stripe', [], { group: 'money' });
+    cartographer.answer = additions([refunds, stripe]);
+
+    await runToEnd({ extraInstructions: 'Show stripe too.' });
+
+    const map = await readMap();
+    expect(idsOf(map)).toEqual(['page', 'orders', 'billing', 'stripe', 'refunds']);
+    expect(linksOf(map)).toContain('billing -> stripe');
+  });
+
   it('adds a link between two components the answer does not repeat', async () => {
     await openPr();
     cartographer.answer = additions([refunds], [{ from: 'orders', to: 'stripe' }]);

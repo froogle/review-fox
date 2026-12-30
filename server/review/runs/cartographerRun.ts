@@ -137,8 +137,9 @@ async function cutForPr(
   run: RunDriver,
   wholeMap: Diagram,
   changed: ChangedFile[],
+  askedFor: string[] = [],
 ): Promise<Diagram> {
-  const cut = cutPrMap(wholeMap, changed);
+  const cut = cutPrMap(wholeMap, changed, askedFor);
   const range = sessionRange(run.deps.exec, run.session);
   return checkCallSites(range, cut).catch(() => withoutCallSites(cut));
 }
@@ -189,10 +190,14 @@ async function addWhatIsNew(
   if (!outcome || run.isOver()) return undefined;
   const { usage } = outcome;
   if ('error' in outcome) return storedMap(run, first, { problem: outcome.error, usage });
-  const added = withAdditions(wholeMap, outcome.output, toPlace);
+  const added = withAdditions(wholeMap, outcome.output, {
+    toPlace,
+    changedPaths: changedPathsOf(first.changed),
+  });
   if ('problem' in added) return storedMap(run, first, { problem: added.problem, usage });
 
-  const output = await cutForPr(run, added.output, first.changed);
+  const askedFor = extraInstructions === null ? [] : outcome.output.nodes.map((node) => node.id);
+  const output = await cutForPr(run, added.output, first.changed, askedFor);
   const offTheMap = countOffTheMap(added.output, files);
   const note = offTheMap > 0 ? `Changed files on no box of the map: ${offTheMap}.` : undefined;
   return saveNewMap(run, first, { output, model: outcome.model, usage, note });

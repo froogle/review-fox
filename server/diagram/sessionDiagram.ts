@@ -2,9 +2,6 @@ import type { Db } from '../infra/db';
 import { readStoredJson } from '../infra/json';
 import { type Diagram, isDiagram, MAP_VERSION, mapIsStale } from './diagram';
 
-// A session's diagram in `session_diagrams`: the map of its latest successful Cartographer run,
-// expansions merged in, and the user's layout of it.
-
 // The user's manual layout of a session's diagram (#23): dragged node positions, and nodes moved
 // into another lane or group (null = out of any group). It outlives re-runs and expansions; ids
 // no longer on the map are ignored by the UI.
@@ -43,7 +40,6 @@ export interface SessionDiagram {
   stale: boolean; // predates the current map contract (mapIsStale): the UI offers Regenerate
 }
 
-// One diagram per session: a newer successful run replaces it.
 export function saveSessionDiagram(
   db: Db,
   sessionId: number,

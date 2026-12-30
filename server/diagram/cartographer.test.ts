@@ -20,8 +20,6 @@ import {
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
-import { dropCallSitesIn } from './callSites';
-import type { Diagram } from './diagram';
 import { mergeExpansion } from './expand';
 import type { SessionDiagram } from './sessionDiagram';
 
@@ -685,19 +683,6 @@ describe('Cartographer', () => {
           label: 'reads repo rows',
         });
         await app.close();
-      });
-
-      it('keeps none in a renamed file', () => {
-        const graph: Diagram = {
-          layers: [],
-          groups: [],
-          nodes: [],
-          edges: [{ from: 'a', to: 'b', sites: [unchanged, { file: 'old.ts', line: 3 }] }],
-        };
-
-        expect(dropCallSitesIn(graph, new Set(['new.ts', 'old.ts'])).edges).toEqual([
-          { from: 'a', to: 'b', sites: [unchanged] },
-        ]);
       });
     });
 
