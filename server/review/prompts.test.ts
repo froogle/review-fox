@@ -6,9 +6,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { openDb } from '../infra/db';
+import { exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import { fakeClaude, loadTranscript } from '../testing/fakeClaude';
-import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import { fakeComment, fakeGitHub, fakePr, fakeThread } from '../testing/fakeGitHub';
 import {
   createSessionAndWait,
   listAgents,
@@ -16,9 +17,10 @@ import {
   makeTempHome,
   settleSession,
 } from '../testing/fixtures';
-import { testApp } from '../testing/testApp';
-import type { PromptView } from './plan';
+import { openTestSession, testApp } from '../testing/testApp';
+import { type PromptView, reviewPlan } from './plan';
 import { saveOverride } from './promptOverrides';
+import type { ReviewerRules } from './rules';
 
 // An agent's prompt as a session would send it (#45): GET /api/sessions/:id/agents/:key/prompt,
 // and the session's repo's prompt override for it: PUT (save) and DELETE (reset) at the same URL.
@@ -152,6 +154,101 @@ describe('the Cartographer', () => {
     const spec = await startedWith(specs, 'cartographer');
     expect(view.before + view.text + view.after).toBe(spec.systemPrompt);
     await app.close();
+  });
+});
+
+async function briefFor(
+  key: string,
+  {
+    baseFiles = {},
+    rules,
+  }: { baseFiles?: Record<string, string>; rules?: () => ReviewerRules } = {},
+) {
+  const issueUrl = 'https://x/issues/3';
+  const github = fakeGitHub({
+    prs: [
+      fakePr({
+        title: 'Change',
+        body: 'Adds the feature file.',
+        closingIssues: [{ number: 3, url: issueUrl }],
+      }),
+    ],
+  });
+  github.issues.set(issueUrl, { title: 'Bug', body: 'It breaks' });
+  github.threads.set(7, [fakeThread('T1', [fakeComment('1', 'ann', 'Check the exit code.')])]);
+  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, { baseFiles });
+  const { app, session } = await openTestSession({ home, roots: [root], github }, fixture.path);
+  const db = openDb(home);
+  try {
+    const plan = await reviewPlan({ db, exec, github }, session, rules ? { rules } : {});
+    const agent = plan.agent(key);
+    if (!agent) throw new Error(`no ${key} agent`);
+    return await plan.brief(agent);
+  } finally {
+    db.close();
+    await app.close();
+  }
+}
+
+describe("the Cartographer's prompt", () => {
+  const issueTexts = [
+    '### Linked issues',
+    '#3 Bug',
+    'It breaks',
+    '### Prior issues',
+    'Check the exit code.',
+  ];
+
+  it('leaves out the linked and prior issues', async () => {
+    const { prompt } = await briefFor('cartographer');
+    expect(issueTexts.filter((text) => prompt.includes(text))).toEqual([]);
+  });
+
+  it("leaves both kinds of issue in Security's prompt", async () => {
+    const { prompt } = await briefFor('security');
+    expect(issueTexts.filter((text) => prompt.includes(text))).toEqual(issueTexts);
+  });
+
+  it('has no rules section when there are no rules', async () => {
+    const { prompt } = await briefFor('cartographer');
+    expect(prompt).not.toContain('Review rules');
+    expect(prompt).not.toContain('Rules are listed highest precedence first');
+  });
+
+  it('has the rules section when there is a rule', async () => {
+    const { prompt } = await briefFor('cartographer', {
+      baseFiles: {
+        '.pr-review/rules/cartographer/layers.md': 'Draw the queue as its own layer.\n',
+      },
+    });
+    expect(prompt).toContain('## Review rules (trusted)');
+    expect(prompt).toContain('Draw the queue as its own layer.');
+  });
+
+  it.each<[string, ReviewerRules, string]>([
+    [
+      'a rule was skipped',
+      { rules: [], missing: null, skipped: ['src/AGENTS.md'] },
+      'Left out to fit the prompt: src/AGENTS.md.',
+    ],
+    [
+      'the rules are reported missing',
+      { rules: [], missing: 'No map rules found.', skipped: [] },
+      'No map rules found.',
+    ],
+  ])('has the rules section with no rules when %s', async (_, rules, text) => {
+    const { prompt } = await briefFor('cartographer', { rules: () => rules });
+    expect(prompt).toContain('## Review rules (trusted)');
+    expect(prompt).toContain(text);
+  });
+
+  it('keeps the title, description, changed files and diff inside the untrusted fence', async () => {
+    const { prompt, diff } = await briefFor('cartographer');
+    const fencedText = /<untrusted-pr-content>\n(.*)\n<\/untrusted-pr-content>/s.exec(prompt)?.[1];
+    expect(fencedText).toContain('### Title\nChange');
+    expect(fencedText).toContain('### Description\nAdds the feature file.');
+    expect(diff.section).toContain('feature.ts');
+    expect(fencedText).toContain(diff.section);
   });
 });
 

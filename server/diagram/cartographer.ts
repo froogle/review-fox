@@ -68,5 +68,4 @@ export function cartographerSpec(c: Cartographer): AgentSpec<Diagram> {
   };
 }
 
-// The prompt's first line; the PR context below it is the same as the reviewers get.
 export const cartographerTask = (subject: string): string => `Map the system around ${subject}`;

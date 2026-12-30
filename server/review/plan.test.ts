@@ -110,9 +110,9 @@ describe('reviewPlan', () => {
     expect(ops(calls, 'pr')).toBe(1);
     expect(ops(calls, 'issue')).toBe(1);
     expect(ops(calls, 'reviewThreads')).toBe(1);
-    expect(
-      briefs.every((b) => b.prompt.includes('### Title\nChange') && b.prompt.includes('#3 Bug')),
-    ).toBe(true);
+    expect(briefs.every((b) => b.prompt.includes('### Title\nChange'))).toBe(true);
+    const reviewerBriefs = briefs.slice(0, 5);
+    expect(reviewerBriefs.every((b) => b.prompt.includes('#3 Bug'))).toBe(true);
     // Per agent: its own system prompt, task and rules.
     expect(briefs[0]?.spec.systemPrompt).toMatch(/^You are the Security reviewer/);
     expect(briefs[4]?.spec.systemPrompt).toMatch(/^You are the Accessibility reviewer/);
