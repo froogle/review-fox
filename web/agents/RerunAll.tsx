@@ -53,6 +53,10 @@ export function RerunAll({
   }
 
   const active = runs.some(isActive);
+  const hasMapRun = runs.some((r) => r.agentKey === 'cartographer');
+  const whatItReruns = hasMapRun
+    ? 'Re-run every reviewer and rebuild the diagram'
+    : 'Re-run every reviewer';
   const progress =
     phase.kind === 'running' && phase.started ? countEnded(phase.started, runs) : null;
   const over =
@@ -66,11 +70,7 @@ export function RerunAll({
         className="btn-subtle"
         onClick={openConfirm}
         disabled={active || busy || rebase.busy || asking}
-        title={
-          active
-            ? 'Wait for the running agents to finish'
-            : 'Re-run every reviewer and rebuild the diagram'
-        }
+        title={active ? 'Wait for the running agents to finish' : whatItReruns}
       >
         Re-run everything
       </button>
@@ -79,6 +79,7 @@ export function RerunAll({
           session={session}
           head={head}
           reviewers={runs.filter((r) => r.agentKey !== 'cartographer')}
+          hasMapRun={hasMapRun}
           onConfirm={({ doRebase, wholePr, rebuildMap }) => {
             onAsk(false);
             void run(local || (head.state === 'moved' && doRebase), { rebuildMap, wholePr });
