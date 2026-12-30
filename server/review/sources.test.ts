@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest';
 import { exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
 import { makeFixtureRepo } from '../testing/fixtures';
+import { renderRules } from './prompt';
 import type { Reviewer } from './reviewers';
 import { type DiscoveredRules, discoverRules, type ReviewerRules, type Rule } from './rules';
 import { type ChooseRules, chosenReviewers, chosenRules, ReviewersError } from './sources';
@@ -171,6 +172,32 @@ describe('chosenRules', () => {
     await expect(chosenRules(discovered, ruleKeys, session, choose)).rejects.toThrow(
       'rules failed',
     );
+  });
+
+  it('still sends the command that reads an ADR when the function rebuilds each rule', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-fox-sources-'));
+    try {
+      const fixture = await makeFixtureRepo(dir, join(dir, 'repo'), 7, {
+        baseFiles: { 'docs/adr/0001-db.md': '# Use Postgres\n' },
+      });
+      const found = await discoverRules(exec, fixture.path, fixture.baseSha);
+
+      const chosen = await chosenRules(found, ['security'], session, (given) => ({
+        ...given,
+        rules: given.rules.map(({ name, source, tier, content }) => ({
+          name,
+          source,
+          tier,
+          content,
+        })),
+      }));
+
+      expect(renderRules(chosen.forReviewer('security'))).toContain(
+        `git show '${fixture.baseSha}:docs/adr/0001-db.md'`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('keeps the discovered rules unchanged when the function edits what it is given', async () => {

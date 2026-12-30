@@ -262,6 +262,49 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
     expect(rows).toEqual([{ rule_name: null, rule_source: null }]);
   });
 
+  it('records which rules it sent as a title only', async () => {
+    const { app, session } = await openSession({
+      baseFiles: { 'CLAUDE.md': 'Root rules.\n', 'docs/adr/0001-db.md': '# Use Postgres\n' },
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await settled(app, session.id, 1);
+    await app.close();
+    const projectRules = run?.rulesSent.filter((r) => r.source === 'project');
+    expect(projectRules).toEqual([
+      { name: 'CLAUDE.md', source: 'project' },
+      { name: 'docs/adr/0001-db.md', source: 'project', titleOnly: true },
+    ]);
+  });
+
+  it('keeps the rule of a finding that cites an ADR sent as a title', async () => {
+    const adr = { name: 'docs/adr/0001-db.md', source: 'project' };
+    const finding = {
+      severity: 'major',
+      file: 'feature.ts',
+      line: 1,
+      title: 'Not Postgres',
+      body: 'Not Postgres: details.',
+      rule: adr,
+    };
+    const { app, session } = await openSession({
+      baseFiles: { [adr.name]: '# Use Postgres\n' },
+      scripts: [
+        {
+          events: withResult(sample, {
+            structured_output: { summary: 'S.', findings: [finding], rulesUsed: [] },
+          }),
+        },
+      ],
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    await settled(app, session.id, 1);
+    await app.close();
+    const db = openDb(home);
+    const rows = db.prepare('SELECT rule_name, rule_source FROM findings').all();
+    db.close();
+    expect(rows).toEqual([{ rule_name: adr.name, rule_source: adr.source }]);
+  });
+
   it('does not let large-PR excluded files (lockfiles, generated) pull in nested rules', async () => {
     const { app, spawn, session } = await openSession({
       baseFiles: {
