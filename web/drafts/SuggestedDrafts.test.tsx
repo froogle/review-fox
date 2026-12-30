@@ -859,6 +859,28 @@ describe('agent detail view', () => {
     ).toEqual(['OWASP basics default']);
   });
 
+  it('says which of the rules sent went out as a title only', async () => {
+    stubApi(runDrafts());
+    renderSession();
+    await queueItem('auth.js:2');
+    FakeEventSource.all.emit('runs', [
+      {
+        ...run,
+        rulesSent: [
+          { name: 'CLAUDE.md', source: 'project' },
+          { name: 'docs/adr/0001-tokens.md', source: 'project', titleOnly: true },
+        ],
+      },
+    ]);
+    await userEvent.click(screen.getByRole('article', { name: 'Security' }));
+    const sent = within(detail()).getByRole('list', { name: 'Rules sent' });
+    expect(
+      within(sent)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(['CLAUDE.md project cited', 'docs/adr/0001-tokens.md project title only']);
+  });
+
   it('saves an edit and discards from the detail view, in step with the queue', async () => {
     stubApi(runDrafts());
     renderSession();
