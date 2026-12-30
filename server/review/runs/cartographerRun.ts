@@ -5,12 +5,14 @@ import {
   baseMapSpec,
   findBaseMap,
   type FoundBaseMap,
+  needsUpdate,
   NO_DRIFT,
   renderBaseMap,
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
 import type { BaseMapDrift } from '../../diagram/baseMapDrift';
+import { baseMapUpdatePrompt, baseMapUpdateSpec } from '../../diagram/baseMapUpdate';
 import {
   baseSitesAtHead,
   checkCallSites,
@@ -22,12 +24,10 @@ import type { BaseMap, Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
-import { applyAgentConfig } from '../config';
+import { applyAgentConfig, type ReviewerConfig } from '../config';
 import type { CartographerBrief } from '../plan';
 import { NO_USAGE, type RunDriver } from './runDriver';
 
-// A Cartographer run (spec §7): the base map, cached per repo + base SHA and built only when none
-// is reusable or on Regenerate map, then the change-centric slice on top of it. `step` says which.
 export async function runCartographer(
   run: RunDriver,
   agent: Cartographer,
@@ -36,11 +36,7 @@ export async function runCartographer(
 ): Promise<void> {
   const changed = await changedFiles(run);
   if (!changed) return;
-  const found = await baseMap(
-    run,
-    applyAgentConfig(baseMapSpec(agent), brief.config),
-    regenerateBaseMap,
-  );
+  const found = await baseMap(run, agent, brief.config, regenerateBaseMap);
   if (!found) return;
   run.update(`step = 'slice'`);
   const atHead = baseSitesAtHead(
@@ -82,11 +78,11 @@ interface BaseMapToDrawOn {
   usage: Usage;
 }
 
-// The base map to draw the slice on, with what building it cost (nothing when cached).
 // undefined = the run is over or the server is stopping.
 async function baseMap(
   run: RunDriver,
-  spec: AgentSpec<Diagram>,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
   regenerate: boolean,
 ): Promise<BaseMapToDrawOn | undefined> {
   let found: FoundBaseMap | undefined;
@@ -97,14 +93,15 @@ async function baseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return found ? { base: found.map, drift: found.drift, usage: NO_USAGE } : buildBaseMap(run, spec);
-}
-
-async function buildBaseMap(
-  run: RunDriver,
-  spec: AgentSpec<Diagram>,
-): Promise<BaseMapToDrawOn | undefined> {
-  return runBaseMapAgent(run, spec, baseMapPrompt(run.session));
+  if (!found) {
+    const buildSpec = applyAgentConfig(baseMapSpec(agent), config);
+    return runBaseMapAgent(run, buildSpec, baseMapPrompt(run.session));
+  }
+  if (needsUpdate(found)) {
+    const updateSpec = applyAgentConfig(baseMapUpdateSpec(agent, found), config);
+    return runBaseMapAgent(run, updateSpec, baseMapUpdatePrompt(run.session, found));
+  }
+  return { base: found.map, drift: found.drift, usage: NO_USAGE };
 }
 
 async function runBaseMapAgent(

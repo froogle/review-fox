@@ -24,7 +24,7 @@ import {
 import { testApp } from '../testing/testApp';
 import { baseMapSpec, findBaseMap, saveBaseMap } from './architectureMap';
 import { CARTOGRAPHER } from './cartographer';
-import type { Diagram } from './diagram';
+import type { Diagram, DiagramNode } from './diagram';
 import type { SessionDiagram } from './sessionDiagram';
 
 // Spec §7 Caching: the base architecture map is cached per repo + base SHA; later sessions
@@ -38,6 +38,23 @@ let fixture: FixtureRepo;
 
 const cartographerSample = loadTranscript('cartographer-sample');
 const securitySample = loadTranscript('security-sample');
+const otherComponents: DiagramNode[] = [
+  'sessions',
+  'reviews',
+  'agents',
+  'github',
+  'git',
+  'exports',
+  'settings',
+  'terminals',
+].map((id) => ({
+  id,
+  label: id,
+  kind: 'service',
+  layer: 'routes',
+  files: [`server/${id}.ts`],
+  changed: false,
+}));
 const baseGraph: Diagram = {
   layers: [
     { id: 'routes', label: 'Routes' },
@@ -61,8 +78,13 @@ const baseGraph: Diagram = {
       files: ['server/db.ts'],
       changed: false,
     },
+    ...otherComponents,
   ],
   edges: [{ from: 'http-app', to: 'sqlite', label: 'queries' }],
+};
+const redrawnGraph: Diagram = {
+  ...baseGraph,
+  nodes: baseGraph.nodes.map((node) => ({ ...node, label: `${node.label} redrawn` })),
 };
 
 beforeEach(async () => {
@@ -81,7 +103,9 @@ afterEach(() => {
 
 const prGitHub = () =>
   fakeGitHub({
-    prs: [8, 9].map((number) => fakePr({ number, author: 'bob', additions: 1, changedFiles: 1 })),
+    prs: [8, 9, 10].map((number) =>
+      fakePr({ number, author: 'bob', additions: 1, changedFiles: 1 }),
+    ),
   });
 
 const NOW = '2026-11-28T12:00:00.000Z';
@@ -100,16 +124,24 @@ const system = (args: string[]) => args[args.indexOf('--append-system-prompt') +
 
 function setup(baseEvents = withResult(cartographerSample, { structured_output: baseGraph })) {
   const base = fakeClaude({ events: baseEvents });
+  const update = fakeClaude({
+    events: withResult(cartographerSample, { structured_output: redrawnGraph }),
+  });
   const slice = fakeClaude({ events: cartographerSample });
   const security = fakeClaude({ events: securitySample });
-  const baseCheckouts: string[] = []; // HEAD of the base-map run's cwd, read when it starts
+  const baseCheckouts: string[] = [];
+  const recordCheckedOutCommit = (cwd: string) => {
+    baseCheckouts.push(execFileSync('git', ['rev-parse', 'HEAD'], { cwd }).toString().trim());
+  };
   const spawn: SpawnAgent = (cmd, args, opts) => {
     const s = system(args);
     if (s.startsWith('You are building the base architecture map')) {
-      baseCheckouts.push(
-        execFileSync('git', ['rev-parse', 'HEAD'], { cwd: opts.cwd }).toString().trim(),
-      );
+      recordCheckedOutCommit(opts.cwd);
       return base(cmd, args, opts);
+    }
+    if (s.startsWith('You are the Cartographer, bringing the base architecture map')) {
+      recordCheckedOutCommit(opts.cwd);
+      return update(cmd, args, opts);
     }
     if (s.startsWith('You are the Cartographer')) return slice(cmd, args, opts);
     return security(cmd, args, opts);
@@ -124,7 +156,7 @@ function setup(baseEvents = withResult(cartographerSample, { structured_output: 
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
     now: () => clock.now,
   });
-  return { app, base, slice, clock, git, baseCheckouts };
+  return { app, base, update, slice, clock, git, baseCheckouts };
 }
 
 type App = FastifyInstance;
@@ -156,19 +188,21 @@ async function mapSession(app: App, pr = 8) {
   return { session, run };
 }
 
-async function closeAndMapAgain(app: App, sessionId: number) {
+async function closeAndMapAgain(app: App, sessionId: number, pr = 8) {
   await app.inject({ method: 'POST', url: `/api/sessions/${sessionId}/close` });
-  return mapSession(app);
+  return mapSession(app, pr);
 }
 
-async function publishPr9FromMain() {
+async function publishPrFromMain(pr: number) {
   const seed = join(tmp, 'seed');
-  await runGit(seed, 'checkout', '-b', 'feature-9', 'main');
-  writeFileSync(join(seed, 'nine.ts'), 'export const nine = 9;\n');
+  await runGit(seed, 'checkout', '-b', `feature-${pr}`, 'main');
+  writeFileSync(join(seed, `feature-${pr}.ts`), 'export const feature = 1;\n');
   await runGit(seed, 'add', '.');
-  await runGit(seed, 'commit', '-m', 'nine');
-  await runGit(seed, 'push', join(tmp, 'origin.git'), 'feature-9:refs/pull/9/head');
+  await runGit(seed, 'commit', '-m', `feature ${pr}`);
+  await runGit(seed, 'push', join(tmp, 'origin.git'), `feature-${pr}:refs/pull/${pr}/head`);
 }
+
+const publishPr9FromMain = () => publishPrFromMain(9);
 
 async function commitOnMain(change: (seed: string) => void) {
   const seed = join(tmp, 'seed');
@@ -178,6 +212,20 @@ async function commitOnMain(change: (seed: string) => void) {
   await runGit(seed, 'commit', '-m', 'change main');
   await runGit(seed, 'push', join(tmp, 'origin.git'), 'main');
 }
+
+const changeAppAndAddRoutes = (seed: string) => {
+  writeFileSync(join(seed, 'server/app.ts'), 'export const app = 2;\n');
+  writeFileSync(join(seed, 'server/routes.ts'), 'export const routes = 1;\n');
+};
+
+const changeDb = (seed: string) => {
+  writeFileSync(join(seed, 'server/db.ts'), 'export const db = 2;\n');
+};
+
+const addNewFiles = (seed: string, count: number) => {
+  for (let i = 0; i < count; i++)
+    writeFileSync(join(seed, `server/new-${i}.ts`), 'export const added = 1;\n');
+};
 
 async function foundFor(session: Session) {
   const db = openDb(home);
@@ -492,13 +540,8 @@ describe('base architecture map cache', () => {
 });
 
 describe("drift of a map built for an ancestor of the PR's base", () => {
-  const changeAppAndAddRoutes = (seed: string) => {
-    writeFileSync(join(seed, 'server/app.ts'), 'export const app = 2;\n');
-    writeFileSync(join(seed, 'server/routes.ts'), 'export const routes = 1;\n');
-  };
-
-  it('reuses the map, and says what drifted, when no more drifted than it has components', async () => {
-    const { app, base } = setup();
+  it('reuses the map, and says what drifted, when that is a fifth of its components', async () => {
+    const { app, base, update } = setup();
     await mapSession(app);
     await commitOnMain(changeAppAndAddRoutes);
     await publishPr9FromMain();
@@ -506,6 +549,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     const nine = await mapSession(app, 9);
 
     expect(base.calls).toHaveLength(1);
+    expect(update.calls).toHaveLength(0);
     expect((await foundFor(nine.session))?.drift).toEqual({
       components: ['http-app'],
       newFiles: ['server/routes.ts'],
@@ -518,7 +562,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await mapSession(app);
     await commitOnMain((seed) => {
       changeAppAndAddRoutes(seed);
-      writeFileSync(join(seed, 'server/db.ts'), 'export const db = 2;\n');
+      addNewFiles(seed, 9);
     });
     await publishPr9FromMain();
 
@@ -534,6 +578,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await mapSession(app);
     await commitOnMain((seed) => {
       changeAppAndAddRoutes(seed);
+      addNewFiles(seed, 8);
       rmSync(join(seed, 'server/db.ts'));
     });
     await publishPr9FromMain();
@@ -625,6 +670,171 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
 
     expect(nine.run).toMatchObject({ status: 'done', error: null });
     expect(base.calls).toHaveLength(2);
+    await app.close();
+  });
+});
+
+describe('updating a map when more than a fifth of it drifted', () => {
+  const driftPastAFifth = (seed: string) => {
+    changeAppAndAddRoutes(seed);
+    changeDb(seed);
+  };
+
+  async function mapThenDriftPastAFifth(app: App) {
+    const eight = await mapSession(app);
+    await commitOnMain(driftPastAFifth);
+    await publishPr9FromMain();
+    return eight;
+  }
+
+  it('runs one update, and no full build', async () => {
+    const { app, base, update } = setup();
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run).toMatchObject({ status: 'done', error: null });
+    expect(update.calls).toHaveLength(1);
+    expect(base.calls).toHaveLength(1);
+    await app.close();
+  });
+
+  it('still runs an update when as many drifted as the map has components', async () => {
+    const { app, base, update } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      changeAppAndAddRoutes(seed);
+      addNewFiles(seed, 8);
+    });
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(1);
+    expect(base.calls).toHaveLength(1);
+    await app.close();
+  });
+
+  it('does not count a component whose files main deleted in the fifth', async () => {
+    const { app, update } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      changeAppAndAddRoutes(seed);
+      rmSync(join(seed, 'server/db.ts'));
+    });
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(1);
+    await app.close();
+  });
+
+  it('adds up small moves of main until together they are more than a fifth', async () => {
+    const { app, update } = setup();
+    await mapSession(app);
+
+    await commitOnMain(changeAppAndAddRoutes);
+    await publishPrFromMain(9);
+    await mapSession(app, 9);
+    expect(update.calls).toHaveLength(0);
+
+    await commitOnMain(changeDb);
+    await publishPrFromMain(10);
+    await mapSession(app, 10);
+    expect(update.calls).toHaveLength(1);
+    await app.close();
+  });
+
+  it('runs the update in a checkout of the base, and names no file of the PR', async () => {
+    const { app, update, baseCheckouts } = setup();
+    const eight = await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(baseCheckouts).toEqual([eight.session.baseSha, nine.session.baseSha]);
+    expect(update.calls[0]?.stdin).toContain('server/routes.ts');
+    expect(update.calls[0]?.stdin).not.toContain('feature-9.ts');
+    await app.close();
+  });
+
+  it('saves the updated map at the new base, with the components that did not drift as they were', async () => {
+    const { app } = setup();
+    const eight = await mapThenDriftPastAFifth(app);
+    const before = await foundFor(eight.session);
+
+    const nine = await mapSession(app, 9);
+
+    const after = await foundFor(nine.session);
+    const componentsIn = (found: typeof after, ids: string[]) =>
+      found?.map.graph.nodes.filter((node) => ids.includes(node.id));
+    const undriftedIds = otherComponents.map((node) => node.id);
+    expect(after?.map.baseSha).toBe(nine.session.baseSha);
+    expect(componentsIn(after, ['http-app', 'sqlite'])).toMatchObject([
+      { label: 'Fastify app redrawn' },
+      { label: 'SQLite redrawn' },
+    ]);
+    expect(componentsIn(after, undriftedIds)).toEqual(componentsIn(before, undriftedIds));
+    await app.close();
+  });
+
+  it('runs no agent for the base map in the next session on the new base', async () => {
+    const { app, base, update } = setup();
+    await mapThenDriftPastAFifth(app);
+    const nine = await mapSession(app, 9);
+
+    await closeAndMapAgain(app, nine.session.id, 9);
+
+    expect(update.calls).toHaveLength(1);
+    expect(base.calls).toHaveLength(1);
+    await app.close();
+  });
+
+  it("counts the update's tokens in the run's total", async () => {
+    const { app } = setup();
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    const outputTokensPerAgent = 2897;
+    expect(nine.run.outputTokens).toBe(2 * outputTokensPerAgent);
+    await app.close();
+  });
+
+  it("runs the update on the model the repo's config gives the Cartographer", async () => {
+    const { app, update } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      driftPastAFifth(seed);
+      mkdirSync(join(seed, '.pr-review'));
+      writeFileSync(
+        join(seed, '.pr-review/config.json'),
+        JSON.stringify({ reviewers: { cartographer: { model: 'haiku' } } }),
+      );
+    });
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    const args = update.calls[0]?.args ?? [];
+    expect(args[args.indexOf('--model') + 1]).toBe('haiku');
+    await app.close();
+  });
+
+  it('builds in full on Regenerate map, even when an update is due', async () => {
+    const { app, base, update } = setup();
+    await mapThenDriftPastAFifth(app);
+    const nine = await open(app, 9);
+
+    await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${nine.id}/agents/cartographer/run`,
+      payload: { regenerateBaseMap: true },
+    });
+    await cartographerDone(app, nine.id);
+
+    expect(base.calls).toHaveLength(2);
+    expect(update.calls).toHaveLength(0);
     await app.close();
   });
 });

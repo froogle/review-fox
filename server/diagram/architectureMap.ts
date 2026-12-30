@@ -68,10 +68,18 @@ async function carryToBase(
   const changedPaths = await listChangedPaths(range);
 
   const { graph, drift } = carryForward(map.graph, changedPaths);
-  const driftCount = drift.components.length + drift.newFiles.length;
-  if (driftCount > graph.nodes.length) return undefined;
+  if (driftCount(drift) > graph.nodes.length) return undefined;
 
   return { map: { ...map, graph }, drift };
+}
+
+export function needsUpdate({ map, drift }: FoundBaseMap): boolean {
+  const aFifthOfTheMap = map.graph.nodes.length / 5;
+  return driftCount(drift) > aFifthOfTheMap;
+}
+
+function driftCount(drift: BaseMapDrift): number {
+  return drift.components.length + drift.newFiles.length;
 }
 
 // One map per repo + base SHA; Regenerate map replaces it. Returns the map as stored.
