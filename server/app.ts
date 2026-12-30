@@ -48,6 +48,7 @@ export interface AppOptions {
   // Started by bin/review-fox (main.ts, REVIEW_FOX_LAUNCHER=1): Update & restart can be offered.
   launcher?: Launcher;
   reviewOnOpen?: boolean;
+  mapOnRequest?: boolean;
   refusalRetryWait?: RetryWait;
 }
 
@@ -85,6 +86,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     now,
     retryWait: opts.refusalRetryWait,
     reviewOnOpen: opts.reviewOnOpen === true,
+    mapOnRequest: opts.mapOnRequest === true,
   });
   const openStreams = new Set<() => void>();
   app.addHook('onReady', () => sessions.recover());

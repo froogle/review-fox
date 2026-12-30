@@ -58,7 +58,9 @@ function countingRunner(): AgentRunner & { starts: number } {
 
 const github = () => fakeGitHub({ prs: [fakePr({ number: 7, headSha: fixture.headSha })] });
 
-async function openApp(opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub } = {}) {
+async function openApp(
+  opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub; mapOnRequest?: boolean } = {},
+) {
   const app = testApp({
     home,
     roots: [root],
@@ -295,5 +297,64 @@ describe('reopening a PR session after new commits (#77)', () => {
     expect(await rebaseEnded(app, session.id)).toMatchObject({ status: 'done' });
     await app.close();
     expect(runner.starts).toBe(before);
+  });
+});
+
+describe('a review with the map left until it is asked for', () => {
+  const REVIEWERS = BUILT_IN.filter((key) => key !== 'cartographer');
+
+  async function reviewedAt(app: FastifyInstance, id: number, headSha: string) {
+    let runs: AgentRun[] = [];
+    await waitUntil(async () => {
+      runs = (await listAgents(app, id)).filter((r) => r.headSha === headSha);
+      return runs.length >= REVIEWERS.length && ended(runs);
+    });
+    return runs;
+  }
+
+  async function runMap(app: FastifyInstance, id: number) {
+    await app.inject({ method: 'POST', url: `/api/sessions/${id}/agents/cartographer/run` });
+    await waitUntil(async () => {
+      const runs = await listAgents(app, id);
+      return keys(runs).includes('cartographer') && ended(runs);
+    });
+  }
+
+  const rerunAll = async (app: FastifyInstance, id: number) =>
+    (await app.inject({ method: 'POST', url: `/api/sessions/${id}/rerun-all` })).json<AgentRun[]>();
+
+  it('starts the reviewers and no Cartographer when a PR is opened', async () => {
+    const app = await openApp({ mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+
+    expect(keys(await reviewedAt(app, session.id, session.headSha))).toEqual(REVIEWERS);
+  });
+
+  it('starts the Cartographer on reopening at new commits only once the session has a map run', async () => {
+    const gh = github();
+    const app = await openApp({ github: gh, mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewedAt(app, session.id, session.headSha);
+
+    const secondHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+    await openPr(app);
+    expect(keys(await reviewedAt(app, session.id, secondHead))).toEqual(REVIEWERS);
+
+    await runMap(app, session.id);
+    const thirdHead = await pushToPr(gh, { 'feature.ts': 'export const x = 3;\n' });
+    await openPr(app);
+    expect(keys(await reviewedAt(app, session.id, thirdHead))).toEqual(BUILT_IN);
+  });
+
+  it('starts the Cartographer on Re-run everything only once the session has a map run', async () => {
+    const app = await openApp({ mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewedAt(app, session.id, session.headSha);
+
+    expect(keys(await rerunAll(app, session.id))).toEqual(REVIEWERS);
+    await reviewedAt(app, session.id, session.headSha);
+
+    await runMap(app, session.id);
+    expect(keys(await rerunAll(app, session.id))).toEqual(BUILT_IN);
   });
 });
