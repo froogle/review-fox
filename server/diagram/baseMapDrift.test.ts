@@ -35,6 +35,29 @@ const shop = mapOf({
   build: ['vite.config.ts'],
 });
 
+const linkedShop: Diagram = {
+  ...mapOf({
+    orders: ['src/orders.ts', 'src/orderTotals.ts'],
+    billing: ['src/billing.ts'],
+    stripe: [],
+  }),
+  edges: [
+    {
+      from: 'orders',
+      to: 'billing',
+      sites: [
+        { file: 'src/orders.ts', line: 3 },
+        { file: 'src/orderTotals.ts', line: 8 },
+      ],
+    },
+    { from: 'billing', to: 'stripe', sites: [{ file: 'src/billing.ts', line: 5 }] },
+    { from: 'orders', to: 'stripe' },
+  ],
+};
+
+const filesByComponent = (graph: Diagram) =>
+  Object.fromEntries(graph.nodes.map((node) => [node.id, node.files]));
+
 const driftOf = (graph: Diagram, changedPaths: ChangedPath[]) =>
   carryForward(graph, changedPaths).drift;
 
@@ -112,5 +135,71 @@ describe('carryForward', () => {
     const drift = driftOf(shop, [renamed('src/billing.ts', 'src/invoices.ts')]);
 
     expect(drift).toEqual({ components: ['billing'], newFiles: [] });
+  });
+
+  it('lists a renamed file under its new path', () => {
+    const { graph } = carryForward(linkedShop, [renamed('src/billing.ts', 'src/invoices.ts')]);
+
+    expect(filesByComponent(graph)).toEqual({
+      orders: ['src/orders.ts', 'src/orderTotals.ts'],
+      billing: ['src/invoices.ts'],
+      stripe: [],
+    });
+  });
+
+  it('takes a deleted file off a component that still has another', () => {
+    const { graph } = carryForward(linkedShop, [deleted('src/orderTotals.ts')]);
+
+    expect(filesByComponent(graph)).toEqual({
+      orders: ['src/orders.ts'],
+      billing: ['src/billing.ts'],
+      stripe: [],
+    });
+  });
+
+  it('drops a component whose files are all deleted, with its links, but not one that never had files', () => {
+    const { graph } = carryForward(linkedShop, [deleted('src/billing.ts')]);
+
+    expect(filesByComponent(graph)).toEqual({
+      orders: ['src/orders.ts', 'src/orderTotals.ts'],
+      stripe: [],
+    });
+    expect(graph.edges).toEqual([{ from: 'orders', to: 'stripe' }]);
+  });
+
+  it('does not mark a component it dropped', () => {
+    const drift = driftOf(linkedShop, [deleted('src/billing.ts'), modified('src/orders.ts')]);
+
+    expect(drift).toEqual({ components: ['orders'], newFiles: [] });
+  });
+
+  it('drops the call sites in a changed file, and keeps the link and its other sites', () => {
+    const { graph } = carryForward(linkedShop, [
+      modified('src/orders.ts'),
+      modified('src/billing.ts'),
+    ]);
+
+    expect(graph.edges).toEqual([
+      { from: 'orders', to: 'billing', sites: [{ file: 'src/orderTotals.ts', line: 8 }] },
+      { from: 'billing', to: 'stripe' },
+      { from: 'orders', to: 'stripe' },
+    ]);
+  });
+
+  it('drops the call sites on both sides of a rename', () => {
+    const { graph } = carryForward(linkedShop, [renamed('src/orders.ts', 'src/orderTotals.ts')]);
+
+    expect(graph.edges[0]).toEqual({ from: 'orders', to: 'billing' });
+  });
+
+  it('leaves the map it was given as it was', () => {
+    const before = structuredClone(linkedShop);
+
+    carryForward(linkedShop, [
+      renamed('src/orders.ts', 'src/checkout.ts'),
+      deleted('src/billing.ts'),
+    ]);
+
+    expect(linkedShop).toEqual(before);
   });
 });

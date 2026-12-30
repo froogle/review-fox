@@ -1,4 +1,5 @@
-import type { ChangedPath } from '../git/diff';
+import { bothPaths, type ChangedPath } from '../git/diff';
+import { dropCallSitesIn } from './callSites';
 import type { Diagram } from './diagram';
 
 export interface BaseMapDrift {
@@ -21,18 +22,48 @@ export function carryForward(
   graph: Diagram,
   changedPaths: ChangedPath[],
 ): { graph: Diagram; drift: BaseMapDrift } {
+  const tidied = tidyMap(graph, changedPaths);
+
   const pathsBefore = changedPaths.map((change) => change.oldPath ?? change.path);
-  const drifted = graph.nodes.filter((node) =>
-    pathsBefore.some((path) => listsPath(node.files, path)),
+  const keptIds = new Set(tidied.nodes.map((node) => node.id));
+  const drifted = graph.nodes.filter(
+    (node) => keptIds.has(node.id) && pathsBefore.some((path) => listsPath(node.files, path)),
   );
 
-  const listedFiles = graph.nodes.flatMap((node) => node.files);
+  const listedFiles = tidied.nodes.flatMap((node) => node.files);
   const newFiles = changedPaths
     .filter((change) => change.status === 'added')
     .map((change) => change.path)
     .filter((path) => !listsPath(listedFiles, path) && !isLeftOffTheMap(path));
 
-  return { graph, drift: { components: drifted.map((node) => node.id), newFiles } };
+  return { graph: tidied, drift: { components: drifted.map((node) => node.id), newFiles } };
+}
+
+function tidyMap(graph: Diagram, changedPaths: ChangedPath[]): Diagram {
+  const lostAllFiles = new Set(
+    graph.nodes
+      .filter((node) => node.files.length > 0)
+      .filter((node) => filesAfter(node.files, changedPaths).length === 0)
+      .map((node) => node.id),
+  );
+  const nodes = graph.nodes
+    .filter((node) => !lostAllFiles.has(node.id))
+    .map((node) => ({ ...node, files: filesAfter(node.files, changedPaths) }));
+
+  const changedFiles = new Set(changedPaths.flatMap(bothPaths));
+  const edges = dropCallSitesIn(graph, changedFiles).edges.filter(
+    (edge) => !lostAllFiles.has(edge.from) && !lostAllFiles.has(edge.to),
+  );
+
+  return { ...graph, nodes, edges };
+}
+
+function filesAfter(files: string[], changedPaths: ChangedPath[]): string[] {
+  const deleted = new Set(
+    changedPaths.filter((change) => change.status === 'deleted').map((change) => change.path),
+  );
+  const newPaths = new Map(changedPaths.map((change) => [change.oldPath, change.path]));
+  return files.filter((file) => !deleted.has(file)).map((file) => newPaths.get(file) ?? file);
 }
 
 function listsPath(filesAndFolders: string[], path: string): boolean {

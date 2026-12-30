@@ -20,7 +20,7 @@ export interface ChangedFile {
 }
 
 // A changed file's path, and its old one if it was renamed.
-export const bothPaths = (f: ChangedFile): string[] =>
+export const bothPaths = (f: ChangedPath): string[] =>
   f.oldPath === null ? [f.path] : [f.path, f.oldPath];
 
 export interface FileDiff {
