@@ -31,7 +31,7 @@ review-fox should be embeddable and extensible by other programs: another progra
 - The API takes a stored `Session`. Since ADR 0012 a caller opens PR sessions (`openSession`) and closes any session (`closeSession`) through the API; local sessions are still opened only by review-fox's own route, through its session store.
 - A change that would break a caller fails the frozen test, and changing that test fails the guard. The guard's check is required by `main`, so a failing guard stops the merge. Getting past it needs an admin to bypass it when merging, or a pull request that also edits the guard's workflow, which only review catches; `main` requires no approving review today, so nothing forces that review. Reviewers should treat any edit to `contract-guard.yml` as a change to the contract's protection.
 - The guard runs only on pull requests. `main` refuses direct pushes from everyone, admins included (their bypass covers merging a pull request), so every change reaches `main` through a pull request the guard runs on.
-- A comment reports the rules its run cited, not the one rule it came from: the reviewer output has no rule field.
+- A comment reports the rules its run cited. Since ADR 0014 it may also name the one rule it came from, when its reviewer was given that rule.
 - A comment is a snapshot taken when its reviewer saved. Later changes are not reported: the user accepting, discarding or editing the draft, or a re-run deleting the reviewer's untouched suggestions, so a comment id from an earlier handle can stop existing.
 
 ## Where later work plugs in
@@ -41,7 +41,7 @@ Each of these is added beside the frozen contract, never by editing it.
 1. **Opening sessions.** Done for PR sessions by ADR 0012: `openSession` and `closeSession` on the API. Local sessions are still opened only by review-fox's own route, through its session store.
 2. **Provider per review, and a default.** Done by ADR 0011: `ReviewApiOptions.runner` is optional and defaults to Claude Code through `claude -p`, given `env` (not `server/main.ts`'s `chooseRunner` choice, as first planned), and named `providers` are picked per start with `{ provider }`.
 3. **Rule sets passed in.** Done by ADR 0010: optional `reviewers` and `rules` options on `createReviewApi` choose the reviewers and the rules each agent is given.
-4. **Per-comment rule.** Adding `rule?` to each finding changes the reviewer's output schema, prompt and fixtures. Rules are now swappable (ADR 0010).
+4. **Per-comment rule.** Done by ADR 0014: a finding may name the one rule it breaks, kept only when its reviewer was given that rule, and the comment carries it as an optional `rule`.
 5. **The matching phase's model** (Haiku with Claude Code; the tool's own under `REVIEW_FOX_AGENT_COMMAND`) is not recorded; its tokens are folded into the run's.
 6. **A package surface** (`exports` in `package.json`, built JS). Today a caller imports a `.ts` path.
 7. **Withdrawn comments.** An event saying a comment was deleted or changed after it was sent, for callers that keep the stream as their list.

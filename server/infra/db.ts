@@ -344,6 +344,8 @@ const migrations: string[] = [
    )`,
   `ALTER TABLE agent_runs ADD COLUMN provider TEXT;
    UPDATE agent_runs SET provider = 'claude-code'`,
+  `ALTER TABLE findings ADD COLUMN rule_name TEXT;
+   ALTER TABLE findings ADD COLUMN rule_source TEXT`,
 ];
 
 // At startup only (buildApp), before the server listens, so the synchronous mkdir blocks nothing;

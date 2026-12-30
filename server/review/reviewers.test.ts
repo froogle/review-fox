@@ -4,16 +4,24 @@ import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { schemaErrors } from '../agents/agentOutput';
 import { createCliRunner } from '../agents/cliRunner';
 import type { AgentRunner, AgentSpec } from '../agents/runner';
 import { saveSessionDiagram } from '../diagram/sessionDiagram';
 import type { DraftView } from '../drafts/drafts';
 import { openDb } from '../infra/db';
 import { isJsonObject, parseJson } from '../infra/json';
-import { fakeClaude, type FakeScript, loadTranscript } from '../testing/fakeClaude';
+import {
+  fakeClaude,
+  type FakeScript,
+  loadFixtureSchema,
+  loadTranscript,
+  withResult,
+} from '../testing/fakeClaude';
 import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
 import { listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
+import { REVIEWERS, reviewerSpec } from './reviewers';
 import type { AgentRun } from './runs/storedRuns';
 
 // The four built-in reviewers (spec §6.1/§6.2) and per-repo .pr-review/config.json (§5, §6.6, §6.7).
@@ -215,6 +223,43 @@ describe('nested AGENTS.md / CLAUDE.md', () => {
       skipped: true,
     });
     await app.close();
+  });
+
+  it('drops a rule left out to fit the prompt', async () => {
+    const big = 'x'.repeat(30_000);
+    const skipped = { name: 'a/AGENTS.md', source: 'project' };
+    const finding = {
+      severity: 'major',
+      file: 'a/b/c/d/x.rb',
+      line: 1,
+      title: 'Skipped',
+      body: 'Skipped: details.',
+      rule: skipped,
+    };
+    const { app, session } = await openSession({
+      baseFiles: {
+        'a/b/c/d/AGENTS.md': big,
+        'a/b/c/AGENTS.md': big,
+        'a/b/AGENTS.md': big,
+        'a/AGENTS.md': big,
+      },
+      prFiles: { 'a/b/c/d/x.rb': 'x\n' },
+      scripts: [
+        {
+          events: withResult(sample, {
+            structured_output: { summary: 'S.', findings: [finding], rulesUsed: [] },
+          }),
+        },
+      ],
+    });
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
+    const [run] = await settled(app, session.id, 1);
+    await app.close();
+    expect(run?.rulesSent).toContainEqual({ ...skipped, scope: 'a/', skipped: true });
+    const db = openDb(home);
+    const rows = db.prepare('SELECT rule_name, rule_source FROM findings').all();
+    db.close();
+    expect(rows).toEqual([{ rule_name: null, rule_source: null }]);
   });
 
   it('does not let large-PR excluded files (lockfiles, generated) pull in nested rules', async () => {
@@ -643,5 +688,38 @@ describe('extra reviewers', () => {
     expect(spawn.calls).toHaveLength(5);
     await app.close();
     await expanding.catch(() => {});
+  });
+});
+
+describe('the reviewer output schema', () => {
+  it('matches the test copy in test/fixtures/claude/review-result.schema.json', () => {
+    const copy = loadFixtureSchema();
+    for (const r of REVIEWERS) expect(reviewerSpec(r).outputSchema).toEqual(copy);
+  });
+
+  const [reviewer] = REVIEWERS;
+  if (!reviewer) throw new Error('no built-in reviewer');
+  const spec = reviewerSpec(reviewer);
+  const answer = (finding: Record<string, unknown>) => ({
+    summary: 'One problem.',
+    findings: [
+      { severity: 'major', file: 'feature.ts', line: 1, title: 'T', body: 'B', ...finding },
+    ],
+    rulesUsed: [],
+  });
+
+  it('accepts a finding that names one rule', () => {
+    const out = answer({ rule: { name: 'CLAUDE.md', source: 'project' } });
+    expect(schemaErrors(spec, out)).toBeNull();
+    expect(spec.readOutput(out)).toEqual({ output: out });
+  });
+
+  it.each([
+    ['null', null],
+    ['a source other than project or default', { name: 'CLAUDE.md', source: 'caller' }],
+    ['no name', { source: 'project' }],
+    ['an extra key', { name: 'CLAUDE.md', source: 'project', scope: 'app' }],
+  ])('refuses a finding whose rule has %s', (_, rule) => {
+    expect(schemaErrors(spec, answer({ rule }))).not.toBeNull();
   });
 });
