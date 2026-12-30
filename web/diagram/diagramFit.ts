@@ -11,6 +11,7 @@ interface FitInputs {
   fitting: RefObject<{ until: number } | null>;
   live: RefObject<Parameters<typeof fitTarget>[0]>;
   placed: AutoLayout | null;
+  keepView: boolean;
   openNodeId: string | null;
   refitKey: number;
   fitFloor: number;
@@ -19,10 +20,14 @@ interface FitInputs {
 
 export function useFit(inputs: FitInputs): void {
   const { box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight } = inputs;
+  const { keepView } = inputs;
   const shown = useRef(openNodeId);
+  const fitted = useRef(placed);
   useEffect(() => {
     const switched = shown.current !== null && openNodeId !== null && shown.current !== openNodeId;
     shown.current = openNodeId;
+    const grewInView = keepView && fitted.current !== null && fitted.current !== placed;
+    fitted.current = placed;
     const el = box.current;
     if (!el || !placed) return;
     let frame = 0;
@@ -64,11 +69,11 @@ export function useFit(inputs: FitInputs): void {
       });
     };
     if (switched) frame = requestAnimationFrame(() => (frame = requestAnimationFrame(pan)));
-    else refit();
+    else if (!grewInView) refit();
     // A ResizeObserver reports the size when it starts observing: after a switch, a report of the
     // size the canvas had then is no resize. A hidden canvas (0×0) is refit once it is shown.
     const sizeOf = () => `${el.clientWidth}×${el.clientHeight}`;
-    let unchanged = switched ? sizeOf() : null;
+    let unchanged = switched || grewInView ? sizeOf() : null;
     const ro = new ResizeObserver(() => {
       if (unchanged === sizeOf()) return;
       unchanged = null;
@@ -79,7 +84,7 @@ export function useFit(inputs: FitInputs): void {
       ro.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [box, flow, fitting, live, placed, openNodeId, refitKey, fitFloor, onHeight]);
+  }, [box, flow, fitting, live, placed, keepView, openNodeId, refitKey, fitFloor, onHeight]);
 }
 
 function show(f: ReactFlowInstance<FlowNode>, target: FitTarget): void {

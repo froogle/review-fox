@@ -11,6 +11,7 @@ import {
   type SessionDiagram,
 } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
+import { isActive } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
@@ -28,7 +29,7 @@ export function DraftDiagram({
 }): JSX.Element {
   const { sessionId, file } = draft;
   const map = useSessionMap();
-  const { runs, diagram, showGraph, expansion } = map;
+  const { runs, run, diagram, showGraph, expansion } = map;
   const graph = diagram?.graph;
   const findings = useMemo(
     () => nodeFindings(graph?.nodes ?? [], runs, drafts),
@@ -53,7 +54,13 @@ export function DraftDiagram({
       canOpen={canJump}
       onExpand={expansion.start}
       expandingId={expansion.pending?.node.id ?? null}
-      note={<NoBox sessionId={sessionId} file={file} onGraph={showGraph} />}
+      note={
+        run && isActive(run) ? (
+          <BeingPlaced file={file} />
+        ) : (
+          <NoBox sessionId={sessionId} file={file} onGraph={showGraph} />
+        )
+      }
     >
       <ExpansionStatus expansion={expansion} />
     </FileMap>
@@ -108,7 +115,16 @@ function waiting(state: MapState, startMap: () => Promise<void>): JSX.Element {
 function BuildingMap(): JSX.Element {
   return (
     <p role="status" className="diagram-message">
-      <Spinner /> The map is being built. It shows here when the Cartographer finishes.
+      <Spinner /> The map is being built. It shows here as soon as it is ready.
+    </p>
+  );
+}
+
+function BeingPlaced({ file }: { file: string }): JSX.Element {
+  return (
+    <p role="status" className="diagram-message">
+      <Spinner /> <span className="mono">{file.split('/').at(-1)}</span> is still being placed on
+      the map.
     </p>
   );
 }

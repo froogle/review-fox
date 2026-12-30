@@ -1,8 +1,8 @@
-import { type JSX, lazy, Suspense, useCallback, useEffect, useMemo } from 'react';
+import { type JSX, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo } from 'react';
 
 import { FOX_PEEK } from '../../shared/foxSprites';
 import { type NodeFindings, nodeFindings } from '../../shared/nodeFindings';
-import type { CallSite, Diagram, DiagramNode, Draft, Finding } from '../api';
+import type { AgentRun, CallSite, Diagram, DiagramNode, Draft, Finding } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
 import { isActive } from '../sessionState/sessionEvents';
 import { Fox } from '../ui/Fox';
@@ -76,6 +76,8 @@ export function SystemDiagram({
           (graph && (
             <DiagramView
               graph={graph}
+              keepView={diagram.grewByItself === true}
+              news={run && <MapNews run={run} loadError={diagram.error} />}
               findings={findings}
               userLayout={userLayout}
               expansion={expansion}
@@ -93,6 +95,8 @@ export function SystemDiagram({
 // The drawn map, with the toasts about expanding a node and saving the layout.
 function DiagramView({
   graph,
+  keepView,
+  news,
   findings,
   userLayout,
   expansion,
@@ -102,6 +106,8 @@ function DiagramView({
   chatNodeIds,
 }: {
   graph: Diagram;
+  keepView: boolean;
+  news: ReactNode;
   findings: Map<string, NodeFindings<Finding>>;
   userLayout: UserLayout;
   expansion: Expansion;
@@ -121,6 +127,7 @@ function DiagramView({
       <Suspense fallback={<DiagramSteps active={3} />}>
         <DiagramCanvas
           graph={graph}
+          keepView={keepView}
           layout={userLayout.layout}
           onLayoutChange={userLayout.save}
           refitKey={userLayout.resets}
@@ -136,15 +143,18 @@ function DiagramView({
           canOpen={canJump}
         />
       </Suspense>
-      <ExpansionStatus expansion={expansion} />
-      {userLayout.error !== null && (
-        <div role="alert" className="diagram-toast">
-          {userLayout.error}
-          <button className="btn-subtle" onClick={userLayout.dismiss}>
-            Dismiss
-          </button>
-        </div>
-      )}
+      <div className="diagram-toasts">
+        {news}
+        <ExpansionStatus expansion={expansion} />
+        {userLayout.error !== null && (
+          <div role="alert" className="diagram-toast">
+            {userLayout.error}
+            <button className="btn-subtle" onClick={userLayout.dismiss}>
+              Dismiss
+            </button>
+          </div>
+        )}
+      </div>
     </>
   );
 }
@@ -272,6 +282,34 @@ function DiagramBar({
       </div>
     </div>
   );
+}
+
+function MapNews({
+  run,
+  loadError,
+}: {
+  run: AgentRun;
+  loadError: string | undefined;
+}): JSX.Element | null {
+  if (isActive(run))
+    return (
+      <p role="status" className="diagram-toast">
+        <Spinner /> Adding what this change brings to the map…
+      </p>
+    );
+  if (run.status === 'error')
+    return (
+      <p role="alert" className="diagram-toast">
+        Cartographer failed: {run.error}. Retry from its card in the Agents sidebar.
+      </p>
+    );
+  if (loadError !== undefined)
+    return (
+      <p role="alert" className="diagram-toast">
+        {couldNotLoad('finished map', loadError)}
+      </p>
+    );
+  return null;
 }
 
 // The map drawn, if a current Cartographer would draw more than it has.

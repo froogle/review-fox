@@ -22,7 +22,7 @@ import {
   postJson,
   type SessionDiagram,
 } from '../api';
-import { useSessionEvents } from '../sessionState/sessionEvents';
+import { isActive, useSessionEvents } from '../sessionState/sessionEvents';
 import { useAction } from '../ui/useAction';
 import { type Expansion, useExpansion } from './diagramExpansion';
 
@@ -31,6 +31,7 @@ export interface StoredDiagram {
   graph?: Diagram;
   layout?: DiagramLayout;
   stale?: boolean;
+  grewByItself?: boolean;
   missing?: boolean;
   error?: string;
 }
@@ -60,12 +61,9 @@ export function SessionMapProvider({
   const runs = useMemo(() => latest ?? [], [latest]);
   const run: CartographerRun =
     latest === null ? undefined : (runs.find((r) => r.agentKey === 'cartographer') ?? null);
-  const [diagram, setDiagram] = useStoredDiagram(
-    sessionId,
-    wanted && run?.status === 'done' ? run.id : null,
-  );
+  const [diagram, setDiagram] = useStoredDiagram(sessionId, wanted ? savedMapKey(run) : null);
   const showGraph = useCallback(
-    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph } : d)),
+    (graph: Diagram) => setDiagram((d) => (d?.graph ? { ...d, graph, grewByItself: false } : d)),
     [setDiagram],
   );
   const expansion = useExpansion(sessionId, showGraph);
@@ -99,33 +97,49 @@ async function startCartographer(sessionId: number): Promise<void> {
   }
 }
 
+function savedMapKey(run: CartographerRun): string | null {
+  if (!run) return null;
+  if (!isActive(run)) return `${run.id} ended`;
+  return run.step === 'slice' ? `${run.id} ${run.step}` : null;
+}
+
 function useStoredDiagram(
   sessionId: number,
-  doneRunId: number | null,
+  mapKey: string | null,
 ): [StoredDiagram | null, Dispatch<SetStateAction<StoredDiagram | null>>] {
   const [diagram, setDiagram] = useState<StoredDiagram | null>(null);
   useEffect(() => {
-    if (doneRunId === null) return;
+    if (mapKey === null) return;
     let current = true;
-    setDiagram({});
     getJson<SessionDiagram>(`/api/sessions/${sessionId}/diagram`).then(
       (d) => {
-        if (current) setDiagram({ graph: d.graph, layout: d.layout, stale: d.stale });
+        if (current) setDiagram((shown) => withLoaded(shown, d));
       },
       (e: unknown) => {
         if (!current) return;
-        setDiagram(
-          e instanceof ApiError && e.status === 404
-            ? { missing: true }
-            : { error: errorMessage(e) },
+        const isMissing = e instanceof ApiError && e.status === 404;
+        setDiagram((shown) =>
+          isMissing ? { missing: true } : { ...shown, error: errorMessage(e) },
         );
       },
     );
     return () => {
       current = false;
     };
-  }, [sessionId, doneRunId]);
+  }, [sessionId, mapKey]);
   return [diagram, setDiagram];
+}
+
+function withLoaded(shown: StoredDiagram | null, loaded: SessionDiagram): StoredDiagram {
+  const { graph, layout, stale } = loaded;
+  if (!shown?.graph) return { graph, layout, stale };
+  const isSameMap = JSON.stringify(shown.graph) === JSON.stringify(graph);
+  return {
+    graph: isSameMap ? shown.graph : graph,
+    layout: shown.layout ?? layout,
+    stale,
+    grewByItself: true,
+  };
 }
 
 export type MapState =
@@ -145,12 +159,15 @@ export function mapState({
 }: Pick<SessionMap, 'run' | 'diagram' | 'startError'>): MapState {
   if (run === undefined) return { kind: 'connecting' };
   if (run === null) return { kind: 'no-run', error: startError };
+  const graph = diagram?.graph;
+  const hasBoxes = graph !== undefined && graph.nodes.length > 0;
+  if (hasBoxes && run.step !== 'base-map') return { kind: 'loaded', graph };
   if (run.status === 'error') return { kind: 'run-failed', error: run.error };
   if (run.status !== 'done') return { kind: 'building', run };
   if (diagram?.error !== undefined) return { kind: 'load-failed', error: diagram.error };
   if (diagram?.missing === true) return { kind: 'missing' };
-  if (!diagram?.graph) return { kind: 'loading' };
-  return { kind: 'loaded', graph: diagram.graph };
+  if (!graph) return { kind: 'loading' };
+  return { kind: 'loaded', graph };
 }
 
 export const couldNotLoad = (what: string, error: string): string =>

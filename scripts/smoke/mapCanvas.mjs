@@ -256,10 +256,10 @@ async function step(name, problems, detail) {
   await page.report(name, [...problems, ...page.takeErrors().map((e) => `console: ${e}`)], detail);
 }
 
-async function openAt(name, theme, width, height) {
+async function openAt(name, theme, width, height, more = '') {
   page.takeErrors();
   await page.resize(width, height);
-  await page.open(`theme=${theme}`);
+  await page.open(`theme=${theme}${more}`);
   if (await page.waitFor('!!window.smokePress')) return;
   await step(name, ['the smoke page did not load within 15s']);
   await page.finish();
@@ -516,6 +516,44 @@ async function controlsDraft(theme) {
   }
 }
 
+const CARDS = '.react-flow__node-component';
+
+const routerAt = String.raw`(() => {
+  const r = document.querySelector('${DIAGRAM} .react-flow__node[data-id="router"]').getBoundingClientRect();
+  const zoom = /scale\(([^)]+)\)/.exec(document.querySelector('${DIAGRAM} .react-flow__viewport').style.transform)[1];
+  return { x: r.left, y: r.top, zoom: Number(zoom), cards: document.querySelectorAll('${DIAGRAM} ${CARDS}').length };
+})()`;
+
+async function growsInView(theme) {
+  const name = `${theme}-grows-in-view`;
+  await openAt(name, theme, 1280, 800, '&growing');
+  const problems = await showDiagram();
+  await press('Open Router');
+  problems.push(...(await settle()), ...(await zoomButton(DIAGRAM, 'in')));
+  const before = await page.evaluate(routerAt);
+  await step(`${name}-before`, problems, `zoom ${before.zoom}`);
+
+  await page.evaluate('window.smokeFinishMap()');
+  const grew = await page.waitFor(
+    `document.querySelectorAll('${DIAGRAM} ${CARDS}').length > ${before.cards}`,
+  );
+  const settled = await settle();
+  const after = await page.evaluate(routerAt);
+  const off = Math.hypot(after.x - before.x, after.y - before.y);
+  await step(
+    `${name}-after`,
+    [
+      ...(grew ? [] : ['no box was added to the map']),
+      ...settled,
+      ...(after.zoom === before.zoom ? [] : [`the zoom went from ${before.zoom} to ${after.zoom}`]),
+      ...(off <= 1 ? [] : [`Router moved ${off.toFixed(1)}px on screen`]),
+      ...((await codeBeside()) ? [] : ['the open box was closed']),
+    ],
+    `${before.cards} to ${after.cards} cards, zoom ${after.zoom}`,
+  );
+}
+
+const only = process.env.SMOKE_ONLY ?? '';
 for (const theme of ['navy', 'sand'])
   for (const runCase of [
     fitWhole,
@@ -524,7 +562,8 @@ for (const theme of ['navy', 'sand'])
     linkEnds,
     controlsDiagram,
     controlsDraft,
+    growsInView,
   ])
-    await runCase(theme);
+    if (runCase.name.includes(only)) await runCase(theme);
 
 await page.finish();
