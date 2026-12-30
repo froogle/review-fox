@@ -16,7 +16,7 @@ Reviews used millions of tokens. Measured from the stored runs of review-fox's o
 ### Rules
 
 - **ADRs go out as titles to look up.** Each reviewer, and the follow-up agent, gets an ADR's path, its title and the command that prints it: `git show '<base commit>:<path>'`. An ADR that names a file the PR changes says so, and agents are told to start with those. An ADR whose status is superseded, rejected or deprecated has that status in brackets after its title. The command reads the base commit because the PR can edit the copy in the checkout.
-- **ADRs the PR changes are the exception.** An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. When the PR edits, renames or deletes any ADR, the Standards reviewer gets all of them that way, not only the changed ones. In a PR about the docs, the ADRs are what is under review: a live run of 203 missed a leftover name that only an ADR's text shows. An ADR that the repo's large-PR exclusions leave out of the review doesn't count as changed.
+- **ADRs the PR changes are the exception.** An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. When the PR edits, renames or deletes any ADR, the Standards reviewer gets all of them that way, not only the changed ones. In a PR about the docs, the ADRs are part of what is under review, and with titles only, Standards found less in 203 (see _What the reviews found_). An ADR that the repo's large-PR exclusions leave out of the review doesn't count as changed.
 - **The run records it.** _Rules sent_ marks a rule that went out as a title with "title only".
 - **The Cartographer gets only its own rules**, from `.pr-review/rules/cartographer/`. It draws and does not judge, so it gets no ADRs, agent files (`CLAUDE.md`, `AGENTS.md`), linked issues or prior issues.
 
@@ -32,7 +32,7 @@ Reviews used millions of tokens. Measured from the stored runs of review-fox's o
 
 ### When a map is drawn
 
-- **On first open.** In review-fox, a review leaves the Cartographer out until someone opens a diagram in that session (ADR 0007, ADR 0008). After that, the session's later reviews include it. The first person to open a diagram waits for it.
+- **On first open.** In review-fox, a review leaves the Cartographer out until someone opens a diagram in that session (ADR 0007, ADR 0008). After that, the session's later reviews include it. The first person to open a diagram waits for it: 64 seconds on 202, and 120 on 203, where the map of main was updated first.
 - **Callers of the review API see no change.** `createReviewApi` still runs the Cartographer in every review.
 
 ## Prompt sizes, before and after
@@ -43,29 +43,45 @@ Characters in the task file each agent reads first. **Measured**, except where m
 | ------------------------- | ------------------------ | ------------------------ | ------------------------------------------ |
 | Security                  | 106,946 → 20,667         | 137,154 → 36,811         | 113,628 → 64,099                           |
 | Performance               | 106,232 → 19,953         | 136,440 → 36,097         | 112,914 → 63,385                           |
-| Standards                 | 132,209 → 45,930         | 163,822 → 63,479         | 138,891 → 89,362                           |
+| Standards                 | 132,209 → 45,930         | 163,822 → 163,822        | 138,891 → 138,891                          |
 | Cartographer, map of main | not run                  | not run                  | 4,716 → 25,740                             |
 | Cartographer, PR's map    | 133,283 → 41,456         | 160,954 → 42,553         | 152,033 → 46,588 (estimated)               |
-| **With the Cartographer** | 478,670 → 128,006 (-73%) | 598,370 → 178,940 (-70%) | 522,182 → 289,174 (-45%, partly estimated) |
-| **Without it**            | 345,387 → 86,550 (-75%)  | 437,416 → 136,387 (-69%) | 365,433 → 216,846 (-41%)                   |
+| **With the Cartographer** | 478,670 → 128,006 (-73%) | 598,370 → 279,283 (-53%) | 522,182 → 338,703 (-35%, partly estimated) |
+| **Without it**            | 345,387 → 86,550 (-75%)  | 437,416 → 236,730 (-46%) | 365,433 → 266,375 (-27%)                   |
 
 - 202 was reviewed a second time at the same commit. Its sizes are within 110 characters of the first review's, so it is left out of the table.
 - Domain ran no agent, because the repo has no domain rules.
-- 203 shrinks least because it edits three ADRs, and their text still goes out: 46,648 characters to each reviewer.
-- On 203 the map of main was built from the start before, and is an update now. The update's prompt is longer because it holds the map, but the agent redraws 8 of 47 components instead of reading the whole repo.
+- 203 shrinks least because it edits three ADRs. Security and Performance still get the text of those three (46,648 characters), and Standards gets all eleven, as before. 202's later review edits one, so its Standards reviewer gets all twelve. 202's first review only adds one, which doesn't count.
+- On 203 the map of main was built from the start before, and is an update now. The update's prompt is longer because it holds the map, but the agent is asked to redraw 8 of 47 components, not to read the whole repo.
 - The estimated figure stands in for the PR's map drawn on an updated map of main, which doesn't exist until an agent draws it. It uses the tidied map instead.
 - Not counted: the system prompts, which are the same length except for the map of main's (4,913 before, 3,406 for an update), and the PR's diff, which did not change. 203's agents and the reviewers in 202's later review get the diff as separate files. The rest read it with `git diff`, because 202 is over the large-PR limit.
 
-### What that saves in tokens (estimated, not measured)
+### What it saved
 
-| Share saved                  | 202, three reviews | 203    |
-| ---------------------------- | ------------------ | ------ |
-| Cost, map drawn              | 21–37%             | 22–30% |
-| Cost, map never opened       | 38–52%             | 54–57% |
-| All tokens, map drawn        | 30–48%             | 26–33% |
-| All tokens, map never opened | 50–60%             | 55–58% |
+202's first review and 203 were run again on 2026-12-30, at the commits the old reviews ran on. 202 is compared with its two old reviews of that commit. These runs came before Standards got every ADR back, so 203 has a second column: the same runs with Standards' old figures put in. **That column is worked out, not run.**
 
-These take the measured sizes and the tokens and turns of the stored runs, and assume the rest: 2.3 to 2.55 characters a token, the usual price ratios (writing to the cache 1.25 times plain input, reading from it 0.1, output 5, Opus 5/3 of Sonnet), the same number of turns as before, and an update costing half to two thirds of a full build. The low end has every reviewer opening every ADR that was sent as a title and names a changed file; the high end has none opened. "Map never opened" compares with the old reviews, which always drew one. Only new reviews of the same PRs would give real figures.
+|                              | 202                   | 203, as run                     | 203 now (worked out)            |
+| ---------------------------- | --------------------- | ------------------------------- | ------------------------------- |
+| All tokens before            | 2.78M and 2.25M       | 2.72M                           | 2.72M                           |
+| All tokens, map drawn        | 1.54M (-45% and -32%) | 1.81M (-33%)                    | 1.68M (-38%)                    |
+| All tokens, map never opened | 1.11M (-60% and -51%) | 1.31M and 1.26M (-52% and -54%) | 1.17M and 1.38M (-57% and -49%) |
+| Cost, map drawn              | -24% and -28%         | -36%                            | -35%                            |
+| Cost, map never opened       | -40% and -44%         | -60% and -59%                   | -59% and -56%                   |
+
+**These are not what shorter prompts save on their own.** The surest part of the saving is not drawing the map, or not building the map of main again. On 203 the old review's map runs used 1.22M of its 2.72M tokens. The closest comparison of the prompts alone is two runs of Security and Standards on 203, on the same day and with the same PR description, where only the code differs: 0.92M tokens on the old code, and 0.85M with titles (-8%, cost -7%). Security used less (417k → 282k) and Standards more (507k → 572k). In 202's two old reviews, six minutes apart on the same commit, the same two used 1.63M and 1.32M. So a gap of 8% is well within what two runs of the same review differ by, and it doesn't show that shorter prompts save tokens on 203.
+
+- "All tokens" is input, cache writes, cache reads and output, as stored with each run. Cost is worked out from them with assumed price ratios: writing to the cache 1.25 times plain input, reading from it 0.1, output 5, and Opus 5/3 of Sonnet.
+- "Map never opened" compares with the old reviews, which always drew one.
+- There are few runs: one of 202, and two of 203, the second without a map. Runs of the same review differ: the two old ones of 202 are half a million tokens apart.
+- They were reviewed as local changes, so the agents got no PR description. The old reviews had one.
+- On 203 the map of main was updated, not built again. One of its 47 components came back changed.
+
+### What the reviews found
+
+- **202: more.** 6 suggestions, against 1 and 4 in the two old reviews. They include 4 of the 5 different things those two found.
+- **203: less, with titles only.** Three runs each made 1 suggestion, the same one, about a plugin's name. The old review made 4. To rule out other causes, Security and Standards were run twice more with the PR's description: once with titles (the third of those three runs), and once on the code from before this change, which made 3, all from Standards.
+- **So Standards gets every ADR when the PR edits one.** Its prompt for 203 is now the same as before this change, apart from the commit id of the snapshot. It was not run again after that.
+- Two of the three suggestions posted from the old review of 203 were not found again by any later run, the one on the old code included. So some of the difference looks like chance.
 
 ## Turned down
 
@@ -78,8 +94,8 @@ These take the measured sizes and the tokens and turns of the stored runs, and a
 
 ## Consequences
 
-- An agent may skip an ADR it needed. The "Names files this PR changes" line is there to make that less likely.
+- An agent may skip an ADR it needed. The "Names files this PR changes" line is there to make that less likely. Only Standards is spared that risk, and only on a PR that edits, renames or deletes an ADR.
 - A repo with no ADRs saves only on the Cartographer. A long `CLAUDE.md` or `AGENTS.md` still goes to every reviewer.
-- A PR that edits long ADRs saves less.
+- A PR that edits an ADR saves less: its text goes to every reviewer, and all the others go to Standards.
 - A review that needs an update costs more than one that reused the map as it was.
 - Programs that choose their own rules: see the note in ADR 0010. Tools that can't run git: see the note in ADR 0011.
