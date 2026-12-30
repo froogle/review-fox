@@ -312,8 +312,11 @@ describe('a review with the map left until it is asked for', () => {
     return runs;
   }
 
+  const startMap = (app: FastifyInstance, id: number) =>
+    app.inject({ method: 'POST', url: `/api/sessions/${id}/agents/cartographer/run` });
+
   async function runMap(app: FastifyInstance, id: number) {
-    await app.inject({ method: 'POST', url: `/api/sessions/${id}/agents/cartographer/run` });
+    await startMap(app, id);
     await waitUntil(async () => {
       const runs = await listAgents(app, id);
       return keys(runs).includes('cartographer') && ended(runs);
@@ -356,5 +359,33 @@ describe('a review with the map left until it is asked for', () => {
 
     await runMap(app, session.id);
     expect(keys(await rerunAll(app, session.id))).toEqual(BUILT_IN);
+  });
+
+  it('refuses to start the Cartographer during a rebase, then starts it at the new head', async () => {
+    const gh = github();
+    const rebaseFetch = Promise.withResolvers<undefined>();
+    let holdFetch = false;
+    const exec: Exec = async (cmd, args, opts) => {
+      if (holdFetch && args.includes('refs/pull/7/head')) await rebaseFetch.promise;
+      return realExec(cmd, args, opts);
+    };
+    const app = await openApp({ github: gh, exec, mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewedAt(app, session.id, session.headSha);
+    const newHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+    holdFetch = true;
+    expect((await openPr(app)).rebase?.status).toBe('running');
+
+    const refused = await startMap(app, session.id);
+    expect(refused.statusCode).toBe(423);
+    expect(refused.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
+    expect(keys(await listAgents(app, session.id))).toEqual(REVIEWERS);
+
+    rebaseFetch.resolve(undefined);
+    await reviewedAt(app, session.id, newHead);
+    await runMap(app, session.id);
+    const runs = await listAgents(app, session.id);
+    const mapRuns = runs.filter((run) => run.agentKey === 'cartographer');
+    expect(mapRuns.map((run) => run.headSha)).toEqual([newHead]);
   });
 });

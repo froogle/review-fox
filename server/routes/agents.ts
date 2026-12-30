@@ -81,6 +81,8 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     Body: { extraInstructions?: string; regenerateBaseMap?: boolean } | undefined;
   }>('/api/sessions/:id/agents/:key/run', { schema: agentParams }, async (req, reply) => {
     const session = await openSession(db, req.params.id);
+    if (session && sessions.busy(session) === 'rebasing')
+      return reply.code(423).send({ error: 'Wait for the rebase or refresh to finish' });
     const handle =
       session && (await reviews.startAgent(session, req.params.key, runOptions(req.body)));
     const run = handle?.runs[0];
