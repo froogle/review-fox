@@ -49,7 +49,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 
 - `.canvas` (dot-grid area, e.g. the diagram)
 - `.panel` (bordered box)
-- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review, Start review and Updating dialogs)
+- `.modal` (with `.panel`, on a native modal `<dialog>`: its frame and `::backdrop`; the post review, Start review and Updating dialogs, and the "Leave this screen?" question)
 - `.drawer` (a full-height side drawer over the main area, next to the rail; width, padding and z-index come from its own class, `.agent-drawer`, `.prompt-dialog` or `.rerun-dialog`, z-index 20; each has a ✕ at its top right, `.agent-drawer-close`; the instructions and re-run drawers also close on Esc, and their ✕ is titled "Close (Esc)")
 - `.row`, `.stack` (on a `form` too: one full-width column)
 - `.grow`, `.truncate`, `.truncate-start` (cuts at the start, keeping a path's tail: repo paths)
@@ -103,7 +103,7 @@ Dark, dense, node-editor look (deep navy dot-grid canvas, rounded cards with an 
 - `.review-card.sev-*` with `ReviewCardHead` (severity badge, title, state), `.review-card-meta` (`Location` file:line chip that jumps to code), `ReviewBody` (Markdown, "Show more" when long) and `SuggestedFix` (Markdown; a fix that is bare code rather than prose or fenced Markdown shows as a code block)
 - The severity edge is the card's left border; the current draft is an outline ring outside it.
 - Decided suggestions (accepted/discarded) roll up to `.review-card.rolled` (badge, title, state, chevron, small file:line) until clicked open (Edit / Undo)
-- A draft's Edit (`.draft-editor`) has the title in its own box over the body, and saves them as the `**title**` line and the body, as stored and posted. Save also accepts the draft and moves focus on, as Accept does. Escape cancels; with typed changes, Cancel or Escape first asks in a `.draft-discard` group (Throw away edits / Keep editing). An edit in progress is kept in sessionStorage per session and draft (`web/drafts/keptEdit.ts`), so a reload reopens it; saving or throwing it away forgets it.
+- A draft's Edit (`.draft-editor`) has the title in its own box over the body, and saves them as the `**title**` line and the body, as stored and posted. Save also accepts the draft and moves focus on, as Accept does. Escape cancels; with typed changes, Cancel or Escape first asks in a `.draft-discard` group (Throw away edits / Keep editing). An edit in progress is kept in sessionStorage per session and draft (`web/sessionState/draftEdits.tsx`), so a reload reopens it; saving or throwing it away forgets it.
 - The queue (`web/drafts/DraftQueue.tsx`, its folded groups `Fold.tsx`) lists undecided suggestions, then yours, then a folded `.decided-drafts` "Decided (N)" group, then "Posted (N)" and "N suppressed" groups of the same kind (each suppressed draft beside what it repeats, with Restore)
 - Follow-ups (#23) are listed apart under "Follow-ups (N)": a `.badge.origin-follow-up` badge, the GitHub thread inline as a `.follow-up-thread` list of `.review-thread-comment`s (the answered reply marked), a link to the thread, and the usual actions.
 - A decision makes the next undecided suggestion current (focused; in the code view, the code follows); with focus in the drafts list `a` / `d` accept / discard and `j` / `k` move.

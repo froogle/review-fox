@@ -6,13 +6,8 @@ import { defineConfig } from 'vite';
 // An empty HOST counts as unset, as it always has.
 const host = process.env['HOST'];
 
-// monaco-editor vendors DOMPurify 3.4.17 (advisories GHSA-hrxw-jjj6-2g2j, GHSA-qm7q-q8h9-jg8q);
-// its one import of that copy (vs/base/browser/domSanitize.js) gets the npm `dompurify` instead,
-// held at a fixed version by package.json `overrides`. The build runs `plugins`, but `npm run dev`
-// pre-bundles monaco-editor with the dependency optimizer, so both get this plugin.
-// See ENGINEERING_STANDARDS.md, Dependencies.
 const npmDompurify = fileURLToPath(import.meta.resolve('dompurify'));
-const useNpmDompurify = {
+const patchMonacoDompurifyAdvisory = {
   name: 'use-npm-dompurify',
   resolveId: (source: string, importer: string | undefined) =>
     source === './dompurify/dompurify.js' &&
@@ -24,8 +19,8 @@ const useNpmDompurify = {
 export default defineConfig({
   root: 'web',
   // `pre`: before Vite's own resolver, which would find the vendored file first.
-  plugins: [react(), { ...useNpmDompurify, enforce: 'pre' }],
-  optimizeDeps: { rolldownOptions: { plugins: [useNpmDompurify] } },
+  plugins: [react(), { ...patchMonacoDompurifyAdvisory, enforce: 'pre' }],
+  optimizeDeps: { rolldownOptions: { plugins: [patchMonacoDompurifyAdvisory] } },
   build: { outDir: 'dist', emptyOutDir: true },
   // `npm run dev`: Vite (HMR) on 4317 (HOST overrides 127.0.0.1), API under `tsx watch` on API_PORT.
   server: {

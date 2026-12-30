@@ -31,7 +31,7 @@ export function useSessionPanels(full: boolean, inFull: boolean): SessionPanels 
     storageKey: 'review-fox.railWidth',
     min: MIN_RAIL,
     max: 480,
-    edge: 'right',
+    handleSide: 'right',
     room: (el) => (el.parentElement?.clientWidth ?? 0) - MIN_MAIN,
   });
   const widths: CSSProperties =

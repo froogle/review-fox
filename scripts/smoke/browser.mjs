@@ -1,7 +1,3 @@
-// Shared by the browser checks (monaco.mjs, postReview.mjs, layout.mjs): production-builds a harness
-// page from web/smoke/ with the app's Vite config, serves it, and drives it in headless Chromium
-// over CDP. jsdom has no layout, so anything measured in pixels is checked this way.
-//   CHROME=<binary> picks the browser; the first argument is the screenshot directory.
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -303,7 +299,6 @@ async function connect(url) {
   return { ws, send, takeErrors, nextEvent };
 }
 
-// The exception, console error or warning, or log error a DevTools message reports; null if none.
 function pageError(d) {
   if (d.method === 'Runtime.exceptionThrown')
     return d.params.exceptionDetails.exception?.description ?? d.params.exceptionDetails.text;

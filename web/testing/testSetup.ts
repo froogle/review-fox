@@ -33,8 +33,6 @@ afterEach(() => {
   if (typeof window !== 'undefined') window.history.replaceState(null, '', '/');
 });
 
-// jsdom has no EventSource. Components that subscribe to SSE (AgentSidebar) get a silent
-// stand-in by default; tests that care stub their own with vi.stubGlobal.
 if (!('EventSource' in globalThis)) {
   Object.assign(globalThis, {
     EventSource: class {

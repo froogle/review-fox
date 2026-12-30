@@ -56,14 +56,14 @@ code compile.
 
 Validate data where it enters the process; trust it after that.
 
-| Source                                                              | How to read it                                                                                                                   |
-| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                                                                 |
-| Agent output (`findings.json`, stream-json `structured_output`)     | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`                                             |
-| `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                                                                  |
-| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/infra/json.ts`) then narrow the fields used                                             |
-| localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; `readStored` (`web/ui/stored.ts`), then parse and narrow, for localStorage |
-| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/infra/json.ts`): the one sanctioned unchecked cast                                                  |
+| Source                                                              | How to read it                                                                                                                             |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| HTTP request bodies, params, query                                  | Fastify JSON schema on the route                                                                                                           |
+| Agent output (`findings.json`, `structured_output`, tool stdout)    | ajv against `AgentSpec.outputSchema`, then the typed guard in `AgentSpec.readOutput`                                                       |
+| `.pr-review/config.json`                                            | ajv (`server/review/config.ts`)                                                                                                            |
+| `gh`, `hc`, `claude` output, claude's session log, `~/.claude.json` | `parseJson` / `parseJsonObject` (`server/infra/json.ts`) then narrow the fields used                                                       |
+| localStorage, SSE / API responses in the browser                    | the browser's API client (`web/api.ts`) for API data; `readStored` (`web/ui/stored.ts`), then parse and narrow, for localStorage           |
+| JSON the app wrote itself (SQLite columns, its run files)           | `readStoredJson<T>` (`server/infra/json.ts`): the server's one sanctioned unchecked cast (the browser's is `parseApiJson` in `web/api.ts`) |
 
 `catch (e)` variables are `unknown`: use `errorMessage(e)` (`shared/errors.ts`) for the
 message, `errorCode(e)` for a Node error's `code` (`'ENOENT'`), `e instanceof SomeError` to tell
@@ -73,10 +73,12 @@ cases apart; never `(e as Error)`.
 
 - Built-in modules are imported with the `node:` prefix.
 - External commands go through an `Exec` / `SpawnAgent` / `SpawnDetached` passed in as a
-  dependency (`server/infra/exec.ts`), never `child_process` directly, so tests can substitute them.
+  dependency (`server/infra/exec.ts`, `SpawnAgent` in `server/agents/spawn.ts`), never
+  `child_process` directly, so tests can substitute them.
   Arguments are passed as an array (no shell).
 - `process.env` is read only in `server/main.ts` (and scripts); everything else receives
-  configuration as parameters. The clock (`now`) and the home directory are parameters too.
+  configuration as parameters. The clock (`now`) and the home directory are parameters too, except
+  in `claudeCodeRunner` (`server/agents/claudeCodeRunner.ts`), which reads `homedir()` itself.
 - Every promise is awaited, returned, or explicitly handled (`no-floating-promises`). Background
   work is started with `void task().catch(handle)` or `.then(ok, fail)`, never left dangling.
 - Asynchronous fs (`node:fs/promises`) in the server. Synchronous fs is allowed only at process
@@ -87,9 +89,10 @@ cases apart; never `(e as Error)`.
 
 ## Naming and files
 
-- Files: `PascalCase.tsx` for React components, `camelCase.ts` for everything else.
-  Tests sit beside the code as `<name>.test.ts(x)`; shared test doubles and helpers in
-  `server/testing/`, `web/testing/` and `scripts/testing/`.
+- Files: camelCase or PascalCase (`unicorn/filename-case`). A file that is one React component is
+  `PascalCase.tsx`; hooks, providers and other modules are `camelCase.ts(x)`. Tests sit beside
+  the code as `<name>.test.ts(x)`; shared test doubles and helpers in `server/testing/`,
+  `web/testing/` and `scripts/testing/`.
 - Types and interfaces `PascalCase`; values and functions `camelCase`; module-level constants
   that are fixed configuration `UPPER_SNAKE_CASE`.
 - Use the vocabulary in `GLOSSARY.md` (session, draft, finding, run, reviewer, Cartographer, …).
@@ -102,7 +105,9 @@ cases apart; never `(e as Error)`.
   `RebaseConflict` or `BadPrRef`); keep the original as `cause` when wrapping.
 - Expected failures that callers handle (bad input, a conflict, a missing PR) are subclasses
   answered with a 4xx in one place, `answerError` in `server/app.ts`; a route catches one only when
-  its answer needs more than the message. Anything else is left to Fastify, which answers 500.
+  its answer needs more than the message, or an error `answerError` does not handle
+  (`HeadGone`, 409; `PrLookupFailed`, `ApplyFetchFailed`, `GhPostError` and `AgentRunError`,
+  502). Anything else is left to Fastify, which answers 500.
 - Agent failures end the run with an `error` status and message; they never throw into the
   request that started the run.
 - Never swallow an error silently. An intentionally ignored failure (best-effort cleanup) says so
@@ -169,7 +174,7 @@ package.
 
 The TypeScript toolchain is unusual: `typescript` is an alias of `@typescript/typescript6` (the
 6.0 compiler API that typescript-eslint, knip and dependency-cruiser need), and
-`typescript7` an alias of TypeScript 7, whose `tsc` runs `npm run typecheck`. Upgrade
+`typescript7` an alias of TypeScript 7, whose `tsc` is what `npm run typecheck` runs. Upgrade
 them together; drop the alias once typescript-eslint supports the TypeScript 7 API. The alias is deliberately not
 named `@typescript/native`: typescript-estree declares an optional peer of that name, which
 npm 10 (bundled with Node 22) then tries to satisfy with a TypeScript 7.1 dev build.
@@ -177,17 +182,17 @@ npm 10 (bundled with Node 22) then tries to satisfy with a TypeScript 7.1 dev bu
 `monaco-editor` 0.58.0 depends on dompurify 3.4.17 (advisories GHSA-hrxw-jjj6-2g2j, high, and
 GHSA-qm7q-q8h9-jg8q, moderate) in two ways, and both are replaced:
 
-- `overrides` in package.json forces the npm `dompurify` to `^3.5.0`. This is what
+- `overrides` in package.json forces the npm `dompurify` to `^3.5.1`. This is what
   `npm run audit:security` checks.
 - monaco also vendors its own copy (`esm/vs/base/browser/dompurify/dompurify.js`), which is the
   one the UI would run. The `use-npm-dompurify` plugin in vite.config.ts makes monaco's import
   of that copy load the npm `dompurify` instead, in the build (`plugins`) and in `npm run dev`
   (the dependency optimizer's `rolldownOptions.plugins`). `scripts/viteConfig.test.ts` (build)
   and `scripts/viteDevDompurify.test.ts` (dev pre-bundle) fail if either stops applying.
-  Because the plugin loads it, `dompurify` is also a direct dependency, at the same `^3.5.0`.
+  Because the plugin loads it, `dompurify` is also a direct dependency, at the same `^3.5.1`.
 
 Drop all three (the override, the plugin and the direct dependency) once `monaco-editor` vendors
-DOMPurify 3.5.0 or later. `npm run smoke:monaco` checks the editors after either change.
+DOMPurify 3.5.1 or later. `npm run smoke:monaco` checks the editors after either change.
 
 `dejavu-fonts-ttf` (dev) is a third-party npm repackage of the DejaVu fonts, not DejaVu's own
 release. It holds the fonts that CI's Ubuntu runner falls back to, because it has none of the app's
@@ -201,8 +206,9 @@ path, not import, so `knip.json` lists it in `ignoreDependencies`.
 
 The security model is in the README. In code:
 
-- Agents get an explicit tool allowlist, `dontAsk` permissions and Claude Code's sandbox
-  (`server/agents/reviewerPolicy.ts`); never add a bypass mode.
+- Claude Code agents get an explicit tool allowlist, `dontAsk` permissions and Claude Code's
+  sandbox (`server/agents/reviewerPolicy.ts`); never add a bypass mode. A command-line tool
+  (`REVIEW_FOX_AGENT_COMMAND`, ADR 0011) gets none of these: its wrapper must keep it read-only.
 - Rules, prompts and config are read from the PR's **base** commit.
 - Paths from requests are checked with `isSafeRepoPath` before they reach git or the filesystem.
 - PR text, code and agent output are untrusted: prompts fence them (`fenced`, `server/agents/fence.ts`), the UI renders them with
@@ -216,7 +222,9 @@ The security model is in the README. In code:
   `eslint-disable … -- reason` excepted): if code needs one, rename or extract until it doesn't.
   Older comments stay until their code changes.
 - `npm run lint` is the mandatory gate and allows no warnings. Its rules are in `eslint.config.js`;
-  every rule turned off there carries the reason next to it.
+  every rule turned off there carries the reason next to it, except `no-console`, `no-shadow`,
+  and in the tests block `sonarjs/no-hardcoded-ip`, `sonarjs/publicly-writable-directories` and
+  `sonarjs/no-os-command-from-path`.
 - A blank line inside an object, type literal or interface fails the lint
   (`local/no-blank-lines-in-objects`, `scripts/eslint/noBlankLinesInObjects.mjs`): Prettier keeps
   it, so nothing else catches one left behind after a field is removed. `eslint.config.js` is
@@ -246,4 +254,5 @@ Enforced by dependency-cruiser (`npm run architecture`, `.dependency-cruiser.cjs
 no unresolvable imports, no orphans, production code never imports tests or dev dependencies,
 `shared/` imports neither runtime, the server never imports `web/`, `web/` reaches the server
 only through type-only imports in `web/api.ts`, `server/agents/` stays below the review
-features, and only `server/app.ts` imports route modules. See ARCHITECTURE.md for adding a module.
+features, only `server/app.ts`, other route modules and tests import route modules, and the
+layering rules listed in ARCHITECTURE.md (Dependency rules), which also covers adding a module.
