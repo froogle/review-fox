@@ -78,6 +78,19 @@ export async function listChangedFiles({
   return files;
 }
 
+export type ChangedPath = Pick<ChangedFile, 'path' | 'oldPath' | 'status'>;
+
+export async function listChangedPaths({
+  exec,
+  cwd,
+  baseSha,
+  headSha,
+}: DiffRange): Promise<ChangedPath[]> {
+  const args = ['diff', '-M', '--name-status', '-z', baseSha, headSha];
+  const { stdout } = await exec('git', args, { cwd });
+  return readNameStatus(stdout).map(({ path, oldPath, status }) => ({ path, oldPath, status }));
+}
+
 // The changed files in `git diff --name-status -z`, with no counts or hunks yet.
 function readNameStatus(nameStatus: string): ChangedFile[] {
   const files: ChangedFile[] = [];

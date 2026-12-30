@@ -10,10 +10,11 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { type Exec, exec } from '../infra/exec';
 import { fakeGitHub } from '../testing/fakeGitHub';
 import { type FixtureOptions, lines, makeFixtureRepo, makeTempHome } from '../testing/fixtures';
 import { openTestSession } from '../testing/testApp';
-import { type DiffRange, listChangedFiles, readHeadFile } from './diff';
+import { type DiffRange, listChangedFiles, listChangedPaths, readHeadFile } from './diff';
 
 let tmp: string;
 let home: string;
@@ -335,6 +336,52 @@ describe('GET /api/sessions/:id/file', () => {
       expect((await get(app, id, path)).statusCode, path).toBe(400);
     }
     await app.close();
+  });
+});
+
+describe('listChangedPaths', () => {
+  it('lists added, deleted, modified and renamed files', async () => {
+    const { baseSha, headSha } = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, {
+      baseFiles: { 'edited.ts': 'one\n', 'gone.ts': 'bye\n', 'old/name.ts': lines(10) },
+      pr: (seed) => {
+        writeFileSync(join(seed, 'added.ts'), 'export const x = 1;\n');
+        writeFileSync(join(seed, 'edited.ts'), 'two\n');
+        unlinkSync(join(seed, 'gone.ts'));
+        mkdirSync(join(seed, 'new'));
+        renameSync(join(seed, 'old/name.ts'), join(seed, 'new/name.ts'));
+      },
+    });
+
+    const changed = await listChangedPaths({ exec, cwd: join(tmp, 'seed'), baseSha, headSha });
+
+    expect(changed).toEqual([
+      { path: 'added.ts', oldPath: null, status: 'added' },
+      { path: 'edited.ts', oldPath: null, status: 'modified' },
+      { path: 'gone.ts', oldPath: null, status: 'deleted' },
+      { path: 'new/name.ts', oldPath: 'old/name.ts', status: 'renamed' },
+    ]);
+  });
+
+  it('runs git once, without reading the patch or the line counts', async () => {
+    const gitCalls: string[][] = [];
+    const recordingExec: Exec = async (_cmd, args) => {
+      gitCalls.push(args);
+      return { stdout: '', stderr: '' };
+    };
+
+    await listChangedPaths({ exec: recordingExec, cwd: '/repo', baseSha: 'base', headSha: 'head' });
+
+    expect(gitCalls).toHaveLength(1);
+    expect(gitCalls[0]).toContain('--name-status');
+    expect(gitCalls[0]?.join(' ')).not.toMatch(/--unified|--numstat/);
+  });
+
+  it('fails when git fails', async () => {
+    const failingExec: Exec = () => Promise.reject(new Error('bad object'));
+
+    await expect(
+      listChangedPaths({ exec: failingExec, cwd: '/repo', baseSha: 'base', headSha: 'head' }),
+    ).rejects.toThrow('bad object');
   });
 });
 
