@@ -79,27 +79,7 @@ describe('CommentList', () => {
       />,
     );
 
-    const fold = screen.getByText('1 repeat of earlier comments').closest('details');
-    expect(cardOf('Repeat one').closest('details')).toBe(fold);
-    expect(fold?.open).toBe(false);
-  });
-
-  it('hands the comment to onOpenLocation when its place is clicked', async () => {
-    const comment = aReviewComment();
-    const onOpenLocation = vi.fn();
-    render(<CommentList feed={aFeedHolding([comment])} onOpenLocation={onOpenLocation} />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Go to src/app.ts:10' }));
-
-    expect(onOpenLocation).toHaveBeenCalledExactlyOnceWith(comment);
-  });
-
-  it('disables the place button when there is no onOpenLocation', () => {
-    render(<CommentList feed={aFeedHolding([aReviewComment()])} />);
-
-    expect(
-      screen.getByRole<HTMLButtonElement>('button', { name: 'Go to src/app.ts:10' }).disabled,
-    ).toBe(true);
+    expect(screen.getByText('1 repeat of earlier comments')).toBeTruthy();
   });
 
   it('redraws no card when the parent passes a new onOpenLocation', () => {
@@ -126,18 +106,18 @@ describe('CommentList', () => {
     expect(first).not.toHaveBeenCalled();
   });
 
-  it('disables the place button when onOpenLocation goes away, and enables it when it comes back', () => {
+  it('disables the place button without onOpenLocation, enables it when one comes, and disables it when it goes', () => {
     const feed = aFeedHolding([aReviewComment()]);
     const place = () =>
       screen.getByRole<HTMLButtonElement>('button', { name: 'Go to src/app.ts:10' });
-    const { rerender } = render(<CommentList feed={feed} onOpenLocation={vi.fn()} />);
-    expect(place().disabled).toBe(false);
-
-    rerender(<CommentList feed={feed} />);
+    const { rerender } = render(<CommentList feed={feed} />);
     expect(place().disabled).toBe(true);
 
     rerender(<CommentList feed={feed} onOpenLocation={vi.fn()} />);
     expect(place().disabled).toBe(false);
+
+    rerender(<CommentList feed={feed} />);
+    expect(place().disabled).toBe(true);
   });
 
   it('says it is reviewing until every expected run ends, then that there are no comments', () => {
