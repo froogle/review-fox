@@ -339,7 +339,7 @@ Nothing is posted without the preview confirmation.
 - `repos` — path, owner/name, last_opened
 - `sessions` — repo_id, kind (pr/local), pr_number (0 for local), base_ref (local), base_sha, head_sha, worktree_path, status, created/closed
 - `agent_runs` — session_id, agent_key, model, status, started/finished, tokens, cost, summary, raw_result, extra_instructions, error
-- `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix
+- `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix, rule_name, rule_source
 - `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
 - `architecture_maps` — repo_id, base_sha, graph_json, created_at
 - `session_diagrams` — session_id, graph_json

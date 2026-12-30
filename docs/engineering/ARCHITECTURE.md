@@ -238,12 +238,14 @@ carries it as `rule` (ADR 0014).
 **Review API.** Everything outside `server/review/` reaches reviews through `server/review/api.ts`
 (ADR 0009), review-fox's own server included. `createReviewApi` wraps the default runner and each
 provider separately (a cap of 5 and a start-up retry each). The default runner is optional: without
-one it runs Claude Code, given `env`. Named `providers` are picked per start with `{ provider }`.
+one it runs Claude Code, given `env`. Named `providers` are picked per start with `{ provider }`
+(ADR 0011, pinned by `server/review/providers.contract.test.ts`).
 It returns a `ReviewApi` whose review methods take a stored session.
 Starting a review returns a `ReviewHandle`: its
 runs, and events that yield each comment once its reviewer's rows are saved, then each run's end.
 Every comment says what produced it: provider, model, the rules the reviewer cited
-(_rules used_) and the run's tokens (or `'unknown'`). `server/review/api.contract.test.ts` pins
+(_rules used_) and the run's tokens (or `'unknown'`), and may name the one rule it came from (ADR 0014, pinned by
+`server/review/findingRule.contract.test.ts`). `server/review/api.contract.test.ts` pins
 this, and the Contract guard workflow fails on a pull request that changes, renames or removes a
 `*.contract.*` file (ADR 0009 says what that does and does not stop); new contract files are added
 beside it. A calling program can pass `reviewers` and `rules` functions to `createReviewApi`, each
