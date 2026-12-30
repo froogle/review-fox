@@ -22,8 +22,9 @@ import {
   runGit,
 } from '../testing/fixtures';
 import { testApp } from '../testing/testApp';
-import { baseMapSpec, findBaseMap } from './architectureMap';
+import { baseMapSpec, findBaseMap, saveBaseMap } from './architectureMap';
 import { CARTOGRAPHER } from './cartographer';
+import type { Diagram } from './diagram';
 import type { SessionDiagram } from './sessionDiagram';
 
 // Spec §7 Caching: the base architecture map is cached per repo + base SHA; later sessions
@@ -37,7 +38,7 @@ let fixture: FixtureRepo;
 
 const cartographerSample = loadTranscript('cartographer-sample');
 const securitySample = loadTranscript('security-sample');
-const baseGraph = {
+const baseGraph: Diagram = {
   layers: [
     { id: 'routes', label: 'Routes' },
     { id: 'storage', label: 'Storage' },
@@ -91,6 +92,9 @@ const failingDiffFrom =
     args[0] === 'diff' && args.includes(sha)
       ? Promise.reject(new Error('diff broke'))
       : realExec(cmd, args, opts);
+
+const failingRevList: Exec = (cmd, args, opts) =>
+  args[0] === 'rev-list' ? Promise.reject(new Error('rev-list broke')) : realExec(cmd, args, opts);
 
 const system = (args: string[]) => args[args.indexOf('--append-system-prompt') + 1] ?? '';
 
@@ -173,6 +177,13 @@ async function commitOnMain(change: (seed: string) => void) {
   await runGit(seed, 'add', '-A');
   await runGit(seed, 'commit', '-m', 'change main');
   await runGit(seed, 'push', join(tmp, 'origin.git'), 'main');
+}
+
+async function foundFor(session: Session) {
+  const db = openDb(home);
+  const found = await findBaseMap({ db, exec: realExec }, session);
+  db.close();
+  return found;
 }
 
 describe('base architecture map cache', () => {
@@ -271,21 +282,17 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
-  it('reuses a map built for an ancestor of the new base, but not one older than 14 days', async () => {
+  it('reuses a map built for an ancestor of the new base, however old the map is', async () => {
     const { app, base, clock } = setup();
     const first = await mapSession(app);
 
     await publishPr9FromMain();
 
-    clock.now = new Date('2026-12-05T12:00:00.000Z'); // 7 days later
+    const fifteenDaysLater = new Date('2026-12-13T12:00:00.000Z');
+    clock.now = fifteenDaysLater;
     const nine = await mapSession(app, 9);
     expect(nine.session.baseSha).not.toBe(first.session.baseSha);
     expect(base.calls).toHaveLength(1);
-
-    clock.now = new Date('2026-12-13T12:00:00.000Z'); // 15 days after the map was built
-    await app.inject({ method: 'POST', url: `/api/sessions/${nine.session.id}/close` });
-    await mapSession(app, 9);
-    expect(base.calls).toHaveLength(2);
     await app.close();
   });
 
@@ -484,13 +491,6 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     writeFileSync(join(seed, 'server/routes.ts'), 'export const routes = 1;\n');
   };
 
-  async function foundFor(session: Session) {
-    const db = openDb(home);
-    const found = await findBaseMap({ db, exec: realExec, now: () => new Date(NOW) }, session);
-    db.close();
-    return found;
-  }
-
   it('reuses the map, and says what drifted, when no more drifted than it has components', async () => {
     const { app, base } = setup();
     await mapSession(app);
@@ -513,6 +513,22 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await commitOnMain((seed) => {
       changeAppAndAddRoutes(seed);
       writeFileSync(join(seed, 'server/db.ts'), 'export const db = 2;\n');
+    });
+    await publishPr9FromMain();
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run.status).toBe('done');
+    expect(base.calls).toHaveLength(2);
+    await app.close();
+  });
+
+  it('does not count a component whose files main deleted when it limits the drift', async () => {
+    const { app, base } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      changeAppAndAddRoutes(seed);
+      rmSync(join(seed, 'server/db.ts'));
     });
     await publishPr9FromMain();
 
@@ -552,6 +568,102 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     const eight = await mapSession(app);
     await publishPr9FromMain();
     git.exec = failingDiffFrom(eight.session.baseSha);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run).toMatchObject({ status: 'done', error: null });
+    expect(base.calls).toHaveLength(2);
+    await app.close();
+  });
+});
+
+describe('which map is reused when the base has none of its own', () => {
+  const EARLIER = '2026-11-27T12:00:00.000Z';
+
+  const mainTip = () => runGit(join(tmp, 'seed'), 'rev-parse', 'main');
+
+  const changeApp = (seed: string) => {
+    writeFileSync(join(seed, 'server/app.ts'), 'export const app = 2;\n');
+  };
+
+  function saveMapAt(session: Session, baseSha: string, createdAt: string) {
+    const db = openDb(home);
+    saveBaseMap(db, { ...session, baseSha }, baseGraph, createdAt);
+    db.close();
+  }
+
+  function makeOldFormat(baseSha: string) {
+    const db = openDb(home);
+    db.prepare(
+      `UPDATE architecture_maps SET graph_json = json_set(graph_json, '$.version', 3)
+       WHERE base_sha = ?`,
+    ).run(baseSha);
+    db.close();
+  }
+
+  it('reuses a map from 60 commits back when little has drifted', async () => {
+    const { app } = setup();
+    const seed = join(tmp, 'seed');
+    const drawnAt = await mainTip();
+    await runGit(seed, 'checkout', 'main');
+    for (let i = 0; i < 59; i++)
+      await runGit(seed, 'commit', '--allow-empty', '-m', 'nothing changed');
+    await commitOnMain(changeApp);
+    await publishPr9FromMain();
+    const nine = await open(app, 9);
+    saveMapAt(nine, drawnAt, NOW);
+
+    const found = await foundFor(nine);
+
+    expect(found?.map.baseSha).toBe(drawnAt);
+    expect(found?.drift).toEqual({ components: ['http-app'], newFiles: [] });
+    await app.close();
+  });
+
+  it('reuses the map of the nearer ancestor, even when the other was saved later', async () => {
+    const { app } = setup();
+    const nearer = await mainTip();
+    await commitOnMain(changeApp);
+    await publishPr9FromMain();
+    const nine = await open(app, 9);
+    saveMapAt(nine, nearer, EARLIER);
+    saveMapAt(nine, fixture.baseSha, NOW);
+
+    expect((await foundFor(nine))?.map.baseSha).toBe(nearer);
+    await app.close();
+  });
+
+  it('does not reuse a map drawn at a commit that is not an ancestor, or no longer exists', async () => {
+    const { app } = setup();
+    const eight = await open(app);
+    await publishPr9FromMain();
+    const nine = await open(app, 9);
+    saveMapAt(nine, '1'.repeat(40), EARLIER);
+    saveMapAt(nine, eight.headSha, NOW);
+
+    expect(await foundFor(nine)).toBeUndefined();
+    await app.close();
+  });
+
+  it('skips an old-format map for a current one further back', async () => {
+    const { app } = setup();
+    const nearer = await mainTip();
+    await commitOnMain(changeApp);
+    await publishPr9FromMain();
+    const nine = await open(app, 9);
+    saveMapAt(nine, fixture.baseSha, EARLIER);
+    saveMapAt(nine, nearer, NOW);
+    makeOldFormat(nearer);
+
+    expect((await foundFor(nine))?.map.baseSha).toBe(fixture.baseSha);
+    await app.close();
+  });
+
+  it("builds the map again when git cannot list the base's ancestors", async () => {
+    const { app, base, git } = setup();
+    await mapSession(app);
+    await publishPr9FromMain();
+    git.exec = failingRevList;
 
     const nine = await mapSession(app, 9);
 

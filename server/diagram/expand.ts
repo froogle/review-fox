@@ -21,7 +21,7 @@ import { getSessionDiagram, replaceSessionGraph, type SessionDiagram } from './s
 export type ExpandTarget = { nodeId: string } | { file: string };
 
 export async function expandNode(
-  deps: { db: Db; exec: Exec; now: () => Date; runner: AgentRunner },
+  deps: { db: Db; exec: Exec; runner: AgentRunner },
   session: Session,
   target: ExpandTarget,
   signal: AbortSignal,

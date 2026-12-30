@@ -21,16 +21,6 @@ import {
   readDiagram,
 } from './diagram';
 
-// Spec §7 Caching: a whole-repo architecture map, built once per repo + base SHA and reused by
-// later sessions, whose Cartographer then only computes the change-centric slice on top of it.
-//
-// "Stale": a cached map is reusable for a new base SHA when it was built for that SHA, or for an
-// ancestor of it at most MAX_COMMITS_BEHIND commits back and no older than MAX_AGE_DAYS. Anything
-// else (older, further behind, diverged history, objects gone) builds a fresh map, and so does a
-// map that predates the current map contract (mapIsStale: an older version, or none at all).
-const MAX_COMMITS_BEHIND = 50;
-const MAX_AGE_DAYS = 14;
-
 export interface FoundBaseMap {
   map: BaseMap;
   drift: BaseMapDrift;
@@ -39,15 +29,15 @@ export interface FoundBaseMap {
 const NO_DRIFT: BaseMapDrift = { components: [], newFiles: [] };
 
 export async function findBaseMap(
-  deps: { db: Db; exec: Exec; now: () => Date },
+  deps: { db: Db; exec: Exec },
   session: Session,
 ): Promise<FoundBaseMap | undefined> {
-  const { db, exec, now } = deps;
+  const { db, exec } = deps;
   const repoId = knownRepo(db, session.repo).id;
   const rows = db
     .prepare<[number], { baseSha: string; createdAt: string; graph: string }>(
       `SELECT base_sha AS baseSha, created_at AS createdAt, graph_json AS graph FROM architecture_maps
-       WHERE repo_id = ? ORDER BY created_at DESC, id DESC`,
+       WHERE repo_id = ?`,
     )
     .all(repoId);
   const maps = rows
@@ -57,21 +47,16 @@ export async function findBaseMap(
   const exact = maps.find((r) => r.baseSha === session.baseSha);
   if (exact) return { map: exact, drift: NO_DRIFT };
 
-  const oldest = now().getTime() - MAX_AGE_DAYS * 24 * 60 * 60 * 1000;
   const git = gitIn(exec, session.repo);
-  for (const r of maps) {
-    if (Date.parse(r.createdAt) < oldest) break; // newest first: the rest are older still
-    try {
-      await git('merge-base', '--is-ancestor', r.baseSha, session.baseSha);
-      const behind = Number(
-        (await git('rev-list', '--count', `${r.baseSha}..${session.baseSha}`)).trim(),
-      );
-      if (behind <= MAX_COMMITS_BEHIND) return await carryToBase(exec, session, r);
-    } catch {
-      // not an ancestor (or unknown object): not reusable
-    }
+  try {
+    const revList = await git('rev-list', '--max-count=5000', session.baseSha);
+    const nearestFirst = revList.trim().split('\n');
+    const nearestSha = nearestFirst.find((sha) => maps.some((r) => r.baseSha === sha));
+    const nearest = maps.find((r) => r.baseSha === nearestSha);
+    return nearest && (await carryToBase(exec, session, nearest));
+  } catch {
+    return undefined;
   }
-  return undefined;
 }
 
 async function carryToBase(
@@ -80,8 +65,7 @@ async function carryToBase(
   map: BaseMap,
 ): Promise<FoundBaseMap | undefined> {
   const range = { exec, cwd: session.repo, baseSha: map.baseSha, headSha: session.baseSha };
-  const changedPaths = await listChangedPaths(range).catch(() => undefined);
-  if (!changedPaths) return undefined;
+  const changedPaths = await listChangedPaths(range);
 
   const { graph, drift } = carryForward(map.graph, changedPaths);
   const driftCount = drift.components.length + drift.newFiles.length;
