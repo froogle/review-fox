@@ -78,6 +78,6 @@ export function listsPath(filesAndFolders: string[], path: string): boolean {
   });
 }
 
-function isLeftOffTheMap(path: string): boolean {
+export function isLeftOffTheMap(path: string): boolean {
   return LEFT_OFF_THE_MAP.some((pattern) => pattern.test(path));
 }

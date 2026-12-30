@@ -16,51 +16,183 @@ import {
   baseMapUpdateSpec,
   hasHadAllItsUpdates,
 } from '../../diagram/baseMapUpdate';
-import {
-  checkCallSites,
-  dropCallSitesIn,
-  withBaseSites,
-  withoutCallSites,
-} from '../../diagram/callSites';
+import { checkCallSites, dropCallSitesIn, withoutCallSites } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
 import type { Diagram } from '../../diagram/diagram';
-import { saveSessionDiagram } from '../../diagram/sessionDiagram';
+import {
+  countOffTheMap,
+  type FilesToRead,
+  filesToRead,
+  pathsToPlace,
+  renderShortDiff,
+  withAdditions,
+  withBoxesAddedMeanwhile,
+} from '../../diagram/prAdditions';
+import { cutPrMap } from '../../diagram/prMap';
+import { getSessionDiagram, hasMapOfHead, saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
 import { applyAgentConfig, type ReviewerConfig } from '../config';
 import type { CartographerBrief } from '../plan';
 import { NO_USAGE, type Outcome, type RunDriver } from './runDriver';
 
+interface CartographerOptions {
+  gatherBrief: (onFailure?: (error: string) => void) => Promise<CartographerBrief | undefined>;
+  extraInstructions: string | null;
+  regenerateBaseMap: boolean;
+}
+
 export async function runCartographer(
   run: RunDriver,
   agent: Cartographer,
-  brief: CartographerBrief,
-  regenerateBaseMap: boolean,
+  options: CartographerOptions,
 ): Promise<void> {
   const changed = await changedFiles(run);
   if (!changed) return;
-  const toDrawOn = await baseMap(run, agent, brief.config, regenerateBaseMap);
-  if (!toDrawOn) return;
+  const found = options.regenerateBaseMap ? null : await storedBaseMap(run);
+  if (found === undefined || run.isOver()) return;
+
+  if (found && !needsUpdate(found)) {
+    const first = await saveFirstMap(run, { ...found, usage: NO_USAGE }, changed);
+    if (!first) return;
+    const brief = await options.gatherBrief((error) =>
+      finishWithFirstMap(run, first, { problem: error }),
+    );
+    if (brief) await addWhatIsNew(run, first, brief, options);
+    return;
+  }
+
+  const brief = await options.gatherBrief();
+  if (!brief) return;
+  const drawn = await drawBaseMap(run, agent, brief.config, found);
+  if (!drawn) return;
+  const first = await saveFirstMap(run, drawn, changed);
+  if (first) await addWhatIsNew(run, first, brief, options);
+}
+
+interface FirstMap {
+  mapOfMain: BaseMapToDrawOn;
+  wholeMap: Diagram;
+  graph: Diagram;
+  changed: ChangedFile[];
+}
+
+async function saveFirstMap(
+  run: RunDriver,
+  mapOfMain: BaseMapToDrawOn,
+  changed: ChangedFile[],
+): Promise<FirstMap | undefined> {
+  const { db } = run.deps;
+  const wholeMap = dropCallSitesIn(mapOfMain.map.graph, changedPathsOf(changed));
+  const graph = await cutForPr(run, wholeMap, changed);
+  if (run.isOver()) return undefined;
+  try {
+    if (!hasMapOfHead(db, run.session.id, run.session.headSha)) saveMap(run, graph);
+  } catch (e) {
+    run.failSave(e);
+    return undefined;
+  }
   run.update(`step = 'slice'`);
-  const atHead = dropCallSitesIn(toDrawOn.map.graph, new Set(changed.flatMap(bothPaths)));
-  const baseMapText = renderBaseMap(toDrawOn.map, run.session, atHead, toDrawOn.drift);
-  const r = run.orFail(
-    await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
-      prior: toDrawOn.usage,
-      diff: brief.diff,
-    }),
-  );
-  if (!r) return;
-  const { db, exec, now } = run.deps;
-  const graph = await checkCallSites(
-    sessionRange(exec, run.session),
-    withBaseSites(r.output, atHead),
-  ).catch(() => withoutCallSites(r.output));
-  const saveDiagram = () => {
-    saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
+  return { mapOfMain, wholeMap, graph, changed };
+}
+
+async function cutForPr(
+  run: RunDriver,
+  wholeMap: Diagram,
+  changed: ChangedFile[],
+): Promise<Diagram> {
+  const cut = cutPrMap(wholeMap, changed);
+  const range = sessionRange(run.deps.exec, run.session);
+  return checkCallSites(range, cut).catch(() => withoutCallSites(cut));
+}
+
+const changedPathsOf = (changed: ChangedFile[]) => new Set(changed.flatMap(bothPaths));
+
+function saveMap(run: RunDriver, graph: Diagram) {
+  const { db, now } = run.deps;
+  saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
+}
+
+function finishWithFirstMap(
+  run: RunDriver,
+  { mapOfMain, graph }: FirstMap,
+  { problem, usage = mapOfMain.usage }: { problem?: string; usage?: Usage },
+) {
+  const storedMap = getSessionDiagram(run.deps.db, run.session.id)?.graph ?? graph;
+  const problemNote =
+    problem === undefined
+      ? undefined
+      : `The map may miss what this change adds to the code: ${problem}`;
+  const note = joinNotes(mapOfMain.note, problemNote);
+  run.finishWith({ output: storedMap, model: null, usage }, () => null, note);
+}
+
+function joinNotes(...notes: (string | undefined)[]): string | null {
+  return notes.filter((note) => note !== undefined).join(' ') || null;
+}
+
+async function addWhatIsNew(
+  run: RunDriver,
+  first: FirstMap,
+  brief: CartographerBrief,
+  { extraInstructions }: Pick<CartographerOptions, 'extraInstructions'>,
+): Promise<void> {
+  const { mapOfMain, wholeMap } = first;
+  const files = filesToRead(wholeMap, first.graph, brief.files);
+  const nothingToRead = files.unlisted.length + files.listed.length === 0;
+  if (nothingToRead && extraInstructions === null) {
+    finishWithFirstMap(run, first, {});
+    return;
+  }
+
+  const toPlace = pathsToPlace(files);
+  const outcome = await askForAdditions(run, brief, mapOfMain, files, toPlace);
+  if (!outcome || run.isOver()) return;
+  if ('error' in outcome) {
+    finishWithFirstMap(run, first, { problem: outcome.error, usage: outcome.usage });
+    return;
+  }
+  const added = withAdditions(wholeMap, outcome.output, toPlace);
+  if ('problem' in added) {
+    finishWithFirstMap(run, first, { problem: added.problem, usage: outcome.usage });
+    return;
+  }
+
+  const finished = await cutForPr(run, added.output, first.changed);
+  const offTheMap = countOffTheMap(added.output, files);
+  const offTheMapNote =
+    offTheMap > 0 ? `Changed files on no box of the map: ${offTheMap}.` : undefined;
+  const saveFinishedMap = () => {
+    saveMap(run, withWhatWasAddedMeanwhile(run, finished, first.changed));
     return null;
   };
-  run.finishWith(r, saveDiagram, toDrawOn.note);
+  run.finishWith(outcome, saveFinishedMap, joinNotes(mapOfMain.note, offTheMapNote));
+}
+
+async function askForAdditions(
+  run: RunDriver,
+  brief: CartographerBrief,
+  mapOfMain: BaseMapToDrawOn,
+  files: FilesToRead,
+  toPlace: string[],
+): Promise<Outcome<Diagram> | undefined> {
+  const { usage } = mapOfMain;
+  let diff: string;
+  try {
+    diff = await renderShortDiff(sessionRange(run.deps.exec, run.session), files);
+  } catch (e) {
+    return { error: `Could not read the diff: ${errorMessage(e)}`, usage };
+  }
+  const baseMapText = renderBaseMap(mapOfMain, run.session, toPlace);
+  const prompt = `${brief.prompt}\n\n${baseMapText}\n\n${diff}`;
+  return run.runAgent(brief.spec, prompt, { prior: usage });
+}
+
+function withWhatWasAddedMeanwhile(run: RunDriver, finished: Diagram, changed: ChangedFile[]) {
+  const stored = getSessionDiagram(run.deps.db, run.session.id);
+  const isFromThisRun = stored?.runId === run.id;
+  if (!isFromThisRun) return finished;
+  return withBoxesAddedMeanwhile(finished, stored.graph, changedPathsOf(changed));
 }
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
@@ -77,24 +209,23 @@ interface BaseMapToDrawOn extends FoundBaseMap {
   note?: string;
 }
 
-// undefined = the run is over or the server is stopping.
-async function baseMap(
-  run: RunDriver,
-  agent: Cartographer,
-  config: ReviewerConfig | undefined,
-  regenerate: boolean,
-): Promise<BaseMapToDrawOn | undefined> {
-  let found: FoundBaseMap | undefined;
+async function storedBaseMap(run: RunDriver): Promise<FoundBaseMap | null | undefined> {
   try {
-    if (!regenerate) found = await findBaseMap(run.deps, run.session);
+    return (await findBaseMap(run.deps, run.session)) ?? null;
   } catch (e) {
     run.fail(`Could not read the cached base map: ${errorMessage(e)}`);
     return undefined;
   }
-  if (run.isOver()) return undefined;
-  if (!found) return buildInFull(run, agent, config, NO_USAGE);
-  if (!needsUpdate(found)) return { ...found, usage: NO_USAGE };
-  if (hasHadAllItsUpdates(found.map.graph)) return buildInFull(run, agent, config, NO_USAGE);
+}
+
+async function drawBaseMap(
+  run: RunDriver,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
+  found: FoundBaseMap | null,
+): Promise<BaseMapToDrawOn | undefined> {
+  if (!found || hasHadAllItsUpdates(found.map.graph))
+    return buildInFull(run, agent, config, NO_USAGE);
   return updateOrBuildInFull(run, agent, config, found);
 }
 

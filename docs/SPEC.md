@@ -228,9 +228,9 @@ Any agent can be re-run with free-text extra instructions appended to its prompt
 
 ## 7. System diagram (Cartographer)
 
-A dedicated **Cartographer agent** draws the map. It starts when a diagram is first opened in a session, and appears in the sidebar from then on. Later reviews of that session run it in parallel with the reviewers ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
+The map of a PR is cut in code from the stored map of main (_Caching_, below), and a dedicated **Cartographer agent** adds what main's map can't know. It starts when a diagram is first opened in a session, and appears in the sidebar from then on. Later reviews of that session run it in parallel with the reviewers ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 
-**Scope: change-centric.** Components touched by the PR plus 1–2 hops of callers/callees. Touched nodes are highlighted. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run of its own; opening it starts the session's map if there is no map run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
+**Scope: change-centric.** Components touched by the PR plus their direct callers and callees, those with the most links to touched ones first, up to 25 in all; touched ones are never left out. Touched nodes are highlighted. This first map is saved before GitHub or a model is asked, so it can be read while the agent works. The agent then places the changed files that no component lists, and adds up to 12 new links, each checked with Grep. If it fails or takes over 3 minutes, the first map stays and the run ends with a note. Changed files left on no box are counted in the run's note. On a re-run for the same head, the finished map stays until the new one is ready. Any node can be expanded on demand to pull in its neighbours. A draft's Diagram button shows, under the draft, the boxes whose files include the draft's file and their direct neighbours, cut from this map in the browser with no agent run of its own; opening it starts the session's map if there is no map run (ADR 0008); a file on no box can be expanded the same way, pulling in its box and that box's neighbours.
 
 **Output (structured JSON, not Mermaid)**
 
@@ -287,7 +287,7 @@ Rendered with React Flow + ELK layout, left to right.
 - Drift is compared with the number of components left after tidying: up to a fifth, the map is reused as it is; up to all of them, the changed parts are redrawn; beyond that, the map is built again. It is also built from the start when there is no earlier map, when an update fails, and when an update is due after ten in a row ([ADR 0015](adr/0015-what-a-review-is-sent.md)).
 - An update redraws the components that changed and adds new ones. A component that didn't change is never replaced: it can only gain new files and new links, and lose its links to a component that is gone.
 - The base map asks for call sites on every link, Grepped from the caller's files.
-- Later PRs only compute the change-centric slice and highlights on top of it.
+- A PR's map is cut from it in code; the agent only adds to that.
 - A "Regenerate map" button builds the base map again from the start.
 - Stored maps carry the map contract `version` (4 = call sites on links). A cached base map without layers/groups or with an older version is rebuilt on the next run; an old session diagram shows a banner with one-click Regenerate.
 

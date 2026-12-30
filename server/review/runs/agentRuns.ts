@@ -76,10 +76,11 @@ export class AgentRuns {
         );
       }
       case 'cartographer': {
-        return driveWith(
-          () => plan.brief(agent),
-          (brief) => runCartographer(run, agent, brief, options.regenerateBaseMap),
-        );
+        return runCartographer(run, agent, {
+          ...options,
+          gatherBrief: (onFailure) =>
+            run.prepare(() => plan.brief(agent), options.extraInstructions, onFailure),
+        });
       }
       case 'follow-up': {
         return driveWith(

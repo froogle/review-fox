@@ -98,14 +98,17 @@ function updatedMap({ map, drift }: FoundBaseMap, answer: Diagram): Diagram {
   const undrifted: Diagram = {
     layers,
     groups,
-    nodes: nodes
-      .filter((node) => !hasDrifted(node.id))
-      .map((node) => withNewFiles(node, answer, drift.newFiles)),
+    nodes: nodes.filter((node) => !hasDrifted(node.id)),
     edges: edges.filter((edge) => !hasDrifted(edge.from)),
   };
   const redrawn = { ...answer, nodes: answer.nodes.filter((node) => !isGone(node)) };
+  return addToMap(undrifted, redrawn, drift.newFiles);
+}
+
+export function addToMap(map: Diagram, answer: Diagram, newFiles: string[]): Diagram {
+  const nodes = map.nodes.map((node) => withNewFiles(node, answer, newFiles));
   const changedInPr = new Set<string>();
-  return mergeExpansion(undrifted, redrawn, changedInPr);
+  return mergeExpansion({ ...map, nodes }, answer, changedInPr);
 }
 
 function withNewFiles(stored: DiagramNode, answer: Diagram, newFiles: string[]): DiagramNode {

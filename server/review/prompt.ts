@@ -80,8 +80,7 @@ export function buildPrompt(
 
 export function cartographerPrompt(ctx: ReviewContext, session: Session): string {
   const opening = wholePrTask(cartographerTask(reviewSubject(session)), session);
-  const diff = renderReviewDiff(ctx.diff, session);
-  const pr = renderPrSection(`${renderDescription(ctx)}\n\n${diff}`);
+  const pr = renderPrSection(renderDescription(ctx));
   const rules = ctx.rules.forReviewer('cartographer');
   if (hasNoRulesText(rules)) return `${opening}\n\n${pr}`;
   return `${opening}\n\n${renderRulesSection(rules)}\n\n${pr}`;

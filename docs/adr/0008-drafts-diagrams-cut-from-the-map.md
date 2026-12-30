@@ -16,7 +16,7 @@ Drafts fill the session's main area (#78), and the map is behind the Drafts | Di
 - A draft's diagram is cut from the session's stored map in the browser (`shared/nodeFindings.ts` → `mapAroundFile`, drawn by `web/diagram/DraftDiagram.tsx`): the boxes whose files include the draft's file, their direct neighbours, the links touching those boxes, and the groups they sit in. It is laid out with the same ELK code as the full map.
 - Matching is by file, not by line, as finding badges already are.
 - A draft has no agent run of its own, and nothing new is stored. Opening its diagram starts the session's map if the session has no map run (ADR 0007). Once the map is there, the diagram shows at once. Drags in a draft's diagram aren't saved: the saved layout belongs to the full map.
-- The Cartographer and its stored map are unchanged.
+- Drawing a draft's diagram doesn't change the Cartographer or its stored map.
 - A draft whose file is on no box says so and offers Expand. That is the map's existing Expand given a file instead of a box (`POST /api/sessions/:id/diagram/expand` with `{ file }`): the cached base map's boxes for the file and their neighbours when it has them, else the small expand agent asked for the file's component and its neighbours. Like any Expand, it adds to the session's map.
 - While the Cartographer runs and there is no map yet, the draft's diagram says the map is being built. It says so from the moment it asks for the map to be started. If the map could not start, it says why, with **Try again**.
 - The stored, growing ELK graph is dropped. ELK input is rebuilt from the map on every render, so there is nothing to keep. Merging maps from separate agent runs would collect duplicate boxes, because their box ids don't line up.

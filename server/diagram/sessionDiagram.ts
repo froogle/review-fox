@@ -78,6 +78,17 @@ export function getSessionDiagram(db: Db, sessionId: number): SessionDiagram | u
   };
 }
 
+export function hasMapOfHead(db: Db, sessionId: number, headSha: string): boolean {
+  const stored = getSessionDiagram(db, sessionId);
+  if (!stored || stored.stale) return false;
+  const drawnBy = db
+    .prepare<[number], { headSha: string | null }>(
+      `SELECT head_sha AS headSha FROM agent_runs WHERE id = ?`,
+    )
+    .get(stored.runId);
+  return drawnBy?.headSha === headSha;
+}
+
 // Null resets to the automatic layout. False when the session has no diagram.
 export function saveDiagramLayout(
   db: Db,

@@ -95,6 +95,22 @@ const redrawnGraph: Diagram = {
 };
 const baseMapEvents = withResult(cartographerSample, { structured_output: baseGraph });
 const redrawnEvents = withResult(cartographerSample, { structured_output: redrawnGraph });
+const placedOnApp: Diagram = {
+  layers: [],
+  groups: [],
+  nodes: [
+    {
+      id: 'http-app',
+      label: 'Fastify app',
+      kind: 'controller',
+      layer: 'routes',
+      files: ['feature.ts', 'feature-9.ts', 'feature-10.ts'],
+      changed: true,
+    },
+  ],
+  edges: [],
+};
+const placedOnAppEvents = withResult(cartographerSample, { structured_output: placedOnApp });
 const malformedEvents = withResult(cartographerSample, {
   structured_output: { nodes: 'nope', edges: [] },
 });
@@ -145,7 +161,7 @@ function setup({
 }: AgentScripts = {}) {
   const base = fakeClaude({ events: baseEvents });
   const update = fakeClaude(updateScript);
-  const slice = fakeClaude({ events: cartographerSample });
+  const slice = fakeClaude({ events: placedOnAppEvents });
   const security = fakeClaude({ events: securitySample });
   const baseCheckouts: string[] = [];
   const recordCheckedOutCommit = (cwd: string) => {
@@ -292,7 +308,7 @@ describe('base architecture map cache', () => {
     expect(slicePrompt).toContain('"id":"sqlite"');
     expect(slicePrompt).toContain('{"id":"storage","label":"Storage"}'); // its layers, to reuse
     expect(system(sliceCall.args)).toMatch(/base architecture map/);
-    expect(system(sliceCall.args)).toMatch(/Reuse the base map's layers and groups/);
+    expect(system(sliceCall.args)).toMatch(/copied from the map/);
     // The base map is asked for the project's own layers and feature groups (#23).
     expect(system(baseCall.args)).toMatch(/ordered from the user-facing side/);
     expect(system(baseCall.args)).toMatch(/feature groups/);
@@ -303,19 +319,16 @@ describe('base architecture map cache', () => {
     const diagram = (
       await app.inject({ method: 'GET', url: `/api/sessions/${first.session.id}/diagram` })
     ).json<SessionDiagram>();
-    expect(diagram.graph.nodes).toHaveLength(10);
+    expect(diagram.graph.nodes.map((node) => node.id)).toEqual(['http-app', 'sqlite']);
 
     // A later session with the same base reuses the cached map: only the slice runs.
     const second = await closeAndMapAgain(app, first.session.id);
     expect(second.run.status).toBe('done');
     expect(base.calls).toHaveLength(1);
     expect(slice.calls).toHaveLength(2);
-    // It is drawn on the same map as the run that built it: nothing changed, version set.
     const mapIn = (prompt = '') => prompt.slice(prompt.indexOf('## Base architecture map'));
     const cachedMap = mapIn(slice.calls[1]?.stdin);
     expect(cachedMap).toContain('"id":"sqlite"');
-    expect(cachedMap).toContain('"version":4');
-    expect(cachedMap).not.toContain('"changed":true');
     expect(mapIn(slicePrompt)).toBe(cachedMap);
     expect(second.run.costUsd).toBeCloseTo(0.00547089, 8);
     await app.close();
@@ -428,29 +441,25 @@ describe('base architecture map cache', () => {
   }, 20_000);
 
   it('asks for a config & i18n layer, groups by page or feature, and a why per edge (#28)', async () => {
-    const { app, base, slice } = setup();
+    const { app, base } = setup();
     await mapSession(app);
-    for (const call of [base.calls[0], slice.calls[0]]) {
-      if (!call) throw new Error('the base map and the slice should both have run');
-      const { args } = call;
-      const s = system(args);
-      expect(s).toMatch(/locales/);
-      expect(s).toMatch(/Config & i18n/);
-      expect(s).toMatch(/not in the UI layer/);
-      expect(s).toMatch(/page, screen or route/);
-      expect(s).toMatch(/bounded context/);
-      // Nested groups (#35): high-level screens/areas and services, with finer sub-groups.
-      expect(s).toMatch(/`parent`/);
-      expect(s).toMatch(/high-level/);
-      expect(s).toMatch(/`why`/);
-      const schema = parseJson(args[args.indexOf('--json-schema') + 1] ?? '');
-      expect(schema).toMatchObject({
-        properties: { edges: { items: { properties: { why: { type: 'string' } } } } },
-      });
-      expect(schema).toMatchObject({
-        properties: { groups: { items: { properties: { parent: { type: 'string' } } } } },
-      });
-    }
+    const args = base.calls[0]?.args ?? [];
+    const s = system(args);
+    expect(s).toMatch(/locales/);
+    expect(s).toMatch(/Config & i18n/);
+    expect(s).toMatch(/not in the UI layer/);
+    expect(s).toMatch(/page, screen or route/);
+    expect(s).toMatch(/bounded context/);
+    expect(s).toMatch(/`parent`/);
+    expect(s).toMatch(/high-level/);
+    expect(s).toMatch(/`why`/);
+    const schema = parseJson(args[args.indexOf('--json-schema') + 1] ?? '');
+    expect(schema).toMatchObject({
+      properties: { edges: { items: { properties: { why: { type: 'string' } } } } },
+    });
+    expect(schema).toMatchObject({
+      properties: { groups: { items: { properties: { parent: { type: 'string' } } } } },
+    });
     await app.close();
   });
 
@@ -592,7 +601,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await app.close();
   });
 
-  it('reuses a map when a fifth of it drifted, and tells the slice to check that part first', async () => {
+  it('reuses a map when a fifth of it drifted, and tells the slice which part', async () => {
     const { app, base, update, slice } = setup();
     await mapSession(app);
     await commitOnMain(changeAppAndAddRoutes);
@@ -606,7 +615,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     expect(map).toMatchObject({
       drift: { components: ['http-app'], newFiles: ['server/routes.ts'] },
     });
-    expect(intro).toMatch(/check .*before relying on their links/i);
+    expect(intro).toMatch(/links of those components may be out of date/i);
     await app.close();
   });
 
@@ -636,7 +645,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
 
     const { intro, map } = baseMapSection(slice.calls[1]?.stdin);
     expect(map).not.toHaveProperty('drift');
-    expect(intro).not.toMatch(/may have moved|before relying/);
+    expect(intro).not.toMatch(/may be out of date/);
     await app.close();
   });
 

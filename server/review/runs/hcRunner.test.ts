@@ -149,7 +149,7 @@ describe('hc backend: the diff as files (#90)', () => {
     expect(seen[0]?.task).toMatch(/A\ta\.ts\t\+2 -0\tdiff\/002-a\.ts\.diff/);
   });
 
-  it('gives the Cartographer slice the diff files, and its base-map phase none', async () => {
+  it('gives neither phase of the Cartographer diff files; the slice has the short diff in its task', async () => {
     const graph = {
       layers: [{ id: 'code', label: 'Code' }],
       groups: [],
@@ -181,9 +181,10 @@ describe('hc backend: the diff as files (#90)', () => {
 
     expect(seen.map((s) => [s.name.replace(/-[0-9a-f]{6}$/, ''), s.diffs.length])).toEqual([
       ['review-7-base-map', 0],
-      ['review-7-cartographer', 1],
+      ['review-7-cartographer', 0],
     ]);
-    expect(seen[1]?.diffs[0]).toMatch(/^diff --git a\/feature\.ts b\/feature\.ts\n/);
+    expect(seen[0]?.task).not.toContain('feature.ts b/feature.ts');
+    expect(seen[1]?.task).toContain('diff --git a/feature.ts b/feature.ts\n');
   });
 
   it('writes no diff files for a stats-only PR, and the index says so', async () => {

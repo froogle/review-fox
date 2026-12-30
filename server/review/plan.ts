@@ -2,6 +2,7 @@ import type { AgentSpec, PromptDiff } from '../agents/runner';
 import { CARTOGRAPHER, type Cartographer, cartographerSpec } from '../diagram/cartographer';
 import type { Diagram } from '../diagram/diagram';
 import type { Draft } from '../drafts/drafts';
+import type { ChangedFile } from '../git/diff';
 import { fileAt } from '../git/git';
 import type { GitHub } from '../github/github';
 import type { ReviewThread } from '../github/reviewThreads';
@@ -41,16 +42,22 @@ export interface Brief<T> {
   rules: ReviewerRules; // the rules sent; `missing` = nothing to review against
   spec: AgentSpec<T>; // with the agent's entry in the repo config applied
   prompt: string;
+}
+
+interface BriefWithDiff<T> extends Brief<T> {
   diff: PromptDiff; // the diff in `prompt`, for a backend that sends it as files (#90)
 }
 
-export type ReviewerBrief = Brief<ReviewResult> & { prior: PriorIssues; later: boolean };
+export type ReviewerBrief = BriefWithDiff<ReviewResult> & { prior: PriorIssues; later: boolean };
 
 // `config`: the Cartographer's entry in the repo config, which the base map's agent runs with too.
-export type CartographerBrief = Brief<Diagram> & { config: ReviewerConfig | undefined };
+export type CartographerBrief = Brief<Diagram> & {
+  config: ReviewerConfig | undefined;
+  files: ChangedFile[];
+};
 
 // What a follow-up run is started with (#23): its brief and the threads it answers.
-export type FollowUpBrief = Brief<FollowUpOutput> & { pushback: Pushback[] };
+export type FollowUpBrief = BriefWithDiff<FollowUpOutput> & { pushback: Pushback[] };
 
 type AgentBrief = ReviewerBrief | CartographerBrief | FollowUpBrief;
 
@@ -164,10 +171,8 @@ export async function reviewPlan(
   async function brief(agent: Agent): Promise<AgentBrief> {
     const ctx = await gathered();
     if (!config.ok) throw new ConfigError(config.error); // (gathered() has checked it)
-    const common = {
-      rules: ctx.rules.forReviewer(agent.key),
-      diff: promptDiff(ctx.diff, session),
-    };
+    const rulesToSend = ctx.rules.forReviewer(agent.key);
+    const common = { rules: rulesToSend, diff: promptDiff(ctx.diff, session) };
     const entry = config.config.reviewers[agent.key];
     switch (agent.kind) {
       case 'reviewer': {
@@ -183,8 +188,9 @@ export async function reviewPlan(
       }
       case 'cartographer': {
         return {
-          ...common,
+          rules: rulesToSend,
           config: entry,
+          files: ctx.diff.files,
           spec: applyAgentConfig(cartographerSpec(started(agent).agent), entry),
           prompt: cartographerPrompt(ctx, session),
         };

@@ -122,7 +122,7 @@ describe('reviewPlan', () => {
     expect(briefs.get('domain')?.rules.missing).toMatch(/No domain rules found/);
   });
 
-  it('gives the reviewers, the Cartographer and the follow-up agent the diff in their prompt as data too (#90)', async () => {
+  it('gives the reviewers and the follow-up agent the diff in their prompt as data too (#90), and the Cartographer the changed files', async () => {
     const { db, github, exec, session } = await openSession();
     const plan = await reviewPlan({ db, exec, github }, session);
     const briefs = await Promise.all([...plan.agents, FOLLOW_UP].map((a) => plan.brief(a)));
@@ -133,7 +133,11 @@ describe('reviewPlan', () => {
     );
     const changed = (stdout.match(/^diff --git /gm) ?? []).length;
     expect(changed).toBeGreaterThan(0);
-    for (const { diff: d, prompt } of briefs) {
+    const withDiff = briefs.filter((brief) => 'diff' in brief);
+    const withFiles = briefs.filter((brief) => 'files' in brief);
+    expect(withDiff).toHaveLength(plan.agents.length);
+    expect(withFiles.map((brief) => brief.files.length)).toEqual([changed]);
+    for (const { diff: d, prompt } of withDiff) {
       expect(d.diff).toBe(stdout);
       expect(d.files).toHaveLength(changed);
       expect(prompt.lastIndexOf(d.section)).toBeGreaterThan(0);

@@ -238,6 +238,7 @@ export class RunDriver {
   async prepare<B extends Brief<unknown>>(
     brief: () => Promise<B>,
     extraInstructions: string | null,
+    onFailure = (error: string) => this.fail(error),
   ): Promise<B | undefined> {
     let ready: B;
     try {
@@ -256,7 +257,7 @@ export class RunDriver {
     } catch (e) {
       const message =
         e instanceof ConfigError ? e.message : `Could not gather PR context: ${errorMessage(e)}`;
-      this.fail(message);
+      onFailure(message);
       return undefined;
     }
     this.update(

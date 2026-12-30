@@ -1,6 +1,6 @@
 import type { DiffRange } from '../git/diff';
 import { keepHeadLines } from '../git/headLines';
-import type { CallSite, Diagram, DiagramEdge } from './diagram';
+import type { CallSite, Diagram } from './diagram';
 
 export async function checkCallSites(range: DiffRange, graph: Diagram): Promise<Diagram> {
   const kept = new Set(
@@ -27,21 +27,4 @@ function keepSites(graph: Diagram, keep: (site: CallSite) => boolean): Diagram {
     return left.length > 0 ? { ...edge, sites: left } : edge;
   });
   return { ...graph, edges };
-}
-
-export function withBaseSites(graph: Diagram, base: Diagram): Diagram {
-  const baseSites = new Map(base.edges.map((e) => [linkKey(e), e.sites]));
-  const edges = graph.edges.map((edge) => {
-    const sites = baseSites.get(linkKey(edge));
-    return hasSites(edge.sites) || !hasSites(sites) ? edge : { ...edge, sites };
-  });
-  return { ...graph, edges };
-}
-
-function linkKey(edge: DiagramEdge): string {
-  return JSON.stringify([edge.from, edge.to]);
-}
-
-function hasSites(sites: CallSite[] | undefined): sites is CallSite[] {
-  return sites !== undefined && sites.length > 0;
 }
