@@ -5,10 +5,12 @@ import {
   baseMapSpec,
   findBaseMap,
   type FoundBaseMap,
+  NO_DRIFT,
   renderBaseMap,
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
+import type { BaseMapDrift } from '../../diagram/baseMapDrift';
 import {
   baseSitesAtHead,
   checkCallSites,
@@ -46,7 +48,7 @@ export async function runCartographer(
     run.session.baseSha,
     new Set(changed.flatMap(bothPaths)),
   );
-  const baseMapText = renderBaseMap(found.base, run.session, atHead);
+  const baseMapText = renderBaseMap(found.base, run.session, atHead, found.drift);
   const r = run.orFail(
     await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
       prior: found.usage,
@@ -74,13 +76,19 @@ async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> 
   }
 }
 
+interface BaseMapToDrawOn {
+  base: BaseMap;
+  drift: BaseMapDrift;
+  usage: Usage;
+}
+
 // The base map to draw the slice on, with what building it cost (nothing when cached).
 // undefined = the run is over or the server is stopping.
 async function baseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
   regenerate: boolean,
-): Promise<{ base: BaseMap; usage: Usage } | undefined> {
+): Promise<BaseMapToDrawOn | undefined> {
   let found: FoundBaseMap | undefined;
   try {
     if (!regenerate) found = await findBaseMap(run.deps, run.session);
@@ -89,13 +97,13 @@ async function baseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return found ? { base: found.map, usage: NO_USAGE } : buildBaseMap(run, spec);
+  return found ? { base: found.map, drift: found.drift, usage: NO_USAGE } : buildBaseMap(run, spec);
 }
 
 async function buildBaseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
-): Promise<{ base: BaseMap; usage: Usage } | undefined> {
+): Promise<BaseMapToDrawOn | undefined> {
   return runBaseMapAgent(run, spec, baseMapPrompt(run.session));
 }
 
@@ -103,7 +111,7 @@ async function runBaseMapAgent(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
   prompt: string,
-): Promise<{ base: BaseMap; usage: Usage } | undefined> {
+): Promise<BaseMapToDrawOn | undefined> {
   const { db, exec, home, now } = run.deps;
   const { session } = run;
   run.update(`step = 'base-map'`);
@@ -119,7 +127,8 @@ async function runBaseMapAgent(
   const r = run.orFail(outcome, 'Base architecture map failed: ');
   if (!r) return undefined;
   try {
-    return { base: saveBaseMap(db, session, r.output, now().toISOString()), usage: r.usage };
+    const base = saveBaseMap(db, session, r.output, now().toISOString());
+    return { base, drift: NO_DRIFT, usage: r.usage };
   } catch (e) {
     run.fail(`Could not save the base map: ${errorMessage(e)}`);
     return undefined;

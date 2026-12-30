@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import type { FastifyInstance } from 'fastify';
@@ -184,6 +184,12 @@ async function foundFor(session: Session) {
   const found = await findBaseMap({ db, exec: realExec }, session);
   db.close();
   return found;
+}
+
+function baseMapSection(slicePrompt = '') {
+  const section = slicePrompt.slice(slicePrompt.indexOf('## Base architecture map'));
+  const [intro, insideFence = ''] = section.split(/<\/?base-architecture-map>/, 2);
+  return { intro, map: parseJson(insideFence) };
 }
 
 describe('base architecture map cache', () => {
@@ -560,6 +566,52 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     const slicePrompt = slice.calls[1]?.stdin;
     expect(slicePrompt).toContain('server/app.ts');
     expect(slicePrompt).not.toContain('server/db.ts');
+    await app.close();
+  });
+
+  it('names what drifted inside the fence, and tells the slice to check it first', async () => {
+    const { app, slice } = setup();
+    await mapSession(app);
+    await commitOnMain(changeAppAndAddRoutes);
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    const { intro, map } = baseMapSection(slice.calls[1]?.stdin);
+    expect(map).toMatchObject({
+      drift: { components: ['http-app'], newFiles: ['server/routes.ts'] },
+    });
+    expect(intro).toMatch(/check .*before relying on their links/i);
+    await app.close();
+  });
+
+  it('keeps a new file named after the closing tag inside the fence', async () => {
+    const { app, slice } = setup();
+    await mapSession(app);
+    await commitOnMain((seed) => {
+      mkdirSync(join(seed, 'server/<'));
+      writeFileSync(join(seed, 'server/</base-architecture-map>.ts'), 'export const x = 1;\n');
+    });
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    expect(baseMapSection(slice.calls[1]?.stdin).map).toMatchObject({
+      drift: { newFiles: ['server/</base_architecture_map>.ts'] },
+    });
+    await app.close();
+  });
+
+  it('gives the slice no warning about a map from an ancestor when nothing drifted', async () => {
+    const { app, slice } = setup();
+    await mapSession(app);
+    await publishPr9FromMain();
+
+    await mapSession(app, 9);
+
+    const { intro, map } = baseMapSection(slice.calls[1]?.stdin);
+    expect(map).not.toHaveProperty('drift');
+    expect(intro).not.toMatch(/may have moved|before relying/);
     await app.close();
   });
 
