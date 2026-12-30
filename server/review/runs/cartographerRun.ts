@@ -56,7 +56,7 @@ export async function runCartographer(
     const first = await saveFirstMap(run, { ...found, usage: NO_USAGE }, changed);
     if (!first) return;
     const brief = await options.gatherBrief((error) =>
-      finishWithFirstMap(run, first, { problem: error }),
+      finishWithStoredMap(run, first, { problem: error }),
     );
     if (brief) await addWhatIsNew(run, first, brief, options);
     return;
@@ -75,6 +75,7 @@ interface FirstMap {
   wholeMap: Diagram;
   graph: Diagram;
   changed: ChangedFile[];
+  mapBefore: Diagram | undefined;
 }
 
 async function saveFirstMap(
@@ -86,14 +87,17 @@ async function saveFirstMap(
   const wholeMap = dropCallSitesIn(mapOfMain.map.graph, changedPathsOf(changed));
   const graph = await cutForPr(run, wholeMap, changed);
   if (run.isOver()) return undefined;
+  let mapBefore: Diagram | undefined;
   try {
-    if (!hasMapOfHead(db, run.session.id, run.session.headSha)) saveMap(run, graph);
+    if (hasMapOfHead(db, run.session.id, run.session.headSha))
+      mapBefore = getSessionDiagram(db, run.session.id)?.graph;
+    else saveMap(run, graph);
   } catch (e) {
     run.failSave(e);
     return undefined;
   }
   run.update(`step = 'slice'`);
-  return { mapOfMain, wholeMap, graph, changed };
+  return { mapOfMain, wholeMap, graph, changed, mapBefore };
 }
 
 async function cutForPr(
@@ -113,16 +117,13 @@ function saveMap(run: RunDriver, graph: Diagram) {
   saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
 }
 
-function finishWithFirstMap(
+function finishWithStoredMap(
   run: RunDriver,
   { mapOfMain, graph }: FirstMap,
-  { problem, usage = mapOfMain.usage }: { problem?: string; usage?: Usage },
+  { problem, usage = mapOfMain.usage }: { problem: string; usage?: Usage },
 ) {
   const storedMap = getSessionDiagram(run.deps.db, run.session.id)?.graph ?? graph;
-  const problemNote =
-    problem === undefined
-      ? undefined
-      : `The map may miss what this change adds to the code: ${problem}`;
+  const problemNote = `The map may miss what this change adds to the code: ${problem}`;
   const note = joinNotes(mapOfMain.note, problemNote);
   run.finishWith({ output: storedMap, model: null, usage }, () => null, note);
 }
@@ -141,7 +142,8 @@ async function addWhatIsNew(
   const files = filesToRead(wholeMap, first.graph, brief.files);
   const nothingToRead = files.unlisted.length + files.listed.length === 0;
   if (nothingToRead && extraInstructions === null) {
-    finishWithFirstMap(run, first, {});
+    const needsNoAgent = { output: first.graph, model: null, usage: mapOfMain.usage };
+    finishWithNewMap(run, first, needsNoAgent, mapOfMain.note ?? null);
     return;
   }
 
@@ -149,12 +151,12 @@ async function addWhatIsNew(
   const outcome = await askForAdditions(run, brief, mapOfMain, files, toPlace);
   if (!outcome || run.isOver()) return;
   if ('error' in outcome) {
-    finishWithFirstMap(run, first, { problem: outcome.error, usage: outcome.usage });
+    finishWithStoredMap(run, first, { problem: outcome.error, usage: outcome.usage });
     return;
   }
   const added = withAdditions(wholeMap, outcome.output, toPlace);
   if ('problem' in added) {
-    finishWithFirstMap(run, first, { problem: added.problem, usage: outcome.usage });
+    finishWithStoredMap(run, first, { problem: added.problem, usage: outcome.usage });
     return;
   }
 
@@ -162,11 +164,12 @@ async function addWhatIsNew(
   const offTheMap = countOffTheMap(added.output, files);
   const offTheMapNote =
     offTheMap > 0 ? `Changed files on no box of the map: ${offTheMap}.` : undefined;
-  const saveFinishedMap = () => {
-    saveMap(run, withWhatWasAddedMeanwhile(run, finished, first.changed));
-    return null;
-  };
-  run.finishWith(outcome, saveFinishedMap, joinNotes(mapOfMain.note, offTheMapNote));
+  finishWithNewMap(
+    run,
+    first,
+    { ...outcome, output: finished },
+    joinNotes(mapOfMain.note, offTheMapNote),
+  );
 }
 
 async function askForAdditions(
@@ -188,11 +191,19 @@ async function askForAdditions(
   return run.runAgent(brief.spec, prompt, { prior: usage });
 }
 
-function withWhatWasAddedMeanwhile(run: RunDriver, finished: Diagram, changed: ChangedFile[]) {
-  const stored = getSessionDiagram(run.deps.db, run.session.id);
-  const isFromThisRun = stored?.runId === run.id;
-  if (!isFromThisRun) return finished;
-  return withBoxesAddedMeanwhile(finished, stored.graph, changedPathsOf(changed));
+function finishWithNewMap(
+  run: RunDriver,
+  { changed, mapBefore }: FirstMap,
+  result: { output: Diagram; model: string | null; usage: Usage },
+  note: string | null,
+) {
+  const save = () => {
+    const stored = getSessionDiagram(run.deps.db, run.session.id)?.graph;
+    const kept = { before: mapBefore, changedPaths: changedPathsOf(changed) };
+    saveMap(run, stored ? withBoxesAddedMeanwhile(result.output, stored, kept) : result.output);
+    return null;
+  };
+  run.finishWith(result, save, note);
 }
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {

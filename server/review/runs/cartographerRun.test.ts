@@ -48,6 +48,11 @@ const mapOfMain: Diagram = {
   ],
 };
 
+const withGuides: Diagram = {
+  ...mapOfMain,
+  nodes: [...mapOfMain.nodes, component('guides', ['docs/orders.md'])],
+};
+
 const refunds = component('refunds', ['server/refunds.ts']);
 const additions = (nodes: DiagramNode[], edges: DiagramEdge[] = []): Diagram => ({
   layers: [],
@@ -258,12 +263,7 @@ describe('the first map, cut from the map of main', () => {
 
   it('is the whole map, with no agent run, when the PR changes no code', async () => {
     await openPr((seed) => write(seed, 'docs/orders.md', 'Orders.\n'));
-    saveBaseMap(
-      db,
-      session,
-      { ...mapOfMain, nodes: [...mapOfMain.nodes, component('guides', ['docs/orders.md'])] },
-      '',
-    );
+    saveBaseMap(db, session, withGuides, '');
 
     const ended = await runToEnd();
 
@@ -273,8 +273,8 @@ describe('the first map, cut from the map of main', () => {
   });
 
   it('still asks the agent when the user gave extra instructions, even if the PR changes no code', async () => {
-    await openPr((seed) => write(seed, 'server/orders.ts', ''));
-    saveBaseMap(db, session, { ...mapOfMain, nodes: [component('orders', ['server/'])] }, '');
+    await openPr((seed) => write(seed, 'docs/orders.md', 'Orders.\n'));
+    saveBaseMap(db, session, withGuides, '');
 
     await runToEnd({ extraInstructions: 'Show the queue too.' });
 
@@ -318,6 +318,25 @@ describe('what the agent adds', () => {
       changed: true,
     });
     expect(linksOf(map)).toContain('billing -> stripe');
+  });
+
+  it('puts a file the agent names twice, or was not asked about, on one component only', async () => {
+    await openPr();
+    cartographer.answer = additions(
+      [
+        component('refunds', ['server/orders.ts', 'server/refunds.ts']),
+        component('money-back', ['server/refunds.ts']),
+        component('queue', []),
+      ],
+      [{ from: 'refunds', to: 'queue' }],
+    );
+
+    await runToEnd();
+
+    const map = await readMap();
+    expect(boxOf(map, 'orders')?.files).toEqual(['server/orders.ts']);
+    expect(boxOf(map, 'refunds')?.files).toEqual(['server/refunds.ts']);
+    expect(idsOf(map)).toEqual(['page', 'orders', 'billing', 'refunds', 'queue']);
   });
 
   it('adds a link between two components the answer does not repeat', async () => {
@@ -376,6 +395,42 @@ describe('a map that changes while the agent works, or is run again', () => {
     await answerNow(additions([refunds]));
 
     expect(idsOf(await readMap())).toEqual(['page', 'orders', 'billing', 'refunds', 'audit']);
+  });
+
+  it('keeps a box Expand added during a re-run', async () => {
+    await openPr();
+    await runToEnd();
+    addBoxes(component('before', ['server/before.ts']));
+    cartographer.started = [];
+    await startAndHang();
+    addBoxes(component('audit', ['server/audit.ts']));
+
+    await answerNow(additions([refunds]));
+
+    expect(idsOf(await readMap())).toEqual(['page', 'orders', 'billing', 'refunds', 'audit']);
+  });
+
+  it('draws the new map of main on a re-run that needs no agent', async () => {
+    await openPr((seed) => write(seed, 'docs/orders.md', 'Orders.\n'));
+    saveBaseMap(db, session, withGuides, '');
+    await runToEnd();
+    const renamed = component('handbook', ['docs/orders.md']);
+    saveBaseMap(db, session, { ...mapOfMain, nodes: [renamed], edges: [] }, '');
+
+    await runToEnd();
+
+    expect(idsOf(await readMap())).toEqual(['handbook']);
+  });
+
+  it('shows the first map of the new commits at once when the stored map is of older ones', async () => {
+    await openPr();
+    await runToEnd();
+    db.prepare(`UPDATE agent_runs SET head_sha = 'older'`).run();
+    cartographer.started = [];
+
+    await startAndHang();
+
+    expect(idsOf(await readMap())).toEqual(['page', 'orders', 'billing']);
   });
 
   it('keeps the finished map on screen during a re-run, and afterwards if the agent fails', async () => {
@@ -448,6 +503,18 @@ describe('what the agent is sent', () => {
     expect(prompt).toContain("The rest of this file's diff is left out");
     expect(prompt).toMatch(/Left out to keep this short: the diffs of \d more files/);
     expect(prompt.length).toBeLessThan(40_000);
+  });
+
+  it('sends the diffs of the most changed files to place, when not all of them fit', async () => {
+    const small = 'export const x = 1;\n'.repeat(20);
+    await openPr((seed) => {
+      for (let i = 0; i < 80; i++) write(seed, `server/new${i}.ts`, small);
+      write(seed, 'web/zoo.ts', 'export const zoo = 1;\n'.repeat(100));
+    });
+
+    await runToEnd();
+
+    expect(promptSent()).toContain('+export const zoo = 1;');
   });
 
   it('names at most 60 files to place, those with most changed lines first', async () => {

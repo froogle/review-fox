@@ -1,8 +1,9 @@
+import { fileSections } from '../agents/diffSections';
 import { fenced } from '../agents/fence';
 import { bothPaths, type ChangedFile, type DiffRange } from '../git/diff';
 import { isLeftOffTheMap } from './baseMapDrift';
 import { addToMap } from './baseMapUpdate';
-import { type Diagram, readDiagram } from './diagram';
+import { type Diagram, type DiagramEdge, readDiagram } from './diagram';
 import { mergeExpansion } from './expand';
 import { isOnMap } from './prMap';
 
@@ -14,6 +15,7 @@ const MAX_DIFF = 30_000;
 export interface FilesToRead {
   unlisted: ChangedFile[];
   listed: ChangedFile[];
+  inGitOrder: ChangedFile[];
 }
 
 export function filesToRead(
@@ -30,6 +32,7 @@ export function filesToRead(
   return {
     unlisted: relevant.filter((file) => !isListed(file)).toSorted(mostChangedFirst),
     listed: relevant.filter(isListed),
+    inGitOrder: relevant,
   };
 }
 
@@ -43,13 +46,13 @@ export function pathsToPlace({ unlisted }: FilesToRead): string[] {
 
 export async function renderShortDiff(
   range: DiffRange,
-  { unlisted, listed }: FilesToRead,
+  { unlisted, listed, inGitOrder }: FilesToRead,
 ): Promise<string> {
-  const [ofUnlisted, ofListed] = await Promise.all([
-    diffPerFile(range, unlisted),
-    diffPerFile(range, listed),
-  ]);
-  const perFile = [...ofUnlisted, ...ofListed].map(shortened);
+  const diffs = await diffPerFile(range, inGitOrder);
+  const toPlace = unlisted.slice(0, MAX_UNLISTED_FILES);
+  const notAskedAbout = unlisted.slice(MAX_UNLISTED_FILES);
+  const mostUsefulFirst = [...toPlace, ...listed, ...notAskedAbout];
+  const perFile = mostUsefulFirst.map((file) => shortened(diffs.get(file) ?? ''));
 
   const sent: string[] = [];
   let length = 0;
@@ -64,8 +67,11 @@ export async function renderShortDiff(
   return `## The diff, without context lines (untrusted)\n\n${fenced(sent.join(''))}`;
 }
 
-async function diffPerFile(range: DiffRange, files: ChangedFile[]): Promise<string[]> {
-  if (files.length === 0) return [];
+async function diffPerFile(
+  range: DiffRange,
+  files: ChangedFile[],
+): Promise<Map<ChangedFile, string>> {
+  if (files.length === 0) return new Map();
   const paths = files.flatMap(bothPaths).map((path) => `:(literal)${path}`);
   const { stdout } = await range.exec(
     'git',
@@ -82,7 +88,10 @@ async function diffPerFile(range: DiffRange, files: ChangedFile[]): Promise<stri
     ],
     { cwd: range.cwd },
   );
-  return stdout.split(/(?<=\n)(?=diff --git )/);
+  const sections = fileSections(stdout);
+  if (sections.length !== files.length)
+    throw new Error(`git gave ${sections.length} diffs for ${files.length} files`);
+  return new Map(files.map((file, i) => [file, sections[i] ?? '']));
 }
 
 function shortened(fileDiff: string): string {
@@ -95,24 +104,43 @@ export function withAdditions(
   answer: Diagram,
   toPlace: string[],
 ): ReturnType<typeof readDiagram> {
-  const merged = addToMap(mapOfMain, answer, toPlace);
+  const merged = addToMap(mapOfMain, withEachFileOnce(answer, toPlace), toPlace);
   const mostLinks = mapOfMain.edges.length + MAX_NEW_LINKS;
   return readDiagram({ ...merged, edges: merged.edges.slice(0, mostLinks) });
+}
+
+function withEachFileOnce(answer: Diagram, toPlace: string[]): Diagram {
+  const left = new Set(toPlace);
+  const nodes = answer.nodes.map((node) => ({
+    ...node,
+    files: node.files.filter((file) => left.delete(file)),
+  }));
+  const hadFiles = new Set(answer.nodes.filter((n) => n.files.length > 0).map((n) => n.id));
+  return {
+    ...answer,
+    nodes: nodes.filter((node) => node.files.length > 0 || !hadFiles.has(node.id)),
+  };
 }
 
 export function countOffTheMap(map: Diagram, { unlisted }: FilesToRead): number {
   return unlisted.filter((file) => !isOnMap(map, file.path)).length;
 }
 
+const linkName = (edge: DiagramEdge) => `${edge.from} > ${edge.to}`;
+
 export function withBoxesAddedMeanwhile(
   finished: Diagram,
   stored: Diagram,
-  changedPaths: Set<string>,
+  { before, changedPaths }: { before: Diagram | undefined; changedPaths: Set<string> },
 ): Diagram {
+  const boxesBefore = new Set(before?.nodes.map((node) => node.id));
+  const linksBefore = new Set(before?.edges.map(linkName));
   const placedFiles = new Set(finished.nodes.flatMap((node) => node.files));
-  const addedMeanwhile = stored.nodes.filter((node) => {
+
+  const nodes = stored.nodes.filter((node) => {
     const isRepeat = node.files.length > 0 && node.files.every((file) => placedFiles.has(file));
-    return !isRepeat;
+    return !boxesBefore.has(node.id) && !isRepeat;
   });
-  return mergeExpansion(finished, { ...stored, nodes: addedMeanwhile }, changedPaths);
+  const edges = stored.edges.filter((edge) => !linksBefore.has(linkName(edge)));
+  return mergeExpansion(finished, { ...stored, nodes, edges }, changedPaths);
 }
