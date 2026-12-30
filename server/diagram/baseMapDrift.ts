@@ -71,7 +71,7 @@ function filesAfter(
   return files.filter((file) => !deleted.has(file)).map((file) => newPaths.get(file) ?? file);
 }
 
-function listsPath(filesAndFolders: string[], path: string): boolean {
+export function listsPath(filesAndFolders: string[], path: string): boolean {
   return filesAndFolders.some((listed) => {
     const folder = listed.endsWith('/') ? listed : `${listed}/`;
     return path === listed || path.startsWith(folder);

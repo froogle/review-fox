@@ -109,13 +109,20 @@ export function mapAroundFile<
   const edges = map.edges.filter((e) => core.has(e.from) || core.has(e.to));
   const kept = new Set([...core, ...edges.flatMap((e) => [e.from, e.to])]);
   const nodes = map.nodes.filter((n) => kept.has(n.id));
-  const byId = new Map(map.groups.map((g) => [g.id, g]));
-  const groups = new Set<string>();
+  return { ...map, nodes, edges, groups: groupsAround(map.groups, nodes) };
+}
+
+export function groupsAround<G extends { id: string; parent?: string }>(
+  groups: G[],
+  nodes: { group?: string }[],
+): G[] {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const kept = new Set<string>();
   for (const n of nodes) {
-    for (let g = n.group === undefined ? undefined : byId.get(n.group); g && !groups.has(g.id);) {
-      groups.add(g.id);
+    for (let g = n.group === undefined ? undefined : byId.get(n.group); g && !kept.has(g.id);) {
+      kept.add(g.id);
       g = g.parent === undefined ? undefined : byId.get(g.parent);
     }
   }
-  return { ...map, nodes, edges, groups: map.groups.filter((g) => groups.has(g.id)) };
+  return groups.filter((g) => kept.has(g.id));
 }
