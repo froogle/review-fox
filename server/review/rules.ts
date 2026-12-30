@@ -235,6 +235,8 @@ export async function discoverRules(
         adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha, changedPaths),
       ),
   );
+  const adrs = [...changedAdrs, ...adrsToLookUp];
+  const adrsForStandards = changedAdrs.length > 0 ? await read('adr', adrPaths) : adrs;
   const toolConfigs = await read(
     'tool-config',
     paths.filter((p) => TOOL_CONFIG.some((re) => re.test(basename(p)))),
@@ -247,8 +249,7 @@ export async function discoverRules(
         rules: [
           ...own,
           ...agents,
-          ...changedAdrs,
-          ...adrsToLookUp,
+          ...(key === 'standards' ? adrsForStandards : adrs),
           ...(key === 'standards' ? toolConfigs : []),
           ...defaults,
         ],

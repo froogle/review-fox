@@ -34,7 +34,7 @@ Security, Performance, Code Quality / Standards and Domain Rules run in parallel
 
 ### Reviews by your project's rules
 
-Reviewers read the repo's own `CLAUDE.md` / `AGENTS.md`, ADRs, linter configs and `.pr-review/rules/`, always from the base branch, so a PR can't rewrite the rules it is judged by. ADRs go out as titles to look up, each with the command that prints it. An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. One that the repo's large-PR exclusions leave out of the review stays a title.
+Reviewers read the repo's own `CLAUDE.md` / `AGENTS.md`, ADRs, linter configs and `.pr-review/rules/`, always from the base branch, so a PR can't rewrite the rules it is judged by. ADRs go out as titles to look up, each with the command that prints it. An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. When the PR edits, renames or deletes any ADR, the Standards reviewer gets all of them that way, not only the changed ones. An ADR that the repo's large-PR exclusions leave out of the review doesn't count as changed.
 
 </td>
 </tr>

@@ -40,7 +40,7 @@ The absolute-path rule covers only the program review-fox starts. It does not co
 
 - A caller can leave out the runner and get Claude Code, add more providers, and run one review, rerun or agent on any of them. review-fox's own server still has one runner.
 - The command runner ignores the spec's model: every agent run through a tool, the matching phase and the one-shots included, uses the tool's own default model.
-- A tool that can't run git sees ADRs as titles only, plus the text of ADRs the PR edits, renames or deletes, because the rest are read with `git show` (ADR 0015).
+- A tool that can't run git sees ADRs as titles only, plus the text of ADRs the PR edits, renames or deletes, because the rest are read with `git show` (ADR 0015). When the PR edits, renames or deletes any ADR, its Standards reviewer has the text of all of them.
 - Comments from a tool have no token count and no model. The web app does not show the model.
 - `reviewOnOpen` and the one-shots (explain, chat, consolidation, expand) always use the default runner; the routes and the web app offer no choice of provider.
 - `toolRunner` is not exported from `server/review/api.ts`. An embedder passes any `AgentRunner`; the command runner is the app's way to name a tool.

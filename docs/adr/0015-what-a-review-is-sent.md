@@ -16,7 +16,7 @@ Reviews used millions of tokens. Measured from the stored runs of review-fox's o
 ### Rules
 
 - **ADRs go out as titles to look up.** Each reviewer, and the follow-up agent, gets an ADR's path, its title and the command that prints it: `git show '<base commit>:<path>'`. An ADR that names a file the PR changes says so, and agents are told to start with those. An ADR whose status is superseded, rejected or deprecated has that status in brackets after its title. The command reads the base commit because the PR can edit the copy in the checkout.
-- **ADRs the PR changes are the exception.** An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. One that the repo's large-PR exclusions leave out of the review stays a title.
+- **ADRs the PR changes are the exception.** An ADR the PR edits, renames or deletes goes out as its text at the base, through the normal rule reader: cut at 20,000 characters and marked truncated, like every other rule file. When the PR edits, renames or deletes any ADR, the Standards reviewer gets all of them that way, not only the changed ones. In a PR about the docs, the ADRs are what is under review: a live run of 203 missed a leftover name that only an ADR's text shows. An ADR that the repo's large-PR exclusions leave out of the review doesn't count as changed.
 - **The run records it.** _Rules sent_ marks a rule that went out as a title with "title only".
 - **The Cartographer gets only its own rules**, from `.pr-review/rules/cartographer/`. It draws and does not judge, so it gets no ADRs, agent files (`CLAUDE.md`, `AGENTS.md`), linked issues or prior issues.
 
