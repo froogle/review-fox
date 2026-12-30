@@ -13,6 +13,7 @@ import { RegenerateMapButton } from './RegenerateMapButton';
 import {
   type CartographerRun,
   couldNotLoad,
+  isStillDrawing,
   type MapState,
   mapState,
   type StoredDiagram,
@@ -291,10 +292,13 @@ function MapNews({
   run: AgentRun;
   loadError: string | undefined;
 }): JSX.Element | null {
-  if (isActive(run))
+  if (isStillDrawing(run))
     return (
       <p role="status" className="diagram-toast">
-        <Spinner /> Adding what this change brings to the map…
+        <Spinner />{' '}
+        {run.step === 'slice'
+          ? 'Adding what this change brings to the map…'
+          : 'Drawing the map again…'}
       </p>
     );
   if (run.status === 'error')
@@ -307,6 +311,12 @@ function MapNews({
     return (
       <p role="alert" className="diagram-toast">
         {couldNotLoad('finished map', loadError)}
+      </p>
+    );
+  if (isActive(run))
+    return (
+      <p role="status" className="diagram-toast">
+        <Spinner /> This map is complete. The map of main is being updated for the next one…
       </p>
     );
   return null;

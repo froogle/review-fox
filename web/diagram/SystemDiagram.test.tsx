@@ -255,6 +255,33 @@ describe('SystemDiagram', () => {
       expect(screen.queryByText(ADDING)).toBeNull();
     });
 
+    const updatingMain = run({ status: 'working', step: 'base-map-update' });
+
+    it('shows the finished map, and says it is complete, while the map of main is updated', async () => {
+      await openMap();
+      answerWith({ ...graph, nodes: [...graph.nodes, refunds] });
+      events().emit('run', updatingMain);
+
+      expect(await drawnBox('Refunds')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toMatch(/This map is complete/);
+      expect(screen.queryByText(ADDING)).toBeNull();
+    });
+
+    it('says a finished map has no boxes without waiting for the map of main', async () => {
+      answerWith({ ...graph, nodes: [], edges: [] });
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [updatingMain]);
+
+      expect(await screen.findByText('Nothing to map')).toBeTruthy();
+    });
+
+    it('says the map is being drawn again until a re-run has its first map', async () => {
+      await openMap();
+      events().emit('run', run({ id: 9, status: 'working', step: null }));
+
+      expect(screen.getByRole('status').textContent).toMatch('Drawing the map again…');
+    });
+
     it('draws nothing again when the finished map is the one on screen', async () => {
       const onMapChange = vi.fn();
       render(<SystemDiagram sessionId={1} onMapChange={onMapChange} />, {

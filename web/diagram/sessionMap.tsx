@@ -100,8 +100,12 @@ async function startCartographer(sessionId: number): Promise<void> {
 function savedMapKey(run: CartographerRun): string | null {
   if (!run) return null;
   if (!isActive(run)) return `${run.id} ended`;
-  return run.step === 'slice' ? `${run.id} ${run.step}` : null;
+  const mapIsSaved = run.step === 'slice' || run.step === 'base-map-update';
+  return mapIsSaved ? `${run.id} ${run.step}` : null;
 }
+
+export const isStillDrawing = (run: AgentRun): boolean =>
+  isActive(run) && run.step !== 'base-map-update';
 
 function useStoredDiagram(
   sessionId: number,
@@ -163,7 +167,7 @@ export function mapState({
   const hasBoxes = graph !== undefined && graph.nodes.length > 0;
   if (hasBoxes && run.step !== 'base-map') return { kind: 'loaded', graph };
   if (run.status === 'error') return { kind: 'run-failed', error: run.error };
-  if (run.status !== 'done') return { kind: 'building', run };
+  if (isStillDrawing(run)) return { kind: 'building', run };
   if (diagram?.error !== undefined) return { kind: 'load-failed', error: diagram.error };
   if (diagram?.missing === true) return { kind: 'missing' };
   if (!graph) return { kind: 'loading' };

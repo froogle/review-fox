@@ -11,12 +11,11 @@ import {
   type SessionDiagram,
 } from '../api';
 import { useReviewFocus } from '../sessionState/reviewFocus';
-import { isActive } from '../sessionState/sessionEvents';
 import { Spinner } from '../ui/Spinner';
 import { useAction } from '../ui/useAction';
 import { ExpansionStatus } from './diagramExpansion';
 import { FileMap, LoadingMap, MapSection } from './FileMap';
-import { couldNotLoad, type MapState, mapState, useSessionMap } from './sessionMap';
+import { couldNotLoad, isStillDrawing, type MapState, mapState, useSessionMap } from './sessionMap';
 
 export function DraftDiagram({
   draft,
@@ -55,7 +54,7 @@ export function DraftDiagram({
       onExpand={expansion.start}
       expandingId={expansion.pending?.node.id ?? null}
       note={
-        run && isActive(run) ? (
+        run && isStillDrawing(run) ? (
           <BeingPlaced file={file} />
         ) : (
           <NoBox sessionId={sessionId} file={file} onGraph={showGraph} />

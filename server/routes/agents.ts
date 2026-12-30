@@ -109,9 +109,8 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
       const run = reviews.latest(session.id).find((r) => r.agentKey === req.params.key);
       if (run?.status !== 'working')
         return reply.code(409).send({ error: 'The agent is not running' });
-      const name = terminalName(
-        runName(session, run.step === 'base-map' ? 'base-map' : req.params.key),
-      );
+      const drawsMapOfMain = run.step === 'base-map' || run.step === 'base-map-update';
+      const name = terminalName(runName(session, drawsMapOfMain ? 'base-map' : req.params.key));
       const command = `hc attach ${name}`;
       try {
         await terminals.open(name);

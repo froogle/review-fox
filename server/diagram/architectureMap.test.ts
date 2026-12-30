@@ -153,15 +153,17 @@ const system = (args: string[]) => args[args.indexOf('--append-system-prompt') +
 interface AgentScripts {
   baseEvents?: JsonObject[];
   updateScript?: FakeScript;
+  sliceEvents?: JsonObject[];
 }
 
 function setup({
   baseEvents = baseMapEvents,
   updateScript = { events: redrawnEvents },
+  sliceEvents = placedOnAppEvents,
 }: AgentScripts = {}) {
   const base = fakeClaude({ events: baseEvents });
   const update = fakeClaude(updateScript);
-  const slice = fakeClaude({ events: placedOnAppEvents });
+  const slice = fakeClaude({ events: sliceEvents });
   const security = fakeClaude({ events: securitySample });
   const baseCheckouts: string[] = [];
   const recordCheckedOutCommit = (cwd: string) => {
@@ -181,6 +183,7 @@ function setup({
     return security(cmd, args, opts);
   };
   const git = { exec: realExec };
+  const openedTerminals: string[] = [];
   const app = testApp({
     home,
     roots: [root],
@@ -188,8 +191,14 @@ function setup({
     exec: (cmd, args, opts) => git.exec(cmd, args, opts),
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
     now: () => new Date(NOW),
+    terminals: {
+      open: (name) => {
+        openedTerminals.push(name);
+        return Promise.resolve();
+      },
+    },
   });
-  return { app, base, update, slice, git, baseCheckouts };
+  return { app, base, update, slice, git, baseCheckouts, openedTerminals };
 }
 
 type App = FastifyInstance;
@@ -671,6 +680,72 @@ describe('updating a map when more than a fifth of it drifted', () => {
     return eight;
   }
 
+  const hangingUpdate = { events: redrawnEvents.slice(0, 1), hang: true };
+
+  async function mapUntilTheUpdateHangs({ app, update }: ReturnType<typeof setup>) {
+    await mapThenDriftPastAFifth(app);
+    const nine = await open(app, 9);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/review` });
+    await waitUntil(() => update.calls.length === 1);
+    return nine;
+  }
+
+  async function changedBoxFiles(app: App, sessionId: number) {
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` });
+    return res.json<SessionDiagram>().graph.nodes.find((node) => node.changed)?.files;
+  }
+
+  it("has the PR's finished map to read while the map of main is still being updated", async () => {
+    const agents = setup({ updateScript: hangingUpdate });
+    const { app } = agents;
+
+    const nine = await mapUntilTheUpdateHangs(agents);
+
+    const run = (await listAgents(app, nine.id)).find((r) => r.agentKey === 'cartographer');
+    expect(run).toMatchObject({ status: 'working', step: 'base-map-update' });
+    expect(await changedBoxFiles(app, nine.id)).toEqual(['server/app.ts', 'feature-9.ts']);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/close` });
+    await app.close();
+  });
+
+  it("opens the update's own terminal while it runs", async () => {
+    const agents = setup({ updateScript: hangingUpdate });
+    const { app, openedTerminals } = agents;
+    const nine = await mapUntilTheUpdateHangs(agents);
+
+    const url = `/api/sessions/${nine.id}/agents/cartographer/terminal`;
+    await app.inject({ method: 'POST', url });
+
+    expect(openedTerminals).toEqual([expect.stringMatching(/^review-9-base-map-/)]);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/close` });
+    await app.close();
+  });
+
+  it("says in the finished run that the PR's map was drawn on an older map of main", async () => {
+    const { app } = setup();
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run).toMatchObject({ status: 'done', step: 'base-map-update' });
+    expect(nine.run.error).toBe(
+      'This map was drawn on an older map of main, so some links may be out of date. Run the Cartographer again to draw it on the new one.',
+    );
+    await app.close();
+  });
+
+  it("updates the map of main even when the PR's agent failed", async () => {
+    const { app, update } = setup({ sliceEvents: malformedEvents });
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(1);
+    expect((await foundFor(nine.session))?.map.baseSha).toBe(nine.session.baseSha);
+    expect(nine.run.error).toMatch(/^The map may miss what this change adds.* older map of main/s);
+    await app.close();
+  });
+
   it('still runs an update when as many drifted as the map has components', async () => {
     const { app, base, update } = setup();
     await mapSession(app);
@@ -682,7 +757,7 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     const nine = await mapSession(app, 9);
 
-    expect(nine.run).toMatchObject({ status: 'done', error: null });
+    expect(nine.run.status).toBe('done');
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(1);
     await app.close();
@@ -807,7 +882,7 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     expect(nine.run.status).toBe('done');
     expect(nine.run.error).toMatch(
-      /^Updating the architecture map failed, so it was built in full: Output does not match the schema/,
+      /Updating the architecture map failed, so a full build was run instead: Output does not match the schema/,
     );
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(2);
@@ -826,21 +901,38 @@ describe('updating a map when more than a fifth of it drifted', () => {
     await app.close();
   });
 
-  it('fails the run, and saves no map, when the full build after a failed update fails too', async () => {
+  const failingBaseCheckout: Exec = (cmd, args, opts) =>
+    args[1] === 'add' && args.some((arg) => arg.includes('base-map-'))
+      ? Promise.reject(new Error('disk full'))
+      : realExec(cmd, args, opts);
+
+  it.each([
+    {
+      when: 'the full build after a failed update fails too',
+      exec: realExec,
+      why: 'Base architecture map failed: Output does not match',
+    },
+    {
+      when: 'the base commit cannot be checked out',
+      exec: failingBaseCheckout,
+      why: 'Could not check out the base commit: disk full',
+    },
+  ])("keeps the PR's map and the old map of main, and says why, when $when", async (broken) => {
     const before = setup();
     const eight = await mapThenDriftPastAFifth(before.app);
     await before.app.close();
-
-    const { app, base, slice } = setup({
+    const { app, git } = setup({
       baseEvents: malformedEvents,
       updateScript: { events: malformedEvents },
     });
+    git.exec = broken.exec;
+
     const nine = await mapSession(app, 9);
 
-    expect(base.calls).toHaveLength(1);
-    expect(nine.run).toMatchObject({ status: 'error', step: 'base-map' });
-    expect(nine.run.error).toMatch(/^Base architecture map failed: Output does not match/);
-    expect(slice.calls).toHaveLength(0);
+    expect(nine.run).toMatchObject({ status: 'done', verdict: 'clean' });
+    expect(nine.run.error).toContain('The map of main could not be brought up to date');
+    expect(nine.run.error).toContain(broken.why);
+    expect(await changedBoxFiles(app, nine.session.id)).toEqual(['server/app.ts', 'feature-9.ts']);
     expect((await foundFor(nine.session))?.map.baseSha).toBe(eight.session.baseSha);
     await app.close();
   });
@@ -865,7 +957,6 @@ describe('updating a map when more than a fifth of it drifted', () => {
   }
 
   it('starts no full build when the session is closed during the update', async () => {
-    const hangingUpdate = { events: redrawnEvents.slice(0, 1), hang: true };
     const { app, update, git } = setup({ updateScript: hangingUpdate });
     await mapThenDriftPastAFifth(app);
     const nine = await open(app, 9);
@@ -926,7 +1017,7 @@ describe('building in full after ten updates', () => {
     await commitOnMain(driftPastAFifth);
     await publishPrFromMain(10);
     const ten = await mapSession(app, 10);
-    expect(ten.run).toMatchObject({ status: 'done', error: null });
+    expect(ten.run.status).toBe('done');
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(2);
     expect(await updateCount(ten.session)).toBeUndefined();

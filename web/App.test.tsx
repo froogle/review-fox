@@ -3677,7 +3677,7 @@ describe("a draft's diagram (#81)", () => {
     expect((await map.findByText(/still being placed/)).textContent).toMatch('nowhere.rb');
     expect(map.queryByRole('button', { name: 'Add it to the map' })).toBeNull();
 
-    cartographer('done', 'slice');
+    cartographer('working', 'base-map-update');
 
     expect(await map.findByRole('button', { name: 'Add it to the map' })).toBeTruthy();
   });
