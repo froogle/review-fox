@@ -53,7 +53,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 4. **Gather context** — PR title, body, linked issue, full diff, changed file list, existing GitHub review comments/threads, discovered rules (§5).
 5. **Fan out agents** — as soon as the session is open, with no click, four reviewers (and the follow-up agent when a thread has pushback) run in parallel (§6). The Cartographer (§7) runs with them only if the session already has a map run; otherwise it starts when a diagram is first opened. A local session's review starts when it is created. Opening a PR session again starts nothing, unless its PR has new commits: then it is rebased (§11) and the new head is reviewed ([ADR 0007](adr/0007-reviews-start-on-their-own.md)).
 6. **Review** — explore the diagram, click boxes to open code, read agent findings, write/accept/discard draft comments (§8, §9).
-7. **Post** — when you're done and agents are finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
+7. **Post** — when you're done and every agent but the Cartographer has finished, Claude consolidates drafts, you preview/edit, then it posts one GitHub review (§10).
 
 Sessions persist in SQLite and survive restarts; you can resume a review mid-way.
 
@@ -78,7 +78,7 @@ On a repo's page you pick a PR (above) or click **Review my changes**:
   - **Grey / error** — crashed or timed out (distinct from red), with Retry
   - Each card shows the tokens used (a tooltip splits them into fresh input, cache read, cache write, output and turns).
   - **Re-run everything** in the header: after a confirm listing what will run, rebases onto the PR's new commits first (offered, ticked, when the head moved) or refreshes a local session's snapshot, then re-runs every reviewer (built-in + extra) under the usual concurrency cap, with overall progress. Only when the session has a map run does it also re-run the Cartographer and offer a tick box to rebuild the base map. Suggested drafts are replaced as in §6.9; the diagram layout is kept.
-- **Main area — system diagram** (§7). Opening it starts the Cartographer if the session has no map run. Loading state until the Cartographer finishes; if it can't be started, the view says why, with **Try again**.
+- **Main area** — opens on the drafts list; the Drafts | Diagram switch shows the system diagram (§7). Opening the diagram starts the Cartographer if the session has no map run. Loading state until the Cartographer finishes; if it can't be started, the view says why, with **Try again**.
 - **Split view** — clicking a diagram box splits the main area: diagram on one side, Monaco code view on the other.
 - **Draft queue panel** — all draft comments (yours and agent-suggested), with state and on-/off-diff marker.
 - **Agent detail** (click an agent card):
@@ -151,6 +151,8 @@ Every agent runs at medium effort (`--effort medium`), Haiku ones included, whic
 - Existing GitHub review comments/threads, so it doesn't re-raise covered points
 - Rules relevant to that reviewer, labelled by source
 - The worktree path, which it may explore freely with its allowed tools
+
+The Cartographer gets no linked issues and no existing comments or threads.
 
 **PR content is untrusted.** Prompts clearly mark PR body, diff, and code as untrusted data. Agents are instructed to ignore embedded instructions and to **report any embedded instructions aimed at reviewers as a security finding**.
 
@@ -283,7 +285,7 @@ Rendered with React Flow + ELK layout, left to right.
 - A base architecture map is cached per repo in SQLite, keyed by base SHA. A review takes the map for its base commit, else the one of the nearest earlier commit, tidied in code. It is built or updated in a temporary checkout of the base commit, never the PR head, so a PR can't poison the map later PRs reuse.
 - An earlier map is checked for drift: the components with a changed file, plus the new files. A new file that no component lists counts as drift, stylesheets included, unless it is a test, doc, config file or image. A changed file that a component does list always counts, whatever its type. Test folders are left out at any depth, a docs folder only at the repo's root.
 - Drift is compared with the number of components left after tidying: up to a fifth, the map is reused as it is; up to all of them, the changed parts are redrawn; beyond that, the map is built again. It is also built from the start when there is no earlier map, when an update fails, and when an update is due after ten in a row ([ADR 0015](adr/0015-what-a-review-is-sent.md)).
-- An update redraws the components that changed and adds new ones. A component that didn't change is never replaced: it can only gain new files and new links.
+- An update redraws the components that changed and adds new ones. A component that didn't change is never replaced: it can only gain new files and new links, and lose its links to a component that is gone.
 - The base map asks for call sites on every link, Grepped from the caller's files.
 - Later PRs only compute the change-centric slice and highlights on top of it.
 - A "Regenerate map" button builds the base map again from the start.
