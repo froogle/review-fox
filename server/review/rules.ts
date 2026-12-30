@@ -119,17 +119,24 @@ function ruleReader(
 const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
 const CODE_BLOCK = /^ *(```|~~~)[\s\S]*?^ *\1/gm;
 const HEADING = /^#{1,6}[ \t]+(\S.*)$/m;
-const BULLETS_AND_BOLD = /(?:^[-*] +)|\*\*/gm;
-const STATUS = /^(?:[Ss]tatus:|#{1,6} +Status *\r?\n)\s*(["']?)(\S.*)\1$/m;
+const BULLET = /^[-*] +/gm;
+const STATUS_HEADING = /^#{1,6} +status[ \t]*\r?\n\s*/gim;
+const STATUS_LINE = /^status:[ \t]*(\S.*)$/im;
+const IN_QUOTES = /^(["'])(.*)\1$/;
 const NO_LONGER_APPLIES = /^(?:super[sc]eded|rejected|deprecated)\b/i;
 
 function adrTitle(path: string, text: string): string {
-  const withoutCode = text.replaceAll(CODE_BLOCK, '');
-  const prose = withoutCode.replace(FRONT_MATTER, '');
-  const title = HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
-  const plainText = withoutCode.replaceAll(BULLETS_AND_BOLD, '');
-  const status = STATUS.exec(plainText)?.[2]?.trim() ?? '';
-  return NO_LONGER_APPLIES.test(status) ? `${title} (${status})` : title;
+  const prose = text.replace(FRONT_MATTER, '');
+  return HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
+}
+
+function adrStatus(text: string): string {
+  const plainText = text
+    .replaceAll('**', '')
+    .replaceAll(BULLET, '')
+    .replaceAll(STATUS_HEADING, 'Status: ');
+  const status = STATUS_LINE.exec(plainText)?.[1]?.trim() ?? '';
+  return status.replace(IN_QUOTES, '$2');
 }
 
 function shellQuoted(text: string): string {
@@ -150,6 +157,10 @@ function namesPath(text: string, path: string): boolean {
 }
 
 function adrToLookUp(path: string, text: string, baseSha: string, changedPaths: string[]): Rule {
+  const withoutCode = text.replaceAll(CODE_BLOCK, '');
+  const title = adrTitle(path, withoutCode);
+  const status = adrStatus(withoutCode);
+  const titleLine = NO_LONGER_APPLIES.test(status) ? `${title} (${status})` : title;
   const fileAtBase = shellQuoted(`${baseSha}:${path}`);
   const named = changedPaths.filter((changed) => namesPath(text, changed));
   const namedLine = named.length > 0 ? `Names files this PR changes: ${named.join(', ')}\n` : '';
@@ -157,7 +168,7 @@ function adrToLookUp(path: string, text: string, baseSha: string, changedPaths: 
     name: path,
     source: 'project',
     tier: 'adr',
-    content: `${adrTitle(path, text)}\n${namedLine}(title only; read the full text with: git show ${fileAtBase})`,
+    content: `${titleLine}\n${namedLine}(title only; read the full text with: git show ${fileAtBase})`,
     fullTextAt: baseSha,
   };
 }

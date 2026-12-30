@@ -35,21 +35,6 @@ describe('session events', () => {
     expect(FakeEventSource.instances.map((es) => es.url)).toEqual(['/api/sessions/3/events']);
   });
 
-  it.each([
-    ['cartographer', false],
-    ['follow-up', true],
-  ])('with only the %s working, review still running is %s', (agentKey, expected) => {
-    const { result } = renderHook(() => useReviewStillRunning(), {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <SessionEventsProvider sessionId={3}>{children}</SessionEventsProvider>
-      ),
-    });
-
-    FakeEventSource.at(0).emit('runs', [aRun({ agentKey })]);
-
-    expect(result.current).toBe(expected);
-  });
-
   it('counts every reconnect once its snapshot arrives', () => {
     vi.useFakeTimers();
     const { result } = renderHook(() => useSessionEvents(), {

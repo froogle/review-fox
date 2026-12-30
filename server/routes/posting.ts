@@ -54,7 +54,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         '',
         await previewContext(postingDeps, session, sessionDrafts),
       );
-      return { ...preview, agentsRunning: reviewStillRunning(session.id) };
+      return { ...preview, reviewStillRunning: reviewStillRunning(session.id) };
     },
   );
 

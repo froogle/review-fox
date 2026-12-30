@@ -362,20 +362,8 @@ describe('buildPrompt rules section', () => {
   });
 
   const ADR = 'docs/adr/0001-db.md';
-  const adrBlock = `<rule name="${ADR}"`;
   const trustSentences = (part: string) =>
     part.split('\n').filter((line) => /checkout/i.test(line) && /trusted/i.test(line));
-
-  it('sends an ADR as its title and the command that reads it, not its text', async () => {
-    const base = await commit({ [ADR]: '# Use Postgres\n\nMySQL lacked features.\n' });
-    const rules = await discoverRules(exec, repo, base);
-    const part = rulesPart(buildPrompt(ctx(rules), session, 'security'));
-    expect(part).toContain('Use Postgres');
-    expect(part).toMatch(/title only/i);
-    expect(part).toContain(`git show '${base}:${ADR}'`);
-    expect(part).not.toContain('MySQL lacked features.');
-    expect(part).not.toContain(adrBlock);
-  });
 
   it('lists every ADR under one set of instructions, after the agent files and before the tool configs', async () => {
     const base = await commit({
@@ -394,6 +382,7 @@ describe('buildPrompt rules section', () => {
     expect(between).toContain(`git show '${base}:${ADR}'`);
     expect(between).toContain('Use a job queue');
     expect(between).toContain(`git show '${base}:docs/adr/0002-queue.md'`);
+    expect(part).toMatch(/title only/i);
     expect(trustSentences(part)).toEqual([expect.stringContaining(base)]);
   });
 
@@ -466,8 +455,16 @@ describe('buildPrompt rules section', () => {
       status: '## Status\n\nSuperceded by ADR 0007',
       title: 'Use Postgres (Superceded by ADR 0007)',
     },
+    { status: '## status\n\nRejected', title: 'Use Postgres (Rejected)' },
+    { status: '## Status\n\n- Rejected', title: 'Use Postgres (Rejected)' },
+    { status: 'Status: superseded by "ADR 7"', title: 'Use Postgres (superseded by "ADR 7")' },
+    { status: 'Status:\n\nRejected ideas are listed below.', title: 'Use Postgres' },
     { status: '- Status: accepted', title: 'Use Postgres' },
     { status: '## Status\n\nAccepted', title: 'Use Postgres' },
+    {
+      status: '## Status\n\nAccepted\n\n## Options\n\n- Status: rejected',
+      title: 'Use Postgres',
+    },
   ])('lists an ADR that says "$status" as "$title"', async ({ status, title }) => {
     const base = await commit({ [ADR]: `# Use Postgres\n\n${status}\n\nMySQL lacked features.\n` });
     const rules = await discoverRules(exec, repo, base);

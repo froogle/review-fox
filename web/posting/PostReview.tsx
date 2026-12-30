@@ -31,7 +31,7 @@ export function PostReview({
 }): JSX.Element {
   const { polishMine, update } = useKeptPreview(sessionId);
   const [open, setOpen] = useState(false);
-  const agentsRunning = useReviewStillRunning();
+  const reviewStillRunning = useReviewStillRunning();
   const [last, setLast] = useState<PostedReview | null>(null);
   useEffect(() => {
     void (async () => {
@@ -48,7 +48,7 @@ export function PostReview({
     <div className="stack">
       <PostStart
         postedIds={drafts.filter(wouldBePosted).map((d) => d.id)}
-        agentsRunning={agentsRunning}
+        reviewStillRunning={reviewStillRunning}
         polishMine={polishMine}
         onPolishMine={(polish) => update(() => ({ polishMine: polish }))}
         onStart={() => setOpen(true)}
@@ -65,7 +65,7 @@ export function PostReview({
         <PostReviewDialog
           sessionId={sessionId}
           basisOf={(plain) => previewBasis(drafts, headSha, plain, polishMine)}
-          agentsRunning={agentsRunning}
+          reviewStillRunning={reviewStillRunning}
           onPosted={(review) => {
             setLast(review);
             update(() => ({ kept: null }));
@@ -82,14 +82,14 @@ export function PostReview({
 function PostReviewDialog({
   sessionId,
   basisOf,
-  agentsRunning,
+  reviewStillRunning,
   onPosted,
   onRefused,
   onClose,
 }: {
   sessionId: number;
   basisOf: (plain: boolean) => PreviewBasis;
-  agentsRunning: boolean;
+  reviewStillRunning: boolean;
   onPosted: (review: PostedReview) => void;
   onRefused: () => void;
   onClose: () => void;
@@ -114,8 +114,8 @@ function PostReviewDialog({
     if (phase.kind === 'editing' && !posting()) void refreshLeftOut();
   });
   useEffect(() => {
-    if (!agentsRunning) onRunsFinished();
-  }, [agentsRunning]);
+    if (!reviewStillRunning) onRunsFinished();
+  }, [reviewStillRunning]);
   const close = () => ref.current?.close();
   const closedWhilePosting = useRef(false);
 
@@ -136,7 +136,7 @@ function PostReviewDialog({
         phase={phase}
         sessionId={sessionId}
         keptStaleness={keptStaleness}
-        agentsRunning={agentsRunning}
+        reviewStillRunning={reviewStillRunning}
         consolidate={consolidate}
         openPlain={openPlain}
         onPosted={(review) => {
@@ -160,7 +160,7 @@ function PhaseView({
   phase,
   sessionId,
   keptStaleness,
-  agentsRunning,
+  reviewStillRunning,
   consolidate,
   openPlain,
   onPosted,
@@ -170,7 +170,7 @@ function PhaseView({
   phase: Phase;
   sessionId: number;
   keptStaleness: Staleness;
-  agentsRunning: boolean;
+  reviewStillRunning: boolean;
   consolidate: () => Promise<void>;
   openPlain: () => Promise<void>;
   onPosted: (review: PostedReview) => void;
@@ -234,7 +234,7 @@ function PhaseView({
       staleness={keptStaleness}
       onRebuild={() => void (kept.plain ? openPlain() : consolidate())}
       onChange={(change) => changeKept(() => change)}
-      agentsRunning={agentsRunning}
+      reviewStillRunning={reviewStillRunning}
       onPosted={onPosted}
       onPostFailed={onPostFailed}
       onCancel={onClose}
@@ -336,13 +336,13 @@ const unsavedEditsQuestion = (count: number) =>
 
 function PostStart({
   postedIds,
-  agentsRunning,
+  reviewStillRunning,
   polishMine,
   onPolishMine,
   onStart,
 }: {
   postedIds: readonly number[];
-  agentsRunning: boolean;
+  reviewStillRunning: boolean;
   polishMine: boolean;
   onPolishMine: (polish: boolean) => void;
   onStart: () => void;
@@ -356,9 +356,12 @@ function PostStart({
   };
   return (
     <div className="stack">
-      <RunningNotice running={agentsRunning} />
+      <RunningNotice running={reviewStillRunning} />
       <div className="row">
-        <button onClick={() => (held > 0 ? setAsking(true) : start())} disabled={agentsRunning}>
+        <button
+          onClick={() => (held > 0 ? setAsking(true) : start())}
+          disabled={reviewStillRunning}
+        >
           Post review…
         </button>
         <label>
@@ -373,7 +376,7 @@ function PostStart({
       {asking && (
         <div role="group" aria-label={unsavedEditsQuestion(held)} className="row draft-discard">
           <span>{unsavedEditsQuestion(held)}</span>
-          <button type="button" onClick={start} disabled={agentsRunning}>
+          <button type="button" onClick={start} disabled={reviewStillRunning}>
             Post review anyway
           </button>
           <button type="button" className="btn-subtle" onClick={() => setAsking(false)}>

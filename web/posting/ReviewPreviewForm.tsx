@@ -47,7 +47,7 @@ export function ReviewPreviewForm({
   staleness,
   onRebuild,
   onChange,
-  agentsRunning,
+  reviewStillRunning,
   onPosted,
   onPostFailed,
   onCancel,
@@ -57,7 +57,7 @@ export function ReviewPreviewForm({
   staleness: Staleness;
   onRebuild: () => void;
   onChange: (change: Partial<KeptPreview>) => void;
-  agentsRunning: boolean;
+  reviewStillRunning: boolean;
   onPosted: (review: PostedReview) => void;
   onPostFailed: (refused: boolean) => void;
   onCancel: () => void;
@@ -94,7 +94,7 @@ export function ReviewPreviewForm({
       }}
     >
       <h2>Review preview</h2>
-      <RunningNotice running={agentsRunning} />
+      <RunningNotice running={reviewStillRunning} />
       <StaleNotice staleness={staleness} />
       {last && (
         <AlreadyPosted
@@ -136,14 +136,14 @@ export function ReviewPreviewForm({
         posting={posting}
         error={error}
         canPost={
-          !agentsRunning &&
+          !reviewStillRunning &&
           !twoReplies &&
           !emptyComment &&
           !emptyReview &&
           (!last || another) &&
           staleness === null
         }
-        canRebuild={!agentsRunning}
+        canRebuild={!reviewStillRunning}
         commentsEdited={comments.some((c, i) => c.body !== preview.comments[i]?.body)}
         onRebuild={onRebuild}
         onCancel={onCancel}

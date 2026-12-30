@@ -85,7 +85,7 @@ async function openSession(...scripts: FakeScript[]) {
     app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
   const preview = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/post-preview` })).json<
-      ReviewPreview & { agentsRunning: boolean }
+      ReviewPreview & { reviewStillRunning: boolean }
     >();
   const post = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/posted-reviews`, payload });
@@ -646,7 +646,7 @@ describe('consolidated preview', () => {
     const { app, session, addDraft, consolidate, preview } = await openSession(hanging);
     await addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    await waitUntil(async () => (await preview()).agentsRunning);
+    await waitUntil(async () => (await preview()).reviewStillRunning);
 
     const res = await consolidate();
 
@@ -906,7 +906,7 @@ describe('review preview', () => {
 
   it('reports no agent running when none was started', async () => {
     const { preview } = await openSession();
-    expect((await preview()).agentsRunning).toBe(false);
+    expect((await preview()).reviewStillRunning).toBe(false);
   });
 
   it("says whether the PR is the viewer's own, so Approve and Request changes can be disabled", async () => {
@@ -989,9 +989,9 @@ describe('posting a review', () => {
   it('refuses to post while a reviewer is still running', async () => {
     const { app, session, preview, post } = await openSession();
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    await waitUntil(async () => (await preview()).agentsRunning);
+    await waitUntil(async () => (await preview()).reviewStillRunning);
 
-    expect((await preview()).agentsRunning).toBe(true);
+    expect((await preview()).reviewStillRunning).toBe(true);
     const res = await post({ event: 'COMMENT', body: 'Hi', comments: [], summaryDraftIds: [] });
 
     expect(res.statusCode).toBe(409);
@@ -1119,7 +1119,7 @@ describe('posting a review', () => {
       async ({ app, session, preview }) => {
         onTestFinished(() => app.close());
         await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-        await waitUntil(async () => (await preview()).agentsRunning);
+        await waitUntil(async () => (await preview()).reviewStillRunning);
         return EMPTY;
       },
       409,
@@ -1292,7 +1292,7 @@ describe('posting while one agent is still running', () => {
     const merged = await opened.consolidate();
     const posted = await opened.post(GREETING);
 
-    expect(preview.agentsRunning).toBe(false);
+    expect(preview.reviewStillRunning).toBe(false);
     expect(merged.statusCode).toBe(200);
     expect(merged.json<ReviewPreview>().body).toBe('Sum.');
     expect(posted.statusCode).toBe(200);
@@ -1314,7 +1314,7 @@ describe('posting while one agent is still running', () => {
     const merged = await opened.consolidate();
     const posted = await opened.post(GREETING);
 
-    expect(preview.agentsRunning).toBe(true);
+    expect(preview.reviewStillRunning).toBe(true);
     for (const refused of [merged, posted]) {
       expect(refused.statusCode).toBe(409);
       expect(refused.json()).toEqual({ error: 'The review is still running' });

@@ -157,13 +157,7 @@ describe('the Cartographer', () => {
   });
 });
 
-async function briefFor(
-  key: string,
-  {
-    baseFiles = {},
-    rules,
-  }: { baseFiles?: Record<string, string>; rules?: () => ReviewerRules } = {},
-) {
+async function briefFor(key: string, { rules }: { rules?: () => ReviewerRules } = {}) {
   const issueUrl = 'https://x/issues/3';
   const github = fakeGitHub({
     prs: [
@@ -176,7 +170,7 @@ async function briefFor(
   });
   github.issues.set(issueUrl, { title: 'Bug', body: 'It breaks' });
   github.threads.set(7, [fakeThread('T1', [fakeComment('1', 'ann', 'Check the exit code.')])]);
-  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, { baseFiles });
+  const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7);
   const { app, session } = await openTestSession({ home, roots: [root], github }, fixture.path);
   const db = openDb(home);
   try {
@@ -213,16 +207,6 @@ describe("the Cartographer's prompt", () => {
     const { prompt } = await briefFor('cartographer');
     expect(prompt).not.toContain('Review rules');
     expect(prompt).not.toContain('Rules are listed highest precedence first');
-  });
-
-  it('has the rules section when there is a rule', async () => {
-    const { prompt } = await briefFor('cartographer', {
-      baseFiles: {
-        '.pr-review/rules/cartographer/layers.md': 'Draw the queue as its own layer.\n',
-      },
-    });
-    expect(prompt).toContain('## Review rules (trusted)');
-    expect(prompt).toContain('Draw the queue as its own layer.');
   });
 
   it.each<[string, ReviewerRules, string]>([

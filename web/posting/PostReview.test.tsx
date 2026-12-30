@@ -36,7 +36,7 @@ const plain = {
   followUps: [],
   ownPr: false,
   leftOut: { undecided: 0, stale: 0 },
-  agentsRunning: false,
+  reviewStillRunning: false,
 };
 
 const empty = { ...plain, comments: [], leftOut: { undecided: 4, stale: 0 } };

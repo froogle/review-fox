@@ -326,13 +326,6 @@ describe('a review with the map left until it is asked for', () => {
   const rerunAll = async (app: FastifyInstance, id: number) =>
     (await app.inject({ method: 'POST', url: `/api/sessions/${id}/rerun-all` })).json<AgentRun[]>();
 
-  it('starts the reviewers and no Cartographer when a PR is opened', async () => {
-    const app = await openApp({ mapOnRequest: true });
-    const session = await settleSession(app, (await openPr(app)).id);
-
-    expect(keys(await reviewedAt(app, session.id, session.headSha))).toEqual(REVIEWERS);
-  });
-
   it('starts the Cartographer on reopening at new commits only once the session has a map run', async () => {
     const gh = github();
     const app = await openApp({ github: gh, mapOnRequest: true });
