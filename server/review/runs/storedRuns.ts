@@ -12,9 +12,7 @@ export interface AgentRun {
   name: string;
   model: string | null;
   status: AgentStatus;
-  // Which phase a multi-phase run is in: the Cartographer's 'base-map' (building the cached
-  // repo map) then 'slice'. null for single-phase agents.
-  step: 'base-map' | 'slice' | null;
+  step: 'base-map' | 'slice' | 'base-map-update' | null;
   // 'blocker' = red, 'clean' = green (spec §6.4); 'no-rules' = skipped for lack of rules
   // (Domain, spec §5: grey, never green); null until done, and always for a follow-up run (#23).
   verdict: 'blocker' | 'clean' | 'no-rules' | null;

@@ -152,14 +152,12 @@ export async function withBaseCheckout<T>(
 }
 
 const DRIFT_WARNING =
-  'The code has changed since this map was built. Its `drift` lists the ids of components whose files changed (`components`) and new files that no component lists (`newFiles`). Check the ones this pull request touches or connects to in the repository before relying on their links.';
+  'The code has changed since this map was built. Its `drift` lists the ids of components whose files changed (`components`) and new files that no component lists (`newFiles`). Links of those components may be out of date.';
 
-// Appended to the slice prompt: the cached map the slice is drawn on top of.
 export function renderBaseMap(
-  map: BaseMap,
+  { map, drift }: FoundBaseMap,
   session: Session,
-  graph: Diagram,
-  drift: BaseMapDrift,
+  unlistedFiles: string[],
 ): string {
   const at =
     map.baseSha === session.baseSha
@@ -169,7 +167,15 @@ export function renderBaseMap(
 
   const hasDrifted = driftCount(drift) > 0;
   const intro = hasDrifted ? `${heading}\n\n${DRIFT_WARNING}` : heading;
-  const mapToSend = hasDrifted ? { ...graph, drift } : graph;
+  const { layers, groups, nodes, edges } = map.graph;
+  const mapToSend = {
+    unlistedFiles,
+    layers,
+    groups,
+    nodes: nodes.map(({ changed: _changed, ...node }) => node),
+    links: edges.map((edge) => `${edge.from} > ${edge.to}`),
+    ...(hasDrifted && { drift }),
+  };
 
   return `${intro}\n\n${fenced(JSON.stringify(mapToSend), 'base-architecture-map')}`;
 }

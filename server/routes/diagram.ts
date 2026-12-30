@@ -15,7 +15,6 @@ import { idParam, openSession, requestSignal, requireSession, type RouteContext 
 export function registerDiagramRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, exec, reviews } = ctx;
 
-  // The Cartographer's latest successful map for this session (spec §7); 404 until there is one.
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/diagram',
     { schema: idParam },

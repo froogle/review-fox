@@ -43,7 +43,7 @@ const edgeEl = (name: string): Element => {
 
 // A Cartographer run, drawing the map unless told otherwise.
 const run = (over: Partial<AgentRun>): AgentRun =>
-  aRun({ id: 4, agentKey: 'cartographer', name: 'Cartographer', step: 'slice', ...over });
+  aRun({ id: 4, agentKey: 'cartographer', name: 'Cartographer', step: null, ...over });
 const security = run({
   id: 3,
   agentKey: 'security',
@@ -151,7 +151,7 @@ describe('SystemDiagram', () => {
     expect(screen.getByRole('status').textContent).toMatch(
       'Preparing the base architecture map (cached for later PRs), then mapping the change',
     );
-    events().emit('run', run({ status: 'working', step: 'slice' }));
+    events().emit('run', run({ status: 'working', step: null }));
     expect(screen.getByRole('status').textContent).toMatch(/Mapping the change/);
   });
 
@@ -215,6 +215,130 @@ describe('SystemDiagram', () => {
     expect(await screen.findByText('No map yet')).toBeTruthy();
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getAllByRole('button', { name: /Regenerate map/ })).toHaveLength(1);
+  });
+
+  describe('while the agent adds to a map already cut', () => {
+    const adding = run({ status: 'working', step: 'slice' });
+    const done = run({ status: 'done', verdict: 'clean', step: 'slice' });
+    const ADDING = 'Adding what this change brings to the map…';
+    const refunds: Diagram['nodes'][number] = {
+      id: 'refunds',
+      label: 'Refunds',
+      kind: 'service',
+      layer: 'controller',
+      files: ['server/refunds.ts'],
+      changed: true,
+    };
+    const answerWith = (map: Diagram, positions = {}) =>
+      fetchMock.mockImplementation(async () =>
+        Response.json({ runId: 4, layout: { positions, layers: {}, groups: {} }, graph: map }),
+      );
+    const mapLoads = () =>
+      fetchMock.mock.calls.filter(([url]) => url === '/api/sessions/1/diagram').length;
+    const drawnBox = (label: string) => screen.findByText(label, {}, { timeout: 5000 });
+    const openMap = async () => {
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [adding]);
+      await drawnBox('Fastify routes');
+    };
+
+    it('shows the map, and says more is being added until the run is done', async () => {
+      await openMap();
+      expect(screen.getByRole('status').textContent).toMatch(ADDING);
+      expect(document.querySelector('.diagram-progress')).toBeNull();
+
+      answerWith({ ...graph, nodes: [...graph.nodes, refunds] });
+      events().emit('run', done);
+
+      expect(await drawnBox('Refunds')).toBeTruthy();
+      expect(screen.getByText('Fastify routes')).toBeTruthy();
+      expect(screen.queryByText(ADDING)).toBeNull();
+    });
+
+    const updatingMain = run({ status: 'working', step: 'base-map-update' });
+
+    it('shows the finished map, and says it is complete, while the map of main is updated', async () => {
+      await openMap();
+      answerWith({ ...graph, nodes: [...graph.nodes, refunds] });
+      events().emit('run', updatingMain);
+
+      expect(await drawnBox('Refunds')).toBeTruthy();
+      expect(screen.getByRole('status').textContent).toMatch(/This map is complete/);
+      expect(screen.queryByText(ADDING)).toBeNull();
+    });
+
+    it('says a finished map has no boxes without waiting for the map of main', async () => {
+      answerWith({ ...graph, nodes: [], edges: [] });
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [updatingMain]);
+
+      expect(await screen.findByText('Nothing to map')).toBeTruthy();
+    });
+
+    it('says the map is being drawn again until a re-run has its first map', async () => {
+      await openMap();
+      events().emit('run', run({ id: 9, status: 'working', step: null }));
+
+      expect(screen.getByRole('status').textContent).toMatch('Drawing the map again…');
+    });
+
+    it('draws nothing again when the finished map is the one on screen', async () => {
+      const onMapChange = vi.fn();
+      render(<SystemDiagram sessionId={1} onMapChange={onMapChange} />, {
+        wrapper: SessionProviders,
+      });
+      events().emit('runs', [adding]);
+      await drawnBox('Fastify routes');
+
+      events().emit('run', done);
+      await vi.waitFor(() => expect(mapLoads()).toBe(2));
+      await act(async () => {});
+
+      expect(onMapChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts a map with no boxes yet as being built', async () => {
+      answerWith({ ...graph, nodes: [], edges: [] });
+      render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
+      events().emit('runs', [adding]);
+      await vi.waitFor(() => expect(mapLoads()).toBe(1));
+      await act(async () => {});
+
+      expect(screen.getByRole('status').textContent).toMatch(/Mapping the change/);
+      expect(screen.queryByText('Nothing to map')).toBeNull();
+    });
+
+    it('keeps the map, and says why the run failed, when it fails after the map was saved', async () => {
+      await openMap();
+      events().emit('run', run({ status: 'error', step: 'slice', error: 'disk full' }));
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(
+        /Cartographer failed: disk full/,
+      );
+      expect(screen.getByText('Fastify routes')).toBeTruthy();
+    });
+
+    it('keeps the map on screen, and says so, when the finished one cannot be loaded', async () => {
+      await openMap();
+      fetchMock.mockImplementation(async () => new Response('boom', { status: 500 }));
+      events().emit('run', done);
+
+      expect((await screen.findByRole('alert')).textContent).toMatch(/Could not load the finished/);
+      expect(screen.getByText('Fastify routes')).toBeTruthy();
+    });
+
+    it('keeps the boxes where the user dragged them while the agent worked', async () => {
+      const saved = { app: { x: 40, y: 60 } };
+      answerWith(graph, saved);
+      await openMap();
+      answerWith({ ...graph, nodes: [...graph.nodes, refunds] }, {});
+      events().emit('run', done);
+      await drawnBox('Refunds');
+
+      expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reset layout' }).disabled).toBe(
+        false,
+      );
+    });
   });
 
   describe('starting the map when a diagram is opened', () => {
@@ -607,12 +731,12 @@ describe('SystemDiagram', () => {
       expect(screen.queryByRole('button', { name: /Reset layout/ })).toBeNull();
     });
 
-    it('offers no Reset layout while the Cartographer re-runs and no map is drawn (#65)', async () => {
+    it('offers no Reset layout while the map of main is built again and no map is drawn (#65)', async () => {
       serve(layered);
       render(<SystemDiagram sessionId={1} />, { wrapper: SessionProviders });
       events().emit('runs', [run({ status: 'done', verdict: 'clean' })]);
       await screen.findByText('FDN show', {}, { timeout: 5000 });
-      events().emit('run', run({ status: 'working' }));
+      events().emit('run', run({ status: 'working', step: 'base-map' }));
       expect(screen.queryByText('FDN show')).toBeNull();
       expect(screen.queryByRole('button', { name: /Reset layout/ })).toBeNull();
     });

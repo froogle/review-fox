@@ -51,6 +51,7 @@ const LABEL_ONLY_BELOW = 0.8;
 
 export function DiagramCanvas({
   graph,
+  keepView = false,
   layout,
   onLayoutChange,
   refitKey,
@@ -67,6 +68,7 @@ export function DiagramCanvas({
   canOpen,
 }: {
   graph: Diagram;
+  keepView?: boolean;
   layout: DiagramLayout;
   onLayoutChange: (layout: DiagramLayout) => void;
   refitKey: number;
@@ -133,6 +135,9 @@ export function DiagramCanvas({
     fitting,
     compact,
     collapsedKey,
+    placed,
+    keepView,
+    openNodeId,
   });
   const open = useCallback(
     (node: DiagramNode) => {
@@ -282,6 +287,7 @@ export function DiagramCanvas({
     fitting,
     live,
     placed,
+    keepView,
     openNodeId,
     refitKey: refitKey + refits,
     fitFloor,

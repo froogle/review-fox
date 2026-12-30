@@ -8,7 +8,7 @@ import type { Exec } from '../infra/exec';
 import { agentInput } from '../sessions/runNames';
 import { type Session, sessionRange } from '../sessions/session';
 import { findBaseMap } from './architectureMap';
-import { baseSitesAtHead, checkCallSites, withoutCallSites } from './callSites';
+import { checkCallSites, dropCallSitesIn, withoutCallSites } from './callSites';
 import {
   type Diagram,
   type DiagramEdge,
@@ -40,7 +40,7 @@ export async function expandNode(
   const { graph } = diagram;
 
   if (base) {
-    const atHead = baseSitesAtHead(base, session.baseSha, new Set(files.flatMap(bothPaths)));
+    const atHead = dropCallSitesIn(base.graph, new Set(files.flatMap(bothPaths)));
     const known =
       typeof about === 'string' ? mapAroundFile(atHead, about) : neighbourhood(atHead, about.id);
     const latest = mergeIntoLatest(db, session, await checkCallSites(range, known), changed);

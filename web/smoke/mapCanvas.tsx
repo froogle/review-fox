@@ -93,6 +93,22 @@ const graph: Diagram = {
   ],
 };
 
+const isGrowing = new URLSearchParams(location.search).has('growing');
+const ADDED = new Set(['auth', 'quotes', 'cache', ...CARRIERS.slice(0, 6)]);
+const firstCut: Diagram = {
+  ...graph,
+  nodes: graph.nodes.filter((node) => !ADDED.has(node.id)),
+  edges: graph.edges.filter((edge) => !ADDED.has(edge.from) && !ADDED.has(edge.to)),
+};
+
+const storedMap: SessionDiagram = {
+  runId: 1,
+  createdAt: '2026-01-01T12:01:00.000Z',
+  graph: isGrowing ? firstCut : graph,
+  layout: { positions: {}, layers: {}, groups: {} },
+  stale: false,
+};
+
 const replies: Record<string, unknown> = {
   '/api/settings': {
     theme: new URLSearchParams(location.search).get('theme') ?? 'navy',
@@ -123,13 +139,7 @@ const replies: Record<string, unknown> = {
   '/api/sessions/1/review-threads': { threads: [], toAnswer: [], error: null },
   '/api/sessions/1/config': { error: null, reviewerErrors: [], customised: [] },
   '/api/sessions/1/size': { changedLines: 4, threshold: 1000, large: false, excluded: [] },
-  '/api/sessions/1/diagram': {
-    runId: 1,
-    createdAt: '2026-01-01T12:01:00.000Z',
-    graph,
-    layout: { positions: {}, layers: {}, groups: {} },
-    stale: false,
-  } satisfies SessionDiagram,
+  '/api/sessions/1/diagram': storedMap,
   '/api/sessions/1/diagram/chat': { nodeIds: [] },
 };
 
@@ -154,14 +164,23 @@ window.fetch = (input) => {
   );
 };
 
-class DoneRuns extends EventTarget {
+const cartographerRun = (status: 'working' | 'done') =>
+  aRun({ id: 1, agentKey: 'cartographer', name: 'Cartographer', status, step: 'slice' });
+
+class CartographerRuns extends EventTarget {
   constructor() {
     super();
-    const runs = [aRun({ id: 1, agentKey: 'cartographer', name: 'Cartographer', status: 'done' })];
-    setTimeout(
-      () => this.dispatchEvent(new MessageEvent('runs', { data: JSON.stringify(runs) })),
-      0,
-    );
+    const runs = [cartographerRun(isGrowing ? 'working' : 'done')];
+    setTimeout(() => this.send('runs', runs), 0);
+    Object.assign(window, {
+      smokeFinishMap: ({ grows }: { grows: boolean }) => {
+        if (grows) storedMap.graph = graph;
+        this.send('run', cartographerRun('done'));
+      },
+    });
+  }
+  send(type: string, data: unknown) {
+    this.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(data) }));
   }
   close() {
     return undefined;
@@ -174,7 +193,7 @@ async function until(test: () => boolean): Promise<boolean> {
 }
 
 Object.assign(window, {
-  EventSource: DoneRuns,
+  EventSource: CartographerRuns,
   smokePress: async (name: string) => {
     if (!(await until(() => find('[data-draft-id]') !== null))) return ['the session did not load'];
     try {

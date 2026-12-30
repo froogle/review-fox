@@ -95,6 +95,22 @@ const redrawnGraph: Diagram = {
 };
 const baseMapEvents = withResult(cartographerSample, { structured_output: baseGraph });
 const redrawnEvents = withResult(cartographerSample, { structured_output: redrawnGraph });
+const placedOnApp: Diagram = {
+  layers: [],
+  groups: [],
+  nodes: [
+    {
+      id: 'http-app',
+      label: 'Fastify app',
+      kind: 'controller',
+      layer: 'routes',
+      files: ['feature.ts', 'feature-9.ts', 'feature-10.ts'],
+      changed: true,
+    },
+  ],
+  edges: [],
+};
+const placedOnAppEvents = withResult(cartographerSample, { structured_output: placedOnApp });
 const malformedEvents = withResult(cartographerSample, {
   structured_output: { nodes: 'nope', edges: [] },
 });
@@ -137,15 +153,17 @@ const system = (args: string[]) => args[args.indexOf('--append-system-prompt') +
 interface AgentScripts {
   baseEvents?: JsonObject[];
   updateScript?: FakeScript;
+  sliceEvents?: JsonObject[];
 }
 
 function setup({
   baseEvents = baseMapEvents,
   updateScript = { events: redrawnEvents },
+  sliceEvents = placedOnAppEvents,
 }: AgentScripts = {}) {
   const base = fakeClaude({ events: baseEvents });
   const update = fakeClaude(updateScript);
-  const slice = fakeClaude({ events: cartographerSample });
+  const slice = fakeClaude({ events: sliceEvents });
   const security = fakeClaude({ events: securitySample });
   const baseCheckouts: string[] = [];
   const recordCheckedOutCommit = (cwd: string) => {
@@ -165,6 +183,7 @@ function setup({
     return security(cmd, args, opts);
   };
   const git = { exec: realExec };
+  const openedTerminals: string[] = [];
   const app = testApp({
     home,
     roots: [root],
@@ -172,8 +191,14 @@ function setup({
     exec: (cmd, args, opts) => git.exec(cmd, args, opts),
     runner: createCliRunner({ spawn, userHome: '/home/user' }),
     now: () => new Date(NOW),
+    terminals: {
+      open: (name) => {
+        openedTerminals.push(name);
+        return Promise.resolve();
+      },
+    },
   });
-  return { app, base, update, slice, git, baseCheckouts };
+  return { app, base, update, slice, git, baseCheckouts, openedTerminals };
 }
 
 type App = FastifyInstance;
@@ -292,7 +317,7 @@ describe('base architecture map cache', () => {
     expect(slicePrompt).toContain('"id":"sqlite"');
     expect(slicePrompt).toContain('{"id":"storage","label":"Storage"}'); // its layers, to reuse
     expect(system(sliceCall.args)).toMatch(/base architecture map/);
-    expect(system(sliceCall.args)).toMatch(/Reuse the base map's layers and groups/);
+    expect(system(sliceCall.args)).toMatch(/copied from the map/);
     // The base map is asked for the project's own layers and feature groups (#23).
     expect(system(baseCall.args)).toMatch(/ordered from the user-facing side/);
     expect(system(baseCall.args)).toMatch(/feature groups/);
@@ -303,19 +328,16 @@ describe('base architecture map cache', () => {
     const diagram = (
       await app.inject({ method: 'GET', url: `/api/sessions/${first.session.id}/diagram` })
     ).json<SessionDiagram>();
-    expect(diagram.graph.nodes).toHaveLength(10);
+    expect(diagram.graph.nodes.map((node) => node.id)).toEqual(['http-app', 'sqlite']);
 
     // A later session with the same base reuses the cached map: only the slice runs.
     const second = await closeAndMapAgain(app, first.session.id);
     expect(second.run.status).toBe('done');
     expect(base.calls).toHaveLength(1);
     expect(slice.calls).toHaveLength(2);
-    // It is drawn on the same map as the run that built it: nothing changed, version set.
     const mapIn = (prompt = '') => prompt.slice(prompt.indexOf('## Base architecture map'));
     const cachedMap = mapIn(slice.calls[1]?.stdin);
     expect(cachedMap).toContain('"id":"sqlite"');
-    expect(cachedMap).toContain('"version":4');
-    expect(cachedMap).not.toContain('"changed":true');
     expect(mapIn(slicePrompt)).toBe(cachedMap);
     expect(second.run.costUsd).toBeCloseTo(0.00547089, 8);
     await app.close();
@@ -369,10 +391,11 @@ describe('base architecture map cache', () => {
     await app.close();
   });
 
-  it('gives a slice link no call sites from a map built for an ancestor of the base (#68)', async () => {
+  it("gives a slice link an ancestor's call sites in files unchanged since, and none in files main changed", async () => {
     const readme = { file: 'README.md', line: 1 };
+    const changedOnMain = { file: 'server/db.ts', line: 1 };
     const { app } = setup({
-      baseEvents: withSitesOn(cartographerSample, 'http-app', 'sessions', [readme]),
+      baseEvents: withSitesOn(cartographerSample, 'http-app', 'sessions', [readme, changedOnMain]),
     });
     const link = async (sessionId: number) =>
       (await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` }))
@@ -380,15 +403,12 @@ describe('base architecture map cache', () => {
         .graph.edges.find((e) => e.from === 'http-app' && e.to === 'sessions');
     const eight = await mapSession(app);
 
+    await commitOnMain(changeDb);
     await publishPr9FromMain();
     const nine = await mapSession(app, 9);
 
-    expect(await link(eight.session.id)).toMatchObject({ sites: [readme] });
-    expect(await link(nine.session.id)).toEqual({
-      from: 'http-app',
-      to: 'sessions',
-      label: 'getSession',
-    });
+    expect(await link(eight.session.id)).toMatchObject({ sites: [readme, changedOnMain] });
+    expect(await link(nine.session.id)).toMatchObject({ sites: [readme] });
     await app.close();
   });
 
@@ -430,29 +450,25 @@ describe('base architecture map cache', () => {
   }, 20_000);
 
   it('asks for a config & i18n layer, groups by page or feature, and a why per edge (#28)', async () => {
-    const { app, base, slice } = setup();
+    const { app, base } = setup();
     await mapSession(app);
-    for (const call of [base.calls[0], slice.calls[0]]) {
-      if (!call) throw new Error('the base map and the slice should both have run');
-      const { args } = call;
-      const s = system(args);
-      expect(s).toMatch(/locales/);
-      expect(s).toMatch(/Config & i18n/);
-      expect(s).toMatch(/not in the UI layer/);
-      expect(s).toMatch(/page, screen or route/);
-      expect(s).toMatch(/bounded context/);
-      // Nested groups (#35): high-level screens/areas and services, with finer sub-groups.
-      expect(s).toMatch(/`parent`/);
-      expect(s).toMatch(/high-level/);
-      expect(s).toMatch(/`why`/);
-      const schema = parseJson(args[args.indexOf('--json-schema') + 1] ?? '');
-      expect(schema).toMatchObject({
-        properties: { edges: { items: { properties: { why: { type: 'string' } } } } },
-      });
-      expect(schema).toMatchObject({
-        properties: { groups: { items: { properties: { parent: { type: 'string' } } } } },
-      });
-    }
+    const args = base.calls[0]?.args ?? [];
+    const s = system(args);
+    expect(s).toMatch(/locales/);
+    expect(s).toMatch(/Config & i18n/);
+    expect(s).toMatch(/not in the UI layer/);
+    expect(s).toMatch(/page, screen or route/);
+    expect(s).toMatch(/bounded context/);
+    expect(s).toMatch(/`parent`/);
+    expect(s).toMatch(/high-level/);
+    expect(s).toMatch(/`why`/);
+    const schema = parseJson(args[args.indexOf('--json-schema') + 1] ?? '');
+    expect(schema).toMatchObject({
+      properties: { edges: { items: { properties: { why: { type: 'string' } } } } },
+    });
+    expect(schema).toMatchObject({
+      properties: { groups: { items: { properties: { parent: { type: 'string' } } } } },
+    });
     await app.close();
   });
 
@@ -594,7 +610,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     await app.close();
   });
 
-  it('reuses a map when a fifth of it drifted, and tells the slice to check that part first', async () => {
+  it('reuses a map when a fifth of it drifted, and tells the slice which part', async () => {
     const { app, base, update, slice } = setup();
     await mapSession(app);
     await commitOnMain(changeAppAndAddRoutes);
@@ -608,7 +624,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
     expect(map).toMatchObject({
       drift: { components: ['http-app'], newFiles: ['server/routes.ts'] },
     });
-    expect(intro).toMatch(/check .*before relying on their links/i);
+    expect(intro).toMatch(/links of those components may be out of date/i);
     await app.close();
   });
 
@@ -638,7 +654,7 @@ describe("drift of a map built for an ancestor of the PR's base", () => {
 
     const { intro, map } = baseMapSection(slice.calls[1]?.stdin);
     expect(map).not.toHaveProperty('drift');
-    expect(intro).not.toMatch(/may have moved|before relying/);
+    expect(intro).not.toMatch(/may be out of date/);
     await app.close();
   });
 
@@ -664,6 +680,72 @@ describe('updating a map when more than a fifth of it drifted', () => {
     return eight;
   }
 
+  const hangingUpdate = { events: redrawnEvents.slice(0, 1), hang: true };
+
+  async function mapUntilTheUpdateHangs({ app, update }: ReturnType<typeof setup>) {
+    await mapThenDriftPastAFifth(app);
+    const nine = await open(app, 9);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/review` });
+    await waitUntil(() => update.calls.length === 1);
+    return nine;
+  }
+
+  async function changedBoxFiles(app: App, sessionId: number) {
+    const res = await app.inject({ method: 'GET', url: `/api/sessions/${sessionId}/diagram` });
+    return res.json<SessionDiagram>().graph.nodes.find((node) => node.changed)?.files;
+  }
+
+  it("has the PR's finished map to read while the map of main is still being updated", async () => {
+    const agents = setup({ updateScript: hangingUpdate });
+    const { app } = agents;
+
+    const nine = await mapUntilTheUpdateHangs(agents);
+
+    const run = (await listAgents(app, nine.id)).find((r) => r.agentKey === 'cartographer');
+    expect(run).toMatchObject({ status: 'working', step: 'base-map-update' });
+    expect(await changedBoxFiles(app, nine.id)).toEqual(['server/app.ts', 'feature-9.ts']);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/close` });
+    await app.close();
+  });
+
+  it("opens the update's own terminal while it runs", async () => {
+    const agents = setup({ updateScript: hangingUpdate });
+    const { app, openedTerminals } = agents;
+    const nine = await mapUntilTheUpdateHangs(agents);
+
+    const url = `/api/sessions/${nine.id}/agents/cartographer/terminal`;
+    await app.inject({ method: 'POST', url });
+
+    expect(openedTerminals).toEqual([expect.stringMatching(/^review-9-base-map-/)]);
+    await app.inject({ method: 'POST', url: `/api/sessions/${nine.id}/close` });
+    await app.close();
+  });
+
+  it("says in the finished run that the PR's map was drawn on an older map of main", async () => {
+    const { app } = setup();
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(nine.run).toMatchObject({ status: 'done', step: 'base-map-update' });
+    expect(nine.run.error).toBe(
+      'This map was drawn on an older map of main, so some links may be out of date. Run the Cartographer again to draw it on the new one.',
+    );
+    await app.close();
+  });
+
+  it("updates the map of main even when the PR's agent failed", async () => {
+    const { app, update } = setup({ sliceEvents: malformedEvents });
+    await mapThenDriftPastAFifth(app);
+
+    const nine = await mapSession(app, 9);
+
+    expect(update.calls).toHaveLength(1);
+    expect((await foundFor(nine.session))?.map.baseSha).toBe(nine.session.baseSha);
+    expect(nine.run.error).toMatch(/^The map may miss what this change adds.* older map of main/s);
+    await app.close();
+  });
+
   it('still runs an update when as many drifted as the map has components', async () => {
     const { app, base, update } = setup();
     await mapSession(app);
@@ -675,7 +757,7 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     const nine = await mapSession(app, 9);
 
-    expect(nine.run).toMatchObject({ status: 'done', error: null });
+    expect(nine.run.status).toBe('done');
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(1);
     await app.close();
@@ -800,7 +882,7 @@ describe('updating a map when more than a fifth of it drifted', () => {
 
     expect(nine.run.status).toBe('done');
     expect(nine.run.error).toMatch(
-      /^Updating the architecture map failed, so it was built in full: Output does not match the schema/,
+      /Updating the architecture map failed, so a full build was run instead: Output does not match the schema/,
     );
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(2);
@@ -819,21 +901,38 @@ describe('updating a map when more than a fifth of it drifted', () => {
     await app.close();
   });
 
-  it('fails the run, and saves no map, when the full build after a failed update fails too', async () => {
+  const failingBaseCheckout: Exec = (cmd, args, opts) =>
+    args[1] === 'add' && args.some((arg) => arg.includes('base-map-'))
+      ? Promise.reject(new Error('disk full'))
+      : realExec(cmd, args, opts);
+
+  it.each([
+    {
+      when: 'the full build after a failed update fails too',
+      exec: realExec,
+      why: 'Base architecture map failed: Output does not match',
+    },
+    {
+      when: 'the base commit cannot be checked out',
+      exec: failingBaseCheckout,
+      why: 'Could not check out the base commit: disk full',
+    },
+  ])("keeps the PR's map and the old map of main, and says why, when $when", async (broken) => {
     const before = setup();
     const eight = await mapThenDriftPastAFifth(before.app);
     await before.app.close();
-
-    const { app, base, slice } = setup({
+    const { app, git } = setup({
       baseEvents: malformedEvents,
       updateScript: { events: malformedEvents },
     });
+    git.exec = broken.exec;
+
     const nine = await mapSession(app, 9);
 
-    expect(base.calls).toHaveLength(1);
-    expect(nine.run).toMatchObject({ status: 'error', step: 'base-map' });
-    expect(nine.run.error).toMatch(/^Base architecture map failed: Output does not match/);
-    expect(slice.calls).toHaveLength(0);
+    expect(nine.run).toMatchObject({ status: 'done', verdict: 'clean' });
+    expect(nine.run.error).toContain('The map of main could not be brought up to date');
+    expect(nine.run.error).toContain(broken.why);
+    expect(await changedBoxFiles(app, nine.session.id)).toEqual(['server/app.ts', 'feature-9.ts']);
     expect((await foundFor(nine.session))?.map.baseSha).toBe(eight.session.baseSha);
     await app.close();
   });
@@ -858,7 +957,6 @@ describe('updating a map when more than a fifth of it drifted', () => {
   }
 
   it('starts no full build when the session is closed during the update', async () => {
-    const hangingUpdate = { events: redrawnEvents.slice(0, 1), hang: true };
     const { app, update, git } = setup({ updateScript: hangingUpdate });
     await mapThenDriftPastAFifth(app);
     const nine = await open(app, 9);
@@ -919,7 +1017,7 @@ describe('building in full after ten updates', () => {
     await commitOnMain(driftPastAFifth);
     await publishPrFromMain(10);
     const ten = await mapSession(app, 10);
-    expect(ten.run).toMatchObject({ status: 'done', error: null });
+    expect(ten.run.status).toBe('done');
     expect(update.calls).toHaveLength(1);
     expect(base.calls).toHaveLength(2);
     expect(await updateCount(ten.session)).toBeUndefined();

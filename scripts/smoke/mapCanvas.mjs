@@ -1,4 +1,5 @@
 import { openSmokePage, sleep } from './browser.mjs';
+import { casesToRun } from './casesToRun.ts';
 
 const DIAGRAM = 'section[aria-label="System diagram"]';
 const DRAFT_MAP = "The map's boxes for this file and the boxes linked to them";
@@ -256,10 +257,10 @@ async function step(name, problems, detail) {
   await page.report(name, [...problems, ...page.takeErrors().map((e) => `console: ${e}`)], detail);
 }
 
-async function openAt(name, theme, width, height) {
+async function openAt(name, theme, width, height, more = '') {
   page.takeErrors();
   await page.resize(width, height);
-  await page.open(`theme=${theme}`);
+  await page.open(`theme=${theme}${more}`);
   if (await page.waitFor('!!window.smokePress')) return;
   await step(name, ['the smoke page did not load within 15s']);
   await page.finish();
@@ -516,15 +517,78 @@ async function controlsDraft(theme) {
   }
 }
 
-for (const theme of ['navy', 'sand'])
-  for (const runCase of [
+const CARDS = '.react-flow__node-component';
+
+const routerAt = String.raw`(() => {
+  const r = document.querySelector('${DIAGRAM} .react-flow__node[data-id="router"]').getBoundingClientRect();
+  const zoom = /scale\(([^)]+)\)/.exec(document.querySelector('${DIAGRAM} .react-flow__viewport').style.transform)[1];
+  return { x: r.left, y: r.top, zoom: Number(zoom), cards: document.querySelectorAll('${DIAGRAM} ${CARDS}').length };
+})()`;
+
+async function zoomedWhileMapped(name, theme) {
+  await openAt(name, theme, 1280, 800, '&growing');
+  const problems = await showDiagram();
+  await press('Open Router');
+  problems.push(...(await settle()), ...(await zoomButton(DIAGRAM, 'in')));
+  const before = await page.evaluate(routerAt);
+  await step(`${name}-before`, problems, `zoom ${before.zoom}`);
+  return before;
+}
+
+function viewMoved(before, after) {
+  const off = Math.hypot(after.x - before.x, after.y - before.y);
+  return [
+    ...(after.zoom === before.zoom ? [] : [`the zoom went from ${before.zoom} to ${after.zoom}`]),
+    ...(off <= 1 ? [] : [`Router moved ${off.toFixed(1)}px on screen`]),
+  ];
+}
+
+async function sameMapKeepsView(theme) {
+  const name = `${theme}-same-map-keeps-view`;
+  const before = await zoomedWhileMapped(name, theme);
+
+  await page.evaluate('window.smokeFinishMap({ grows: false })');
+  await sleep(500);
+  const settled = await settle();
+  const after = await page.evaluate(routerAt);
+  await step(`${name}-after`, [...settled, ...viewMoved(before, after)], `zoom ${after.zoom}`);
+}
+
+async function growsInView(theme) {
+  const name = `${theme}-grows-in-view`;
+  const before = await zoomedWhileMapped(name, theme);
+
+  await page.evaluate('window.smokeFinishMap({ grows: true })');
+  const grew = await page.waitFor(
+    `document.querySelectorAll('${DIAGRAM} ${CARDS}').length > ${before.cards}`,
+  );
+  const settled = await settle();
+  const after = await page.evaluate(routerAt);
+  await step(
+    `${name}-after`,
+    [
+      ...(grew ? [] : ['no box was added to the map']),
+      ...settled,
+      ...viewMoved(before, after),
+      ...((await codeBeside()) ? [] : ['the open box was closed']),
+    ],
+    `${before.cards} to ${after.cards} cards, zoom ${after.zoom}`,
+  );
+}
+
+const chosenCases = casesToRun(
+  [
     fitWhole,
     fitOpenNode,
     firstView,
     linkEnds,
     controlsDiagram,
     controlsDraft,
-  ])
-    await runCase(theme);
+    sameMapKeepsView,
+    growsInView,
+  ],
+  process.env,
+);
+for (const theme of ['navy', 'sand']) for (const runCase of chosenCases) await runCase(theme);
 
 await page.finish();

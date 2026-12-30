@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { ChangedFile, Draft, Session } from './api';
+import type { AgentRun, ChangedFile, Draft, Session } from './api';
 import { App } from './App';
 import type { EditorGeometry } from './code/DraftMargin';
 import type { Reveal } from './sessionState/reviewFocus';
@@ -3535,8 +3535,8 @@ describe("a draft's diagram (#81)", () => {
   };
   const diagramOf = (title: string) =>
     userEvent.click(within(card(title)).getByRole('button', { name: 'Diagram' }));
-  const cartographer = (status: 'done' | 'working') =>
-    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status })]);
+  const cartographer = (status: 'done' | 'working', step: AgentRun['step'] = null) =>
+    FakeEventSource.all.emit('runs', [aRun({ id: 4, agentKey: 'cartographer', status, step })]);
   const maps = () => screen.queryAllByRole('region', { name: /^Map around / });
 
   it("shows the boxes on the draft's file and their neighbours under the draft, with no agent run", async () => {
@@ -3666,6 +3666,20 @@ describe("a draft's diagram (#81)", () => {
     cartographer('working');
     await diagramOf('Badge');
     expect(within(card('Badge')).getByRole('status').textContent).toMatch(/map is being built/);
+  });
+
+  it('says a file on no box is still being placed while the agent works, and offers it afterwards', async () => {
+    withDrafts();
+    await open();
+    cartographer('working', 'slice');
+    await diagramOf('Nowhere');
+    const map = within(card('Nowhere'));
+    expect((await map.findByText(/still being placed/)).textContent).toMatch('nowhere.rb');
+    expect(map.queryByRole('button', { name: 'Add it to the map' })).toBeNull();
+
+    cartographer('working', 'base-map-update');
+
+    expect(await map.findByRole('button', { name: 'Add it to the map' })).toBeTruthy();
   });
 
   const noCartographer = () => FakeEventSource.all.emit('runs', [aRun({ status: 'done' })]);

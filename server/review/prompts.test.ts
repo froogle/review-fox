@@ -140,16 +140,13 @@ describe('the Cartographer', () => {
     expect(res.statusCode).toBe(200);
     const view = res.json<PromptView>();
     expect(view).toMatchObject({ overridden: false, editable: true });
-    expect(view.text).toMatch(/^How to build the map:\n1\. Group the changed files/);
-    expect(view.text).toMatch(
-      /Leave out tests, build config and docs unless the PR is about them\.$/,
-    );
+    expect(view.text).toMatch(/^How to add to the map:\n1\. Put each unlisted file/);
+    expect(view.text).toMatch(/how the parts depend on each other\.$/);
     expect(view.before).toMatch(/^You are the Cartographer\./);
     expect(view.before).toContain('<untrusted-pr-content>');
     expect(view.before).toContain('base architecture map');
-    expect(view.after).toMatch(/^\n4\. Edges point from caller/);
+    expect(view.after).toMatch(/^\n\nWhat to return:/);
     expect(view.after).toContain('Node fields:');
-    expect(view.after).toContain('Layers and groups');
     await runAgent(app, session.id, 'cartographer');
     const spec = await startedWith(specs, 'cartographer');
     expect(view.before + view.text + view.after).toBe(spec.systemPrompt);
@@ -226,13 +223,11 @@ describe("the Cartographer's prompt", () => {
     expect(prompt).toContain(text);
   });
 
-  it('keeps the title, description, changed files and diff inside the untrusted fence', async () => {
-    const { prompt, diff } = await briefFor('cartographer');
+  it('keeps the title and description inside the untrusted fence', async () => {
+    const { prompt } = await briefFor('cartographer');
     const fencedText = /<untrusted-pr-content>\n(.*)\n<\/untrusted-pr-content>/s.exec(prompt)?.[1];
     expect(fencedText).toContain('### Title\nChange');
     expect(fencedText).toContain('### Description\nAdds the feature file.');
-    expect(diff.section).toContain('feature.ts');
-    expect(fencedText).toContain(diff.section);
   });
 });
 
@@ -249,7 +244,7 @@ describe('saving a Cartographer override', () => {
     await runAgent(app, session.id, 'cartographer');
     const { systemPrompt } = await startedWith(specs, 'cartographer');
     expect(systemPrompt).toBe(fresh.before + guidance + fresh.after);
-    expect(systemPrompt).not.toContain('Stop at 2 hops');
+    expect(systemPrompt).not.toContain('Put each unlisted file');
     await app.close();
   });
 

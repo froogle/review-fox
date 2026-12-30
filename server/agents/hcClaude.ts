@@ -1,5 +1,6 @@
 import { basename, join } from 'node:path';
 
+import { fileSections } from './diffSections';
 import { PR_FENCE, unfenced } from './fence';
 import { DEFAULT_TOOLS, isolationArgs } from './reviewerPolicy';
 import type { AgentInput, AgentSpec, PromptDiff } from './runner';
@@ -118,28 +119,6 @@ function diffFiles(diff: PromptDiff, dir: string): { path: string; text: string 
       text,
     }));
   });
-}
-
-// The combined diff cut before each `diff --git ` header (content lines never start with it). Only
-// \n ends a line in git's output (not \r, U+2028 or U+2029, which `^` with /m also matches). A
-// type change (file <-> symlink or submodule) is two sections under one header: they stay one.
-function fileSections(diff: string): string[] {
-  if (diff === '') return [];
-  const sections: string[] = [];
-  for (const chunk of diff.split(/(?<=\n)(?=diff --git )/)) {
-    const last = sections.at(-1);
-    if (last !== undefined && firstLine(last) === firstLine(chunk))
-      sections[sections.length - 1] = last + chunk;
-    else sections.push(chunk);
-  }
-  if (sections[0] !== undefined && !sections[0].startsWith('diff --git '))
-    throw new Error('The diff does not start with a file header');
-  return sections;
-}
-
-function firstLine(s: string): string {
-  const end = s.indexOf('\n');
-  return end === -1 ? s : s.slice(0, end + 1);
 }
 
 // A file's diff cut at line ends into parts of at most DIFF_PART_BYTES (a line costs its bytes + 8).
