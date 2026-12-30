@@ -177,6 +177,37 @@ describe('discoverRules', () => {
   });
 });
 
+describe("the Cartographer's rules", () => {
+  it('are only the ones in its own folder', async () => {
+    const base = await commit({
+      '.pr-review/rules/cartographer/layers.md': 'Draw the queue as its own layer.\n',
+      '.pr-review/rules/security/tokens.md': 'Tokens expire in 15 minutes.\n',
+      'CLAUDE.md': 'Claude rules.\n',
+      'app/AGENTS.md': 'App rules.\n',
+      'docs/adr/0001-db.md': '# Use Postgres\n',
+      'docs/adr/0002-queue.md': '# Use a job queue\n',
+    });
+    const changedPaths = ['app/user.rb', 'docs/adr/0002-queue.md'];
+    const found = await discoverRules(exec, repo, base, changedPaths);
+    expect(names(found.forReviewer('cartographer').rules)).toEqual([
+      '.pr-review/rules/cartographer/layers.md',
+    ]);
+  });
+
+  it('do not report the nested agent files that did not fit as skipped', async () => {
+    const long = 'x'.repeat(20_000);
+    const base = await commit({
+      'a/AGENTS.md': long,
+      'a/b/AGENTS.md': long,
+      'a/b/c/AGENTS.md': long,
+      'a/b/c/d/AGENTS.md': long,
+    });
+    const found = await discoverRules(exec, repo, base, ['a/b/c/d/x.rb']);
+    expect(found.forReviewer('security').skipped).toEqual(['a/AGENTS.md']);
+    expect(found.forReviewer('cartographer').skipped).toEqual([]);
+  });
+});
+
 describe('ADR titles', () => {
   const PATH = 'docs/adr/0001-db.md';
 

@@ -224,6 +224,7 @@ export async function discoverRules(
   return {
     forReviewer(key) {
       const { own, defaults } = ownRules(key, prReview);
+      if (key === 'cartographer') return { rules: own, missing: null, skipped: [] };
       return {
         rules: [
           ...own,
