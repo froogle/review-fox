@@ -167,7 +167,8 @@ Strict JSON, which is the contract between server and agents:
       "endLine": 48,
       "title": "string",
       "body": "markdown",
-      "suggestedFix": "optional bare replacement code"
+      "suggestedFix": "optional bare replacement code",
+      "rule": { "name": "string", "source": "project | default" }
     }
   ],
   "rulesUsed": [{ "name": "string", "source": "project | default" }]
@@ -177,6 +178,7 @@ Strict JSON, which is the contract between server and agents:
 - **Verdict:** any `blocker` → red; otherwise green.
 - Each finding becomes a _suggested_ draft in the draft queue (§9).
 - **`suggestedFix`:** only the code that replaces lines `line`..`endLine`, as is: no fences, no prose. Advice goes in `body`. Fixes stored in an older shape are read by one rule (`shared/fix.ts`) wherever they are posted, exported or shown: a fix that is exactly one fenced block is that block's code; any other fence, or a fix that starts like a sentence, is text; anything else is code. Text is posted as "Suggested fix:" plus its Markdown, never as a suggestion block.
+- **`rule`:** optional. The one rule the finding breaks, kept only when the reviewer was given that rule, otherwise dropped. Left out when there is none, never `null`: a malformed `rule` fails the schema (ADR 0014).
 
 ### 6.5 Large PRs
 
@@ -338,8 +340,8 @@ Nothing is posted without the preview confirmation.
 
 - `repos` — path, owner/name, last_opened
 - `sessions` — repo_id, kind (pr/local), pr_number (0 for local), base_ref (local), base_sha, head_sha, worktree_path, status, created/closed
-- `agent_runs` — session_id, agent_key, model, status, started/finished, tokens, cost, summary, raw_result, extra_instructions, error
-- `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix
+- `agent_runs` — session_id, agent_key, model, status, started/finished, tokens, cost, summary, raw_result, extra_instructions, error, rules_sent, head_sha, provider
+- `findings` — agent_run_id, severity, file, line, end_line, title, body, suggested_fix, rule_name, rule_source
 - `drafts` — session_id, origin (user / agent_run_id), state (suggested/accepted/discarded/posted/suppressed), file, line, end_line, body, suggested_fix, anchored_sha, on_diff
 - `architecture_maps` — repo_id, base_sha, graph_json, created_at
 - `session_diagrams` — session_id, graph_json

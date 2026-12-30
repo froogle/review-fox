@@ -113,13 +113,17 @@ const REVIEW_COMMENTS_BEFORE_THREADS = `
     UNIQUE (session_id, github_id)
   );`;
 
-const AFTER_22 = 9;
-const AFTER_23 = 7;
-const BEFORE_LATER = `DROP TABLE node_chats; DROP TABLE draft_chats; ALTER TABLE explanations DROP COLUMN symbols;
+const BEFORE_RULE = `ALTER TABLE findings DROP COLUMN rule_name; ALTER TABLE findings DROP COLUMN rule_source;`;
+
+const AFTER_22 = 10;
+const AFTER_23 = 8;
+const BEFORE_LATER =
+  `DROP TABLE node_chats; DROP TABLE draft_chats; ALTER TABLE explanations DROP COLUMN symbols;
   ALTER TABLE settings DROP COLUMN check_for_updates; ALTER TABLE settings DROP COLUMN skipped_version;
   ALTER TABLE agent_runs DROP COLUMN fresh_input_tokens; ALTER TABLE agent_runs DROP COLUMN cache_read_tokens;
   ALTER TABLE agent_runs DROP COLUMN cache_creation_tokens; ALTER TABLE agent_runs DROP COLUMN num_turns;
-  ALTER TABLE agent_runs DROP COLUMN head_sha; ALTER TABLE agent_runs DROP COLUMN provider;`;
+  ALTER TABLE agent_runs DROP COLUMN head_sha; ALTER TABLE agent_runs DROP COLUMN provider;` +
+  BEFORE_RULE;
 
 // Comment and thread ids beyond 2^53 compared as text, so no precision is lost on the way.
 const draftRows = (d: Db) =>
@@ -396,10 +400,11 @@ describe('agent run token split (#88)', () => {
         .map((c) => `ALTER TABLE agent_runs DROP COLUMN ${c};`)
         .join(' ') +
         'DROP TABLE draft_chats;' +
+        BEFORE_RULE +
         SEED,
     );
     db.exec('UPDATE agent_runs SET input_tokens = 500 WHERE id = 1');
-    db.pragma(`user_version = ${version - 4}`);
+    db.pragma(`user_version = ${version - 5}`);
     db.close();
     const migrated = openDb(home);
     expect(
@@ -424,9 +429,10 @@ describe('agent run head (#75)', () => {
     db.exec(
       'ALTER TABLE agent_runs DROP COLUMN head_sha; DROP TABLE draft_chats;' +
         'ALTER TABLE agent_runs DROP COLUMN provider;' +
+        BEFORE_RULE +
         SEED,
     );
-    db.pragma(`user_version = ${version - 3}`);
+    db.pragma(`user_version = ${version - 4}`);
     db.close();
     const migrated = openDb(home);
     expect(migrated.prepare('SELECT head_sha FROM agent_runs WHERE id = 1').get()).toEqual({
@@ -468,8 +474,10 @@ describe('draft_chats (#67)', () => {
     const fresh = openDb(home);
     expect(columns(fresh)).toEqual(COLUMNS);
     const version = Number(fresh.pragma('user_version', { simple: true }));
-    fresh.exec('DROP TABLE draft_chats; ALTER TABLE agent_runs DROP COLUMN provider');
-    fresh.pragma(`user_version = ${version - 2}`);
+    fresh.exec(
+      'DROP TABLE draft_chats; ALTER TABLE agent_runs DROP COLUMN provider;' + BEFORE_RULE,
+    );
+    fresh.pragma(`user_version = ${version - 3}`);
     fresh.close();
 
     const migrated = openDb(home);
@@ -484,12 +492,39 @@ describe('agent run provider', () => {
   it('adds provider and names claude-code on runs stored before it', () => {
     const db = openDb(home);
     const version = Number(db.pragma('user_version', { simple: true }));
-    db.exec('ALTER TABLE agent_runs DROP COLUMN provider;' + SEED);
-    db.pragma(`user_version = ${version - 1}`);
+    db.exec('ALTER TABLE agent_runs DROP COLUMN provider;' + BEFORE_RULE + SEED);
+    db.pragma(`user_version = ${version - 2}`);
     db.close();
     const migrated = openDb(home);
     expect(migrated.prepare('SELECT provider FROM agent_runs WHERE id = 1').get()).toEqual({
       provider: 'claude-code',
+    });
+    migrated.close();
+  });
+});
+
+describe('finding rule', () => {
+  it('keeps findings stored before it, with no rule', () => {
+    const db = openDb(home);
+    const version = Number(db.pragma('user_version', { simple: true }));
+    db.exec(BEFORE_RULE + SEED);
+    db.pragma(`user_version = ${version - 1}`);
+    db.close();
+    const migrated = openDb(home);
+    expect(
+      migrated
+        .prepare(
+          'SELECT severity, file, line, title, body, rule_name, rule_source FROM findings WHERE id = 1',
+        )
+        .get(),
+    ).toEqual({
+      severity: 'major',
+      file: 'a.ts',
+      line: 3,
+      title: 'SQL injection',
+      body: 'Bind params.',
+      rule_name: null,
+      rule_source: null,
     });
     migrated.close();
   });

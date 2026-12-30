@@ -1,6 +1,7 @@
 import type { Severity } from '../../../shared/nodeFindings';
 import { type Draft, getDraft } from '../../drafts/drafts';
 import type { Db } from '../../infra/db';
+import type { RuleUsed } from '../reviewers';
 import type { AgentRun, StoredFinding } from './storedRuns';
 
 export interface TokenCounts {
@@ -31,9 +32,13 @@ export interface ReviewComment {
   suggestedFix: string | null;
   duplicate: boolean;
   source: ResultSource;
+  rule?: RuleUsed;
 }
 
-type FindingFields = Pick<StoredFinding, 'severity' | 'title' | 'suggestedFix'>;
+type FindingFields = Pick<StoredFinding, 'severity' | 'title' | 'suggestedFix'> & {
+  ruleName: string | null;
+  ruleSource: RuleUsed['source'] | null;
+};
 
 export function runTokens(run: AgentRun): TokenCounts | 'unknown' {
   if (run.numTurns === null || run.numTurns === 0) return 'unknown';
@@ -68,7 +73,8 @@ function storedDraft(db: Db, run: AgentRun, id: number): Draft {
 function storedFinding(db: Db, draft: Draft): FindingFields {
   const finding = db
     .prepare<[number], FindingFields>(
-      'SELECT severity, title, suggested_fix AS suggestedFix FROM findings WHERE id = ?',
+      `SELECT severity, title, suggested_fix AS suggestedFix, rule_name AS ruleName, rule_source AS ruleSource
+       FROM findings WHERE id = ?`,
     )
     .get(draft.findingId ?? -1);
   if (!finding) throw new Error(`Draft ${draft.id} has no stored finding`);
@@ -81,6 +87,7 @@ function toComment(
   run: AgentRun,
   source: ResultSource,
 ): ReviewComment {
+  const { ruleName, ruleSource } = finding;
   return {
     id: draft.id,
     runId: run.id,
@@ -94,5 +101,7 @@ function toComment(
     suggestedFix: finding.suggestedFix,
     duplicate: draft.state === 'suppressed',
     source,
+    ...(ruleName !== null &&
+      ruleSource !== null && { rule: { name: ruleName, source: ruleSource } }),
   };
 }

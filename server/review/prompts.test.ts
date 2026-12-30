@@ -214,6 +214,14 @@ describe('reading an agent prompt', () => {
     await app.close();
   });
 
+  it('tells a reviewer to name the given rule each finding breaks, and never to write a null rule', async () => {
+    const { app, session } = await openSession();
+    const view = (await readPrompt(app, session.id, 'security')).json<PromptView>();
+    expect(view.after).toContain("set `rule` to that rule's `name` and `source`");
+    expect(view.after).toContain('never write null');
+    await app.close();
+  });
+
   it.each(['security', 'standards'])(
     'joins into the system prompt the %s run is started with, allowed-commands note included',
     async (key) => {

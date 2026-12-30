@@ -5,6 +5,13 @@ import { isArrayOf, isInteger, isObjectOf, isOneOf, isOptional, isString } from 
 
 const RULE_SOURCES = ['project', 'default'] as const;
 
+const ruleUsedSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'source'],
+  properties: { name: { type: 'string' }, source: { enum: RULE_SOURCES } },
+} as const;
+
 const reviewResultSchema = {
   type: 'object',
   additionalProperties: false,
@@ -25,18 +32,11 @@ const reviewResultSchema = {
           title: { type: 'string' },
           body: { type: 'string' },
           suggestedFix: { type: 'string' },
+          rule: ruleUsedSchema,
         },
       },
     },
-    rulesUsed: {
-      type: 'array',
-      items: {
-        type: 'object',
-        additionalProperties: false,
-        required: ['name', 'source'],
-        properties: { name: { type: 'string' }, source: { enum: RULE_SOURCES } },
-      },
-    },
+    rulesUsed: { type: 'array', items: ruleUsedSchema },
   },
 } as const;
 
@@ -48,9 +48,10 @@ export interface Finding {
   title: string;
   body: string;
   suggestedFix?: string;
+  rule?: RuleUsed;
 }
 
-interface RuleUsed {
+export interface RuleUsed {
   name: string;
   source: (typeof RULE_SOURCES)[number];
 }
@@ -62,6 +63,7 @@ export interface ReviewResult {
 }
 
 // The type reviewResultSchema describes, as a guard.
+const isRuleUsed = isObjectOf<RuleUsed>({ name: isString, source: isOneOf(RULE_SOURCES) });
 const isFinding = isObjectOf<Finding>({
   severity: isOneOf(SEVERITIES),
   file: isString,
@@ -70,8 +72,8 @@ const isFinding = isObjectOf<Finding>({
   title: isString,
   body: isString,
   suggestedFix: isOptional(isString),
+  rule: isOptional(isRuleUsed),
 });
-const isRuleUsed = isObjectOf<RuleUsed>({ name: isString, source: isOneOf(RULE_SOURCES) });
 const isReviewResult = isObjectOf<ReviewResult>({
   summary: isString,
   findings: isArrayOf(isFinding),
@@ -128,7 +130,7 @@ Issues listed under "Prior issues" have already been raised or ruled out. Don't 
 
 Write \`summary\` and \`body\` in GitHub Markdown. \`summary\`: one short lead sentence, then the main points as a bulleted list, one "- " item per line with real newlines (no inline " - " bullets). Put code, identifiers and file paths in backticks and multi-line code in fenced blocks. Keep \`title\` to one plain line. Make \`suggestedFix\` only the exact replacement for lines \`line\`..\`endLine\`, as bare code: no fences, no prose; advice goes in \`body\`.
 
-Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default".`;
+Report findings with \`file\` relative to the repo root and \`line\`/\`endLine\` in the PR head version. Put a replacement in \`suggestedFix\` only when you are confident. List the project rules you applied in \`rulesUsed\` with source "project", and any general checklist you applied with source "default". For each finding that breaks a rule you were given, set \`rule\` to that rule's \`name\` and \`source\`; otherwise leave \`rule\` out entirely, and never write null.`;
 
 export function reviewerSpec(r: Reviewer): AgentSpec<ReviewResult> {
   return {

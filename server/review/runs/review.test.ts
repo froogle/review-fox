@@ -2278,4 +2278,47 @@ describe('each comment is emitted once its reviewer has saved it', () => {
       );
     await app.close();
   });
+
+  describe('a comment names only a rule its reviewer was given', () => {
+    type Cited = { name: string; source: string };
+    const INJECTION: Cited = { name: 'default/security/injection.md', source: 'default' };
+
+    const citing = (title: string, rule?: Cited) => ({
+      ...finding(title, 2),
+      ...(rule && { rule }),
+    });
+
+    async function commentsFor(findings: ReturnType<typeof citing>[], rulesUsed: Cited[] = []) {
+      const { app, session } = await openSession({
+        events: withResult(sample, { structured_output: { summary: 'S.', findings, rulesUsed } }),
+      });
+      const { events, until } = await listen(app, session.id);
+      await runSecurity(app, session.id);
+      await until('the security run done', (es) => es.some((e) => isRunDone(e, 'security')));
+      const [run] = await waitFor(app, session.id, 'done');
+      await app.close();
+      const byTitle = new Map(commentsIn(events).map((c) => [c['title'], c]));
+      return { run, byTitle };
+    }
+
+    it('keeps only a rule the security reviewer was sent, and stores rulesUsed as reported', async () => {
+      const madeUp: Cited = { name: 'docs/made-up.md', source: 'project' };
+      const rulesUsed = [INJECTION, madeUp];
+      const { run, byTitle } = await commentsFor(
+        [
+          citing('Injected', INJECTION),
+          citing('Made up', madeUp),
+          citing('Standards', { name: 'default/standards/conventions.md', source: 'default' }),
+          citing('Other source', { name: INJECTION.name, source: 'project' }),
+          citing('Plain'),
+        ],
+        rulesUsed,
+      );
+      expect(byTitle.size).toBe(5);
+      expect(byTitle.get('Injected')?.['rule']).toEqual(INJECTION);
+      for (const title of ['Made up', 'Standards', 'Other source', 'Plain'])
+        expect(byTitle.get(title)).not.toHaveProperty('rule');
+      expect(run.rulesUsed).toEqual(rulesUsed);
+    });
+  });
 });
