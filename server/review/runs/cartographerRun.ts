@@ -37,7 +37,6 @@ export async function runCartographer(
     run,
     applyAgentConfig(baseMapSpec(agent), brief.config),
     regenerateBaseMap,
-    changed,
   );
   if (!found) return;
   run.update(`step = 'slice'`);
@@ -80,7 +79,6 @@ async function baseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
   regenerate: boolean,
-  changed: ChangedFile[],
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   let base: BaseMap | undefined;
   try {
@@ -90,22 +88,18 @@ async function baseMap(
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec, changed);
+  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec);
 }
 
 // Runs the base-map agent in a temporary checkout of the base commit and caches its map.
 async function buildBaseMap(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
-  changed: ChangedFile[],
 ): Promise<{ base: BaseMap; usage: Usage } | undefined> {
   const { db, exec, home, now } = run.deps;
   const { session } = run;
   run.update(`step = 'base-map'`);
-  const prompt = baseMapPrompt(
-    session,
-    changed.map((f) => f.path),
-  );
+  const prompt = baseMapPrompt(session);
   let outcome;
   try {
     outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>

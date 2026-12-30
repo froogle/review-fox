@@ -159,13 +159,7 @@ describe('base architecture map cache', () => {
       execFileSync('git', ['worktree', 'list'], { cwd: fixture.path }).toString(),
     ).not.toContain(baseCall.cwd);
     expect(baseCall.stdin).toContain(fixture.baseSha);
-    const basePrompt = baseCall.stdin ?? '';
-    expect(basePrompt.indexOf('feature.ts')).toBeGreaterThan(
-      basePrompt.indexOf('<untrusted-pr-content>'),
-    );
-    expect(basePrompt.indexOf('feature.ts')).toBeLessThan(
-      basePrompt.indexOf('</untrusted-pr-content>'),
-    );
+    expect(baseCall.stdin).not.toContain('feature.ts');
     expect(slice.calls).toHaveLength(1);
     const [sliceCall] = slice.calls;
     if (!sliceCall) throw new Error('no slice run');
