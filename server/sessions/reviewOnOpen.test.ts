@@ -354,7 +354,7 @@ describe('a review with the map left until it is asked for', () => {
     expect(keys(await rerunAll(app, session.id))).toEqual(BUILT_IN);
   });
 
-  it('refuses to start the Cartographer during a rebase, then starts it at the new head', async () => {
+  it('refuses to start agents during a rebase, then starts the Cartographer at the new head', async () => {
     const gh = github();
     const rebaseFetch = Promise.withResolvers<undefined>();
     let holdFetch = false;
@@ -364,15 +364,21 @@ describe('a review with the map left until it is asked for', () => {
     };
     const app = await openApp({ github: gh, exec, mapOnRequest: true });
     const session = await settleSession(app, (await openPr(app)).id);
-    await reviewedAt(app, session.id, session.headSha);
+    const runsBefore = await reviewedAt(app, session.id, session.headSha);
     const newHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
     holdFetch = true;
     expect((await openPr(app)).rebase?.status).toBe('running');
 
-    const refused = await startMap(app, session.id);
-    expect(refused.statusCode).toBe(423);
-    expect(refused.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
-    expect(keys(await listAgents(app, session.id))).toEqual(REVIEWERS);
+    const refusedMap = await startMap(app, session.id);
+    expect(refusedMap.statusCode).toBe(423);
+    expect(refusedMap.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
+    const refusedReview = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/review`,
+    });
+    expect(refusedReview.statusCode).toBe(423);
+    expect(refusedReview.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
+    expect(await listAgents(app, session.id)).toEqual(runsBefore);
 
     rebaseFetch.resolve(undefined);
     await reviewedAt(app, session.id, newHead);
