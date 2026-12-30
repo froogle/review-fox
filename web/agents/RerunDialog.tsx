@@ -16,12 +16,14 @@ export function RerunDialog({
   session,
   head,
   reviewers,
+  hasMapRun,
   onConfirm,
   onCancel,
 }: {
   session: Session;
   head: Head;
   reviewers: AgentRun[];
+  hasMapRun: boolean;
   onConfirm: (choice: { doRebase: boolean; wholePr: boolean; rebuildMap: boolean }) => void;
   onCancel: () => void;
 }): JSX.Element {
@@ -71,22 +73,24 @@ export function RerunDialog({
             </label>
           )}
         </li>
-        <li>
-          Regenerate the diagram
-          <label className="rerun-option">
-            <input
-              type="checkbox"
-              checked={rebuildMap}
-              onChange={(e) => setRebuildMap(e.target.checked)}
-            />{' '}
-            Also rebuild the base architecture map (slower; normally reused from the cache)
-          </label>
-        </li>
+        {hasMapRun && (
+          <li>
+            Regenerate the diagram
+            <label className="rerun-option">
+              <input
+                type="checkbox"
+                checked={rebuildMap}
+                onChange={(e) => setRebuildMap(e.target.checked)}
+              />{' '}
+              Also rebuild the base architecture map (slower; normally reused from the cache)
+            </label>
+          </li>
+        )}
       </ul>
       <p className="muted">
         Agents queue behind the usual limit on how many run at once. Untouched suggested drafts from
-        the previous runs are replaced; accepted, edited and discarded drafts stay. Your diagram
-        layout is kept.
+        the previous runs are replaced; accepted, edited and discarded drafts stay.
+        {hasMapRun && ' Your diagram layout is kept.'}
       </p>
       <span className="row">
         <button

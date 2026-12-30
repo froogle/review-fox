@@ -44,6 +44,7 @@ const previous = [
   run(2, 'a11y', 'Accessibility'),
   run(3, 'cartographer', 'Cartographer'),
 ];
+const withoutMap = previous.filter((r) => r.agentKey !== 'cartographer');
 const rerun = [
   run(11, 'security', 'Security', 'queued'),
   run(12, 'a11y', 'Accessibility', 'queued'),
@@ -179,6 +180,30 @@ describe('Re-run everything', () => {
     expect(progress.textContent).toContain('2 of 3 agents finished');
     es.emit('run', { ...rerun[2], status: 'done' });
     expect(progress.textContent).toMatch(/Re-run finished: 2 done, 1 failed/);
+  });
+
+  it('promises no diagram when the session has no map run', async () => {
+    stubApi(pr);
+    open(pr, withoutMap);
+
+    const dialog = await confirmDialog();
+    await within(dialog).findByText(/no new commits/);
+    expect(dialog.textContent).toContain('Re-run 2 reviewers: Security, Accessibility');
+    expect(dialog.textContent).toMatch(/accepted, edited and discarded drafts stay/);
+    expect(dialog.textContent).not.toMatch(/diagram|architecture map/i);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Re-run everything' }));
+
+    expect(rerunBodies()).toEqual([{ regenerateBaseMap: false, wholePr: false }]);
+  });
+
+  it.each([
+    { when: 'a map run', runs: previous, title: 'Re-run every reviewer and rebuild the diagram' },
+    { when: 'no map run', runs: withoutMap, title: 'Re-run every reviewer' },
+  ])('says on hover what it re-runs when the session has $when', ({ runs, title }) => {
+    stubApi(pr);
+    open(pr, runs);
+
+    expect(screen.getByRole('button', { name: 'Re-run everything' }).title).toBe(title);
   });
 
   it('drops the "Starting agents" step once the agents have started', async () => {

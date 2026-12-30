@@ -20,7 +20,7 @@ export interface ChangedFile {
 }
 
 // A changed file's path, and its old one if it was renamed.
-export const bothPaths = (f: ChangedFile): string[] =>
+export const bothPaths = (f: ChangedPath): string[] =>
   f.oldPath === null ? [f.path] : [f.path, f.oldPath];
 
 export interface FileDiff {
@@ -76,6 +76,19 @@ export async function listChangedFiles({
   addLineCounts(files, numstat);
   addHunks(files, patch);
   return files;
+}
+
+export type ChangedPath = Pick<ChangedFile, 'path' | 'oldPath' | 'status'>;
+
+export async function listChangedPaths({
+  exec,
+  cwd,
+  baseSha,
+  headSha,
+}: DiffRange): Promise<ChangedPath[]> {
+  const args = ['diff', '-M', '--name-status', '-z', baseSha, headSha];
+  const { stdout } = await exec('git', args, { cwd });
+  return readNameStatus(stdout).map(({ path, oldPath, status }) => ({ path, oldPath, status }));
 }
 
 // The changed files in `git diff --name-status -z`, with no counts or hunks yet.

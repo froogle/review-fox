@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 
 import { isEmptyReview, NOTHING_TO_POST, OWN_PR_REFUSED } from '../../shared/review';
 import { AgentRunError, runOnce } from '../agents/runOnce';
+import { CARTOGRAPHER } from '../diagram/cartographer';
 import {
   applyConsolidation,
   buildConsolidationPrompt,
@@ -36,6 +37,12 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
 
   const postingDeps = { db, exec, github, now };
 
+  const reviewStillRunning = (sessionId: number): boolean =>
+    reviews
+      .latest(sessionId)
+      .filter((run) => run.agentKey !== CARTOGRAPHER.key)
+      .some((run) => run.status === 'queued' || run.status === 'working');
+
   app.get<{ Params: { id: number } }>(
     '/api/sessions/:id/post-preview',
     { schema: idParam, preHandler: pr },
@@ -47,7 +54,7 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
         '',
         await previewContext(postingDeps, session, sessionDrafts),
       );
-      return { ...preview, agentsRunning: reviews.running(session.id) };
+      return { ...preview, reviewStillRunning: reviewStillRunning(session.id) };
     },
   );
 
@@ -62,8 +69,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
-      if (reviews.running(session.id))
-        return reply.code(409).send({ error: 'Reviewers are still running' });
+      if (reviewStillRunning(session.id))
+        return reply.code(409).send({ error: 'The review is still running' });
       const signal = requestSignal(reviews, reply.raw, session.id);
       const sessionDrafts = listDrafts(db, session.id);
       const postable = sessionDrafts.filter(isPostable);
@@ -149,8 +156,8 @@ export function registerPostingRoutes(app: FastifyInstance, ctx: RouteContext): 
     },
     async (req, reply) => {
       const session = await requireSession(db, req.params.id);
-      if (reviews.running(session.id))
-        return reply.code(409).send({ error: 'Reviewers are still running' });
+      if (reviewStillRunning(session.id))
+        return reply.code(409).send({ error: 'The review is still running' });
       const { another, ...review } = req.body;
       if (!another && listPostedReviews(db, session.id).length > 0) {
         return reply.code(409).send({ error: 'A review was already posted for this session' });

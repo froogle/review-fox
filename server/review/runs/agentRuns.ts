@@ -1,5 +1,6 @@
 import { errorMessage } from '../../../shared/errors';
 import type { AgentRunner } from '../../agents/runner';
+import { CARTOGRAPHER } from '../../diagram/cartographer';
 import type { Session } from '../../sessions/session';
 import { FOLLOW_UP } from '../followUp';
 import { type Agent, type Brief, BUILT_IN_AGENTS, type ReviewPlan } from '../plan';
@@ -105,8 +106,12 @@ export class AgentRuns {
     }
   }
 
+  private hasMapRun(sessionId: number): boolean {
+    return this.latest(sessionId).some((run) => run.agentKey === CARTOGRAPHER.key);
+  }
+
   private failStart(session: Session, error: string) {
-    for (const agent of BUILT_IN_AGENTS)
+    for (const agent of this.agentsToStart(session.id, BUILT_IN_AGENTS))
       if (agent.kind !== 'follow-up') this.insertRun(session, agent, this.deps.runner, { error });
   }
 
@@ -165,8 +170,6 @@ export class AgentRuns {
     return latestRunIds(this.deps.db, sessionId).map((id) => this.existing(id));
   }
 
-  // Whether any of the session's agents is queued or working (spec §10: post only once every
-  // agent has finished or errored).
   running(sessionId: number): boolean {
     return anyRunActive(this.deps.db, sessionId);
   }
@@ -215,9 +218,14 @@ export class AgentRuns {
     return this.existing(id);
   }
 
+  agentsToStart(sessionId: number, agents: readonly Agent[]): Agent[] {
+    const leaveMapOut = this.deps.mapOnRequest && !this.hasMapRun(sessionId);
+    return leaveMapOut ? agents.filter((agent) => agent.kind !== 'cartographer') : [...agents];
+  }
+
   startReview(plan: ReviewPlan, runner = this.deps.runner): AgentRun[] {
     const started = [];
-    for (const agent of plan.agents) {
+    for (const agent of this.agentsToStart(plan.session.id, plan.agents)) {
       try {
         started.push(this.start(plan, agent, { runner }));
       } catch (e) {

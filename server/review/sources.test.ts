@@ -4,9 +4,15 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { CARTOGRAPHER } from '../diagram/cartographer';
+import { openDb } from '../infra/db';
 import { exec } from '../infra/exec';
 import type { Session } from '../sessions/session';
-import { makeFixtureRepo } from '../testing/fixtures';
+import { fakeGitHub, fakePr } from '../testing/fakeGitHub';
+import { makeFixtureRepo, makeTempHome } from '../testing/fixtures';
+import { openTestSession } from '../testing/testApp';
+import { reviewPlan } from './plan';
+import { renderRules } from './prompt';
 import type { Reviewer } from './reviewers';
 import { type DiscoveredRules, discoverRules, type ReviewerRules, type Rule } from './rules';
 import { type ChooseRules, chosenReviewers, chosenRules, ReviewersError } from './sources';
@@ -171,6 +177,61 @@ describe('chosenRules', () => {
     await expect(chosenRules(discovered, ruleKeys, session, choose)).rejects.toThrow(
       'rules failed',
     );
+  });
+
+  it('still sends the command that reads an ADR when the function rebuilds each rule', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'review-fox-sources-'));
+    try {
+      const fixture = await makeFixtureRepo(dir, join(dir, 'repo'), 7, {
+        baseFiles: { 'docs/adr/0001-db.md': '# Use Postgres\n' },
+      });
+      const found = await discoverRules(exec, fixture.path, fixture.baseSha);
+
+      const chosen = await chosenRules(found, ['security'], session, (given) => ({
+        ...given,
+        rules: given.rules.map(({ name, source, tier, content }) => ({
+          name,
+          source,
+          tier,
+          content,
+        })),
+      }));
+
+      expect(renderRules(chosen.forReviewer('security'))).toContain(
+        `git show '${fixture.baseSha}:docs/adr/0001-db.md'`,
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks the function for the Cartographer too, and sends only the rule it adds', async () => {
+    const { tmp, home, root, remove } = makeTempHome();
+    const fixture = await makeFixtureRepo(tmp, join(root, 'widgets'), 7, {
+      baseFiles: { 'AGENTS.md': 'Project rules.\n' },
+    });
+    const github = fakeGitHub({ prs: [fakePr()] });
+    const { app, session: opened } = await openTestSession(
+      { home, roots: [root], github },
+      fixture.path,
+    );
+    const db = openDb(home);
+    try {
+      const addMapRule: ChooseRules = (given, { agentKey }) =>
+        agentKey === 'cartographer'
+          ? { ...given, rules: [...given.rules, rule('caller/map.md')] }
+          : given;
+      const plan = await reviewPlan({ db, exec, github }, opened, { rules: addMapRule });
+
+      const brief = await plan.brief(CARTOGRAPHER);
+
+      expect(ruleNames(brief.rules)).toEqual(['caller/map.md']);
+      expect(brief.prompt).toContain('caller/map.md rule');
+    } finally {
+      db.close();
+      await app.close();
+      remove();
+    }
   });
 
   it('keeps the discovered rules unchanged when the function edits what it is given', async () => {

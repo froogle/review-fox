@@ -40,11 +40,9 @@ export function useSessionEvents(): SessionEvents {
 export const isActive = (run: AgentRun): boolean =>
   run.status === 'queued' || run.status === 'working';
 
-// Live from the stream: true while any agent's latest run is queued or working; false until the
-// snapshot arrives. Post review and the Follow-ups tab's threads (#2) wait for it.
-export function useAgentsRunning(): boolean {
+export function useReviewStillRunning(): boolean {
   const { runs } = useSessionEvents();
-  return (runs ?? []).some(isActive);
+  return (runs ?? []).filter((run) => run.agentKey !== 'cartographer').some(isActive);
 }
 
 function useStream(sessionId: number): SessionEvents {

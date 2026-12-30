@@ -52,6 +52,7 @@ export interface SentRule {
   source: 'project' | 'default';
   scope?: string;
   truncated?: true;
+  titleOnly?: true;
   skipped?: true;
 }
 
@@ -62,6 +63,7 @@ export function sentRules({ rules, skipped }: ReviewerRules): SentRule[] {
       source: r.source,
       ...(r.scope !== undefined && { scope: r.scope }),
       ...(r.truncated === true && { truncated: true as const }),
+      ...(r.fullTextAt !== undefined && { titleOnly: true as const }),
     })),
     ...skipped.map((name) => ({
       name,

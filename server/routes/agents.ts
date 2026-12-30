@@ -28,14 +28,17 @@ export interface RunnerInfo {
   fallback: string | null; // why agents run with claude -p instead of the default hc
 }
 
+const REBASING = 'Wait for the rebase or refresh to finish';
+
 export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): void {
   const { db, reviews, sessions, terminals, runnerFallback, openStreams } = ctx;
 
   app.post<{ Params: { id: number } }>(
     '/api/sessions/:id/review',
     { schema: idParam },
-    async (req) => {
+    async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
+      if (sessions.busy(session) === 'rebasing') return reply.code(423).send({ error: REBASING });
       return (await reviews.startReview(session)).runs;
     },
   );
@@ -61,8 +64,7 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     async (req, reply) => {
       const session = await requireOpenSession(db, req.params.id);
       const busy = sessions.busy(session);
-      if (busy === 'rebasing')
-        return reply.code(409).send({ error: 'Wait for the rebase or refresh to finish' });
+      if (busy === 'rebasing') return reply.code(409).send({ error: REBASING });
       if (busy === 'agents')
         return reply.code(409).send({ error: 'Agents are still running; wait for them to finish' });
       const handle = await reviews.rerunAll(session, {
@@ -81,6 +83,8 @@ export function registerAgentRoutes(app: FastifyInstance, ctx: RouteContext): vo
     Body: { extraInstructions?: string; regenerateBaseMap?: boolean } | undefined;
   }>('/api/sessions/:id/agents/:key/run', { schema: agentParams }, async (req, reply) => {
     const session = await openSession(db, req.params.id);
+    if (session && sessions.busy(session) === 'rebasing')
+      return reply.code(423).send({ error: REBASING });
     const handle =
       session && (await reviews.startAgent(session, req.params.key, runOptions(req.body)));
     const run = handle?.runs[0];

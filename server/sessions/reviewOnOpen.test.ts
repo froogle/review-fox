@@ -58,7 +58,9 @@ function countingRunner(): AgentRunner & { starts: number } {
 
 const github = () => fakeGitHub({ prs: [fakePr({ number: 7, headSha: fixture.headSha })] });
 
-async function openApp(opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub } = {}) {
+async function openApp(
+  opts: { exec?: Exec; runner?: AgentRunner; github?: FakeGitHub; mapOnRequest?: boolean } = {},
+) {
   const app = testApp({
     home,
     roots: [root],
@@ -295,5 +297,94 @@ describe('reopening a PR session after new commits (#77)', () => {
     expect(await rebaseEnded(app, session.id)).toMatchObject({ status: 'done' });
     await app.close();
     expect(runner.starts).toBe(before);
+  });
+});
+
+describe('a review with the map left until it is asked for', () => {
+  const REVIEWERS = BUILT_IN.filter((key) => key !== 'cartographer');
+
+  async function reviewedAt(app: FastifyInstance, id: number, headSha: string) {
+    let runs: AgentRun[] = [];
+    await waitUntil(async () => {
+      runs = (await listAgents(app, id)).filter((r) => r.headSha === headSha);
+      return runs.length >= REVIEWERS.length && ended(runs);
+    });
+    return runs;
+  }
+
+  const startMap = (app: FastifyInstance, id: number) =>
+    app.inject({ method: 'POST', url: `/api/sessions/${id}/agents/cartographer/run` });
+
+  async function runMap(app: FastifyInstance, id: number) {
+    await startMap(app, id);
+    await waitUntil(async () => {
+      const runs = await listAgents(app, id);
+      return keys(runs).includes('cartographer') && ended(runs);
+    });
+  }
+
+  const rerunAll = async (app: FastifyInstance, id: number) =>
+    (await app.inject({ method: 'POST', url: `/api/sessions/${id}/rerun-all` })).json<AgentRun[]>();
+
+  it('starts the Cartographer on reopening at new commits only once the session has a map run', async () => {
+    const gh = github();
+    const app = await openApp({ github: gh, mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewedAt(app, session.id, session.headSha);
+
+    const secondHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+    await openPr(app);
+    expect(keys(await reviewedAt(app, session.id, secondHead))).toEqual(REVIEWERS);
+
+    await runMap(app, session.id);
+    const thirdHead = await pushToPr(gh, { 'feature.ts': 'export const x = 3;\n' });
+    await openPr(app);
+    expect(keys(await reviewedAt(app, session.id, thirdHead))).toEqual(BUILT_IN);
+  });
+
+  it('starts the Cartographer on Re-run everything only once the session has a map run', async () => {
+    const app = await openApp({ mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    await reviewedAt(app, session.id, session.headSha);
+
+    expect(keys(await rerunAll(app, session.id))).toEqual(REVIEWERS);
+    await reviewedAt(app, session.id, session.headSha);
+
+    await runMap(app, session.id);
+    expect(keys(await rerunAll(app, session.id))).toEqual(BUILT_IN);
+  });
+
+  it('refuses to start agents during a rebase, then starts the Cartographer at the new head', async () => {
+    const gh = github();
+    const rebaseFetch = Promise.withResolvers<undefined>();
+    let holdFetch = false;
+    const exec: Exec = async (cmd, args, opts) => {
+      if (holdFetch && args.includes('refs/pull/7/head')) await rebaseFetch.promise;
+      return realExec(cmd, args, opts);
+    };
+    const app = await openApp({ github: gh, exec, mapOnRequest: true });
+    const session = await settleSession(app, (await openPr(app)).id);
+    const runsBefore = await reviewedAt(app, session.id, session.headSha);
+    const newHead = await pushToPr(gh, { 'feature.ts': 'export const x = 2;\n' });
+    holdFetch = true;
+    expect((await openPr(app)).rebase?.status).toBe('running');
+
+    const refusedMap = await startMap(app, session.id);
+    expect(refusedMap.statusCode).toBe(423);
+    expect(refusedMap.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
+    const refusedReview = await app.inject({
+      method: 'POST',
+      url: `/api/sessions/${session.id}/review`,
+    });
+    expect(refusedReview.statusCode).toBe(423);
+    expect(refusedReview.json()).toEqual({ error: 'Wait for the rebase or refresh to finish' });
+    expect(await listAgents(app, session.id)).toEqual(runsBefore);
+
+    rebaseFetch.resolve(undefined);
+    await reviewedAt(app, session.id, newHead);
+    await runMap(app, session.id);
+    const runs = await listAgents(app, session.id);
+    const mapRuns = runs.filter((run) => run.agentKey === 'cartographer');
+    expect(mapRuns.map((run) => run.headSha)).toEqual([newHead]);
   });
 });

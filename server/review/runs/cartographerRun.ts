@@ -4,10 +4,18 @@ import {
   baseMapPrompt,
   baseMapSpec,
   findBaseMap,
+  type FoundBaseMap,
+  needsUpdate,
+  NO_DRIFT,
   renderBaseMap,
   saveBaseMap,
   withBaseCheckout,
 } from '../../diagram/architectureMap';
+import {
+  baseMapUpdatePrompt,
+  baseMapUpdateSpec,
+  hasHadAllItsUpdates,
+} from '../../diagram/baseMapUpdate';
 import {
   baseSitesAtHead,
   checkCallSites,
@@ -15,16 +23,14 @@ import {
   withoutCallSites,
 } from '../../diagram/callSites';
 import type { Cartographer } from '../../diagram/cartographer';
-import type { BaseMap, Diagram } from '../../diagram/diagram';
+import type { Diagram } from '../../diagram/diagram';
 import { saveSessionDiagram } from '../../diagram/sessionDiagram';
 import { bothPaths, type ChangedFile, listChangedFiles } from '../../git/diff';
 import { sessionRange } from '../../sessions/session';
-import { applyAgentConfig } from '../config';
+import { applyAgentConfig, type ReviewerConfig } from '../config';
 import type { CartographerBrief } from '../plan';
-import { NO_USAGE, type RunDriver } from './runDriver';
+import { NO_USAGE, type Outcome, type RunDriver } from './runDriver';
 
-// A Cartographer run (spec §7): the base map, cached per repo + base SHA and built only when none
-// is reusable or on Regenerate map, then the change-centric slice on top of it. `step` says which.
 export async function runCartographer(
   run: RunDriver,
   agent: Cartographer,
@@ -33,23 +39,18 @@ export async function runCartographer(
 ): Promise<void> {
   const changed = await changedFiles(run);
   if (!changed) return;
-  const found = await baseMap(
-    run,
-    applyAgentConfig(baseMapSpec(agent), brief.config),
-    regenerateBaseMap,
-    changed,
-  );
-  if (!found) return;
+  const toDrawOn = await baseMap(run, agent, brief.config, regenerateBaseMap);
+  if (!toDrawOn) return;
   run.update(`step = 'slice'`);
   const atHead = baseSitesAtHead(
-    found.base,
+    toDrawOn.map,
     run.session.baseSha,
     new Set(changed.flatMap(bothPaths)),
   );
-  const baseMapText = renderBaseMap(found.base, run.session, atHead);
+  const baseMapText = renderBaseMap(toDrawOn.map, run.session, atHead, toDrawOn.drift);
   const r = run.orFail(
     await run.runAgent(brief.spec, `${brief.prompt}\n\n${baseMapText}`, {
-      prior: found.usage,
+      prior: toDrawOn.usage,
       diff: brief.diff,
     }),
   );
@@ -59,10 +60,11 @@ export async function runCartographer(
     sessionRange(exec, run.session),
     withBaseSites(r.output, atHead),
   ).catch(() => withoutCallSites(r.output));
-  run.finishWith(r, () => {
+  const saveDiagram = () => {
     saveSessionDiagram(db, run.session.id, run.id, graph, now().toISOString());
     return null;
-  });
+  };
+  run.finishWith(r, saveDiagram, toDrawOn.note);
 }
 
 async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> {
@@ -74,51 +76,84 @@ async function changedFiles(run: RunDriver): Promise<ChangedFile[] | undefined> 
   }
 }
 
-// The base map to draw the slice on, with what building it cost (nothing when cached).
+interface BaseMapToDrawOn extends FoundBaseMap {
+  usage: Usage;
+  note?: string;
+}
+
 // undefined = the run is over or the server is stopping.
 async function baseMap(
   run: RunDriver,
-  spec: AgentSpec<Diagram>,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
   regenerate: boolean,
-  changed: ChangedFile[],
-): Promise<{ base: BaseMap; usage: Usage } | undefined> {
-  let base: BaseMap | undefined;
+): Promise<BaseMapToDrawOn | undefined> {
+  let found: FoundBaseMap | undefined;
   try {
-    if (!regenerate) base = await findBaseMap(run.deps, run.session);
+    if (!regenerate) found = await findBaseMap(run.deps, run.session);
   } catch (e) {
     run.fail(`Could not read the cached base map: ${errorMessage(e)}`);
     return undefined;
   }
   if (run.isOver()) return undefined;
-  return base ? { base, usage: NO_USAGE } : buildBaseMap(run, spec, changed);
+  if (!found) return buildInFull(run, agent, config, NO_USAGE);
+  if (!needsUpdate(found)) return { ...found, usage: NO_USAGE };
+  if (hasHadAllItsUpdates(found.map.graph)) return buildInFull(run, agent, config, NO_USAGE);
+  return updateOrBuildInFull(run, agent, config, found);
 }
 
-// Runs the base-map agent in a temporary checkout of the base commit and caches its map.
-async function buildBaseMap(
+async function updateOrBuildInFull(
+  run: RunDriver,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
+  found: FoundBaseMap,
+): Promise<BaseMapToDrawOn | undefined> {
+  const spec = applyAgentConfig(baseMapUpdateSpec(agent, found), config);
+  const prompt = baseMapUpdatePrompt(run.session, found);
+  const update = await runBaseMapAgent(run, spec, prompt, NO_USAGE);
+  if (!update || run.isOver()) return undefined;
+  if (!('error' in update)) return saveDrawnMap(run, update.output, update.usage);
+
+  const built = await buildInFull(run, agent, config, update.usage);
+  const note = `Updating the architecture map failed, so it was built in full: ${update.error}`;
+  return built && { ...built, note };
+}
+
+async function buildInFull(
+  run: RunDriver,
+  agent: Cartographer,
+  config: ReviewerConfig | undefined,
+  prior: Usage,
+): Promise<BaseMapToDrawOn | undefined> {
+  const spec = applyAgentConfig(baseMapSpec(agent), config);
+  const outcome = await runBaseMapAgent(run, spec, baseMapPrompt(run.session), prior);
+  const build = run.orFail(outcome, 'Base architecture map failed: ');
+  return build && saveDrawnMap(run, build.output, build.usage);
+}
+
+async function runBaseMapAgent(
   run: RunDriver,
   spec: AgentSpec<Diagram>,
-  changed: ChangedFile[],
-): Promise<{ base: BaseMap; usage: Usage } | undefined> {
-  const { db, exec, home, now } = run.deps;
-  const { session } = run;
+  prompt: string,
+  prior: Usage,
+): Promise<Outcome<Diagram> | undefined> {
+  const { exec, home } = run.deps;
   run.update(`step = 'base-map'`);
-  const prompt = baseMapPrompt(
-    session,
-    changed.map((f) => f.path),
-  );
-  let outcome;
   try {
-    outcome = await withBaseCheckout(exec, home, session, String(run.id), (cwd) =>
-      run.runAgent(spec, prompt, { cwd, name: 'base-map' }),
+    return await withBaseCheckout(exec, home, run.session, String(run.id), (cwd) =>
+      run.runAgent(spec, prompt, { prior, cwd, name: 'base-map' }),
     );
   } catch (e) {
     run.fail(`Could not check out the base commit: ${errorMessage(e)}`);
     return undefined;
   }
-  const r = run.orFail(outcome, 'Base architecture map failed: ');
-  if (!r) return undefined;
+}
+
+function saveDrawnMap(run: RunDriver, graph: Diagram, usage: Usage): BaseMapToDrawOn | undefined {
+  const { db, now } = run.deps;
   try {
-    return { base: saveBaseMap(db, session, r.output, now().toISOString()), usage: r.usage };
+    const map = saveBaseMap(db, run.session, graph, now().toISOString());
+    return { map, drift: NO_DRIFT, usage };
   } catch (e) {
     run.fail(`Could not save the base map: ${errorMessage(e)}`);
     return undefined;

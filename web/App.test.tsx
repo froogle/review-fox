@@ -3507,7 +3507,9 @@ describe("a draft's diagram (#81)", () => {
     ],
     edges: [...fdnLayered.edges, { from: 'nowhere', to: 'fdn-model' }],
   };
-  function withDrafts() {
+  const START_MAP_URL = '/api/sessions/1/agents/cartographer/run';
+  const mapStarted = () => Response.json({}, { status: 202 });
+  function withDrafts({ startMap = mapStarted } = {}) {
     return stubApi({
       sessions: [session],
       more: {
@@ -3515,6 +3517,7 @@ describe("a draft's diagram (#81)", () => {
         'GET /api/sessions/1/drafts': () => Response.json(suggestions),
         'GET /api/sessions/1/diagram': stored(),
         'POST /api/sessions/1/diagram/expand': stored(nowhere),
+        [`POST ${START_MAP_URL}`]: startMap,
       },
     });
   }
@@ -3663,6 +3666,38 @@ describe("a draft's diagram (#81)", () => {
     cartographer('working');
     await diagramOf('Badge');
     expect(within(card('Badge')).getByRole('status').textContent).toMatch(/map is being built/);
+  });
+
+  const noCartographer = () => FakeEventSource.all.emit('runs', [aRun({ status: 'done' })]);
+
+  it('says why the map could not start, and starts it again on Try again', async () => {
+    const startMap = vi
+      .fn(mapStarted)
+      .mockReturnValueOnce(Response.json({ error: 'claude is not installed' }, { status: 500 }));
+    withDrafts({ startMap });
+    await open();
+    noCartographer();
+    await diagramOf('Badge');
+    const badgeCard = within(card('Badge'));
+    expect((await badgeCard.findByRole('alert')).textContent).toMatch('claude is not installed');
+
+    await userEvent.click(badgeCard.getByRole('button', { name: 'Try again' }));
+
+    expect((await badgeCard.findByRole('status')).textContent).toMatch(/map is being built/);
+    expect(badgeCard.queryByRole('alert')).toBeNull();
+    expect(startMap).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not start the map again when a second draft's diagram is opened", async () => {
+    const fetchMock = withDrafts();
+    await open();
+    noCartographer();
+    await diagramOf('Badge');
+    await diagramOf('Nowhere');
+
+    const status = await within(card('Nowhere')).findByRole('status');
+    expect(status.textContent).toMatch(/map is being built/);
+    expect(callsTo(fetchMock, START_MAP_URL)).toHaveLength(1);
   });
 
   it('shows one draft expanded at a time, and Code takes the diagram away', async () => {

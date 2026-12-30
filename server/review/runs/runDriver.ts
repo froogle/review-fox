@@ -27,6 +27,7 @@ export interface AgentRunsDeps {
   now: () => Date;
   names: (agentKey: string) => string;
   planFor: (session: Session) => Promise<ReviewPlan>;
+  mapOnRequest: boolean;
 }
 
 // What a run's driver is given by AgentRuns, which keeps the state every run shares.
@@ -43,7 +44,12 @@ interface Success<T> {
   usage: Usage;
 }
 
-export type Outcome<T> = Success<T> | { error: string };
+interface Failure {
+  error: string;
+  usage: Usage;
+}
+
+export type Outcome<T> = Success<T> | Failure;
 
 export const NO_USAGE: Usage = {
   inputTokens: 0,
@@ -76,27 +82,28 @@ export class RunDriver {
     record: (entry: TranscriptEntry) => void,
   ): Promise<Outcome<T> | undefined> {
     let result: Success<T> | undefined;
+    let usage = prior;
     for await (const e of handle.events) {
       if (this.isOver()) return undefined;
       switch (e.type) {
         case 'status': {
-          const outcome = statusOutcome(e, result);
+          const outcome = statusOutcome(e, result, usage);
           if (outcome) return outcome;
           if (e.status === 'working') this.update(`status = 'working'`);
           continue;
         }
         case 'usage': {
-          const u = addUsage(prior, e.usage);
+          usage = addUsage(prior, e.usage);
           this.update(
             `input_tokens = ?, fresh_input_tokens = ?, cache_read_tokens = ?, cache_creation_tokens = ?,
              output_tokens = ?, num_turns = ?, cost_usd = ?`,
-            u.inputTokens,
-            u.freshInputTokens,
-            u.cacheReadTokens,
-            u.cacheCreationTokens,
-            u.outputTokens,
-            u.numTurns,
-            u.costUsd,
+            usage.inputTokens,
+            usage.freshInputTokens,
+            usage.cacheReadTokens,
+            usage.cacheCreationTokens,
+            usage.outputTokens,
+            usage.numTurns,
+            usage.costUsd,
           );
           continue;
         }
@@ -115,7 +122,7 @@ export class RunDriver {
         }
       }
     }
-    return this.isOver() ? undefined : ended(result);
+    return this.isOver() ? undefined : ended(result, usage);
   }
 
   // Stores each transcript entry and streams it. seq continues across a run's phases (the
@@ -298,15 +305,16 @@ export class RunDriver {
 function statusOutcome<T>(
   e: { status: string; error?: string },
   result: Outcome<T> | undefined,
+  usage: Usage,
 ): Outcome<T> | undefined {
-  if (e.status === 'error') return { error: e.error ?? 'Failed' };
-  if (e.status === 'done') return ended(result);
+  if (e.status === 'error') return { error: e.error ?? 'Failed', usage };
+  if (e.status === 'done') return ended(result, usage);
   return undefined;
 }
 
 // An agent that ended: its result, or an error if it sent none.
-const ended = <T>(result: Outcome<T> | undefined): Outcome<T> =>
-  result ?? { error: 'Finished without a result' };
+const ended = <T>(result: Outcome<T> | undefined, usage: Usage): Outcome<T> =>
+  result ?? { error: 'Finished without a result', usage };
 
 // The user's own re-run text is trusted, so it goes after the untrusted fence, not inside it.
 function withExtraInstructions(prompt: string, extra: string | null): string {

@@ -36,7 +36,7 @@ const plain = {
   followUps: [],
   ownPr: false,
   leftOut: { undecided: 0, stale: 0 },
-  agentsRunning: false,
+  reviewStillRunning: false,
 };
 
 const empty = { ...plain, comments: [], leftOut: { undecided: 4, stale: 0 } };
@@ -135,7 +135,7 @@ function stubEvents() {
     act(() => listeners.get(type)?.(new MessageEvent(type, { data: JSON.stringify(data) })));
 }
 
-const run = (status: string) => ({ id: 1, agentKey: 'security', status });
+const run = (status: string, agentKey = 'security') => ({ id: 1, agentKey, status });
 
 // The posting modal (#15); only there while it is open.
 const dialog = () => screen.getByRole<HTMLDialogElement>('dialog', { name: 'Post review' });
@@ -721,7 +721,7 @@ describe('PostReview', () => {
 
     emit('run', run('working'));
 
-    expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
+    expect(within(dialog()).getByText(/The review is still running/)).toBeTruthy();
     expectPostable(false);
   });
 
@@ -1016,7 +1016,7 @@ describe('PostReview', () => {
     renderPostReview();
 
     emit('runs', [run('working')]);
-    expect(screen.getByText(/Reviewers are still running/)).toBeTruthy();
+    expect(screen.getByText(/The review is still running/)).toBeTruthy();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review…' }).disabled).toBe(
       true,
     );
@@ -1026,12 +1026,44 @@ describe('PostReview', () => {
     await screen.findByLabelText('Review summary');
 
     emit('run', run('working')); // a retry started after the preview opened
-    expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
+    expect(within(dialog()).getByText(/The review is still running/)).toBeTruthy();
     expect(postButton().disabled).toBe(true);
 
     emit('run', run('error'));
-    expect(within(dialog()).queryByText(/Reviewers are still running/)).toBeNull();
+    expect(within(dialog()).queryByText(/The review is still running/)).toBeNull();
     expect(postButton().disabled).toBe(false);
+  });
+
+  it('opens and posts while only the Cartographer is working', async () => {
+    const fetchMock = stubApi();
+    const emit = stubEvents();
+    const user = userEvent.setup();
+    renderPostReview();
+
+    emit('runs', [run('working', 'cartographer')]);
+    expect(screen.queryByText(/still running/)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Post review…' }));
+    await screen.findByLabelText('Review summary');
+    expect(within(dialog()).queryByText(/still running/)).toBeNull();
+    await user.click(postButton());
+
+    expect(await within(dialog()).findByText(/Review posted/)).toBeTruthy();
+    expect(postCalls(fetchMock)).toHaveLength(1);
+  });
+
+  it('is blocked, and says why, while only the follow-up agent is working', () => {
+    stubApi();
+    const emit = stubEvents();
+    renderPostReview();
+
+    emit('runs', [run('working', 'follow-up')]);
+
+    expect(
+      screen.getByText('The review is still running. Wait for it to finish before posting.'),
+    ).toBeTruthy();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Post review…' }).disabled).toBe(
+      true,
+    );
   });
 
   it('brings the left-out line up to date when a reviewer run finishes while the preview is open', async () => {

@@ -87,6 +87,7 @@ export function AgentDetail({
                   <span className="muted"> {r.scope}</span>
                 )}
                 {r.truncated && <span className="badge status-working"> truncated</span>}
+                {r.titleOnly && <span className="badge"> title only</span>}
                 {r.skipped && <span className="badge status-error"> skipped</span>}
                 {cited.has(r.name) && <span className="badge status-pass"> cited</span>}
               </li>

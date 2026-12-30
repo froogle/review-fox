@@ -93,6 +93,7 @@ const { app, port } = await startServer({
   runnerFallback: fallback,
   checkUpdatesOnStart: true,
   reviewOnOpen: true,
+  mapOnRequest: true,
   ...(launcher && { launcher }),
 });
 const urls = reachableUrls(host, port, networkInterfaces());

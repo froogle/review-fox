@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { LineRange, SessionStep } from '../api';
 import { App } from '../App';
-import { aChangedFile, aDraft, aRepoPrs, aSession } from '../testing/builders';
+import { aChangedFile, aDraft, aRepoPrs, aRun, aSession } from '../testing/builders';
 
 vi.mock('../code/DiffEditor', () => ({
   DiffEditor: (p: { onSelectLines?: (r: LineRange) => void }) => (
@@ -150,12 +150,13 @@ describe('reviewing local changes', () => {
   });
 
   it('words the shared UI for local changes: exported, not posted; these changes, not this PR', async () => {
-    // No agent runs yet, so the diagram shows its empty state.
+    const queuedMap = aRun({ agentKey: 'cartographer', name: 'Cartographer', status: 'queued' });
+    const runs = JSON.stringify([queuedMap]);
     vi.stubGlobal(
       'EventSource',
       class {
         addEventListener(type: string, fn: (e: MessageEvent) => void) {
-          if (type === 'runs') setTimeout(() => fn(new MessageEvent('runs', { data: '[]' })), 0);
+          if (type === 'runs') setTimeout(() => fn(new MessageEvent('runs', { data: runs })), 0);
         }
         close() {}
       },
@@ -169,7 +170,10 @@ describe('reviewing local changes', () => {
     await userEvent.click(
       within(screen.getByRole('group', { name: 'Show' })).getByRole('button', { name: 'Diagram' }),
     );
-    expect(await screen.findByText(/the components these changes touch/)).toBeTruthy();
+    expect(await screen.findByText('Start the Cartographer')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Regenerate map' }).title).toBe(
+      'Rebuild the cached architecture map of the base commit, then map these changes on top of it',
+    );
     expect(screen.queryByText(/this PR/)).toBeNull();
   });
 

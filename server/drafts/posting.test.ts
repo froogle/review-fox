@@ -8,8 +8,8 @@ import { createCliRunner } from '../agents/cliRunner';
 import type { AgentInput, AgentRunner } from '../agents/runner';
 import { openDb } from '../infra/db';
 import { fakeClaude, type FakeScript, loadTranscript, withResult } from '../testing/fakeClaude';
-import { type FakeGitHub, fakeGitHub } from '../testing/fakeGitHub';
-import { lines, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
+import { fakeComment, type FakeGitHub, fakeGitHub, fakeThread } from '../testing/fakeGitHub';
+import { lines, listAgents, makeFixtureRepo, makeTempHome, waitUntil } from '../testing/fixtures';
 import { openTestSession, testApp } from '../testing/testApp';
 import { addDraft as insertDraft, type DraftView, type NewDraft, updateDraft } from './drafts';
 import type { ReviewPreview } from './posting';
@@ -85,7 +85,7 @@ async function openSession(...scripts: FakeScript[]) {
     app.inject({ method: 'PATCH', url: `/api/sessions/${session.id}/drafts/${id}`, payload });
   const preview = async () =>
     (await app.inject({ method: 'GET', url: `/api/sessions/${session.id}/post-preview` })).json<
-      ReviewPreview & { agentsRunning: boolean }
+      ReviewPreview & { reviewStillRunning: boolean }
     >();
   const post = (payload: object) =>
     app.inject({ method: 'POST', url: `/api/sessions/${session.id}/posted-reviews`, payload });
@@ -163,6 +163,8 @@ async function openSession(...scripts: FakeScript[]) {
     drafts,
   };
 }
+
+type Opened = Awaited<ReturnType<typeof openSession>>;
 
 const FINDING_BODY = '**T**\n\nB';
 
@@ -644,7 +646,7 @@ describe('consolidated preview', () => {
     const { app, session, addDraft, consolidate, preview } = await openSession(hanging);
     await addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    await waitUntil(async () => (await preview()).agentsRunning);
+    await waitUntil(async () => (await preview()).reviewStillRunning);
 
     const res = await consolidate();
 
@@ -902,9 +904,9 @@ describe('review preview', () => {
     }
   });
 
-  it('reports whether any agent is still running (none without agents)', async () => {
+  it('reports no agent running when none was started', async () => {
     const { preview } = await openSession();
-    expect((await preview()).agentsRunning).toBe(false);
+    expect((await preview()).reviewStillRunning).toBe(false);
   });
 
   it("says whether the PR is the viewer's own, so Approve and Request changes can be disabled", async () => {
@@ -987,9 +989,9 @@ describe('posting a review', () => {
   it('refuses to post while a reviewer is still running', async () => {
     const { app, session, preview, post } = await openSession();
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-    await waitUntil(async () => (await preview()).agentsRunning);
+    await waitUntil(async () => (await preview()).reviewStillRunning);
 
-    expect((await preview()).agentsRunning).toBe(true);
+    expect((await preview()).reviewStillRunning).toBe(true);
     const res = await post({ event: 'COMMENT', body: 'Hi', comments: [], summaryDraftIds: [] });
 
     expect(res.statusCode).toBe(409);
@@ -1055,7 +1057,6 @@ describe('posting a review', () => {
     expect(github.posted.map((p) => p.review.event)).toEqual(['COMMENT']);
   });
 
-  type Opened = Awaited<ReturnType<typeof openSession>>;
   const EMPTY = { event: 'COMMENT', body: '', comments: [], summaryDraftIds: [] };
 
   it.each([
@@ -1118,7 +1119,7 @@ describe('posting a review', () => {
       async ({ app, session, preview }) => {
         onTestFinished(() => app.close());
         await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/review` });
-        await waitUntil(async () => (await preview()).agentsRunning);
+        await waitUntil(async () => (await preview()).reviewStillRunning);
         return EMPTY;
       },
       409,
@@ -1268,6 +1269,57 @@ describe('posting a review', () => {
       url: `/api/sessions/${session.id}/posted-reviews`,
     });
     expect(list.json()).toEqual([]);
+  });
+});
+
+describe('posting while one agent is still running', () => {
+  const GREETING = { event: 'COMMENT', body: 'Hi', comments: [], summaryDraftIds: [] };
+
+  const startAgent = async ({ app, session }: Opened, key: string) => {
+    onTestFinished(() => app.close());
+    await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/${key}/run` });
+    await waitUntil(async () =>
+      (await listAgents(app, session.id)).some((r) => r.agentKey === key && r.status === 'working'),
+    );
+  };
+
+  it('previews, consolidates and posts while only the Cartographer is working', async () => {
+    const opened = await openSession(hanging, consolidated({ summary: 'Sum.', comments: [] }));
+    await opened.addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
+    await startAgent(opened, 'cartographer');
+
+    const preview = await opened.preview();
+    const merged = await opened.consolidate();
+    const posted = await opened.post(GREETING);
+
+    expect(preview.reviewStillRunning).toBe(false);
+    expect(merged.statusCode).toBe(200);
+    expect(merged.json<ReviewPreview>().body).toBe('Sum.');
+    expect(posted.statusCode).toBe(200);
+    expect(github.posted).toHaveLength(1);
+  });
+
+  it('refuses to consolidate or post while only the follow-up agent is working', async () => {
+    const opened = await openSession(hanging);
+    github.threads.set(7, [
+      fakeThread('PRRT_1', [
+        fakeComment('101', 'me', 'Rename this.', 0),
+        fakeComment('102', 'octocat', 'No, it is fine.', 1),
+      ]),
+    ]);
+    await opened.addDraft({ file: 'src/long.txt', line: 2, body: 'Hi' });
+    await startAgent(opened, 'follow-up');
+
+    const preview = await opened.preview();
+    const merged = await opened.consolidate();
+    const posted = await opened.post(GREETING);
+
+    expect(preview.reviewStillRunning).toBe(true);
+    for (const refused of [merged, posted]) {
+      expect(refused.statusCode).toBe(409);
+      expect(refused.json()).toEqual({ error: 'The review is still running' });
+    }
+    expect(github.posted).toEqual([]);
   });
 });
 

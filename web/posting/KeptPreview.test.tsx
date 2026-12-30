@@ -987,7 +987,7 @@ describe('the kept review preview (#15)', () => {
       await openPreview(user);
 
       FakeEventSource.all.emit('run', aRun({ status: 'working' }));
-      expect(within(dialog()).getByText(/Reviewers are still running/)).toBeTruthy();
+      expect(within(dialog()).getByText(/The review is still running/)).toBeTruthy();
       expect(rebuildButton().disabled).toBe(true);
       expect(postButton().disabled).toBe(true);
 

@@ -7,6 +7,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useState,
 } from 'react';
@@ -18,9 +19,11 @@ import {
   type Diagram,
   type DiagramLayout,
   getJson,
+  postJson,
   type SessionDiagram,
 } from '../api';
 import { useSessionEvents } from '../sessionState/sessionEvents';
+import { useAction } from '../ui/useAction';
 import { type Expansion, useExpansion } from './diagramExpansion';
 
 export type CartographerRun = AgentRun | null | undefined;
@@ -38,6 +41,8 @@ export interface SessionMap {
   diagram: StoredDiagram | null;
   showGraph: (graph: Diagram) => void;
   expansion: Expansion;
+  startError: string | null;
+  startMap: () => Promise<void>;
 }
 
 const SharedMap = createContext<{ map: SessionMap; want: () => void } | null>(null);
@@ -64,9 +69,15 @@ export function SessionMapProvider({
     [setDiagram],
   );
   const expansion = useExpansion(sessionId, showGraph);
+  const { error: startError, run: startMap } = useAction(() => startCartographer(sessionId));
+  const startMissingMap = useEffectEvent(() => void startMap());
+  const mapIsMissing = wanted && run === null;
+  useEffect(() => {
+    if (mapIsMissing) startMissingMap();
+  }, [mapIsMissing]);
   const value = useMemo(
-    () => ({ map: { runs, run, diagram, showGraph, expansion }, want }),
-    [runs, run, diagram, showGraph, expansion, want],
+    () => ({ map: { runs, run, diagram, showGraph, expansion, startError, startMap }, want }),
+    [runs, run, diagram, showGraph, expansion, startError, startMap, want],
   );
   return <SharedMap.Provider value={value}>{children}</SharedMap.Provider>;
 }
@@ -77,6 +88,15 @@ export function useSessionMap(): SessionMap {
   const { map, want } = shared;
   useEffect(want, [want]);
   return map;
+}
+
+async function startCartographer(sessionId: number): Promise<void> {
+  try {
+    await postJson(`/api/sessions/${sessionId}/agents/cartographer/run`);
+  } catch (e) {
+    const alreadyRunning = e instanceof ApiError && e.status === 409;
+    if (!alreadyRunning) throw e;
+  }
 }
 
 function useStoredDiagram(
@@ -110,7 +130,7 @@ function useStoredDiagram(
 
 export type MapState =
   | { kind: 'connecting' }
-  | { kind: 'no-run' }
+  | { kind: 'no-run'; error: string | null }
   | { kind: 'run-failed'; error: string | null }
   | { kind: 'building'; run: AgentRun }
   | { kind: 'load-failed'; error: string }
@@ -118,9 +138,13 @@ export type MapState =
   | { kind: 'loading' }
   | { kind: 'loaded'; graph: Diagram };
 
-export function mapState({ run, diagram }: Pick<SessionMap, 'run' | 'diagram'>): MapState {
+export function mapState({
+  run,
+  diagram,
+  startError,
+}: Pick<SessionMap, 'run' | 'diagram' | 'startError'>): MapState {
   if (run === undefined) return { kind: 'connecting' };
-  if (run === null) return { kind: 'no-run' };
+  if (run === null) return { kind: 'no-run', error: startError };
   if (run.status === 'error') return { kind: 'run-failed', error: run.error };
   if (run.status !== 'done') return { kind: 'building', run };
   if (diagram?.error !== undefined) return { kind: 'load-failed', error: diagram.error };

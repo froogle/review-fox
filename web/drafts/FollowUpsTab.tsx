@@ -16,7 +16,7 @@ import {
   ReviewFocusProvider,
   stepIn,
 } from '../sessionState/reviewFocus';
-import { useAgentsRunning } from '../sessionState/sessionEvents';
+import { useReviewStillRunning } from '../sessionState/sessionEvents';
 import { draftCardIn, DraftQueue, PublishCount } from './DraftQueue';
 import { FollowUpCard } from './FollowUpCard';
 import { FollowUpThreadComments } from './ReviewThreadView';
@@ -163,7 +163,7 @@ function ThreadToAnswer({
   drafts: DraftsApi;
   actions: ThreadActions;
 }) {
-  const agentsRunning = useAgentsRunning();
+  const reviewStillRunning = useReviewStillRunning();
   const root = t.comments[0];
   if (!root) throw new Error(`Review thread ${t.id} has no comments`);
   const nodeId = t.nodeId;
@@ -191,7 +191,7 @@ function ThreadToAnswer({
       <ThreadBox
         nodeId={nodeId}
         url={`/api/sessions/${actions.sessionId}/threads/${encodeURIComponent(nodeId)}`}
-        waiting={agentsRunning}
+        waiting={reviewStillRunning}
         held={followUps.some((d) => d.state === 'accepted')}
         onThreads={(list) => {
           actions.onThreads(list);

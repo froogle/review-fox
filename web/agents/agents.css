@@ -102,6 +102,9 @@ ul.rules-used > li {
   align-items: center;
   gap: var(--sp-2);
 }
+ul.rules-used .badge {
+  flex: none;
+}
 ul.rules-used code {
   color: var(--code-text);
   background: var(--code-bg);

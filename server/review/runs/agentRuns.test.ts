@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { AgentEvent, AgentHandle, AgentRunner, AgentSpec } from '../../agents/runner';
+import { CARTOGRAPHER } from '../../diagram/cartographer';
 import { openReviewSession, type ReviewSession } from '../../testing/reviewApi.contract.fixtures';
 import { FOLLOW_UP } from '../followUp';
 import { type ReviewPlan, reviewPlan } from '../plan';
@@ -58,6 +59,7 @@ beforeEach(async () => {
     runner: fakeRunner('default'),
     names: (key) => key,
     planFor: () => Promise.resolve(plan),
+    mapOnRequest: false,
   });
 });
 
@@ -80,5 +82,62 @@ describe('AgentRuns runs a review on the runner it is given', () => {
         runs.latest(opened.session.id).find((r) => r.agentKey === FOLLOW_UP.key),
       ).toMatchObject({ provider: 'other' }),
     );
+  });
+});
+
+describe('A review leaves the map out when it is drawn on request', () => {
+  const REVIEWER_KEYS = ['security', 'performance', 'standards', 'domain'];
+
+  const agentKeys = (started: { agentKey: string }[]) => started.map((run) => run.agentKey);
+
+  const mapOnRequestRuns = (planFor = () => Promise.resolve(plan)) =>
+    new AgentRuns({
+      ...opened.options,
+      runner: fakeRunner('default'),
+      names: (key) => key,
+      planFor,
+      mapOnRequest: true,
+    });
+
+  function storeCartographerRun() {
+    opened.options.db
+      .prepare(
+        `INSERT INTO agent_runs (session_id, agent_key, model, status, started_at) VALUES (?, 'cartographer', 'sonnet', 'done', '2026-12-01')`,
+      )
+      .run(opened.session.id);
+  }
+
+  it('starts the reviewers and the follow-up, but not the Cartographer', async () => {
+    plan.pushback = () => Promise.resolve({ threads: [pushback] });
+    runs = mapOnRequestRuns();
+
+    runs.startReview(plan);
+
+    await vi.waitFor(() =>
+      expect(agentKeys(runs.latest(opened.session.id))).toEqual([...REVIEWER_KEYS, FOLLOW_UP.key]),
+    );
+  });
+
+  it('stores no failed Cartographer run when the review cannot be planned', async () => {
+    runs = mapOnRequestRuns(() => Promise.reject(new Error('no plan')));
+
+    await runs.reviewOnOpen(opened.session);
+
+    expect(agentKeys(runs.latest(opened.session.id))).toEqual(REVIEWER_KEYS);
+  });
+
+  it('stores a failed Cartographer run when the review cannot be planned but it ran before', async () => {
+    storeCartographerRun();
+    runs = mapOnRequestRuns(() => Promise.reject(new Error('no plan')));
+
+    await runs.reviewOnOpen(opened.session);
+
+    const cartographer = runs
+      .latest(opened.session.id)
+      .find((run) => run.agentKey === CARTOGRAPHER.key);
+    expect(cartographer).toMatchObject({
+      status: 'error',
+      error: 'Could not start the review: no plan',
+    });
   });
 });

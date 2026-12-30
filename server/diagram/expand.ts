@@ -21,7 +21,7 @@ import { getSessionDiagram, replaceSessionGraph, type SessionDiagram } from './s
 export type ExpandTarget = { nodeId: string } | { file: string };
 
 export async function expandNode(
-  deps: { db: Db; exec: Exec; now: () => Date; runner: AgentRunner },
+  deps: { db: Db; exec: Exec; runner: AgentRunner },
   session: Session,
   target: ExpandTarget,
   signal: AbortSignal,
@@ -30,7 +30,7 @@ export async function expandNode(
   const range = sessionRange(exec, session);
   const files = await listChangedFiles(range);
   const changed = new Set(files.map((f) => f.path));
-  const base = await findBaseMap(deps, session);
+  const base = (await findBaseMap(deps, session))?.map;
 
   // Read after the git commands above, so a change made meanwhile is kept.
   const diagram = getSessionDiagram(db, session.id);
@@ -125,7 +125,7 @@ function fileExpandPrompt(graph: Diagram, file: string): string {
 ${fencedMap(graph, { file })}`;
 }
 
-function fencedMap(graph: Diagram, head: object): string {
+export function fencedMap(graph: Diagram, head: object): string {
   const map = JSON.stringify(
     {
       ...head,

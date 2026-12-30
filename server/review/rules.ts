@@ -18,6 +18,7 @@ export interface Rule {
   content: string;
   scope?: string; // nested AGENTS.md/CLAUDE.md: the directory it governs, e.g. `app/models/`
   truncated?: boolean;
+  fullTextAt?: string;
 }
 
 export interface ReviewerRules {
@@ -30,7 +31,7 @@ export interface DiscoveredRules {
   forReviewer(key: string): ReviewerRules;
 }
 
-const MAX_CHARS = 20_000; // per file, so one huge ADR or config can't swamp the prompt
+const FILE_MAX_CHARS = 20_000;
 const ROOT_MAX_CHARS = 40_000; // root AGENTS.md / CLAUDE.md: the main project rules, often long
 const NESTED_BUDGET = 50_000; // all scoped nested AGENTS.md/CLAUDE.md together
 const TRUNCATED = '\n[truncated]\n';
@@ -99,7 +100,7 @@ function ruleReader(
 ): (tier: RuleTier, selected: string[]) => Promise<Rule[]> {
   const show = async (path: string) => {
     const text = await git('show', `${baseSha}:${path}`);
-    const max = AGENT_FILES.includes(path) ? ROOT_MAX_CHARS : MAX_CHARS;
+    const max = AGENT_FILES.includes(path) ? ROOT_MAX_CHARS : FILE_MAX_CHARS;
     return text.length > max
       ? { content: `${text.slice(0, max)}${TRUNCATED}`, truncated: true }
       : { content: text };
@@ -113,6 +114,63 @@ function ruleReader(
         ...(await show(name)),
       })),
     );
+}
+
+const FRONT_MATTER = /^---\r?\n[\s\S]*?\r?\n---\r?\n/;
+const CODE_BLOCK = /^ *(```|~~~)[\s\S]*?^ *\1/gm;
+const HEADING = /^#{1,6}[ \t]+(\S.*)$/m;
+const BULLET = /^[-*] +/gm;
+const STATUS_HEADING = /^#{1,6} +status[ \t]*\r?\n\s*/gim;
+const STATUS_LINE = /^status:[ \t]*(\S.*)$/im;
+const IN_QUOTES = /^(["'])(.*)\1$/;
+const NO_LONGER_APPLIES = /^(?:super[sc]eded|rejected|deprecated)\b/i;
+
+function adrTitle(path: string, text: string): string {
+  const prose = text.replace(FRONT_MATTER, '');
+  return HEADING.exec(prose)?.[1]?.trim() ?? basename(path);
+}
+
+function adrStatus(text: string): string {
+  const plainText = text
+    .replaceAll('**', '')
+    .replaceAll(BULLET, '')
+    .replaceAll(STATUS_HEADING, 'Status: ');
+  const status = STATUS_LINE.exec(plainText)?.[1]?.trim() ?? '';
+  return status.replace(IN_QUOTES, '$2');
+}
+
+function shellQuoted(text: string): string {
+  const escaped = text.replaceAll("'", String.raw`'\''`);
+  return `'${escaped}'`;
+}
+
+const ENDS_INSIDE_A_PATH = /[\w./-]$/;
+const STARTS_INSIDE_A_PATH = /^\.?[\w/-]/;
+
+function namesPath(text: string, path: string): boolean {
+  const textAroundPath = text.split(path);
+  return textAroundPath.some((before, i) => {
+    const after = textAroundPath[i + 1];
+    if (after === undefined) return false;
+    return !ENDS_INSIDE_A_PATH.test(before) && !STARTS_INSIDE_A_PATH.test(after);
+  });
+}
+
+function adrToLookUp(path: string, text: string, baseSha: string, changedPaths: string[]): Rule {
+  const withoutCode = text.replaceAll(CODE_BLOCK, '');
+  const title = adrTitle(path, withoutCode);
+  const status = adrStatus(withoutCode);
+  const titleLine = NO_LONGER_APPLIES.test(status) ? `${title} (${status})` : title;
+  const fileAtBase = shellQuoted(`${baseSha}:${path}`);
+  const named = changedPaths.filter((changed) => namesPath(text, changed));
+  const namedLine = named.length > 0 ? `Names files this PR changes: ${named.join(', ')}\n` : '';
+  return {
+    name: path,
+    source: 'project',
+    tier: 'adr',
+    content: `${titleLine}\n${namedLine}(title only; read the full text with: git show ${fileAtBase})`,
+    fullTextAt: baseSha,
+  };
 }
 
 // Nested agent files, nearest first, scoped to their folder within the shared budget: when it
@@ -167,10 +225,18 @@ export async function discoverRules(
   );
   const rootAgentFiles = AGENT_FILES.filter((p) => paths.includes(p));
   const agents = [...scoped, ...(await read('agents', rootAgentFiles))];
-  const adrs = await read(
-    'adr',
-    paths.filter((p) => p.startsWith('docs/adr/')),
+  const adrPaths = paths.filter((p) => p.startsWith('docs/adr/'));
+  const isChanged = (p: string) => changedPaths.includes(p);
+  const changedAdrs = await read('adr', adrPaths.filter(isChanged));
+  const adrsToLookUp = await Promise.all(
+    adrPaths
+      .filter((p) => !isChanged(p))
+      .map(async (p) =>
+        adrToLookUp(p, await git('show', `${baseSha}:${p}`), baseSha, changedPaths),
+      ),
   );
+  const adrs = [...changedAdrs, ...adrsToLookUp];
+  const adrsForStandards = changedAdrs.length > 0 ? await read('adr', adrPaths) : adrs;
   const toolConfigs = await read(
     'tool-config',
     paths.filter((p) => TOOL_CONFIG.some((re) => re.test(basename(p)))),
@@ -178,11 +244,12 @@ export async function discoverRules(
   return {
     forReviewer(key) {
       const { own, defaults } = ownRules(key, prReview);
+      if (key === 'cartographer') return { rules: own, missing: null, skipped: [] };
       return {
         rules: [
           ...own,
           ...agents,
-          ...adrs,
+          ...(key === 'standards' ? adrsForStandards : adrs),
           ...(key === 'standards' ? toolConfigs : []),
           ...defaults,
         ],
