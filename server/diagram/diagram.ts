@@ -255,14 +255,21 @@ function checkNodePlaces(
 
 // What JSON Schema can't say: ids are unique, edges join existing nodes, layers/groups add up.
 function checkDiagram(d: Diagram): string | null {
-  const ids = new Set<string>();
-  for (const n of d.nodes) {
-    if (ids.has(n.id)) return `duplicate node id "${n.id}"`;
-    ids.add(n.id);
-  }
+  const repeated = repeatedNodeProblem(d.nodes);
+  if (repeated !== null) return repeated;
+  const ids = new Set(d.nodes.map((n) => n.id));
   const dangling = d.edges.find((e) => !ids.has(e.from) || !ids.has(e.to));
   if (dangling) return `edge ${dangling.from} -> ${dangling.to} refers to a missing node`;
   return checkLayers(d);
+}
+
+export function repeatedNodeProblem(nodes: DiagramNode[]): string | null {
+  const ids = new Set<string>();
+  for (const n of nodes) {
+    if (ids.has(n.id)) return `duplicate node id "${n.id}"`;
+    ids.add(n.id);
+  }
+  return null;
 }
 
 // A grouped node sits in its group's layer. Agents sometimes give a node the layer its role

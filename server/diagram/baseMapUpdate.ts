@@ -1,6 +1,18 @@
+import { outputReader, schemaErrors } from '../agents/agentOutput';
+import type { AgentSpec } from '../agents/runner';
 import type { Session } from '../sessions/session';
 import type { FoundBaseMap } from './architectureMap';
-import { fencedMap } from './expand';
+import type { BaseMapDrift } from './baseMapDrift';
+import type { Cartographer } from './cartographer';
+import {
+  type Diagram,
+  type DiagramNode,
+  diagramSchema,
+  isDiagram,
+  readDiagram,
+  repeatedNodeProblem,
+} from './diagram';
+import { fencedMap, mergeExpansion } from './expand';
 
 export const BASE_UPDATE_SYSTEM_PROMPT = `You are the Cartographer, bringing the base architecture map of a repository up to date. The code has changed since the map was drawn. You redraw only the parts that changed; the rest of the map is kept as it is. You do not review code.
 
@@ -32,4 +44,62 @@ export function baseMapUpdatePrompt(session: Session, found: FoundBaseMap): stri
   return `The map below was drawn at commit ${map.baseSha}. Bring it up to date with commit ${session.baseSha}. To see what changed in a component, run \`git diff ${map.baseSha} ${session.baseSha} -- <its files>\`.
 
 ${fencedMap(map.graph, { drift, links })}`;
+}
+
+export function baseMapUpdateSpec(
+  cartographer: Cartographer,
+  found: FoundBaseMap,
+): AgentSpec<Diagram> {
+  const readAnswer = outputReader(isDiagram, (answer) => componentProblem(answer, found.drift));
+
+  const spec: AgentSpec<Diagram> = {
+    key: cartographer.key,
+    model: cartographer.model,
+    systemPrompt: BASE_UPDATE_SYSTEM_PROMPT,
+    outputSchema: diagramSchema,
+    readOutput: (output) => {
+      const answer = readAnswer(output);
+      if ('problem' in answer) return answer;
+
+      const updated = updatedMap(found, answer.output);
+      const problem = schemaErrors(spec, updated);
+      return problem === null ? readDiagram(updated) : { problem };
+    },
+  };
+  return spec;
+}
+
+function componentProblem(answer: Diagram, drift: BaseMapDrift): string | null {
+  const repeated = repeatedNodeProblem(answer.nodes);
+  if (repeated !== null) return repeated;
+
+  const returnedIds = new Set(answer.nodes.map((node) => node.id));
+  const missingIds = drift.components.filter((id) => !returnedIds.has(id));
+  if (missingIds.length === 0) return null;
+  return `these drifted components are missing: ${missingIds.join(', ')}`;
+}
+
+function updatedMap({ map, drift }: FoundBaseMap, answer: Diagram): Diagram {
+  const { layers, groups, nodes, edges } = map.graph;
+  const hasDrifted = (id: string) => drift.components.includes(id);
+  const isGone = (node: DiagramNode) => hasDrifted(node.id) && node.files.length === 0;
+
+  const undrifted: Diagram = {
+    layers,
+    groups,
+    nodes: nodes
+      .filter((node) => !hasDrifted(node.id))
+      .map((node) => withNewFiles(node, answer, drift.newFiles)),
+    edges: edges.filter((edge) => !hasDrifted(edge.from)),
+  };
+  const redrawn = { ...answer, nodes: answer.nodes.filter((node) => !isGone(node)) };
+  const changedInPr = new Set<string>();
+  return mergeExpansion(undrifted, redrawn, changedInPr);
+}
+
+function withNewFiles(stored: DiagramNode, answer: Diagram, newFiles: string[]): DiagramNode {
+  const returned = answer.nodes.find((node) => node.id === stored.id);
+  if (!returned) return stored;
+  const added = returned.files.filter((file) => newFiles.includes(file));
+  return { ...stored, files: [...stored.files, ...added] };
 }
