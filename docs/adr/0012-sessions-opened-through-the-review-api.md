@@ -30,7 +30,7 @@ ADR 0009 made the review API the one way into reviews, but its methods take a st
 - Closing a failed session after the same PR was opened again removes the new session's worktree: both share one worktree path, and close doesn't check the worktree is still its own. This existed before and is still open.
 - A repo row stored at a symlinked path, opened again by its real path, gets a second row: only a path that is already a row is used as given.
 - If `recover()` rejects, that result is kept for the store's life, so every later `openSession` on that API rejects too, until a new API is built.
-- The worktree path is `<home>/worktrees/<repo name>-<repo id>-<pr>` (2026-12-31; before, it had no repo id, and two repos with the same name and PR number could clash), so two repos never share one. It is the same for every session of one PR, so the hc runner can still clear a terminal left over from an earlier one: it ends a live terminal only when its folder matches (ADR 0002).
+- The worktree path of a PR session is `<home>/worktrees/<repo name>-<repo id>-<pr>`, so sessions of two repos created with this naming never share one. It has the repo id since 2026-12-31; a session created before that keeps its old path, `<repo name>-<pr>`, which could clash. Sessions of one PR created with this naming all get the same path, so the hc runner can still clear a live terminal left over from an earlier one: it ends a live terminal only when its folder matches (ADR 0002).
 
 ## Where later work plugs in
 

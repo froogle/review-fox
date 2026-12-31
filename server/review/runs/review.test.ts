@@ -1158,10 +1158,7 @@ describe('prior issues (#21)', () => {
   });
 
   it('does not list drafts from the same PR number in another repo', async () => {
-    const { app, spawn, session: first } = await openSession();
-    // One session open at a time: the fake GitHub gives both repos one slug, so their PR #8
-    // sessions would share a worktree name.
-    await app.inject({ method: 'POST', url: `/api/sessions/${first.id}/close` });
+    const { app, spawn, session } = await openSession();
     const other = await makeFixtureRepo(join(tmp, 'other'), join(root, 'gadgets'), 8);
     await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: other.path } });
     const elsewhere = await createSessionAndWait(app, other.path, 8);
@@ -1170,8 +1167,6 @@ describe('prior issues (#21)', () => {
       url: `/api/sessions/${elsewhere.id}/drafts`,
       payload: { file: 'feature.ts', line: 1, body: 'Only about the other repo.' },
     });
-    await app.inject({ method: 'POST', url: `/api/sessions/${elsewhere.id}/close` });
-    const session = await createSessionAndWait(app, repoPath, 8);
     await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
     await waitFor(app, session.id, 'done');
 

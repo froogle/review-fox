@@ -60,21 +60,19 @@ function recordingApp() {
       cartographer.cancel(handle);
     },
   };
-  const pr = { title: 'Change', additions: 1, changedFiles: 1 };
-  const github = fakeGitHub({ prs: [fakePr(pr), fakePr({ ...pr, number: 8 })] });
+  const github = fakeGitHub({
+    prs: [fakePr({ title: 'Change', additions: 1, changedFiles: 1 })],
+  });
   const app = testApp({
     home,
     roots: [root],
     github,
     runner,
   });
-  const openPr = async (
-    name: string,
-    { number = 7, baseFiles = {} }: { number?: number; baseFiles?: Record<string, string> } = {},
-  ) => {
-    const fixture = await makeFixtureRepo(join(tmp, name), join(root, name), number, { baseFiles });
+  const openPr = async (name: string, baseFiles: Record<string, string> = {}) => {
+    const fixture = await makeFixtureRepo(join(tmp, name), join(root, name), 7, { baseFiles });
     await app.inject({ method: 'POST', url: '/api/repos/open', payload: { path: fixture.path } });
-    return createSessionAndWait(app, fixture.path, number);
+    return createSessionAndWait(app, fixture.path, 7);
   };
   return { app, specs, openPr };
 }
@@ -82,7 +80,7 @@ function recordingApp() {
 // A PR session whose agent runs are recorded.
 async function openSession(baseFiles: Record<string, string> = {}) {
   const { app, specs, openPr } = recordingApp();
-  return { app, specs, session: await openPr('widgets', { baseFiles }) };
+  return { app, specs, session: await openPr('widgets', baseFiles) };
 }
 
 type App = FastifyInstance;
@@ -379,7 +377,7 @@ describe('saving a prompt override', () => {
   it('leaves a session in another repo on the default', async () => {
     const { app, specs, openPr } = recordingApp();
     const widgets = await openPr('widgets');
-    const gadgets = await openPr('gadgets', { number: 8 });
+    const gadgets = await openPr('gadgets');
     await savePrompt(app, widgets.id, 'security', override);
     expect((await readPrompt(app, gadgets.id, 'security')).json<PromptView>()).toMatchObject({
       overridden: false,

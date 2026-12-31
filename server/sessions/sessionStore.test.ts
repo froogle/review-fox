@@ -203,27 +203,15 @@ describe('SessionStore', () => {
   });
 
   it('an open that fails after its session was closed leaves the worktree of the next session of the PR alone', async () => {
-    let failFirstAdd = () => {};
-    const firstAddFails = new Promise<void>((_, reject) => {
-      failFirstAdd = () => reject(new Error('git worktree add failed'));
-    });
-    let reached = () => {};
-    const atFirstAdd = new Promise<void>((r) => (reached = r));
-    let adds = 0;
-    storeExec = async (cmd, args, opts) => {
-      if (args[0] === 'worktree' && args[1] === 'add' && ++adds === 1) {
-        reached();
-        await firstAddFails;
-      }
-      return exec(cmd, args, opts);
-    };
+    const { atWorktree, release } = holdWorktreeAdd();
     const first = await store.create(repo, { kind: 'pr', prNumber: 7 });
-    await atFirstAdd;
+    await atWorktree;
     await store.close(first.id);
+    storeExec = exec;
     const second = await store.create(repo, { kind: 'pr', prNumber: 7 });
     await store.opened(second.id);
 
-    failFirstAdd();
+    release();
     await store.settled();
 
     expect(await storedSession(second.id)).toMatchObject({ status: 'open', worktreeOk: true });
