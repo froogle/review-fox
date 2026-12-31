@@ -194,6 +194,10 @@ GHSA-qm7q-q8h9-jg8q, moderate) in two ways, and both are replaced:
 Drop all three (the override, the plugin and the direct dependency) once `monaco-editor` vendors
 DOMPurify 3.5.1 or later. `npm run smoke:monaco` checks the editors after either change.
 
+`@fastify/static` 11.0.0 asks for `glob` 14, which has moderate advisories (such as
+GHSA-c2rc-mfgr-7g6v). `overrides` in package.json forces `glob` to `^15.0.20`. Drop the override once
+`@fastify/static` asks for a `glob` later than 15.0.13.
+
 `dejavu-fonts-ttf` (dev) is a third-party npm repackage of the DejaVu fonts, not DejaVu's own
 release. It holds the fonts that CI's Ubuntu runner falls back to, because it has none of the app's
 fonts. The browser checks render only with them (see STYLING.md, "Browser
