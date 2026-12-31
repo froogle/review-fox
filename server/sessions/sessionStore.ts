@@ -412,7 +412,8 @@ export class SessionStore {
         )
         .run(repo.id, s.kind, s.prNumber, s.baseRef, this.at(), JSON.stringify(steps));
       const newId = Number(lastInsertRowid);
-      const name = s.kind === 'pr' ? `${repo.name}-${s.prNumber}` : `${repo.name}-local-${newId}`;
+      const name =
+        s.kind === 'pr' ? `${repo.name}-${repo.id}-${s.prNumber}` : `${repo.name}-local-${newId}`;
       db.prepare('UPDATE sessions SET worktree_path = ? WHERE id = ?').run(
         join(this.deps.home, 'worktrees', name),
         newId,

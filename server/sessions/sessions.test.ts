@@ -90,7 +90,7 @@ describe('POST /api/sessions', () => {
 
     const session = await createAndWait(app, 7);
 
-    const worktree = join(home, 'worktrees', 'widgets-7');
+    const worktree = join(home, 'worktrees', 'widgets-1-7');
     expect(session).toMatchObject({
       repo: fixture.path,
       prNumber: 7,
@@ -260,7 +260,7 @@ describe('session creation failures', () => {
 
   it('cleans up the worktree path when "Creating worktree" fails, so a retry succeeds', async () => {
     const { app } = await openApp();
-    const worktree = join(home, 'worktrees', 'widgets-7');
+    const worktree = join(home, 'worktrees', 'widgets-1-7');
     mkdirSync(worktree, { recursive: true });
     writeFileSync(join(worktree, 'leftover.txt'), 'x');
 

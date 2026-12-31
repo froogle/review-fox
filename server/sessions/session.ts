@@ -13,9 +13,6 @@ export interface SessionStep {
   finishedAt: string | null;
 }
 
-// A review session: one PR checked out as a detached git worktree under
-// `<home>/worktrees/<repo>-<pr>/` (spec §3.3). Agents and the diff view work
-// against `worktreePath`, diffing `baseSha..headSha`.
 // Created in the background: status is 'creating' (title/SHAs still empty) until every step is
 // done ('open'), or 'failed' with `error` and the failed step.
 export interface Session {
