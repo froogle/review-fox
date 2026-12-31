@@ -41,7 +41,7 @@ Status: the original design (2026-11-28), since built. For how the code works no
 
 - Source: any checkout; `scripts/install.sh` links the launcher to the checkout it is run from
 - App data: `~/.review-fox/` (`REVIEW_FOX_HOME` overrides): the DB, worktrees, hc run folders, a `tmp/` scratch folder, and the update log, target and result (`update-result.json`)
-- Worktrees: `~/.review-fox/worktrees/<repo>-<pr>/` (`<repo>-local-<id>/` for a local session; `base-map-…/` while a base map is built)
+- Worktrees: `~/.review-fox/worktrees/<repo>-<repo id>-<pr>/` (`<repo>-local-<id>/` for a local session; `base-map-…/` while a base map is built)
 
 ---
 

@@ -789,7 +789,7 @@ describe('opening a session through the API', () => {
           `INSERT INTO sessions (repo_id, kind, pr_number, base_ref, title, base_sha, head_sha, worktree_path, status, created_at, steps)
            VALUES (?, 'pr', 7, NULL, '', '', '', ?, 'creating', ?, '[]')`,
         )
-        .run(repo.id, join(home, 'worktrees', 'widgets-7'), new Date().toISOString())
+        .run(repo.id, join(home, 'worktrees', `widgets-${repo.id}-7`), new Date().toISOString())
         .lastInsertRowid,
     );
 

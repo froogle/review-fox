@@ -30,7 +30,7 @@ ADR 0009 made the review API the one way into reviews, but its methods take a st
 - Closing a failed session after the same PR was opened again removes the new session's worktree: both share one worktree path, and close doesn't check the worktree is still its own. This existed before and is still open.
 - A repo row stored at a symlinked path, opened again by its real path, gets a second row: only a path that is already a row is used as given.
 - If `recover()` rejects, that result is kept for the store's life, so every later `openSession` on that API rejects too, until a new API is built.
-- The worktree path is `<home>/worktrees/<repo name>-<pr>`, so two repos with the same name and the same PR number clash: the second open fails, and leaves the first session's worktree alone.
+- The worktree path is `<home>/worktrees/<repo name>-<repo id>-<pr>` (2026-12-31; before, it had no repo id, and two repos with the same name and PR number could clash), so two repos never share one. It is the same for every session of one PR, so the hc runner can still clear a terminal left over from an earlier one: it ends a live terminal only when its folder matches (ADR 0002).
 
 ## Where later work plugs in
 
@@ -39,6 +39,5 @@ Each of these is added beside the frozen contracts, never by editing them.
 1. **Local sessions through the API** (`openSession({ repo, base })`), so review-fox's local route uses the door too.
 2. **Rebase, rebuild worktree, dismiss rebase and busy on the API.** Then `createReviewServer` and the routes' direct store access can go.
 3. **A shutdown method** for callers with no `onClose` of their own, waiting for background builds before the database is closed.
-4. **Worktree paths that can't clash**, for example with the repo's id in the name.
-5. **Close and the build's clean-up check the worktree is still their own**, as a failed build already does, so closing an old session or a build ending after a close can't remove a newer session's worktree.
-6. **Splitting `SessionStore`** into the session lifecycle and the step and rebase machinery, once rebase moves behind the API.
+4. **Close and the build's clean-up check the worktree is still their own**, as a failed build already does, so closing an old session or a build ending after a close can't remove a newer session's worktree.
+5. **Splitting `SessionStore`** into the session lifecycle and the step and rebase machinery, once rebase moves behind the API.

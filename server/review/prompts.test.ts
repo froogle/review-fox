@@ -40,8 +40,6 @@ afterEach(() => {
 
 // An app whose agent runs are recorded: `specs` holds what each run was started with, leaving
 // out the Cartographer's base map run (its prompt maps the architecture at the base commit).
-// `openPr` opens a repo (one per `name`) and a session of its PR `pr` (7 or 8: the fake GitHub
-// gives every repo the same slug, so two repos' sessions need different PRs for their worktrees).
 function recordingApp() {
   const cliFor = (transcript: string) =>
     createCliRunner({

@@ -295,7 +295,6 @@ describe('hc backend in the app', () => {
     await makeFixtureRepo(join(tmp, 'other'), otherPath);
     const names: string[] = [];
     for (const repo of [repoPath, otherPath]) {
-      home = join(tmp, `home-${names.length}`); // gh names both repos "widgets": keep their worktrees apart
       const { app, hc, session } = await open((run) => run.status('working'), { repo });
       await app.inject({ method: 'POST', url: `/api/sessions/${session.id}/agents/security/run` });
       await waitFor(app, session.id, 'working');

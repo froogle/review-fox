@@ -158,7 +158,7 @@ describe('SessionStore', () => {
       headSha: fixture.headSha,
       worktreeOk: true,
     });
-    expect(open.worktreePath).toBe(join(home, 'worktrees', 'widgets-7'));
+    expect(open.worktreePath).toBe(join(home, 'worktrees', `widgets-${repo.id}-7`));
     expect(open.steps.every((s) => s.status === 'done')).toBe(true);
   });
 
@@ -186,18 +186,7 @@ describe('SessionStore', () => {
     expect(existsSync(s.worktreePath)).toBe(false);
   });
 
-  it("a failed open of a same-named repo's PR leaves the other session's worktree alone", async () => {
-    const first = await createPr();
-    const otherRepo = await addSameNamedRepo();
-
-    const { id } = await store.create(otherRepo, { kind: 'pr', prNumber: 7 });
-    await store.settled();
-
-    expect(await storedSession(id)).toMatchObject({ status: 'failed' });
-    expect(await storedSession(first.id)).toMatchObject({ status: 'open', worktreeOk: true });
-  });
-
-  it('two same-named repos opening the same PR at once: one opens with its worktree, the other fails', async () => {
+  it('two same-named repos opening the same PR at once both open, each in its own worktree', async () => {
     const otherRepo = await addSameNamedRepo();
 
     const [a, b] = await Promise.all([
@@ -206,16 +195,42 @@ describe('SessionStore', () => {
     ]);
     await store.settled();
 
-    const sessions = [await storedSession(a.id), await storedSession(b.id)];
-    expect(sessions.map((s) => s.status).toSorted((x, y) => x.localeCompare(y))).toEqual([
-      'failed',
-      'open',
-    ]);
-    expect(sessions.find((s) => s.status === 'open')).toMatchObject({ worktreeOk: true });
+    const first = await storedSession(a.id);
+    const second = await storedSession(b.id);
+    expect(first).toMatchObject({ status: 'open', worktreeOk: true });
+    expect(second).toMatchObject({ status: 'open', worktreeOk: true });
+    expect(first.worktreePath).not.toBe(second.worktreePath);
+  });
+
+  it('an open that fails after its session was closed leaves the worktree of the next session of the PR alone', async () => {
+    let failFirstAdd = () => {};
+    const firstAddFails = new Promise<void>((_, reject) => {
+      failFirstAdd = () => reject(new Error('git worktree add failed'));
+    });
+    let reached = () => {};
+    const atFirstAdd = new Promise<void>((r) => (reached = r));
+    let adds = 0;
+    storeExec = async (cmd, args, opts) => {
+      if (args[0] === 'worktree' && args[1] === 'add' && ++adds === 1) {
+        reached();
+        await firstAddFails;
+      }
+      return exec(cmd, args, opts);
+    };
+    const first = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await atFirstAdd;
+    await store.close(first.id);
+    const second = await store.create(repo, { kind: 'pr', prNumber: 7 });
+    await store.opened(second.id);
+
+    failFirstAdd();
+    await store.settled();
+
+    expect(await storedSession(second.id)).toMatchObject({ status: 'open', worktreeOk: true });
   });
 
   it('a failed open removes a checkout at its path that no session owns, so a retry opens', async () => {
-    await runGit(tmp, 'clone', fixture.path, join(home, 'worktrees', 'widgets-7'));
+    await runGit(tmp, 'clone', fixture.path, join(home, 'worktrees', `widgets-${repo.id}-7`));
 
     const { id: failedId } = await store.create(repo, { kind: 'pr', prNumber: 7 });
     await store.settled();

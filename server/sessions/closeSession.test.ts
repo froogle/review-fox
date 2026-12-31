@@ -254,7 +254,7 @@ describe('closing a session that is not open', () => {
       return realExec(cmd, args, opts);
     };
     const { app } = await setup({ exec });
-    const { id } = (
+    const { id, worktreePath } = (
       await app.inject({
         method: 'POST',
         url: '/api/sessions',
@@ -276,9 +276,10 @@ describe('closing a session that is not open', () => {
     expect(
       (await reopened.app.inject({ method: 'GET', url: `/api/sessions/${id}` })).json(),
     ).toMatchObject({ status: 'closed' });
-    const worktree = join(home, 'worktrees', 'widgets-7');
-    expect(existsSync(worktree)).toBe(false);
-    expect(await runGit(fixture.path, 'worktree', 'list', '--porcelain')).not.toContain(worktree);
+    expect(existsSync(worktreePath)).toBe(false);
+    expect(await runGit(fixture.path, 'worktree', 'list', '--porcelain')).not.toContain(
+      worktreePath,
+    );
     await reopened.app.close();
   });
 
